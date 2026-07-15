@@ -4,6 +4,25 @@ import { describe, expect, it, vi } from "vitest";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 
 describe("useAudioRecorder warm-up cancellation", () => {
+  it("can remain visibly dormant while an agent reply is pending", () => {
+    const { result } = renderHook(() => useAudioRecorder());
+
+    act(() => {
+      result.current[1].setWaiting();
+    });
+    expect(result.current[0]).toMatchObject({
+      phase: "waiting",
+      elapsed: 0,
+      waveform: null,
+      streaming: false,
+    });
+
+    act(() => {
+      result.current[1].setIdle();
+    });
+    expect(result.current[0].phase).toBe("idle");
+  });
+
   it("stays idle and releases a microphone stream that arrives after cancellation", async () => {
     const originalMediaDevices = navigator.mediaDevices;
     const stopTrack = vi.fn();

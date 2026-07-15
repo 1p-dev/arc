@@ -15,6 +15,7 @@ function controls(): AudioRecorderControls {
     resume: vi.fn(),
     cancel: vi.fn(),
     setSending: vi.fn(),
+    setWaiting: vi.fn(),
     setIdle: vi.fn(),
   };
 }
@@ -32,7 +33,7 @@ afterEach(() => {
 });
 
 describe("AudioRecorder mode controls", () => {
-  it("orders Continue listening, Auto, and Send with primary selected states", () => {
+  it("orders Continue listening, Auto, and Send with clear selected states", () => {
     const recorderControls = controls();
     const onContinueListeningChange = vi.fn();
     const onAutoSubmitChange = vi.fn();
@@ -66,7 +67,12 @@ describe("AudioRecorder mode controls", () => {
       .map((button) => button.getAttribute("aria-label")))
       .toEqual(["Continue listening", "Auto send", "Send recording"]);
     expect(continueListening).toHaveAttribute("aria-pressed", "true");
-    expect(continueListening).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(continueListening).toHaveClass(
+      "search-border-glow",
+      "bg-white",
+      "text-primary",
+    );
+    expect(continueListening.querySelector("svg")).toHaveClass("text-primary");
     expect(screen.queryByRole("button", { name: "Speak back" })).not.toBeInTheDocument();
     expect(auto).toHaveAttribute("aria-pressed", "false");
     expect(auto).toHaveClass("text-muted-foreground");
@@ -232,6 +238,71 @@ describe("AudioRecorder mode controls", () => {
     fireEvent.click(resume);
     expect(recorderControls.resume).toHaveBeenCalledOnce();
   });
+
+  it("keeps mode exits visible while waiting for the agent reply", () => {
+    const recorderControls = controls();
+    const onCancel = vi.fn();
+
+    render(
+      <AudioRecorder
+        state={{ phase: "waiting", elapsed: 0, waveform: null, streaming: false }}
+        controls={recorderControls}
+        onSend={vi.fn()}
+        onCancel={onCancel}
+        sendDisabled={false}
+        continueListeningEnabled
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("audio-recorder-row")).toHaveAttribute(
+      "data-recorder-phase",
+      "waiting",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting for agent");
+    expect(screen.getByRole("button", { name: "Continue listening" })).toHaveClass(
+      "search-border-glow",
+      "bg-white",
+      "text-primary",
+    );
+    expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit Continue Listening" }));
+    expect(recorderControls.cancel).toHaveBeenCalledOnce();
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the recorder controls mounted while audio is being submitted", () => {
+    render(
+      <AudioRecorder
+        state={{ phase: "sending", elapsed: 3, waveform: null, streaming: false }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        continueListeningEnabled
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("audio-recorder-row")).toHaveAttribute(
+      "data-recorder-phase",
+      "sending",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Sending audio");
+    expect(screen.getByRole("button", { name: "Exit Continue Listening" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Continue listening" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+  });
 });
 
 describe("SpeakBackButton", () => {
@@ -256,12 +327,11 @@ describe("SpeakBackButton", () => {
 });
 
 describe("ContinueListeningButton", () => {
-  it("uses the white rotating-border treatment in the composer mic slot", () => {
+  it("uses the white rotating-border treatment in the recorder", () => {
     const onChange = vi.fn();
     render(
       <ContinueListeningButton
         enabled
-        appearance="composer"
         onChange={onChange}
       />,
     );

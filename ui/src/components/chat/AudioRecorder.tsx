@@ -197,6 +197,14 @@ export function AudioRecorder({
   }, [controls, onCancel]);
 
   const isPaused = state.phase === "paused";
+  const isSending = state.phase === "sending";
+  const isWaiting = state.phase === "waiting";
+  const cancelTitle = continueListeningEnabled ? "Exit Continue Listening" : "Cancel recording";
+  const cancelDescription = continueListeningEnabled
+    ? isSending || isWaiting
+      ? "Close the recorder and stop listening again after this reply."
+      : "Stop this recording, delete its audio, and exit Continue Listening."
+    : "Stop this recording and delete the audio captured so far.";
   const canSend = state.phase === "recording" || isPaused;
   const elapsedLabel = formatTime(state.elapsed);
   const handlePauseToggle = useCallback(() => {
@@ -218,7 +226,7 @@ export function AudioRecorder({
                 type="button"
                 onClick={handleCancel}
                 className={cn(recorderActionClass, "text-destructive hover:bg-destructive/10")}
-                aria-label="Cancel recording"
+                aria-label={cancelTitle}
               >
                 <Trash2 className="h-3.5 w-3.5" data-testid="cancel-recording-icon" />
               </button>
@@ -226,8 +234,8 @@ export function AudioRecorder({
             <TooltipContent side="top" arrow className="p-3">
               <ComposerActionTooltipPanel
                 icon={<Trash2 className="h-3.5 w-3.5" />}
-                title="Cancel recording"
-                description="Stop this recording and delete the audio captured so far."
+                title={cancelTitle}
+                description={cancelDescription}
               />
             </TooltipContent>
           </Tooltip>
@@ -286,38 +294,53 @@ export function AudioRecorder({
           "flex min-w-0 flex-1 items-center gap-1 px-0",
           !isPaused && "sm:gap-2 sm:pl-1 sm:pr-2",
         )}>
-          {state.phase === "warming" ? (
-            <span
-              className="flex h-4 w-4 shrink-0 items-center justify-center"
-              data-testid="recorder-activity-indicator"
-              aria-hidden="true"
+          {isSending || isWaiting ? (
+            <div
+              className="flex min-w-0 flex-1 items-center justify-center gap-2 text-muted-foreground"
+              role="status"
+              aria-live="polite"
             >
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            </span>
-          ) : null}
-          <span
-            className={cn(
-              "mr-2 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground",
-              isPaused
-                ? "opacity-0 transition-none"
-                : "opacity-100 transition-opacity delay-200 duration-150 ease-out motion-reduce:transition-none",
-            )}
-            data-testid="recorder-elapsed"
-            aria-hidden={isPaused}
-          >
-            {elapsedLabel}
-          </span>
-          <div className="min-w-0 flex-1">
-            <WaveformCanvas waveform={state.waveform} paused={isPaused} />
-          </div>
-          {state.streaming ? (
-            <span
-              className="hidden shrink-0 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline"
-              title="Streaming chunks to chat"
-            >
-              Stream
-            </span>
-          ) : null}
+              {isSending ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : null}
+              <span className="truncate text-sm">
+                {isSending ? "Sending audio..." : "Waiting for agent..."}
+              </span>
+            </div>
+          ) : (
+            <>
+              {state.phase === "warming" ? (
+                <span
+                  className="flex h-4 w-4 shrink-0 items-center justify-center"
+                  data-testid="recorder-activity-indicator"
+                  aria-hidden="true"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  "mr-2 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground",
+                  isPaused
+                    ? "opacity-0 transition-none"
+                    : "opacity-100 transition-opacity delay-200 duration-150 ease-out motion-reduce:transition-none",
+                )}
+                data-testid="recorder-elapsed"
+                aria-hidden={isPaused}
+              >
+                {elapsedLabel}
+              </span>
+              <div className="min-w-0 flex-1">
+                <WaveformCanvas waveform={state.waveform} paused={isPaused} />
+              </div>
+              {state.streaming ? (
+                <span
+                  className="hidden shrink-0 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline"
+                  title="Streaming chunks to chat"
+                >
+                  Stream
+                </span>
+              ) : null}
+            </>
+          )}
         </div>
 
         <div

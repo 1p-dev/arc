@@ -2,7 +2,7 @@
  * Hook for recording audio via MediaRecorder with live waveform data.
  *
  * Exposes a recording lifecycle:
- *   idle -> warming -> listening -> recording <-> paused -> sending -> idle
+ *   idle -> warming -> listening -> recording <-> paused -> sending -> waiting
  *
  * The Composer uses `phase` to decide what UI to show.
  */
@@ -19,7 +19,8 @@ export type RecorderPhase =
   | "listening"
   | "recording"
   | "paused"
-  | "sending";
+  | "sending"
+  | "waiting";
 
 export interface AudioRecorderState {
   /** Current lifecycle phase. */
@@ -79,6 +80,8 @@ export interface AudioRecorderControls {
   cancel: () => void;
   /** Transition to the "sending" phase (shown while transcribing). */
   setSending: () => void;
+  /** Stay open without capturing while the assistant turn is in progress. */
+  setWaiting: () => void;
   /** Transition back to idle (call after send completes or fails). */
   setIdle: () => void;
 }
@@ -705,6 +708,12 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   }, [cleanup, invalidatePendingStart]);
 
   const setSending = useCallback(() => setPhase("sending"), []);
+  const setWaiting = useCallback(() => {
+    setPhase("waiting");
+    setElapsed(0);
+    setWaveform(null);
+    setStreaming(false);
+  }, []);
   const setIdle = useCallback(() => {
     setPhase("idle");
     setElapsed(0);
@@ -718,6 +727,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     resume,
     cancel,
     setSending,
+    setWaiting,
     setIdle,
   };
 

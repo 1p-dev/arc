@@ -26,7 +26,6 @@ import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
-import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
@@ -49,6 +48,10 @@ import {
   getAutoSubmitSilenceMs,
   type AutoSubmitSensitivity,
 } from "@/lib/audio-auto-submit";
+import {
+  getContinueListeningPostSendAction,
+  getContinueListeningReplyAction,
+} from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -646,9 +649,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     setEnabled: setSpeakBackEnabled,
   } = useSpeakBackMode(composerSessionKey, composerAgentName);
   const speakBackPending = speakBackLoading || speakBackUpdating;
-  const showComposerVoiceCall = voiceEnabled
-    && !hideVoiceCall
-    && !voiceSettings.continueListeningEnabled;
+  const showComposerVoiceCall = voiceEnabled && !hideVoiceCall;
   const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
   autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
   const autoSubmitSensitivityRef = useRef(voiceSettings.autoSubmitSensitivity);
@@ -657,12 +658,16 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   continueListeningEnabledRef.current = voiceSettings.continueListeningEnabled;
   const recorderPhaseRef = useRef(recorderState.phase);
   recorderPhaseRef.current = recorderState.phase;
+  const recorderStreamingRef = useRef(recorderState.streaming);
+  recorderStreamingRef.current = recorderState.streaming;
   const speakBackPendingRef = useRef(speakBackPending);
   speakBackPendingRef.current = speakBackPending;
   const startRecordingRef = useRef<() => void>(() => {});
+  const continueListeningSessionActiveRef = useRef(false);
   const continueListeningPendingRef = useRef(false);
   const finishRecordingRef = useRef<() => void>(() => {});
   const finishRecordingInFlightRef = useRef(false);
+  const finishRecordingGenerationRef = useRef(0);
   const queueComposerDraft = useQueueComposerDraft();
   const discardDraftRef = useRef<(() => void) | null>(null);
   // Every send from the input funnels through here (form submit / Enter, Enter-
@@ -783,19 +788,61 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const finishRecording = useCallback(async () => {
     if (finishRecordingInFlightRef.current) return;
     finishRecordingInFlightRef.current = true;
+    const finishGeneration = ++finishRecordingGenerationRef.current;
     try {
+      const wasStreaming = recorderStreamingRef.current;
       const blob = await recorderControls.stop();
-      if (!blob || blob.size === 0) return;
+      if (finishGeneration !== finishRecordingGenerationRef.current) return;
+      if (!blob || blob.size === 0) {
+        const action = getContinueListeningPostSendAction({
+          enabled: continueListeningEnabledRef.current,
+          sessionActive: continueListeningSessionActiveRef.current,
+          submitted: wasStreaming,
+        });
+        if (action === "close") {
+          recorderPhaseRef.current = "idle";
+          recorderControls.setIdle();
+          return;
+        }
+        recorderPhaseRef.current = "waiting";
+        recorderControls.setWaiting();
+        if (action === "wait") return;
+        continueListeningPendingRef.current = false;
+        startRecordingRef.current();
+        return;
+      }
+      recorderPhaseRef.current = "sending";
       recorderControls.setSending();
+      let sent = false;
       try {
         await audioCtx.sendAudio(blob);
+        sent = true;
       } catch (err) {
         toast.error(describeChatAttachmentUploadError(err));
       } finally {
-        recorderControls.setIdle();
+        if (finishGeneration === finishRecordingGenerationRef.current) {
+          const action = getContinueListeningPostSendAction({
+            enabled: continueListeningEnabledRef.current,
+            sessionActive: continueListeningSessionActiveRef.current,
+            submitted: sent,
+          });
+          if (action === "close") {
+            recorderPhaseRef.current = "idle";
+            recorderControls.setIdle();
+          } else {
+            recorderPhaseRef.current = "waiting";
+            recorderControls.setWaiting();
+            if (action === "restart") {
+              continueListeningPendingRef.current = false;
+              startRecordingRef.current();
+            }
+          }
+        }
       }
     } finally {
-      finishRecordingInFlightRef.current = false;
+      if (finishGeneration === finishRecordingGenerationRef.current) {
+        finishRecordingInFlightRef.current = false;
+      }
     }
   }, [audioCtx, recorderControls]);
   finishRecordingRef.current = () => {
@@ -807,7 +854,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     // enters a visible listening phase and begins capture when speech starts.
     // The UI reacts to phase changes automatically
     try {
-      finishRecordingInFlightRef.current = false;
       const gapDetection = {
         isEnabled: () => autoSubmitEnabledRef.current && !speakBackPendingRef.current,
         onGap: () => finishRecordingRef.current(),
@@ -843,19 +889,26 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
   const handleStartRecording = useCallback(() => {
+    continueListeningSessionActiveRef.current = continueListeningEnabledRef.current;
     void beginRecording(false);
   }, [beginRecording]);
   startRecordingRef.current = () => {
+    recorderPhaseRef.current = "warming";
     void beginRecording(true);
   };
 
   useEffect(() => {
     if (!audioPlaybackEvents) return;
     const requestSpeechArmedStart = () => {
-      if (!continueListeningEnabledRef.current) return;
-      if (recorderPhaseRef.current === "idle") {
+      const action = getContinueListeningReplyAction({
+        enabled: continueListeningEnabledRef.current,
+        sessionActive: continueListeningSessionActiveRef.current,
+        recorderPhase: recorderPhaseRef.current,
+      });
+      if (action === "start") {
+        continueListeningPendingRef.current = false;
         startRecordingRef.current();
-      } else if (recorderPhaseRef.current === "sending") {
+      } else if (action === "defer") {
         continueListeningPendingRef.current = true;
       }
     };
@@ -873,12 +926,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }, [audioPlaybackEvents]);
 
   useEffect(() => {
-    if (!voiceSettings.continueListeningEnabled) {
+    if (
+      !voiceSettings.continueListeningEnabled
+      || !continueListeningSessionActiveRef.current
+    ) {
       continueListeningPendingRef.current = false;
       return;
     }
     if (
-      recorderState.phase === "idle" &&
+      recorderState.phase === "waiting" &&
       continueListeningPendingRef.current
     ) {
       continueListeningPendingRef.current = false;
@@ -887,8 +943,16 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }, [recorderState.phase, voiceSettings.continueListeningEnabled]);
 
   const handleRecordingCancel = useCallback(() => {
+    const continueListeningWasEnabled = continueListeningEnabledRef.current;
+    finishRecordingGenerationRef.current++;
+    continueListeningSessionActiveRef.current = false;
+    continueListeningEnabledRef.current = false;
+    continueListeningPendingRef.current = false;
     finishRecordingInFlightRef.current = false;
-  }, []);
+    if (continueListeningWasEnabled) {
+      updateVoiceSettings({ continueListeningEnabled: false });
+    }
+  }, [updateVoiceSettings]);
 
   const handleSpeakBackChange = useCallback((enabled: boolean) => {
     void setSpeakBackEnabled(enabled).catch((error) => {
@@ -905,8 +969,17 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }, [updateVoiceSettings]);
 
   const handleContinueListeningChange = useCallback((enabled: boolean) => {
+    continueListeningEnabledRef.current = enabled;
+    continueListeningSessionActiveRef.current = enabled;
+    continueListeningPendingRef.current = false;
     updateVoiceSettings({ continueListeningEnabled: enabled });
-  }, [updateVoiceSettings]);
+    if (!enabled) {
+      finishRecordingGenerationRef.current++;
+      finishRecordingInFlightRef.current = false;
+      recorderPhaseRef.current = "idle";
+      recorderControls.cancel();
+    }
+  }, [recorderControls, updateVoiceSettings]);
 
   // Mobile home "Photo" shortcut. A hidden image-only file input -- no `capture`
   // attribute, so iOS/Android show the native chooser (Take Photo / Photo
@@ -1148,30 +1221,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 className="composer-recorder-reveal"
                 data-voice-call={showComposerVoiceCall ? "true" : "false"}
               >
-                {recorderState.phase === "sending" ? (
-                  <div
-                    className="flex h-9 items-center justify-center gap-2 text-muted-foreground"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span className="text-sm">Sending audio...</span>
-                  </div>
-                ) : (
-                  <AudioRecorder
-                    state={recorderState}
-                    controls={recorderControls}
-                    onSend={() => void finishRecording()}
-                    onCancel={handleRecordingCancel}
-                    sendDisabled={speakBackPending}
-                    continueListeningEnabled={voiceSettings.continueListeningEnabled}
-                    onContinueListeningChange={handleContinueListeningChange}
-                    autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
-                    onAutoSubmitChange={handleAutoSubmitChange}
-                    autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
-                    onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
-                  />
-                )}
+                <AudioRecorder
+                  state={recorderState}
+                  controls={recorderControls}
+                  onSend={() => void finishRecording()}
+                  onCancel={handleRecordingCancel}
+                  sendDisabled={speakBackPending}
+                  continueListeningEnabled={voiceSettings.continueListeningEnabled}
+                  onContinueListeningChange={handleContinueListeningChange}
+                  autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
+                  onAutoSubmitChange={handleAutoSubmitChange}
+                  autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
+                  onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
+                />
               </FreshHoverIntentBoundary>
             ) : (
               <div className="flex items-center justify-between gap-2 min-w-0">
@@ -1222,28 +1284,20 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     pending={speakBackPending}
                     onChange={handleSpeakBackChange}
                   />
-                  {voiceSettings.continueListeningEnabled ? (
-                    <ContinueListeningButton
-                      enabled
-                      appearance="composer"
-                      onChange={handleContinueListeningChange}
-                    />
-                  ) : (
-                    <ComposerActionTooltip
-                      icon={<Mic className="h-4 w-4" />}
-                      title="Voice Message"
-                      description="Send a voice message to your agent."
+                  <ComposerActionTooltip
+                    icon={<Mic className="h-4 w-4" />}
+                    title="Voice Message"
+                    description="Send a voice message to your agent."
+                  >
+                    <button
+                      type="button"
+                      onClick={handleStartRecording}
+                      aria-label="Record audio"
+                      className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
                     >
-                      <button
-                        type="button"
-                        onClick={handleStartRecording}
-                        aria-label="Record audio"
-                        className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        <Mic className="w-4 h-4" />
-                      </button>
-                    </ComposerActionTooltip>
-                  )}
+                      <Mic className="w-4 h-4" />
+                    </button>
+                  </ComposerActionTooltip>
                   {showComposerVoiceCall && (
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}
