@@ -136,7 +136,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
           backgroundSize: '32px 32px',
         }} />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <LoginLogo className="h-[35px] mt-3" easyClassName="h-[35px] -ml-[3px] mt-3" />
+          <LoginLogo
+            className="h-[35px] mt-3"
+            easyClassName="h-[35px] mt-3 rounded-md bg-white px-2 py-1"
+          />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">
@@ -155,11 +158,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
       {/* Right form panel — light split-panel on lg+, full dark slate on mobile */}
       <div className="flex-1 flex flex-col">
-        {/* Mobile logo — the page itself is the slate brand surface here, so the
-            easy logo PNG (same bg) blends straight in with no card or band; a
-            tenant mark sits on the surface as-is */}
+        {/* Mobile logo — tenant marks sit on the brand surface as-is; the dark
+            default Easy wordmark receives a compact light backing surface. */}
         <div className="lg:hidden flex justify-center pt-12 pb-2">
-          <LoginLogo className="h-7" />
+          <LoginLogo
+            className="h-7"
+            easyClassName="h-7 rounded-md bg-white px-2 py-1"
+          />
         </div>
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
