@@ -272,10 +272,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
           the name -- the narrow column has no room for it. */}
       {!squeezed && (
+        // Keep the avatar outside the desktop reading column, mirroring the
+        // operator avatar, so message text stays centred over the composer.
         <button
           type="button"
           onClick={() => navigate(`/agents/${senderAgent.id}`)}
-          className="group shrink-0 mt-3 rounded-full cursor-pointer"
+          className="group shrink-0 mt-3 sm:-ml-11 rounded-full cursor-pointer"
           title={`Open ${senderDisplayName}'s page`}
           aria-label={`Open ${senderDisplayName}'s page`}
         >
