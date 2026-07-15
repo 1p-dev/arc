@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, Camera, ClipboardList, FileText, Gauge, Loader2, Mic, MoreHorizontal, Paperclip, PencilLine, Phone, Square, Volume2, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Square, Volume2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -34,7 +34,7 @@ import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
-import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
+import { ContextUsageGaugeIcon, ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
@@ -735,6 +735,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     if (cumulative > 0 && (!win || cumulative <= win)) return cumulative;
     return undefined;
   }, [currentSessionRow, activeModelForFit]);
+  const currentSessionContextPercentage = useMemo(() => {
+    const contextWindow = activeModelForFit?.contextWindow;
+    if (!currentSessionTokens || !contextWindow || contextWindow <= 0) return undefined;
+    return Math.min(100, (currentSessionTokens / contextWindow) * 100);
+  }, [activeModelForFit?.contextWindow, currentSessionTokens]);
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
@@ -1243,12 +1248,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 />
               </FreshHoverIntentBoundary>
             ) : (
-              <div className="flex min-w-0 flex-col items-stretch gap-1 md:flex-row md:items-center md:justify-between md:gap-2">
+              <div className="flex min-w-0 items-center justify-between gap-0.5 md:gap-2">
                 {/* Left group: agent + model labels can shrink/truncate so the
                     rigid action buttons on the right stay on screen. min-w-0
                     is required for flex children to actually shrink below
                     their intrinsic content width. */}
-                <div className="flex w-full min-w-0 items-center gap-1 overflow-hidden md:flex-1">
+                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden md:gap-1">
                   {extra}
                   {/* Split chip (operator design 2026-07-05): the model-name zone
                       opens the full picker; the adjoining effort zone opens a
@@ -1286,7 +1291,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     </div>
                   </ComposerModelControlsReveal>
                 </div>
-                <div className="flex w-full shrink-0 items-center gap-1 md:w-auto">
+                <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
                   {!hideAttachments && <ComposerAddAttachmentButton />}
                   {!isMobile ? (
                     <SpeakBackButton
@@ -1312,7 +1317,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   {showComposerVoiceCall && (
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}
-                  <div className="ml-auto flex items-center gap-1 md:ml-0">
+                  <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
+                    <SendOrCancel />
                     {isMobile ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -1321,7 +1327,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                             aria-label="More composer options"
                           >
-                            <MoreHorizontal className="h-5 w-5" />
+                            <MoreVertical className="h-5 w-5" />
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
@@ -1335,7 +1341,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             checked={speakBackEnabled}
                             disabled={speakBackPending}
                             onCheckedChange={(checked) => handleSpeakBackChange(checked === true)}
-                            className="min-h-11 cursor-pointer gap-2"
+                            className="min-h-11 cursor-pointer gap-2 pl-2 [&>span:first-child]:hidden"
                           >
                             {speakBackPending ? (
                               <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
@@ -1351,7 +1357,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             onSelect={() => setCompactConfirmOpen(true)}
                             className="min-h-11 cursor-pointer gap-2"
                           >
-                            <Gauge className="h-5 w-5 shrink-0 text-muted-foreground" />
+                            <ContextUsageGaugeIcon
+                              percentage={currentSessionContextPercentage}
+                              className="h-5 w-5 shrink-0"
+                            />
                             <span className="flex flex-col">
                               <span>Context &amp; compact</span>
                               <span className="text-xs text-muted-foreground">Review before compacting</span>
@@ -1360,7 +1369,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : null}
-                    <SendOrCancel />
                   </div>
                 </div>
               </div>

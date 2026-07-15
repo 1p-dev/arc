@@ -485,12 +485,12 @@ function AgentSelector({
         <DrawerTrigger asChild>
           <button
             type="button"
-            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-muted/60 pl-1 pr-2.5 transition-colors hover:bg-accent"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-muted/60 p-1 transition-colors hover:bg-accent min-[500px]:pr-2.5"
             title={`Talking to ${name}`}
           >
             <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="h-9 w-9 rounded-full object-cover" />
-            <span className="max-w-[84px] truncate text-xs font-normal text-foreground">{name}</span>
-            <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground" />
+            <span className="hidden max-w-[84px] truncate text-xs font-normal text-foreground min-[500px]:inline">{name}</span>
+            <ChevronDown className="hidden h-5 w-5 shrink-0 text-muted-foreground min-[500px]:block" />
           </button>
         </DrawerTrigger>
         <DrawerContent className="max-h-[85vh]">

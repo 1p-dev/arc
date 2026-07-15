@@ -57,6 +57,57 @@ import {
 import { Button } from "@/components/ui/button";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 
+export function ContextUsageGaugeIcon({
+  percentage,
+  className,
+}: {
+  percentage?: number | null;
+  className?: string;
+}) {
+  const pct = Math.min(100, Math.max(0, percentage ?? 0));
+  const radius = 7;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (pct / 100) * circumference;
+  const strokeClass =
+    pct >= 80
+      ? "stroke-[hsl(var(--destructive))]"
+      : pct >= 50
+        ? "stroke-[hsl(var(--status-warn))]"
+        : "stroke-muted-foreground";
+
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        strokeWidth="2.25"
+        className="stroke-border"
+      />
+      <circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        strokeWidth="2.75"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={dashOffset}
+        transform="rotate(-90 8 8)"
+        className={strokeClass}
+        style={{ transition: "stroke-dashoffset 250ms ease-out" }}
+      />
+    </svg>
+  );
+}
+
 /** Format n as "23k", "1.2M", or "0". */
 function formatTokens(n: number | undefined): string {
   if (!n || n <= 0) return "0";
@@ -287,23 +338,6 @@ export function ContextUsageIndicator({
   const modelName = activeModel?.name ?? usage?.model ?? null;
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
 
-  // SVG circle math: r=7, circumference = 2πr ≈ 43.98. The stroke is
-  // dasharray=C and dashoffset shrinks to fill. Rotate -90° so the stroke
-  // starts at 12 o'clock and grows clockwise.
-  const R = 7;
-  const C = 2 * Math.PI * R;
-  const dashOffset = C - (pct / 100) * C;
-
-  // Colour bands. Tailwind tokens that already exist in the theme.
-  // - <50%: muted (unobtrusive)
-  // - 50-79%: status-warn (heads up)
-  // - 80%+: status-destructive (compaction imminent / very close to limit)
-  const strokeClass =
-    pct >= 80
-      ? "stroke-[hsl(var(--destructive))]"
-      : pct >= 50
-        ? "stroke-[hsl(var(--status-warn))]"
-        : "stroke-muted-foreground";
   const barClass =
     pct >= 80
       ? "bg-destructive"
@@ -355,33 +389,7 @@ export function ContextUsageIndicator({
     </div>
   );
 
-  const gauge = (
-    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
-      {/* Track: subtle ring */}
-      <circle
-        cx="8"
-        cy="8"
-        r={R}
-        fill="none"
-        strokeWidth="2.25"
-        className="stroke-border"
-      />
-      {/* Progress: rotates so it starts at 12 o'clock and grows clockwise */}
-      <circle
-        cx="8"
-        cy="8"
-        r={R}
-        fill="none"
-        strokeWidth="2.75"
-        strokeLinecap="round"
-        strokeDasharray={C}
-        strokeDashoffset={dashOffset}
-        transform="rotate(-90 8 8)"
-        className={strokeClass}
-        style={{ transition: "stroke-dashoffset 250ms ease-out" }}
-      />
-    </svg>
-  );
+  const gauge = <ContextUsageGaugeIcon percentage={pct} />;
 
   const sharedClass =
     "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground";
