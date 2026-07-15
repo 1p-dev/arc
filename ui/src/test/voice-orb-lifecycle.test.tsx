@@ -1,0 +1,487 @@
+/** @vitest-environment jsdom */
+
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  callbacks: null as null | {
+    onConnected?: () => void;
+    onDisconnected?: () => void;
+    onError?: (message: string, code?: string, details?: Record<string, unknown>) => void;
+  },
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  endPreparedVoiceSession: vi.fn(),
+  endVoiceBotSession: vi.fn(),
+  gateway: { request: vi.fn() },
+  prepareVoiceSession: vi.fn(),
+  refreshCredentials: vi.fn(),
+  reportVoiceEvent: vi.fn(),
+  startPreparedVoiceBotSession: vi.fn(),
+  voiceSend: vi.fn(),
+}));
+
+vi.mock("@/components/voice/wsClient", () => ({
+  WebSocketVoiceClient: class WebSocketVoiceClient {
+    constructor(callbacks: typeof state.callbacks) {
+      state.callbacks = callbacks;
+    }
+
+    async connect(url: string) {
+      await state.connect(url);
+      state.callbacks?.onConnected?.();
+    }
+
+    async disconnect() {
+      await state.disconnect();
+      state.callbacks?.onDisconnected?.();
+    }
+
+    enableMic() {}
+    sendReconnectNotice() {}
+    sendInterruptedTextContext() {}
+  },
+}));
+
+vi.mock("@/contexts/VoiceSettingsContext", () => ({
+  useVoiceSettings: () => ({
+    settings: {
+      agentId: "main",
+      voiceModelProvider: "",
+      voiceModel: "",
+      sttProvider: "elevenlabs",
+      sttModel: "scribe_v2_realtime",
+      sttLanguage: "en",
+      sttCredentialId: "voice:elevenlabs:default",
+      ttsProvider: "elevenlabs",
+      ttsModel: "eleven_flash_v2_5",
+      ttsVoiceId: "voice-1",
+      ttsInstructions: "",
+      ttsSpeed: 1,
+      ttsCredentialId: "voice:elevenlabs:default",
+    },
+  }),
+}));
+
+vi.mock("@/contexts/VoiceSendContext", () => ({
+  useVoiceSendRef: () => ({ current: state.voiceSend }),
+}));
+
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/hooks/useVoiceCredentials", () => ({
+  useVoiceCredentials: () => ({ ready: true, refresh: state.refreshCredentials }),
+}));
+vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
+vi.mock("@/gateway/voiceGatewayApi", () => ({
+  endPreparedVoiceSession: state.endPreparedVoiceSession,
+  prepareVoiceSession: state.prepareVoiceSession,
+  reportVoiceEvent: state.reportVoiceEvent,
+}));
+vi.mock("@/gateway/voiceBotApi", () => ({
+  buildVoiceBotWsUrl: (_base: string, path: string) => `wss://voice.example${path}`,
+  endVoiceBotSession: state.endVoiceBotSession,
+  startPreparedVoiceBotSession: state.startPreparedVoiceBotSession,
+}));
+
+import VoiceOrb from "@/components/voice/VoiceOrb";
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, reject, resolve };
+}
+
+function renderOrb(
+  onDisconnected = vi.fn(),
+  sessionKey: string | null = "agent:main:aa:voice-lifecycle",
+  agentId = "main",
+) {
+  const view = render(
+    <MemoryRouter>
+      <VoiceOrb
+        autoStart
+        statusRight
+        agentId={agentId}
+        sessionKey={sessionKey ?? undefined}
+        onDisconnected={onDisconnected}
+      />
+    </MemoryRouter>,
+  );
+  return { ...view, onDisconnected };
+}
+
+describe("VoiceOrb call finalisation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.callbacks = null;
+    state.connect.mockResolvedValue(undefined);
+    state.disconnect.mockResolvedValue(undefined);
+    state.endPreparedVoiceSession.mockResolvedValue(undefined);
+    state.endVoiceBotSession.mockResolvedValue(undefined);
+    state.refreshCredentials.mockResolvedValue([
+      { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
+    ]);
+    state.gateway.request.mockResolvedValue({
+      ok: true,
+      payload: { config: { ttsProvider: "elevenlabs", ttsVoiceId: "voice-1" } },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("ends a gateway-prepared call when the voice-bot URL is missing", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-missing-url",
+      instanceId: "attempt-missing-url",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    const { onDisconnected } = renderOrb();
+
+    await waitFor(() => {
+      expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(state.gateway, {
+        sessionKey: "agent:main:aa:voice-lifecycle",
+        callId: "call-missing-url",
+        instanceId: "attempt-missing-url",
+      });
+    });
+    expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
+    expect(onDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("finalises once before reporting a terminal error, independently of transient debounce", async () => {
+    const gatewayEnd = deferred<void>();
+    state.endPreparedVoiceSession.mockReturnValue(gatewayEnd.promise);
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-terminal",
+      instanceId: "attempt-terminal",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "openai", ttsProvider: "openai", ttsVoiceId: "marin" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-terminal",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-terminal",
+      // Exercise the UI fallback to the gateway-issued instance ID.
+      wsUrl: "/ws/voice-session-terminal",
+    });
+    const { onDisconnected } = renderOrb(vi.fn(), "agent:main:aa:voice-lifecycle", "support-agent");
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      state.callbacks?.onError?.("Temporary speech delay", "voice_transient", { terminal: false });
+      state.callbacks?.onError?.(
+        "OpenAI rejected the saved voice key.",
+        "voice_provider_auth",
+        { terminal: true, provider: "openai", guidance: "Reconnect the key." },
+      );
+      state.callbacks?.onError?.(
+        "OpenAI rejected the saved voice key.",
+        "voice_provider_auth",
+        { terminal: true, provider: "openai", guidance: "Reconnect the key." },
+      );
+    });
+
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalledTimes(1));
+    expect(state.endVoiceBotSession).toHaveBeenCalledTimes(1);
+    expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-terminal",
+      instanceId: "attempt-terminal",
+    });
+    expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+      sessionId: "voice-session-terminal",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-terminal",
+      instanceId: "attempt-terminal",
+    });
+    expect(state.reportVoiceEvent).toHaveBeenCalledTimes(1);
+    expect(state.voiceSend).not.toHaveBeenCalled();
+
+    gatewayEnd.resolve();
+
+    await waitFor(() => expect(state.voiceSend).toHaveBeenCalledTimes(1), { timeout: 2_000 });
+    expect(state.reportVoiceEvent).toHaveBeenCalledTimes(2);
+    expect(state.reportVoiceEvent.mock.calls[1][1]).toMatchObject({
+      event: "error",
+      data: { terminal: true, provider: "openai" },
+    });
+    expect(state.voiceSend.mock.calls[0][1]).toContain(
+      'voice_setup(action: "get_config", agentId: "support-agent")',
+    );
+    expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+  });
+
+  it("cleans a prepared session that arrives after unmount", async () => {
+    const preparation = deferred<{
+      sessionId: string;
+      sessionKey: string;
+      callId: string;
+      instanceId: string;
+      voiceBotUrl: string;
+      session: Record<string, string>;
+    }>();
+    state.prepareVoiceSession.mockReturnValue(preparation.promise);
+    const { unmount } = renderOrb();
+    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
+
+    unmount();
+    preparation.resolve({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-prepare",
+      instanceId: "attempt-late-prepare",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+
+    await waitFor(() => {
+      expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(state.gateway, {
+        sessionKey: "agent:main:aa:voice-lifecycle",
+        callId: "call-late-prepare",
+        instanceId: "attempt-late-prepare",
+      });
+    });
+    expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
+  });
+
+  it("cleans a voice-bot session that arrives after unmount", async () => {
+    const voiceBotStart = deferred<{
+      sessionId: string;
+      sessionKey: string;
+      callId: string;
+      wsUrl: string;
+    }>();
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-start",
+      instanceId: "attempt-late-start",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockReturnValue(voiceBotStart.promise);
+    const { unmount } = renderOrb();
+    await waitFor(() => expect(state.startPreparedVoiceBotSession).toHaveBeenCalledTimes(1));
+
+    unmount();
+    voiceBotStart.resolve({
+      sessionId: "voice-session-late",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-start",
+      wsUrl: "/ws/voice-session-late",
+    });
+
+    await waitFor(() => {
+      expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+        sessionId: "voice-session-late",
+        sessionKey: "agent:main:aa:voice-lifecycle",
+        callId: "call-late-start",
+        instanceId: "attempt-late-start",
+      });
+    });
+    expect(state.connect).not.toHaveBeenCalled();
+  });
+
+  it("ignores a connection that completes after unmount and ends its session", async () => {
+    const connection = deferred<void>();
+    state.connect.mockReturnValue(connection.promise);
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-connect",
+      instanceId: "attempt-late-connect",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-late-connect",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-connect",
+      wsUrl: "/ws/voice-session-late-connect",
+    });
+    const { unmount } = renderOrb();
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    unmount();
+    connection.resolve();
+
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalled());
+    expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+      sessionId: "voice-session-late-connect",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-late-connect",
+      instanceId: "attempt-late-connect",
+    });
+  });
+
+  it("blocks every start while credentials are missing but prompts chat once", async () => {
+    state.refreshCredentials.mockResolvedValue([]);
+    const view = render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(state.refreshCredentials).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart={false}
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    view.rerender(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(state.refreshCredentials).toHaveBeenCalledTimes(2));
+    expect(state.prepareVoiceSession).not.toHaveBeenCalled();
+    expect(state.voiceSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends an active gateway session when the orb unmounts", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-unmount",
+      instanceId: "attempt-unmount",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-unmount",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-unmount",
+      wsUrl: "/ws/voice-session-unmount",
+    });
+    const { unmount } = renderOrb();
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    unmount();
+
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalledTimes(1));
+    expect(state.endVoiceBotSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses the prepared session key when a new chat reconnects", async () => {
+    state.prepareVoiceSession
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        instanceId: "attempt-reconnect",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      })
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        instanceId: "attempt-reconnect",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      });
+    state.startPreparedVoiceBotSession
+      .mockResolvedValueOnce({
+        sessionId: "voice-session-first",
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        wsUrl: "/ws/voice-session-first",
+      })
+      .mockResolvedValueOnce({
+        sessionId: "voice-session-second",
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        wsUrl: "/ws/voice-session-second",
+      });
+
+    renderOrb(vi.fn(), null);
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => state.callbacks?.onDisconnected?.());
+
+    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(2));
+    expect(state.endVoiceBotSession.mock.invocationCallOrder[0])
+      .toBeLessThan(state.disconnect.mock.invocationCallOrder[0]);
+    expect(state.prepareVoiceSession.mock.calls[1][1]).toMatchObject({
+      sessionKey: "agent:main:aa:voice-generated",
+      callId: "call-reconnect",
+      instanceId: "attempt-reconnect",
+    });
+  });
+
+  it("does not adopt or end a newer gateway instance during reconnect", async () => {
+    state.prepareVoiceSession
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-superseded",
+        callId: "call-superseded",
+        instanceId: "attempt-old",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      })
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-superseded",
+        callId: "call-superseded",
+        instanceId: "attempt-newer",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      });
+    state.startPreparedVoiceBotSession.mockResolvedValueOnce({
+      sessionId: "voice-session-old",
+      sessionKey: "agent:main:aa:voice-superseded",
+      callId: "call-superseded",
+      instanceId: "attempt-old",
+      wsUrl: "/ws/voice-session-old",
+    });
+
+    renderOrb(vi.fn(), null);
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => state.callbacks?.onDisconnected?.());
+
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalled());
+    expect(state.startPreparedVoiceBotSession).toHaveBeenCalledTimes(1);
+    expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ instanceId: "attempt-old" }),
+    );
+    expect(state.endPreparedVoiceSession).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ instanceId: "attempt-newer" }),
+    );
+  });
+});

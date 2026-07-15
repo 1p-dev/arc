@@ -8,7 +8,13 @@ import { homedir, tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
-import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
+import {
+  listVoiceCredentials,
+  removeVoiceCredential,
+  resolveVoiceCredentials,
+  upsertVoiceCredential,
+  validateVoiceCredential,
+} from "./voice-credentials.js";
 import {
   endVoiceSession,
   getVoiceSession,
@@ -473,15 +479,17 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
   const action = url.pathname.slice(`${VOICE_SESSION_BASE_PATH}/`.length);
   const sessionKey = typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
   const callId = typeof payload?.callId === "string" ? payload.callId : payload?.call_id;
+  const instanceId = typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
 
   try {
     if (action === "start") {
       // Reconnects of a live call (start against a registered sessionKey)
       // skip the call-started entry, same as the gateway RPC path.
       const preexistingCall = sessionKey ? getVoiceSession({ sessionKey }) : undefined;
-      const session = startVoiceSession({
+      const sessionInput = {
         agentId: payload?.agentId ?? payload?.agent_id,
         callId,
+        instanceId,
         sessionKey,
         transport: payload?.transport,
         llmProvider:
@@ -508,13 +516,21 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
           payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
             ? payload.metadata
             : undefined,
-      });
+      };
+      // Validate and resolve credentials before registering the call. The HTTP
+      // compatibility route must not leave an active voice marker behind when
+      // the selected provider has no usable key.
       const runtime = resolveVoiceCredentials({
         stateDir: getStateDir(),
-        sttProvider: session.sttProvider,
-        ttsProvider: session.ttsProvider,
-        sttCredentialId: session.sttCredentialId,
-        ttsCredentialId: session.ttsCredentialId,
+        sttProvider: sessionInput.sttProvider ?? preexistingCall?.sttProvider,
+        ttsProvider: sessionInput.ttsProvider ?? preexistingCall?.ttsProvider,
+        sttCredentialId: sessionInput.sttCredentialId ?? preexistingCall?.sttCredentialId,
+        ttsCredentialId: sessionInput.ttsCredentialId ?? preexistingCall?.ttsCredentialId,
+      });
+      const session = startVoiceSession({
+        ...sessionInput,
+        sttCredentialId: runtime.sttCredentialId,
+        ttsCredentialId: runtime.ttsCredentialId,
       });
       if (!preexistingCall) {
         recordVoiceCallStarted(session);
@@ -524,6 +540,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         session,
         sessionKey: session.sessionKey,
         callId: session.callId,
+        instanceId: session.instanceId,
         runtime,
         gatewayId: getVoiceGatewayId(),
         voiceBotUrl: getVoiceBotPublicUrl(),
@@ -536,7 +553,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
         return;
       }
-      const session = getVoiceSession({ sessionKey, callId });
+      const session = getVoiceSession({ sessionKey, callId, instanceId });
       if (!session) {
         json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
         return;
@@ -546,6 +563,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         session,
         sessionKey: session.sessionKey,
         callId: session.callId,
+        instanceId: session.instanceId,
       });
       return;
     }
@@ -555,7 +573,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
         return;
       }
-      const session = endVoiceSession({ sessionKey, callId });
+      const session = endVoiceSession({ sessionKey, callId, instanceId });
       if (!session) {
         json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
         return;
@@ -566,6 +584,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         session,
         sessionKey: session.sessionKey,
         callId: session.callId,
+        instanceId: session.instanceId,
       });
       return;
     }
@@ -626,6 +645,11 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
 
   try {
     if (action === "upsert") {
+      await validateVoiceCredential({
+        provider: payload?.provider,
+        apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token, // secret-scan-ok: authenticated request value, not a literal
+        baseUrl: payload?.baseUrl ?? payload?.base_url,
+      });
       const result = upsertVoiceCredential({
         stateDir: getStateDir(),
         provider: payload?.provider,

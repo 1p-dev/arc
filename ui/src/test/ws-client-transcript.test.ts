@@ -52,6 +52,32 @@ afterEach(() => {
 });
 
 describe("WebSocketVoiceClient transcript semantics", () => {
+  it("preserves terminal provider error details", () => {
+    const onError = vi.fn();
+    const client = new WebSocketVoiceClient({ onError }) as unknown as DispatchableClient;
+
+    client.dispatchRTVIMessage({
+      type: "bot-error",
+      data: {
+        message: "OpenAI rejected the saved voice key.",
+        code: "voice_provider_auth",
+        terminal: true,
+        provider: "openai",
+        guidance: "Reconnect the key in Voice settings.",
+      },
+    });
+
+    expect(onError).toHaveBeenCalledWith(
+      "OpenAI rejected the saved voice key.",
+      "voice_provider_auth",
+      {
+        terminal: true,
+        provider: "openai",
+        guidance: "Reconnect the key in Voice settings.",
+      },
+    );
+  });
+
   it("preserves interim and final state from user transcription messages", () => {
     const received: UserTranscriptData[] = [];
     const client = new WebSocketVoiceClient({

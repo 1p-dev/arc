@@ -18,6 +18,8 @@ def _pick(payload: dict[str, Any], *keys: str) -> Any:
 class SessionDescriptor(BaseModel):
     agent_id: str
     call_id: str | None = None
+    instance_id: str | None = None
+    instance_id_required: bool = False
     session_key: str
     llm_provider: str
     llm_model: str | None = None
@@ -38,10 +40,9 @@ class SessionDescriptor(BaseModel):
     tts_api_key: str | None = None
     tts_base_url: str | None = None
     gateway_id: str | None = None
-    # True when the call joins a chat that already has conversation history
-    # (rejoining an in-progress thread) rather than starting a fresh one. The
-    # greeting is shortened to "Listening." in that case -- the long
-    # "connection is ready" line is only for a brand-new chat.
+    # True when the call joins a chat that already has conversation history.
+    # Retained as session context for reconnect behaviour; startup itself is
+    # silent and waits for the caller rather than spending a greeting turn.
     resumed: bool = False
     # When True, skip the STT→LLM→TTS pipeline and route everything through
     # OpenAI's Realtime API for ChatGPT-voice-style latency (~250ms).
@@ -61,6 +62,12 @@ class SessionDescriptor(BaseModel):
             or f"agent:{agent_id}:voice:{uuid4()}"
         ).strip()
         call_id = _pick(data, "call_id", "callId")
+        instance_id = _pick(data, "instance_id", "instanceId")
+        instance_id_required = _pick(
+            data,
+            "instance_id_required",
+            "instanceIdRequired",
+        )
 
         llm_model = _pick(data, "llm_model", "llmModel", "voice_model", "voiceModel")
         voice_model = _pick(data, "voice_model", "voiceModel", "llm_model", "llmModel")
@@ -81,6 +88,8 @@ class SessionDescriptor(BaseModel):
         return cls(
             agent_id=agent_id,
             call_id=(str(call_id).strip() if call_id else None),
+            instance_id=(str(instance_id).strip() if instance_id else None),
+            instance_id_required=bool(instance_id_required),
             session_key=session_key,
             llm_provider=str(
                 _pick(data, "llm_provider", "llmProvider") or config.defaults.llm_provider

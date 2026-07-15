@@ -70,6 +70,8 @@ def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
     }
     if session.call_id:
         payload["callId"] = session.call_id
+    if session.instance_id:
+        payload["instanceId"] = session.instance_id
     if session.voice_model_provider and session.voice_model:
         payload["voiceModelProvider"] = session.voice_model_provider
     if session.voice_model:
@@ -105,7 +107,18 @@ async def end_voice_session(session: SessionDescriptor) -> dict[str, Any]:
     payload: dict[str, Any] = {"sessionKey": session.session_key}
     if session.call_id:
         payload["callId"] = session.call_id
+    if session.instance_id:
+        payload["instanceId"] = session.instance_id
     return await _tunnel_request(session, "end", payload)
+
+
+async def acknowledge_voice_session(session: SessionDescriptor) -> dict[str, Any]:
+    payload: dict[str, Any] = {"sessionKey": session.session_key}
+    if session.call_id:
+        payload["callId"] = session.call_id
+    if session.instance_id:
+        payload["instanceId"] = session.instance_id
+    return await _tunnel_request(session, "ack", payload)
 
 
 async def update_voice_config(

@@ -40,8 +40,8 @@ const STORAGE_KEY = "aa:voice-settings";
 const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 const DEFAULT_OPENAI_VOICE_ID = "alloy";
 const OPENAI_TTS_VOICES = new Set([
-  "alloy", "ash", "ballad", "coral", "echo", "fable",
-  "onyx", "nova", "sage", "shimmer", "verse",
+  "alloy", "ash", "ballad", "coral", "echo", "sage",
+  "shimmer", "verse", "marin", "cedar",
 ]);
 
 export const defaultVoiceSettings: VoiceSettings = {
@@ -160,9 +160,9 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
   }
 
-  // OpenAI TTS rejects voice IDs that aren't on its allowlist (e.g.
-  // ElevenLabs voice UUIDs). Reset to a valid OpenAI voice when the user
-  // switches provider without picking a new voice.
+  // Live calls use OpenAI Realtime whenever both speech directions are
+  // OpenAI. Reset legacy TTS-only voices (Nova, Fable, Onyx) and foreign IDs
+  // to a current Realtime-compatible voice.
   if (patched.ttsProvider === "openai") {
     const current = patched.ttsVoiceId.trim().toLowerCase();
     if (!current || !OPENAI_TTS_VOICES.has(current)) {

@@ -22,6 +22,7 @@ from pipecat.services.openai.realtime import events as realtime_events
 from pipecat.transcriptions.language import Language
 
 from voice_bot.config import AppConfig
+from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
 
 logger = logging.getLogger(__name__)
@@ -392,12 +393,29 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     pipeline) because the model receives audio directly and emits audio
     directly. Uses the STT credential (which is the user's OpenAI API key).
     """
-    # Realtime uses the STT credential (it's the user's OpenAI key).
-    api_key = session.stt_api_key or session.tts_api_key or config.providers.stt_api_key
-    if not api_key:
-        raise ValueError(
-            "OpenAI Realtime mode requires an OpenAI API key (set the STT credential to a voice:openai:* profile)."
-        )
+    validate_voice_session_configuration(session, config)
+
+    # Realtime uses one OpenAI connection for both directions. Prefer either
+    # provider-validated per-session credential before process-wide fallbacks.
+    # The environment slots are not provider-typed, so choosing an env STT key
+    # ahead of a valid session TTS key can accidentally send an ElevenLabs key
+    # to OpenAI.
+    fallback_stt_key = (
+        config.providers.stt_api_key
+        if (config.defaults.stt_provider or "").strip().lower() == "openai"
+        else None
+    )
+    fallback_tts_key = (
+        config.providers.tts_api_key
+        if (config.defaults.tts_provider or "").strip().lower() == "openai"
+        else None
+    )
+    api_key = (
+        session.stt_api_key
+        or session.tts_api_key
+        or fallback_stt_key
+        or fallback_tts_key
+    )
 
     model = session.realtime_model or "gpt-realtime"
     voice = session.realtime_voice or session.tts_voice_id or "alloy"

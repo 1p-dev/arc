@@ -40,7 +40,12 @@ async def tunnel_endpoint(ws: WebSocket) -> None:
     registry = get_registry()
     registry.register(gateway_id, conn)
 
-    await ws.send_text(json.dumps({"type": "auth_ok", "gatewayId": gateway_id, "version": get_version()}))
+    await ws.send_text(json.dumps({
+        "type": "auth_ok",
+        "gatewayId": gateway_id,
+        "version": get_version(),
+        "capabilities": ["preparation-ack-v1"],
+    }))
     logger.info("tunnel authenticated: gateway=%s", gateway_id)
 
     # ---- Heartbeat task ----

@@ -1,6 +1,8 @@
 import { createHash } from "crypto";
 import WebSocket from "ws";
 import {
+  acknowledgeVoiceSessionPreparation,
+  armVoiceSessionPreparationLease,
   startVoiceSession,
   endVoiceSession,
   getVoiceSession,
@@ -21,6 +23,7 @@ type TunnelRequest = {
 };
 
 const MAX_RECONNECT_DELAY = 30_000;
+export const VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK = "preparation-ack-v1";
 
 export function deriveGatewayId(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
@@ -38,6 +41,8 @@ export class VoiceTunnelClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private voiceBotVersion: string | null = null;
+  private readonly capabilities = new Set<string>();
+  private authenticated = false;
 
   constructor(opts: {
     voiceBotUrl: string;
@@ -60,6 +65,8 @@ export class VoiceTunnelClient {
 
   connect(): void {
     if (this.destroyed) return;
+    this.authenticated = false;
+    this.capabilities.clear();
 
     const url = this.voiceBotUrl.endsWith("/tunnel")
       ? this.voiceBotUrl
@@ -92,6 +99,8 @@ export class VoiceTunnelClient {
 
     this.ws.on("close", (code: number, reason: Buffer) => {
       this.logger.info(`[voice-tunnel] disconnected: code=${code} reason=${reason}`);
+      this.authenticated = false;
+      this.capabilities.clear();
       this.ws = null;
       this.scheduleReconnect();
     });
@@ -103,6 +112,8 @@ export class VoiceTunnelClient {
 
   disconnect(): void {
     this.destroyed = true;
+    this.authenticated = false;
+    this.capabilities.clear();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -115,6 +126,10 @@ export class VoiceTunnelClient {
 
   getGatewayId(): string {
     return this.gatewayId;
+  }
+
+  supportsCapability(capability: string): boolean {
+    return this.authenticated && this.ws?.readyState === WebSocket.OPEN && this.capabilities.has(capability);
   }
 
   isConnected(): boolean {
@@ -190,6 +205,15 @@ export class VoiceTunnelClient {
 
     if (msg.type === "auth_ok") {
       if (msg.version) this.voiceBotVersion = msg.version;
+      this.capabilities.clear();
+      if (Array.isArray(msg.capabilities)) {
+        for (const capability of msg.capabilities) {
+          if (typeof capability === "string" && capability.trim()) {
+            this.capabilities.add(capability.trim());
+          }
+        }
+      }
+      this.authenticated = true;
       this.logger.info(`[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`);
       return;
     }
@@ -299,23 +323,59 @@ export class VoiceTunnelClient {
       const preexistingCall = body?.sessionKey
         ? getVoiceSession({ sessionKey: body.sessionKey })
         : undefined;
-      const session = startVoiceSession(body ?? {});
+      // Resolve the selected providers before mutating the live-call registry.
+      // Otherwise an invalid direct/control start leaves voice mode stuck on
+      // even though the voice-bot never received a usable session.
       const runtime = resolveVoiceCredentials({
         stateDir: this.stateDir,
-        sttProvider: session.sttProvider,
-        ttsProvider: session.ttsProvider,
-        sttCredentialId: session.sttCredentialId,
-        ttsCredentialId: session.ttsCredentialId,
+        sttProvider: body?.sttProvider ?? body?.stt_provider ?? preexistingCall?.sttProvider,
+        ttsProvider: body?.ttsProvider ?? body?.tts_provider ?? preexistingCall?.ttsProvider,
+        sttCredentialId:
+          body?.sttCredentialId ?? body?.stt_credential_id ?? preexistingCall?.sttCredentialId,
+        ttsCredentialId:
+          body?.ttsCredentialId ?? body?.tts_credential_id ?? preexistingCall?.ttsCredentialId,
+      });
+      const supportsPreparationAck = this.supportsCapability(
+        VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK,
+      );
+      const session = startVoiceSession({
+        ...(body ?? {}),
+        instanceIdRequired: supportsPreparationAck,
+        sttCredentialId: runtime.sttCredentialId,
+        ttsCredentialId: runtime.ttsCredentialId,
       });
       if (!preexistingCall) {
         recordVoiceCallStarted(session);
+        if (supportsPreparationAck) {
+          armVoiceSessionPreparationLease(session);
+        }
       }
       this.sendResponse(correlationId, 200, {
         ok: true,
         session,
         sessionKey: session.sessionKey,
         callId: session.callId,
+        instanceId: session.instanceId,
         runtime,
+      });
+      return;
+    }
+
+    if (action === "ack") {
+      const session = acknowledgeVoiceSessionPreparation({
+        sessionKey: body?.sessionKey,
+        callId: body?.callId,
+        instanceId: body?.instanceId ?? body?.instance_id,
+      });
+      if (!session) {
+        this.sendResponse(correlationId, 404, { error: "voice_session_not_found" });
+        return;
+      }
+      this.sendResponse(correlationId, 200, {
+        ok: true,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
       });
       return;
     }
@@ -325,6 +385,7 @@ export class VoiceTunnelClient {
       const session = endSession({
         sessionKey: body?.sessionKey,
         callId: body?.callId,
+        instanceId: body?.instanceId ?? body?.instance_id,
       });
       if (!session) {
         this.sendResponse(correlationId, 404, { error: "voice_session_not_found" });

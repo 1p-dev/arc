@@ -28,6 +28,11 @@ function classifyGatewayVoiceError(message: string): string {
   if (/no voice.*config|voice.*not.*configured/i.test(lower)) {
     return "This agent has no voice configuration. Set up a TTS voice in the agent's voice settings.";
   }
+  if (
+    /no (openai|elevenlabs) voice api key|rejected this api key|expired secure key reference|permission to use voice/i.test(lower)
+  ) {
+    return message;
+  }
   if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
     return "Voice credentials are invalid or missing. Check that your STT/TTS API keys are configured correctly.";
   }
@@ -76,6 +81,7 @@ export async function prepareVoiceSession(
     session?: Record<string, unknown>;
     sessionKey?: string;
     callId?: string;
+    instanceId?: string;
     runtime?: Record<string, unknown>;
     gatewayId?: string;
     voiceBotUrl?: string;
@@ -87,6 +93,7 @@ export async function prepareVoiceSession(
     sessionId: "",
     sessionKey: payload.sessionKey ?? "",
     callId: payload.callId,
+    instanceId: payload.instanceId,
     session: payload.session,
     runtime: payload.runtime,
     gatewayId: payload.gatewayId,
@@ -115,19 +122,21 @@ export function reportVoiceEvent(
 
 export async function getPreparedVoiceSession(
   gateway: GatewayClient,
-  locator: { sessionKey?: string; callId?: string },
+  locator: { sessionKey?: string; callId?: string; instanceId?: string },
 ): Promise<VoiceCallStatusResponse | null> {
   try {
     const response = await gateway.request("voice.session.get", locator) as GatewayResponse<{
       session?: Record<string, unknown>;
       sessionKey?: string;
       callId?: string;
+      instanceId?: string;
     }>;
     const payload = unwrap(response, "Failed to fetch voice session");
     return {
       sessionId: "",
       sessionKey: payload.sessionKey ?? "",
       callId: payload.callId,
+      instanceId: payload.instanceId,
       session: payload.session,
       status: "prepared",
     };
@@ -141,11 +150,12 @@ export async function getPreparedVoiceSession(
 
 export async function endPreparedVoiceSession(
   gateway: GatewayClient,
-  locator: { sessionKey?: string; callId?: string },
+  locator: { sessionKey?: string; callId?: string; instanceId?: string },
 ): Promise<void> {
   const response = await gateway.request("voice.session.end", locator) as GatewayResponse<{
     sessionKey?: string;
     callId?: string;
+    instanceId?: string;
   }>;
   unwrap(response, "Failed to end voice session");
 }

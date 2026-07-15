@@ -15,7 +15,20 @@ from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.config import AppConfig, build_config_summary, load_config
-from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session
+from voice_bot.control.openclaw import (
+    OpenClawControlError,
+    acknowledge_voice_session,
+    end_voice_session,
+    start_voice_session,
+)
+from voice_bot.failures import (
+    VOICE_TERMINAL_CLOSE_CODE,
+    VoiceConfigurationError,
+    VoiceFailure,
+    build_rtvi_error_message,
+    classify_voice_failure,
+    validate_voice_session_configuration,
+)
 from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
@@ -91,6 +104,102 @@ _running_tasks: set[asyncio.Task] = set()
 # Keyed by session_key (globally unique) rather than agent_id to avoid
 # cross-tenant collisions in a shared deployment.
 _session_tasks: dict[str, tuple[str, asyncio.Task]] = {}
+_pending_session_expiry_tasks: dict[str, asyncio.Task] = {}
+_PENDING_SESSION_TTL_SECONDS = 120.0
+
+
+def _cancel_pending_session_expiry(session_id: str) -> None:
+    task = _pending_session_expiry_tasks.pop(session_id, None)
+    if task and task is not asyncio.current_task() and not task.done():
+        task.cancel()
+
+
+def _arm_pending_session_expiry(
+    session_id: str,
+    session: SessionDescriptor,
+    record: dict[str, Any],
+) -> None:
+    _cancel_pending_session_expiry(session_id)
+
+    async def _expire() -> None:
+        try:
+            await asyncio.sleep(_PENDING_SESSION_TTL_SECONDS)
+            if active_sessions.get(session_id) is not record:
+                return
+            active_sessions.pop(session_id, None)
+            if (
+                config.chat.target == "openclaw"
+                and record.get("_end_gateway_session", True) is not False
+            ):
+                try:
+                    await end_voice_session(session)
+                except OpenClawControlError as exc:
+                    if exc.status_code != 404:
+                        logger.warning(
+                            "failed to expire pending gateway voice session status=%s",
+                            exc.status_code,
+                        )
+                except Exception:
+                    logger.exception("failed to expire pending gateway voice session")
+        except asyncio.CancelledError:
+            return
+        finally:
+            current = _pending_session_expiry_tasks.get(session_id)
+            if current is asyncio.current_task():
+                _pending_session_expiry_tasks.pop(session_id, None)
+
+    _pending_session_expiry_tasks[session_id] = asyncio.create_task(_expire())
+
+
+async def _claim_local_socket_session(
+    session_id: str,
+    session: SessionDescriptor,
+    record: dict[str, Any],
+    handler_task: asyncio.Task | None,
+) -> bool:
+    """Replace older local attempts only after gateway ACK proves ownership."""
+    if active_sessions.get(session_id) is not record:
+        return False
+
+    previous = _session_tasks.get(session.session_key)
+    for existing_id, existing in list(active_sessions.items()):
+        if existing_id == session_id:
+            continue
+        if existing.get("session_key") != session.session_key:
+            continue
+        # The exact gateway instance was just acknowledged for this socket.
+        # Any other local wrapper is stale and must not end that shared call
+        # while it is cancelled.
+        existing["_end_gateway_session"] = False
+        _cancel_pending_session_expiry(existing_id)
+        active_sessions.pop(existing_id, None)
+
+    if previous and previous[0] != session_id:
+        previous_id, previous_task = previous
+        if _session_tasks.get(session.session_key) == previous:
+            _session_tasks.pop(session.session_key, None)
+        if previous_task is not asyncio.current_task() and not previous_task.done():
+            logger.warning(
+                "cancelling stale pipeline for session_key %s (session %s) after gateway acknowledgement",
+                session.session_key,
+                previous_id,
+            )
+            previous_task.cancel()
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(previous_task),
+                    timeout=3.0,
+                )
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                pass
+
+    # Another socket may have acknowledged and claimed this key while the old
+    # pipeline was shutting down. Only the still-current local record wins.
+    if active_sessions.get(session_id) is not record:
+        return False
+    if handler_task:
+        _session_tasks[session.session_key] = (session_id, handler_task)
+    return True
 
 
 def _now_iso() -> str:
@@ -148,18 +257,79 @@ def _match_session(
     session_id: str | None = None,
     session_key: str | None = None,
     call_id: str | None = None,
+    instance_id: str | None = None,
+    require_safe_end_locator: bool = False,
 ) -> tuple[str, dict[str, Any]] | tuple[None, None]:
-    if session_id:
-        session = active_sessions.get(session_id)
-        return (session_id, session) if session else (None, None)
-
-    for existing_session_id, session in active_sessions.items():
-        if session_key and session.get("session_key") == session_key:
-            return existing_session_id, session
-        if call_id and session.get("call_id") == call_id:
+    candidates = (
+        [(session_id, active_sessions.get(session_id))]
+        if session_id
+        else list(reversed(active_sessions.items()))
+    )
+    for existing_session_id, session in candidates:
+        if not session:
+            continue
+        if session_key and session.get("session_key") != session_key:
+            continue
+        if call_id and session.get("call_id") != call_id:
+            continue
+        if instance_id and session.get("instance_id") != instance_id:
+            continue
+        if (
+            require_safe_end_locator
+            and session.get("instance_id_required") is True
+            and not session_id
+            and not instance_id
+        ):
+            # Stable chat/call locators are reused by later attempts. A
+            # delayed legacy cleanup must not select the newest strict record
+            # and then borrow its instance token for the gateway end request.
+            continue
+        if session_id or session_key or call_id or instance_id:
             return existing_session_id, session
 
     return None, None
+
+
+def _should_end_gateway_session(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return True
+    raw = payload.get(
+        "endGatewaySession",
+        payload.get("end_gateway_session", True),
+    )
+    if isinstance(raw, str):
+        return raw.strip().lower() not in {"0", "false", "no", "off"}
+    return raw is not False
+
+
+async def _close_terminal_websocket(ws: WebSocket) -> None:
+    try:
+        await ws.close(
+            code=VOICE_TERMINAL_CLOSE_CODE,
+            reason="terminal voice provider error",
+        )
+    except Exception:
+        logger.debug("terminal voice socket was already closed", exc_info=True)
+
+
+async def _send_terminal_failure(ws: WebSocket, failure: VoiceFailure) -> None:
+    try:
+        await ws.send_text(build_rtvi_error_message(failure))
+    except Exception:
+        logger.debug("could not send terminal voice error frame", exc_info=True)
+    await _close_terminal_websocket(ws)
+
+
+async def _rollback_unacknowledged_gateway_session(
+    session: SessionDescriptor,
+) -> None:
+    # Use the same exact-instance, retrying and cancellation-safe path as every
+    # other pipeline close. This covers the ambiguous case where ack reached
+    # the gateway but its response was lost after clearing the preparation
+    # lease.
+    from voice_bot.bot import _end_gateway_session_safely
+
+    await _end_gateway_session_safely(session)
 
 
 @asynccontextmanager
@@ -201,6 +371,9 @@ async def lifespan(app: FastAPI):
                 t.cancel()
             await asyncio.wait(_running_tasks, timeout=2.0)
             _running_tasks.clear()
+        for task in _pending_session_expiry_tasks.values():
+            task.cancel()
+        _pending_session_expiry_tasks.clear()
 
 
 app = FastAPI(title="Easy Voice Bot", lifespan=lifespan)
@@ -274,19 +447,46 @@ async def start_session(request: Request) -> dict[str, object]:
         config.defaults.tts_voice_id,
     )
 
+    gateway_session_started = False
     if config.chat.target == "openclaw" and not prepared_session:
         try:
             session = await start_voice_session(session, config)
+            gateway_session_started = True
         except OpenClawControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    active_sessions[session_id] = {
+    # Prepared callers already carry resolved runtime keys. Legacy/direct
+    # callers carry credential IDs, so control.start above must resolve them
+    # before this validation. In both cases reject configuration faults before
+    # storing the voice-bot session or opening its WebSocket.
+    try:
+        validate_voice_session_configuration(session, config)
+    except VoiceConfigurationError as exc:
+        logger.warning(
+            "voice session configuration rejected (code=%s provider=%s)",
+            exc.failure.code,
+            exc.failure.provider or "unknown",
+        )
+        if gateway_session_started:
+            try:
+                await end_voice_session(session)
+            except Exception:
+                logger.exception("failed to roll back rejected direct voice session")
+        raise HTTPException(status_code=422, detail=exc.failure.http_detail()) from exc
+
+    pending_session = {
         **session.model_dump(exclude_none=True),
+        "_prepared_session": prepared_session,
+        "_socket_connected": False,
         "status": "created",
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
         "events": [],
     }
+    # Keep this attempt locally endable before returning its session ID. The
+    # gateway preparation lease remains armed until the browser actually opens
+    # the audio WebSocket and this service acknowledges it there.
+    active_sessions[session_id] = pending_session
     _record_session_event(
         session_id,
         "session_created",
@@ -299,24 +499,7 @@ async def start_session(request: Request) -> dict[str, object]:
         status="created",
     )
 
-    # Cancel any existing pipeline for this session key to avoid leaked streams.
-    prev = _session_tasks.pop(session.session_key, None)
-    if prev:
-        prev_sid, prev_task = prev
-        if not prev_task.done():
-            logger.warning(
-                "cancelling stale pipeline for session_key %s (session %s) before starting new one",
-                session.session_key, prev_sid,
-            )
-            prev_task.cancel()
-            # Wait for the old pipeline to actually shut down so we don't
-            # have two sessions sending audio simultaneously.
-            try:
-                await asyncio.wait_for(asyncio.shield(prev_task), timeout=3.0)
-            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
-                pass
-        active_sessions.pop(prev_sid, None)
-
+    _arm_pending_session_expiry(session_id, session, pending_session)
     public_session = session.public_dict()
 
     return {
@@ -324,6 +507,7 @@ async def start_session(request: Request) -> dict[str, object]:
         "session": public_session,
         "sessionKey": session.session_key,
         "callId": session.call_id,
+        "instanceId": session.instance_id,
         "wsUrl": f"/ws/{session_id}",
     }
 
@@ -338,6 +522,9 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     await ws.accept()
 
     session = SessionDescriptor.from_payload(active_session, config)
+    active_session["_socket_connected"] = True
+    _cancel_pending_session_expiry(session_id)
+    terminal_failure_data: dict[str, Any] | None = None
 
     def report_phase(
         phase: str,
@@ -346,13 +533,16 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         data: dict[str, Any] | None = None,
         status: str | None = None,
     ) -> None:
+        nonlocal terminal_failure_data
+        if data and data.get("terminal") is True:
+            terminal_failure_data = dict(data)
         _record_session_event(session_id, phase, message=message, data=data, status=status)
 
-    # Track the handler task so stale pipelines can be cancelled from /start.
+    # Track the task globally now, but claim the per-session slot only after
+    # gateway ACK proves this exact instance is still current.
     handler_task = asyncio.current_task()
     if handler_task:
         _running_tasks.add(handler_task)
-        _session_tasks[session.session_key] = (session_id, handler_task)
 
     # Application-level keepalive. The browser client closes the socket after
     # 15s without RECEIVING any frame (its dead-link heartbeat), and during
@@ -375,20 +565,95 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     try:
         from voice_bot.bot import run_voice_session
 
+        # Both browser-prepared calls and direct calls now receive a gateway
+        # preparation lease. Confirm either one only after the audio socket is
+        # genuinely connected. Older gateways reject control.ack with the
+        # explicitly tolerated legacy 400 below.
+        if config.chat.target == "openclaw":
+            try:
+                await acknowledge_voice_session(session)
+            except OpenClawControlError as exc:
+                legacy_unknown_ack = (
+                    exc.status_code == 400
+                    and "unknown control action: ack" in str(exc).lower()
+                )
+                if not legacy_unknown_ack:
+                    await _rollback_unacknowledged_gateway_session(session)
+                    failure = VoiceFailure(
+                        code="voice_session_expired",
+                        message="The voice call expired before audio connected.",
+                        guidance="Close voice mode and start the call again.",
+                    )
+                    report_phase(
+                        "pipeline_error",
+                        message=failure.message,
+                        data=failure.client_data(),
+                        status="error",
+                    )
+                    await _send_terminal_failure(ws, failure)
+                    return
+            except asyncio.CancelledError:
+                if active_session.get("_end_gateway_session", True) is not False:
+                    await _rollback_unacknowledged_gateway_session(session)
+                raise
+            except Exception:
+                logger.exception("failed to acknowledge gateway voice session")
+                await _rollback_unacknowledged_gateway_session(session)
+                failure = VoiceFailure(
+                    code="voice_session_acknowledgement_failed",
+                    message="The voice call could not confirm its audio connection.",
+                    guidance="Close voice mode and start the call again.",
+                )
+                report_phase(
+                    "pipeline_error",
+                    message=failure.message,
+                    data=failure.client_data(),
+                    status="error",
+                )
+                await _send_terminal_failure(ws, failure)
+                return
+
+        if not await _claim_local_socket_session(
+            session_id,
+            session,
+            active_session,
+            handler_task,
+        ):
+            return
+
         logger.info("starting voice pipeline for session %s (voice_id=%s)", session_id, session.tts_voice_id)
         await run_voice_session(
             websocket=ws,
             session=session,
             config=config,
             reporter=report_phase,
+            should_end_gateway_session=lambda: (
+                active_session.get("_end_gateway_session", True) is not False
+            ),
         )
         logger.info("voice pipeline returned normally for session %s", session_id)
+        if terminal_failure_data:
+            await _close_terminal_websocket(ws)
     except WebSocketDisconnect as exc:
         logger.info("WebSocket disconnected for session %s: code=%s reason=%s", session_id, getattr(exc, 'code', '?'), getattr(exc, 'reason', '?'))
     except asyncio.CancelledError:
         logger.info("WebSocket handler cancelled for session %s", session_id)
-    except Exception:
-        logger.exception("unexpected error in voice pipeline for session %s", session_id)
+    except Exception as exc:
+        failure = classify_voice_failure(exc, session)
+        logger.error(
+            "voice pipeline failed for session %s (type=%s code=%s provider=%s)",
+            session_id,
+            type(exc).__name__,
+            failure.code,
+            failure.provider or "unknown",
+        )
+        report_phase(
+            "pipeline_error",
+            message=failure.message,
+            data=failure.client_data(),
+            status="error",
+        )
+        await _send_terminal_failure(ws, failure)
     finally:
         keepalive_task.cancel()
         if handler_task:
@@ -397,6 +662,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         if prev and prev[0] == session_id:
             _session_tasks.pop(session.session_key, None)
         active_sessions.pop(session_id, None)
+        _cancel_pending_session_expiry(session_id)
 
 
 @app.post("/end")
@@ -405,33 +671,61 @@ async def end_session(request: Request) -> dict[str, object]:
     session_id = payload.get("sessionId") if isinstance(payload, dict) else None
     session_key = payload.get("sessionKey") if isinstance(payload, dict) else None
     call_id = payload.get("callId") if isinstance(payload, dict) else None
+    instance_id = (
+        payload.get("instanceId", payload.get("instance_id"))
+        if isinstance(payload, dict)
+        else None
+    )
+    end_gateway_session = _should_end_gateway_session(payload)
 
     matched_session_id, active_session = _match_session(
         session_id=str(session_id).strip() if session_id else None,
         session_key=str(session_key).strip() if session_key else None,
         call_id=str(call_id).strip() if call_id else None,
+        instance_id=str(instance_id).strip() if instance_id else None,
+        require_safe_end_locator=True,
     )
     if not matched_session_id or not active_session:
         raise HTTPException(status_code=404, detail="Voice session not found")
 
     session = SessionDescriptor.from_payload(active_session, config)
-    if config.chat.target == "openclaw":
+    _cancel_pending_session_expiry(matched_session_id)
+    # The local pipeline reads this mutable policy during its shared cleanup.
+    # A failed reconnect can therefore discard only its voice-bot attempt
+    # without ending the gateway session that the original call still owns.
+    active_session["_end_gateway_session"] = end_gateway_session
+
+    if config.chat.target == "openclaw" and end_gateway_session:
         try:
             await end_voice_session(session)
         except OpenClawControlError as exc:
             if exc.status_code != 404:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
+        # The control request above has already handled gateway cleanup. Avoid
+        # sending it a second time from the pipeline's finally block.
+        active_session["_end_gateway_session"] = False
 
-    active_sessions.pop(matched_session_id, None)
-    # Clean up session task tracking.
+    # Stop any socket/pipeline still attached to this local session. The
+    # gateway cleanup policy above remains visible to its finally block.
     prev = _session_tasks.get(session.session_key)
     if prev and prev[0] == matched_session_id:
         _session_tasks.pop(session.session_key, None)
+        task = prev[1]
+        if task is not asyncio.current_task() and not task.done():
+            task.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=3.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
+
+    active_sessions.pop(matched_session_id, None)
     return {
         "ok": True,
         "sessionId": matched_session_id,
         "callId": session.call_id,
+        "instanceId": session.instance_id or instance_id,
         "sessionKey": session.session_key,
+        "gatewaySessionEnded": end_gateway_session,
     }
 
 
@@ -447,6 +741,7 @@ async def get_call(call_id: str) -> dict[str, object]:
         "session": session.public_dict(),
         "sessionKey": session.session_key,
         "callId": session.call_id or call_id,
+        "instanceId": session.instance_id,
         "status": active_session.get("status", "prepared"),
         "events": active_session.get("events", []),
         "lastPhase": active_session.get("last_phase"),

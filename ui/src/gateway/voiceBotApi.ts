@@ -34,22 +34,35 @@ function classifyVoiceError(status: number, statusText: string, detail?: string)
   }
 }
 
-async function request<T>(baseUrl: string, path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  baseUrl: string,
+  path: string,
+  options: RequestInit = {},
+  timeoutMs = 15_000,
+): Promise<T> {
   let response: Response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     response = await fetch(`${normaliseUrl(baseUrl)}${path}`, {
       ...options,
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         ...(options.headers ?? {}),
       },
     });
   } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("The voice bot did not respond in time.");
+    }
     const msg = err instanceof Error ? err.message : String(err);
     if (/fetch|network|failed to fetch|load failed/i.test(msg)) {
       throw new Error("Cannot reach the voice bot service. It may not be running, or there is a network issue.");
     }
     throw new Error(`Voice bot connection failed: ${msg}`);
+  } finally {
+    clearTimeout(timeout);
   }
 
   if (!response.ok) {
@@ -94,7 +107,7 @@ export async function endVoiceBotSession(voiceBotUrl: string, requestBody: Voice
   await request<{ ok: boolean }>(voiceBotUrl, "/end", {
     method: "POST",
     body: JSON.stringify(requestBody),
-  });
+  }, 5_000);
 }
 
 export async function getVoiceBotCall(voiceBotUrl: string, callId: string): Promise<VoiceCallStatusResponse | null> {

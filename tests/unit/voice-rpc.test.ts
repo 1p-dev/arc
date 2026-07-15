@@ -1,25 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  armVoiceSessionPreparationLease,
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
   getVoiceBotUrl,
   getVoiceSession,
   hasVoiceBotUrl,
+  listVoiceCredentials,
   recordVoiceCallEnded,
   recordVoiceCallStarted,
   resolveVoiceCredentials,
   startVoiceSession,
+  validateVoiceCredential,
 } = vi.hoisted(() => ({
+  armVoiceSessionPreparationLease: vi.fn(),
   getAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
   getVoiceBotUrl: vi.fn(),
   getVoiceSession: vi.fn(),
   hasVoiceBotUrl: vi.fn(),
+  listVoiceCredentials: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
   recordVoiceCallStarted: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
   startVoiceSession: vi.fn(),
+  validateVoiceCredential: vi.fn(),
 }));
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({ appendSystemEntry: vi.fn() }));
@@ -27,7 +33,12 @@ vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getConfigPath: () => "missing-openclaw.json",
 }));
 vi.mock("../../plugin/src/voice-tunnel.js", () => ({
-  VoiceTunnelClient: class VoiceTunnelClient {},
+  VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK: "preparation-ack-v1",
+  VoiceTunnelClient: class VoiceTunnelClient {
+    connect() {}
+    getGatewayId() { return "gateway-test"; }
+    supportsCapability(capability: string) { return capability === "preparation-ack-v1"; }
+  },
 }));
 vi.mock("../../plugin/src/voice-config.js", () => ({
   getAgentVoiceConfig,
@@ -37,6 +48,7 @@ vi.mock("../../plugin/src/voice-config.js", () => ({
   hasVoiceBotUrl,
 }));
 vi.mock("../../plugin/src/voice-sessions.js", () => ({
+  armVoiceSessionPreparationLease,
   endVoiceSession: vi.fn(),
   getVoiceSession,
   recordVoiceCallEnded,
@@ -45,10 +57,11 @@ vi.mock("../../plugin/src/voice-sessions.js", () => ({
 }));
 vi.mock("../../plugin/src/voice-credentials.js", () => ({
   listProviderVoices: vi.fn(),
-  listVoiceCredentials: vi.fn(),
+  listVoiceCredentials,
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials,
   upsertVoiceCredential: vi.fn(),
+  validateVoiceCredential,
 }));
 
 import { installVoiceTunnelAndRpcs } from "../../plugin/src/rpc/voice.js";
@@ -106,19 +119,24 @@ function makeApi() {
 describe("voice.session.start", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    process.env.OPENCLAW_GATEWAY_TOKEN = "voice-rpc-test-token"; // secret-scan-ok: test fixture
     delete (globalThis as Record<string, unknown>).__voiceTunnelClient;
     getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
     getVoiceBotPublicUrl.mockReset().mockReturnValue("https://voice.example");
-    getVoiceBotUrl.mockReset().mockReturnValue(undefined);
+    getVoiceBotUrl.mockReset().mockReturnValue("ws://voice.test/tunnel");
     getVoiceSession.mockReset();
     hasVoiceBotUrl.mockReset().mockReturnValue(true);
+    listVoiceCredentials.mockReset().mockReturnValue([]);
     recordVoiceCallEnded.mockReset();
     recordVoiceCallStarted.mockReset();
+    armVoiceSessionPreparationLease.mockReset();
     resolveVoiceCredentials.mockReset().mockReturnValue({});
     startVoiceSession.mockReset().mockReturnValue(session);
+    validateVoiceCredential.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
+    delete process.env.OPENCLAW_GATEWAY_TOKEN;
     vi.clearAllTimers();
     vi.useRealTimers();
   });
@@ -134,6 +152,10 @@ describe("voice.session.start", () => {
 
     expect(api.runAgent).not.toHaveBeenCalled();
     expect(recordVoiceCallStarted).toHaveBeenCalledTimes(1);
+    expect(armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
+    expect(startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({
+      instanceIdRequired: true,
+    }));
 
     await vi.advanceTimersByTimeAsync(10_000);
 
@@ -149,6 +171,25 @@ describe("voice.session.start", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(api.runAgent).not.toHaveBeenCalled();
+    expect(recordVoiceCallStarted).not.toHaveBeenCalled();
+    expect(armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing matching provider key before registering a call", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    resolveVoiceCredentials.mockImplementation(() => {
+      throw new Error("No elevenlabs voice API key is connected for speech recognition.");
+    });
+    const api = makeApi();
+
+    await expect(api.callStart()).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "voice_session_start_error",
+        message: expect.stringContaining("No elevenlabs voice API key"),
+      },
+    });
+    expect(startVoiceSession).not.toHaveBeenCalled();
     expect(recordVoiceCallStarted).not.toHaveBeenCalled();
   });
 });

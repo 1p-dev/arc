@@ -20,6 +20,8 @@ export type VoiceSessionRecord = {
   // against the previous call (which left the model seeing only the stale
   // "Voice call ended ... rules no longer apply" entry -> replying as text).
   instanceId: string;
+  /** Capable clients must present instanceId when ending this call. */
+  instanceIdRequired?: boolean;
   sessionKey: string;
   transport: string;
   startedAt: string;
@@ -42,6 +44,8 @@ export type VoiceSessionRecord = {
 export type VoiceSessionStartInput = {
   agentId?: string;
   callId?: string;
+  instanceId?: string;
+  instanceIdRequired?: boolean;
   sessionKey?: string;
   transport?: string;
   llmProvider?: string;
@@ -61,6 +65,7 @@ export type VoiceSessionStartInput = {
 
 export type VoiceSessionLookup = {
   callId?: string;
+  instanceId?: string;
   sessionKey?: string;
 };
 
@@ -77,17 +82,25 @@ const DEFAULT_TRANSPORT = "pipecat";
 type VoiceSessionState = {
   sessionsBySessionKey: Map<string, VoiceSessionRecord>;
   sessionKeyByCallId: Map<string, string>;
+  preparationLeases: Map<string, {
+    instanceId: string;
+    timer: ReturnType<typeof setTimeout>;
+  }>;
+  endedMarkerRetries: Map<string, Array<ReturnType<typeof setTimeout>>>;
 };
 
 const _gv = globalThis as Record<string, unknown>;
-const voiceState: VoiceSessionState = (_gv.__g1_voiceSessionState as VoiceSessionState) ?? {
-  sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
-  sessionKeyByCallId: new Map<string, string>(),
-};
+const voiceState = (_gv.__g1_voiceSessionState as Partial<VoiceSessionState> | undefined) ?? {};
+voiceState.sessionsBySessionKey ??= new Map<string, VoiceSessionRecord>();
+voiceState.sessionKeyByCallId ??= new Map<string, string>();
+voiceState.preparationLeases ??= new Map();
+voiceState.endedMarkerRetries ??= new Map();
 _gv.__g1_voiceSessionState = voiceState;
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
 const sessionKeyByCallId = voiceState.sessionKeyByCallId;
+const preparationLeases = voiceState.preparationLeases;
+const endedMarkerRetries = voiceState.endedMarkerRetries;
 
 /**
  * Is a voice call live on this session right now? The single source of truth
@@ -155,7 +168,8 @@ function buildRecord(
     transport: cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT,
     // Keep the same instance across reconnects (existing record), mint a fresh
     // one for a genuinely new call (no existing record -> a restart after end).
-    instanceId: existing?.instanceId ?? randomUUID(),
+    instanceId: existing?.instanceId ?? cleanString(input.instanceId) ?? randomUUID(),
+    instanceIdRequired: existing?.instanceIdRequired ?? input.instanceIdRequired,
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
     llmProvider: cleanString(input.llmProvider) ?? existing?.llmProvider,
@@ -243,12 +257,26 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
   const requestedSessionKey = cleanString(input.sessionKey);
 
   const agentId = cleanString(input.agentId) ?? "main";
+  const existing = requestedSessionKey
+    ? sessionsBySessionKey.get(requestedSessionKey)
+    : undefined;
+  const requestedCallId = cleanString(input.callId);
+  const requestedInstanceId = cleanString(input.instanceId);
+  if (
+    existing &&
+    (
+      (requestedCallId && requestedCallId !== existing.callId) ||
+      (requestedInstanceId && requestedInstanceId !== existing.instanceId)
+    )
+  ) {
+    throw new Error("Voice session was replaced by a newer call.");
+  }
   const callId =
-    cleanString(input.callId) ??
+    requestedCallId ??
+    existing?.callId ??
     (requestedSessionKey ? deriveCallIdFromSessionKey(requestedSessionKey) : undefined) ??
     randomUUID();
   const sessionKey = requestedSessionKey ?? buildVoiceSessionKey(agentId, callId);
-  const existing = sessionsBySessionKey.get(sessionKey);
   const record = buildRecord(existing, input, sessionKey, callId);
   return storeVoiceSession(record, existing?.callId);
 }
@@ -256,7 +284,17 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
 export function getVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const sessionKey = resolveLookupSessionKey(input);
   if (!sessionKey) return undefined;
-  return sessionsBySessionKey.get(sessionKey);
+  const session = sessionsBySessionKey.get(sessionKey);
+  if (!session) return undefined;
+
+  // A caller normally sends every locator it knows. Treat them as a
+  // conjunction, not alternatives, so delayed cleanup for an older call can
+  // never end a newer record that now occupies the same chat session key.
+  const callId = cleanString(input.callId);
+  if (callId && callId !== session.callId) return undefined;
+  const instanceId = cleanString(input.instanceId);
+  if (instanceId && instanceId !== session.instanceId) return undefined;
+  return session;
 }
 
 export function touchVoiceSession(sessionKey: string): VoiceSessionRecord | undefined {
@@ -274,6 +312,11 @@ export function touchVoiceSession(sessionKey: string): VoiceSessionRecord | unde
 export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const session = getVoiceSession(input);
   if (!session) return undefined;
+  // New clients receive and propagate the per-attempt token. Once a session
+  // declares that capability, do not let a delayed legacy cleanup carrying
+  // only the stable chat/call locators end a newer attempt on the same chat.
+  if (session.instanceIdRequired && !cleanString(input.instanceId)) return undefined;
+  cancelVoiceSessionPreparationLease(session);
   sessionsBySessionKey.delete(session.sessionKey);
   sessionKeyByCallId.delete(session.callId);
   detachSurface(session.sessionKey, "voice", session.callId);
@@ -281,6 +324,61 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
     ...session,
     updatedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Arm a short lease for a newly prepared call. The browser has not yet proved
+ * that voice-bot accepted it, so a lost RPC response must not leave voice mode
+ * active forever. Voice-bot acknowledges the exact instance after its startup
+ * validation succeeds; otherwise the lease ends the call and writes the off
+ * marker through the same path as an explicit hang-up.
+ */
+export function armVoiceSessionPreparationLease(
+  session: VoiceSessionRecord,
+  delayMs = 120_000,
+): void {
+  const previousLease = preparationLeases.get(session.sessionKey);
+  if (previousLease) {
+    clearTimeout(previousLease.timer);
+    preparationLeases.delete(session.sessionKey);
+  }
+  const timer = setTimeout(() => {
+    const lease = preparationLeases.get(session.sessionKey);
+    if (!lease || lease.instanceId !== session.instanceId) return;
+    preparationLeases.delete(session.sessionKey);
+    const ended = endVoiceSession({
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+    });
+    if (ended) recordVoiceCallEnded(ended);
+  }, delayMs);
+  timer.unref?.();
+  preparationLeases.set(session.sessionKey, {
+    instanceId: session.instanceId,
+    timer,
+  });
+}
+
+/** Confirm voice-bot accepted this exact prepared call instance. */
+export function acknowledgeVoiceSessionPreparation(
+  input: VoiceSessionLookup,
+): VoiceSessionRecord | undefined {
+  const session = getVoiceSession(input);
+  if (!session) return undefined;
+  if (session.instanceIdRequired && !cleanString(input.instanceId)) return undefined;
+  const lease = preparationLeases.get(session.sessionKey);
+  if (!lease || lease.instanceId !== session.instanceId) return session;
+  clearTimeout(lease.timer);
+  preparationLeases.delete(session.sessionKey);
+  return session;
+}
+
+function cancelVoiceSessionPreparationLease(session: VoiceSessionRecord): void {
+  const lease = preparationLeases.get(session.sessionKey);
+  if (!lease || lease.instanceId !== session.instanceId) return;
+  clearTimeout(lease.timer);
+  preparationLeases.delete(session.sessionKey);
 }
 
 /**
@@ -338,7 +436,7 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   // No skill to unpin: ending the call removes it from the registry
   // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
   // simply stops force-loading channel-voice on the next turn.
-  recordSurfaceChange({
+  const appendEndedMarker = () => recordSurfaceChange({
     sessionKey: session.sessionKey,
     surface: "voice",
     event: "detached",
@@ -357,6 +455,36 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
     },
     idempotencyKey: `voice-end:${session.instanceId}`,
   });
+
+  if (appendEndedMarker().ok) return;
+
+  // A call can fail before the first transcript file exists. Retry after the
+  // UI's diagnostic turn has had a chance to create it. Stop immediately if a
+  // newer call is active on the same chat so an old "ended" marker can never
+  // override the live state.
+  const retryKey = `${session.sessionKey}:${session.instanceId}`;
+  if (endedMarkerRetries.has(retryKey)) return;
+  const retryDelays = [1000, 3000, 10_000];
+  const timers = retryDelays.map((delayMs, index) => {
+    const timer = setTimeout(() => {
+      if (getVoiceSession({ sessionKey: session.sessionKey })) {
+        for (const pendingTimer of endedMarkerRetries.get(retryKey) ?? []) {
+          clearTimeout(pendingTimer);
+        }
+        endedMarkerRetries.delete(retryKey);
+        return;
+      }
+      if (appendEndedMarker().ok || index === retryDelays.length - 1) {
+        for (const pendingTimer of endedMarkerRetries.get(retryKey) ?? []) {
+          clearTimeout(pendingTimer);
+        }
+        endedMarkerRetries.delete(retryKey);
+      }
+    }, delayMs);
+    timer.unref?.();
+    return timer;
+  });
+  endedMarkerRetries.set(retryKey, timers);
 }
 
 /**

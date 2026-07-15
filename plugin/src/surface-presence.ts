@@ -288,7 +288,7 @@ export function recordSurfaceChange(opts: {
   modelContextLimit?: number;
   idempotencyKey?: string;
   data?: Record<string, unknown>;
-}): void {
+}): ReturnType<typeof appendSystemEntry> {
   const descriptor = descriptorFor(opts.surface);
   const skill = opts.skill ?? descriptor.skill;
   const text =
@@ -300,7 +300,7 @@ export function recordSurfaceChange(opts: {
           : "")
       : `Surface detached: ${descriptor.label}. Its formatting rules no longer apply.`);
 
-  appendSystemEntry({
+  return appendSystemEntry({
     sessionKey: opts.sessionKey,
     type: opts.type ?? "system-notice",
     severity: "info",

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
-import { WebSocketVoiceClient } from "./wsClient";
+import { WebSocketVoiceClient, type VoiceErrorDetails } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
@@ -321,6 +321,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+class VoiceStartCancelledError extends Error {
+  constructor() {
+    super("Voice call start was cancelled");
+    this.name = "VoiceStartCancelledError";
+  }
+}
+
+class VoiceCallSupersededError extends Error {
+  constructor() {
+    super("Voice call was replaced by a newer call.");
+    this.name = "VoiceCallSupersededError";
+  }
+}
+
+function assertVoiceGeneration(current: number, expected: number): void {
+  if (current !== expected) throw new VoiceStartCancelledError();
+}
+
 // Build an absolute WebSocket URL from the relative path returned by /start.
 
 // ---------------------------------------------------------------------------
@@ -413,8 +431,8 @@ export interface VoiceOrbProps {
   agentId?: string;
   /** Called when the voice session is created with the backend session key. */
   onSessionCreated?: (sessionKey: string) => void;
-  /** True when joining a chat that already has history -- the voice-bot then
-   *  greets with a short "Listening." instead of the full connection line. */
+  /** Compatibility hint that the chat already has history. It must not
+   *  trigger an agent or TTS turn when the call starts. */
   resumed?: boolean;
 }
 
@@ -449,8 +467,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   fadeOutWordsRef.current = fadeOutWords;
 
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
+  const clientGenerationRef = useRef<number | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
   const voiceBotUrlRef = useRef<string | null>(null);
+  const callGenerationRef = useRef(0);
   const userStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentionalDisconnectRef = useRef(false);
   const reconnectingRef = useRef(false);
@@ -461,11 +481,21 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const botSpeakingRef = useRef(false);
   const latestUserTranscriptRef = useRef("");
   const recentBotWordsRef = useRef<string[]>([]);
+  const finalisingCallsRef = useRef(new WeakMap<object, Promise<void>>());
+  const disconnectNotifiedRef = useRef(false);
+  const wasConnectedRef = useRef(false);
+  const terminalHandledGenerationRef = useRef<number | null>(null);
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
   const voiceSendRef = useVoiceSendRef();
   const { refresh: refreshCredentials, ready } = useVoiceCredentials();
+
+  const notifyDisconnected = useCallback(() => {
+    if (disconnectNotifiedRef.current) return;
+    disconnectNotifiedRef.current = true;
+    onDisconnected?.();
+  }, [onDisconnected]);
 
   // Record a voice call event as an in-line system transcript entry on the
   // call's session (errors and connection events). Ref-wrapped so the
@@ -482,6 +512,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Assistant-initiated hang-up ([hangup] tag). Ref-wrapped because the WS
   // client callbacks are baked at client creation, before stopCall exists.
   const hangupHandlerRef = useRef<() => void>();
+  const terminalErrorHandlerRef = useRef<(
+    message: string,
+    code?: string,
+    details?: VoiceErrorDetails,
+  ) => void>();
 
   // Track setup prompts so we only block once per missing item.
   const promptedCredentialsRef = useRef(false);
@@ -568,30 +603,63 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     clearTimeout(userStopTimerRef.current);
   }, []);
 
-  const endCallResources = useCallback(async (call: VoiceStartResponse | null, voiceBotUrl: string | null) => {
-    if (call && voiceBotUrl) {
-      try {
-        await endVoiceBotSession(voiceBotUrl, {
+  const endCallResources = useCallback((
+    call: VoiceStartResponse | null,
+    voiceBotUrl: string | null,
+  ): Promise<void> => {
+    if (!call) return Promise.resolve();
+    const inFlight = finalisingCallsRef.current.get(call);
+    if (inFlight) return inFlight;
+
+    const finalising = (async () => {
+      const endings: Promise<unknown>[] = [];
+      if (voiceBotUrl) {
+        endings.push(endVoiceBotSession(voiceBotUrl, {
           sessionId: call.sessionId,
           sessionKey: call.sessionKey,
           callId: call.callId,
-        });
-      } catch { /* ignore */ }
-    }
+          instanceId: call.instanceId,
+        }));
+      }
 
-    if (call?.sessionKey || call?.callId) {
-      try {
-        await endPreparedVoiceSession(gateway, {
-          sessionKey: call?.sessionKey,
-          callId: call?.callId,
-        });
-      } catch { /* ignore */ }
-    }
+      if (call.sessionKey || call.callId) {
+        endings.push(endPreparedVoiceSession(gateway, {
+          sessionKey: call.sessionKey,
+          callId: call.callId,
+          instanceId: call.instanceId,
+        }));
+      }
+      await Promise.allSettled(endings);
+    })().finally(() => {
+      finalisingCallsRef.current.delete(call);
+    });
+    finalisingCallsRef.current.set(call, finalising);
+    return finalising;
   }, [gateway]);
+
+  const endCallResourcesRef = useRef(endCallResources);
+  endCallResourcesRef.current = endCallResources;
+
+  const discardVoiceBotAttempt = useCallback(async (
+    call: VoiceStartResponse | null,
+    voiceBotUrl: string | null,
+  ) => {
+    if (!call || !voiceBotUrl) return;
+    try {
+      await endVoiceBotSession(voiceBotUrl, {
+        sessionId: call.sessionId,
+        sessionKey: call.sessionKey,
+        callId: call.callId,
+        instanceId: call.instanceId,
+        endGatewaySession: false,
+      });
+    } catch { /* best-effort */ }
+  }, []);
 
   const disconnectClientOnly = useCallback(async () => {
     const client = clientRef.current;
     clientRef.current = null;
+    clientGenerationRef.current = null;
     if (!client) return;
     try {
       await client.disconnect();
@@ -630,42 +698,66 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     }
   }, [voiceSendRef]);
 
-  const buildRequestData = useCallback(() => ({
-    ...normaliseForm(form),
-    sessionKey,
-    // Route the call through the agent this chat is bound to (Thread passes
-    // the current agent), clearing the form's TTS overrides so the
-    // server-side per-agent voice config takes effect. The per-session voice
-    // LLM override (voiceModel in settings) keeps calls on a fast
-    // non-reasoning model regardless of the agent's default. When the user
-    // has an OpenAI key configured, also switch on Realtime mode — the
-    // voice-bot uses OpenAI's unified audio model (gpt-realtime) for ~250ms
-    // TTFT instead of the ~2-7s STT→LLM→TTS chain.
-    ...(agentIdOverride
-      ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
-      : {}),
-    realtimeMode: form.sttProvider === "openai" || form.ttsProvider === "openai",
-    realtimeVoice: form.ttsVoiceId || undefined,
-  }), [agentIdOverride, form, sessionKey]);
+  const buildRequestData = useCallback(() => {
+    const request = normaliseForm(form);
+    return {
+      ...request,
+      sessionKey,
+      // Route the call through the agent this chat is bound to. Clear the
+      // standalone form's speech overrides so the server resolves the whole
+      // STT/TTS stack from that agent's validated voice configuration.
+      ...(agentIdOverride
+        ? {
+            agentId: agentIdOverride,
+            sttProvider: "",
+            sttModel: "",
+            sttCredentialId: undefined,
+            ttsProvider: "",
+            ttsVoiceId: "",
+            ttsModel: "",
+            ttsInstructions: "",
+            ttsCredentialId: undefined,
+          }
+        : {}),
+    };
+  }, [agentIdOverride, form, sessionKey]);
 
-  const ensureClient = useCallback(() => {
-    if (clientRef.current) return clientRef.current;
+  const ensureClient = useCallback((generation: number) => {
+    if (clientRef.current) {
+      clientGenerationRef.current = generation;
+      return clientRef.current;
+    }
+
+    const isCurrentClient = () => (
+      clientRef.current === client &&
+      clientGenerationRef.current === generation &&
+      callGenerationRef.current === generation
+    );
 
     const client = new WebSocketVoiceClient({
       onConnected: () => {
+        if (!isCurrentClient()) return;
         setPhase("connected");
         setError(null);
       },
       onDisconnected: () => {
+        if (!isCurrentClient()) return;
         if (intentionalDisconnectRef.current) {
-          setPhase("idle");
           return;
         }
         if (reconnectingRef.current) return;
         reconnectTriggerRef.current("voice socket closed");
       },
-      onError: (msg, code) => {
+      onError: (msg, code, details) => {
+        if (!isCurrentClient()) return;
         if (intentionalDisconnectRef.current) return;
+        if (details?.terminal) {
+          intentionalDisconnectRef.current = true;
+          reconnectAbortRef.current = true;
+          reconnectingRef.current = false;
+          terminalErrorHandlerRef.current?.(msg, code, details);
+          return;
+        }
         const isConnectionIssue = /connection|disconnect|lost|timeout|network|socket|websocket/i.test(msg);
         if (reconnectingRef.current || isConnectionIssue) {
           reconnectTriggerRef.current(msg);
@@ -704,15 +796,23 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           reportEventRef.current?.("error", "Voice call error: " + msg, code ? { code } : undefined);
         }
       },
-      onRemoteAudioLevel: (level) => setAudioLevel(level),
-      onLocalAudioLevel: (level) => setLocalAudioLevel(level),
+      onRemoteAudioLevel: (level) => {
+        if (!isCurrentClient()) return;
+        setAudioLevel(level);
+      },
+      onLocalAudioLevel: (level) => {
+        if (!isCurrentClient()) return;
+        setLocalAudioLevel(level);
+      },
       onUserTranscript: (data) => {
+        if (!isCurrentClient()) return;
         const text = (data.text ?? "").trim();
         if (!text) return;
         latestUserTranscriptRef.current = text;
         setUserText(text.split(/\s+/).slice(-16).join(" "));
       },
       onBotOutput: (data) => {
+        if (!isCurrentClient()) return;
         const text = (data.text ?? "").trim();
         if (!text) return;
         if (data.aggregated_by === "word") {
@@ -728,6 +828,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }
       },
       onUserStartedSpeaking: () => {
+        if (!isCurrentClient()) return;
         userSpeakingRef.current = true;
         botSpeakingRef.current = false;
         clearTimeout(userStopTimerRef.current);
@@ -737,6 +838,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         // the new transcript arrives, avoiding a flash of empty space.
       },
       onUserStoppedSpeaking: () => {
+        if (!isCurrentClient()) return;
         userSpeakingRef.current = false;
         // Keep the user's words visible for a few seconds so they don't
         // flash away. Only transition to "waiting" bars after the hold.
@@ -747,6 +849,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }, 3500);
       },
       onBotStartedSpeaking: () => {
+        if (!isCurrentClient()) return;
         botSpeakingRef.current = true;
         userSpeakingRef.current = false;
         setWaiting(false);
@@ -755,6 +858,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         clearTimeout(wordIdleTimerRef.current);
       },
       onBotStoppedSpeaking: () => {
+        if (!isCurrentClient()) return;
         botSpeakingRef.current = false;
         // The bot has yielded the floor — start draining the word stream
         // immediately (instead of waiting on the 1500ms-idle timer) and arm
@@ -769,90 +873,169 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         setWaiting(true);
       },
       onHangup: () => {
+        if (!isCurrentClient()) return;
         hangupHandlerRef.current?.();
       },
     });
 
     clientRef.current = client;
+    clientGenerationRef.current = generation;
     return client;
   }, [navigate]);
 
-  const establishVoiceConnection = useCallback(async () => {
-    const requestData = buildRequestData();
+  const establishVoiceConnection = useCallback(async (
+    generation: number,
+    preservePreparedSessionOnFailure = false,
+  ) => {
+    const previousCall = callRef.current;
+    const requestData = {
+      ...buildRequestData(),
+      // A new chat can reconnect before the parent has reflected the session
+      // key returned by the first attempt. Keep using the active call's key so
+      // a retry cannot prepare a second gateway session and leak the first.
+      ...(preservePreparedSessionOnFailure && previousCall?.sessionKey
+        ? {
+            sessionKey: previousCall.sessionKey,
+            callId: previousCall.callId,
+            instanceId: previousCall.instanceId,
+          }
+        : {}),
+    };
 
-    if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
+    if (!requestData.agentId) {
       throw new Error("Voice settings incomplete");
     }
 
-    const preparedSession = await prepareVoiceSession(gateway, requestData);
-    const vbUrl = preparedSession.voiceBotUrl;
-    if (!vbUrl) {
-      throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
-    }
-
-    const preparedPayload: Record<string, unknown> = {
-      ...(preparedSession.session ?? {}),
-      ...(preparedSession.runtime ?? {}),
-    };
-    if ((requestData as { realtimeMode?: boolean }).realtimeMode) preparedPayload.realtimeMode = true;
-    // Rejoining a chat with existing history -> short "Listening." greeting.
-    if (resumedRef.current) preparedPayload.resumed = true;
-    if ((requestData as { realtimeVoice?: string }).realtimeVoice) {
-      preparedPayload.realtimeVoice = (requestData as { realtimeVoice?: string }).realtimeVoice;
-    }
-    if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
-    if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
-    if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-
+    const previousVoiceBotUrl = voiceBotUrlRef.current;
+    let preparedCall: VoiceStartResponse | null = null;
     let startedCall: VoiceStartResponse | null = null;
+    let vbUrl: string | null = null;
+    let client: WebSocketVoiceClient | null = null;
     try {
-      startedCall = await startPreparedVoiceBotSession(vbUrl, {
+      const preparedSession = await prepareVoiceSession(gateway, requestData);
+      preparedCall = {
+        sessionId: "",
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
+      };
+      vbUrl = preparedSession.voiceBotUrl ?? null;
+      assertVoiceGeneration(callGenerationRef.current, generation);
+      if (
+        preservePreparedSessionOnFailure &&
+        previousCall?.instanceId &&
+        preparedCall.instanceId &&
+        previousCall.instanceId !== preparedCall.instanceId
+      ) {
+        throw new VoiceCallSupersededError();
+      }
+      if (!preservePreparedSessionOnFailure) callRef.current = preparedCall;
+
+      if (!vbUrl) {
+        throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+      }
+      if (!preservePreparedSessionOnFailure) voiceBotUrlRef.current = vbUrl;
+
+      const preparedPayload: Record<string, unknown> = {
+        ...(preparedSession.session ?? {}),
+        ...(preparedSession.runtime ?? {}),
+      };
+      const effectiveSttProvider = String(preparedPayload.sttProvider ?? "").toLowerCase();
+      const effectiveTtsProvider = String(preparedPayload.ttsProvider ?? "").toLowerCase();
+      if (effectiveSttProvider === "openai" && effectiveTtsProvider === "openai") {
+        preparedPayload.realtimeMode = true;
+        preparedPayload.realtimeVoice = preparedPayload.ttsVoiceId ?? "alloy";
+      }
+      // Keep the existing-history hint for older voice-bot deployments. New
+      // deployments do not emit a startup greeting or agent turn.
+      if (resumedRef.current) preparedPayload.resumed = true;
+      if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
+      if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken; // secret-scan-ok: short-lived runtime token
+      if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
+
+      const startedSession = await startPreparedVoiceBotSession(vbUrl, {
         preparedSession: true,
         body: preparedPayload,
       });
+      startedCall = {
+        ...startedSession,
+        instanceId: startedSession.instanceId ?? preparedCall.instanceId,
+      };
+      assertVoiceGeneration(callGenerationRef.current, generation);
+
+      // Store the locator before connecting. A terminal provider frame can
+      // arrive immediately after the socket opens, before connect() returns.
+      callRef.current = startedCall;
+      voiceBotUrlRef.current = vbUrl;
 
       const wsUrl = startedCall.wsUrl;
       if (!wsUrl) throw new Error("No WebSocket URL in start response");
 
-      const client = ensureClient();
+      client = ensureClient(generation);
       // Apply the current mute BEFORE connecting so the freshly built mic
       // starts in the right state (a reconnect while muted must stay muted).
       client.enableMic(!mutedRef.current);
       await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
-
-      callRef.current = startedCall;
-      voiceBotUrlRef.current = vbUrl;
+      assertVoiceGeneration(callGenerationRef.current, generation);
+      if (clientRef.current !== client) throw new VoiceStartCancelledError();
 
       // Notify parent of the backend session key so the chat thread can pick it up.
       if (preparedSession.sessionKey) onSessionCreated?.(preparedSession.sessionKey);
     } catch (err) {
-      await endCallResources(startedCall, vbUrl);
+      if (client && clientRef.current === client) {
+        await disconnectClientOnly();
+      }
+      if (preservePreparedSessionOnFailure) {
+        await discardVoiceBotAttempt(startedCall, vbUrl);
+        if (callRef.current === startedCall) callRef.current = previousCall;
+        if (voiceBotUrlRef.current === vbUrl) voiceBotUrlRef.current = previousVoiceBotUrl;
+      } else {
+        await endCallResources(startedCall ?? preparedCall, vbUrl);
+        if (callRef.current === startedCall || callRef.current === preparedCall) {
+          callRef.current = null;
+        }
+        if (voiceBotUrlRef.current === vbUrl) voiceBotUrlRef.current = null;
+      }
       throw err;
     }
-  }, [buildRequestData, endCallResources, ensureClient, gateway, onSessionCreated]);
+  }, [buildRequestData, discardVoiceBotAttempt, disconnectClientOnly, endCallResources, ensureClient, gateway, onSessionCreated]);
 
   const recoverCall = useCallback(async (reason: string) => {
     if (intentionalDisconnectRef.current || reconnectingRef.current) return;
 
+    const generation = callGenerationRef.current;
     reconnectingRef.current = true;
     reconnectAbortRef.current = false;
     const mode = disconnectMode();
+    const activeCall = callRef.current;
+    const activeVoiceBotUrl = voiceBotUrlRef.current;
+    const deadline = Date.now() + RECONNECT_WINDOW_MS;
 
     setPhase("connecting");
     setError(null);
     setWaiting(true);
     startReconnectSound();
 
+    // Tell voice-bot this is a local reconnect before closing the socket. Its
+    // pipeline finaliser reads this flag; disconnecting first would race it and
+    // incorrectly end the gateway call we intend to preserve.
+    await discardVoiceBotAttempt(activeCall, activeVoiceBotUrl);
+    if (callGenerationRef.current !== generation) return;
     await disconnectClientOnly();
+    if (callGenerationRef.current !== generation) return;
 
-    const deadline = Date.now() + RECONNECT_WINDOW_MS;
     let attempt = 0;
     let lastError = reason;
 
-    while (!reconnectAbortRef.current && Date.now() < deadline) {
+    while (
+      callGenerationRef.current === generation &&
+      !reconnectAbortRef.current &&
+      Date.now() < deadline
+    ) {
       attempt += 1;
       try {
-        await establishVoiceConnection();
+        await establishVoiceConnection(generation, true);
+        assertVoiceGeneration(callGenerationRef.current, generation);
         reconnectingRef.current = false;
         reconnectAbortRef.current = false;
         setError(null);
@@ -874,6 +1057,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         sendModeSpecificReconnectActions(mode);
         return;
       } catch (err) {
+        if (err instanceof VoiceStartCancelledError) return;
+        if (err instanceof VoiceCallSupersededError) {
+          reconnectingRef.current = false;
+          stopReconnectSound();
+          await disconnectClientOnly();
+          await endCallResources(activeCall, activeVoiceBotUrl);
+          callRef.current = null;
+          voiceBotUrlRef.current = null;
+          setWaiting(false);
+          setPhase("idle");
+          setError(err.message);
+          return;
+        }
         lastError = err instanceof Error ? err.message : String(err);
       }
 
@@ -887,11 +1083,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       await sleep(delay);
     }
 
+    if (callGenerationRef.current !== generation) return;
     reconnectingRef.current = false;
     stopReconnectSound();
     if (reconnectAbortRef.current || intentionalDisconnectRef.current) return;
 
     await disconnectClientOnly();
+    await endCallResources(activeCall, activeVoiceBotUrl);
     callRef.current = null;
     voiceBotUrlRef.current = null;
     setWaiting(false);
@@ -900,6 +1098,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, [
     disconnectClientOnly,
     disconnectMode,
+    discardVoiceBotAttempt,
+    endCallResources,
     establishVoiceConnection,
     sendModeSpecificReconnectActions,
     startReconnectSound,
@@ -912,6 +1112,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   };
 
   const stopCall = useCallback(async () => {
+    const generation = ++callGenerationRef.current;
     const activeCall = callRef.current;
     const activeVoiceBotUrl = voiceBotUrlRef.current;
 
@@ -923,70 +1124,76 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     await disconnectClientOnly();
     await endCallResources(activeCall, activeVoiceBotUrl);
+    if (callGenerationRef.current !== generation) return;
 
     callRef.current = null;
     voiceBotUrlRef.current = null;
     clearOrbUiState();
-    setTimeout(() => {
-      setPhase((p) => (p === "disconnecting" ? "idle" : p));
-      intentionalDisconnectRef.current = false;
-    }, 500);
+    await sleep(500);
+    if (callGenerationRef.current !== generation) return;
+    setPhase((p) => (p === "disconnecting" ? "idle" : p));
+    intentionalDisconnectRef.current = false;
   }, [clearOrbUiState, disconnectClientOnly, endCallResources, stopReconnectSound]);
+
+  terminalErrorHandlerRef.current = (message, code, details) => {
+    const generation = callGenerationRef.current;
+    if (terminalHandledGenerationRef.current === generation) return;
+    terminalHandledGenerationRef.current = generation;
+
+    const safeMessage = message.trim() || "The voice provider ended the call.";
+    const guidance = details?.guidance?.trim();
+    const visibleMessage = guidance ? `${safeMessage} ${guidance}` : safeMessage;
+    const eventSessionKey = callRef.current?.sessionKey || sessionKey;
+    const targetAgentId = agentIdOverride || form.agentId;
+    const eventData = {
+      ...(code ? { code } : {}),
+      ...(details?.provider ? { provider: details.provider } : {}),
+      terminal: true,
+    };
+    setError(visibleMessage);
+
+    void (async () => {
+      // End both the voice-bot and gateway session before asking the chat
+      // agent to repair setup. This removes the live-voice marker first, so
+      // the repair turn is handled as an ordinary chat turn.
+      await stopCall();
+      if (eventSessionKey) {
+        void reportVoiceEvent(gateway, {
+          sessionKey: eventSessionKey,
+          event: "error",
+          text: `Voice call ended: ${visibleMessage}`,
+          data: eventData,
+        });
+      }
+      voiceSendRef.current?.(
+        "Fix voice calling",
+        "The live voice call ended because the speech provider reported: " +
+          JSON.stringify(visibleMessage) + ". " +
+          "Explain the problem briefly and give the user the exact next step in chat. " +
+          "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice. " +
+          "If the credential needs replacing, load the voice-setup skill and collect it with user_prompt type:secret. " +
+          "Do not ask the user to paste an API key into ordinary chat.",
+        "Voice call ended: " + visibleMessage,
+      );
+      notifyDisconnected();
+    })();
+  };
 
   // Assistant hang-up: end the call exactly like the user pressing End,
   // with the close already marked intentional so no reconnect fires.
   hangupHandlerRef.current = () => {
-    void stopCall();
-    onDisconnected?.();
+    void stopCall().finally(notifyDisconnected);
   };
 
   const startCall = useCallback(async () => {
+    disconnectNotifiedRef.current = false;
     if (!ready) {
       setError("Gateway not connected");
       return;
     }
 
-    // Refresh credentials in case they were just saved via the voice_setup tool.
-    const freshCredentials = await refreshCredentials();
-    // If still no voice credentials, ask the agent to run the setup guide (once).
-    if (freshCredentials.length === 0 && !promptedCredentialsRef.current) {
-      promptedCredentialsRef.current = true;
-      voiceSendRef.current?.(
-        "Set up voice calling",
-        "The user tapped the voice call button but no voice API keys are configured. " +
-          "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
-          "Let them know you are configuring voice and guide them through getting an API key.",
-        "Set up voice calling",
-      );
-      onDisconnected?.();
-      return;
-    }
-    // Reset if credentials now exist.
-    if (freshCredentials.length > 0) promptedCredentialsRef.current = false;
-
-    // Block if the target agent has no voice configured. Prompt once per session.
     const targetAgentId = agentIdOverride || form.agentId;
-    if (targetAgentId) {
-      try {
-        const configRes = await gateway.request("voice.config.get", { agentId: targetAgentId });
-        const agentConfig = (configRes?.payload as { config?: { ttsVoiceId?: string } } | undefined)?.config;
-        if (!agentConfig?.ttsVoiceId) {
-          voiceSendRef.current?.(
-            "Pick a voice",
-            "The user tapped the voice call button but agent \"" + targetAgentId + "\" has no voice assigned. " +
-              "Use voice_setup(action: \"list_voices\", provider: \"elevenlabs\") to list available voices, " +
-              "then ask the user which one they want. Once they pick, call " +
-              "voice_setup(action: \"set_voice\", agentId: \"" + targetAgentId + "\", ttsVoiceId: \"<id>\", ttsVoiceName: \"<name>\"). " +
-              "You MUST include agentId. " +
-              "They can also preview voices with audio samples in the agent details page under the Voice tab.",
-            "Pick a voice for " + targetAgentId,
-          );
-          onDisconnected?.();
-          return;
-        }
-      } catch { /* voice.config.get failed, proceed anyway */ }
-    }
-
+    const generation = ++callGenerationRef.current;
     intentionalDisconnectRef.current = false;
     reconnectAbortRef.current = false;
     reconnectingRef.current = false;
@@ -996,9 +1203,68 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
+      // Refresh credentials in case they were just saved via the voice_setup tool.
+      const freshCredentials = await refreshCredentials();
+      assertVoiceGeneration(callGenerationRef.current, generation);
+
+      // Missing credentials always block the call. Only the chat setup prompt
+      // is one-shot, so a second click cannot fall through into /start.
+      if (freshCredentials.length === 0) {
+        if (!promptedCredentialsRef.current) {
+          promptedCredentialsRef.current = true;
+          voiceSendRef.current?.(
+            "Set up voice calling",
+            "The user tapped the voice call button but no voice API keys are configured. " +
+              "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
+              "Let them choose OpenAI or ElevenLabs, and collect any API key only with user_prompt type:secret.",
+            "Set up voice calling",
+          );
+        }
+        setPhase("idle");
+        notifyDisconnected();
+        return;
+      }
+      promptedCredentialsRef.current = false;
+
+      // Block if the target agent has no voice configured.
+      if (targetAgentId) {
+        try {
+          const configRes = await gateway.request("voice.config.get", { agentId: targetAgentId });
+          assertVoiceGeneration(callGenerationRef.current, generation);
+          const agentConfig = (configRes?.payload as {
+            config?: { ttsVoiceId?: string; ttsProvider?: string };
+          } | undefined)?.config;
+          if (!agentConfig?.ttsVoiceId) {
+            voiceSendRef.current?.(
+              "Pick a voice",
+              "The user tapped the voice call button but agent \"" + targetAgentId + "\" has no voice assigned. " +
+                "Load the voice-setup skill, let the user choose OpenAI or ElevenLabs, then follow the skill to validate the key and assign a voice. " +
+                "When calling set_voice, include agentId and provider. " +
+                "They can also preview available voices in the agent details page under the Voice tab.",
+              "Pick a voice for " + targetAgentId,
+            );
+            setPhase("idle");
+            notifyDisconnected();
+            return;
+          }
+        } catch (configError) {
+          if (configError instanceof VoiceStartCancelledError) throw configError;
+          // voice.config.get failed, proceed and let the authoritative start
+          // path return a user-facing configuration error if needed.
+        }
+      }
+
+      assertVoiceGeneration(callGenerationRef.current, generation);
       await disconnectClientOnly();
-      await establishVoiceConnection();
+      assertVoiceGeneration(callGenerationRef.current, generation);
+      await establishVoiceConnection(generation);
     } catch (err) {
+      if (
+        err instanceof VoiceStartCancelledError ||
+        callGenerationRef.current !== generation
+      ) {
+        return;
+      }
       const errorMsg = err instanceof Error ? err.message : String(err);
       setError(errorMsg);
 
@@ -1010,10 +1276,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         voiceSendRef.current?.(
           "Voice call failed to start",
           "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
-            "Ask the user if they'd like diagnostics, use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
-            "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
-            "use the tool. If you need the full setup flow, load the voice-setup skill with skills_load({ skill: \"voice-setup\" }). " +
-            "Give the user a short, clear explanation of what went wrong and what to do next.",
+            "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") now to check credentials and voice configuration. " +
+            "Do not run shell commands or guess at infrastructure. Use the tool. " +
+            "If setup needs repair, load the voice-setup skill with skills_load({ skill: \"voice-setup\" }). " +
+            "Give the user a short, clear explanation and the exact next step.",
           "Voice error: " + errorMsg,
         );
       }
@@ -1021,7 +1287,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       callRef.current = null;
       voiceBotUrlRef.current = null;
       clientRef.current = null;
+      clientGenerationRef.current = null;
       setPhase("idle");
+      notifyDisconnected();
     }
   }, [
     agentIdOverride,
@@ -1029,7 +1297,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     establishVoiceConnection,
     form.agentId,
     gateway,
-    onDisconnected,
+    notifyDisconnected,
     ready,
     refreshCredentials,
     stopReconnectSound,
@@ -1038,13 +1306,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const handleClick = useCallback(() => {
     if (statusRight) {
       // Chat-embedded mode: click always dismisses
-      if (phase === "connected" || phase === "connecting") void stopCall();
-      onDisconnected?.();
+      if (phase === "connected" || phase === "connecting") {
+        void stopCall().finally(notifyDisconnected);
+      } else {
+        notifyDisconnected();
+      }
       return;
     }
     if (phase === "idle") void startCall();
     else if (phase === "connected" || phase === "connecting") void stopCall();
-  }, [phase, startCall, stopCall, statusRight, onDisconnected]);
+  }, [notifyDisconnected, phase, startCall, stopCall, statusRight]);
 
   const toggleMute = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1070,24 +1341,32 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, [autoStart, phase, ready, startCall]);
 
   // Fire onDisconnected when call ends (phase returns to idle after having been connected)
-  const wasConnectedRef = useRef(false);
   useEffect(() => {
     if (phase === "connected") {
       wasConnectedRef.current = true;
+      disconnectNotifiedRef.current = false;
     } else if (phase === "idle" && wasConnectedRef.current) {
       wasConnectedRef.current = false;
-      onDisconnected?.();
+      notifyDisconnected();
     }
-  }, [phase, onDisconnected]);
+  }, [notifyDisconnected, phase]);
 
   useEffect(() => {
     return () => {
+      callGenerationRef.current += 1;
       intentionalDisconnectRef.current = true;
       reconnectAbortRef.current = true;
       reconnectingRef.current = false;
       stopReconnectSound();
       const client = clientRef.current;
+      const activeCall = callRef.current;
+      const activeVoiceBotUrl = voiceBotUrlRef.current;
+      clientRef.current = null;
+      clientGenerationRef.current = null;
+      callRef.current = null;
+      voiceBotUrlRef.current = null;
       if (client) void client.disconnect();
+      if (activeCall) void endCallResourcesRef.current(activeCall, activeVoiceBotUrl);
     };
   }, [stopReconnectSound]);
 

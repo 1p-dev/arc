@@ -1,0 +1,290 @@
+import json
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from pipecat.frames.frames import ErrorFrame, OutputTransportMessageUrgentFrame
+from pipecat.processors.frame_processor import FrameDirection
+
+import voice_bot.bot as bot_module
+
+from test_voice_failures import make_config, make_session
+
+
+class RecordingErrorProcessor(bot_module.ErrorSpeakProcessor):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pushed = []
+
+    async def push_frame(self, frame, direction=FrameDirection.DOWNSTREAM):
+        self.pushed.append((frame, direction))
+
+
+class OrderedTerminalWebSocket:
+    def __init__(self, events):
+        self.events = events
+        self.messages = []
+        self.close_calls = []
+
+    async def send_text(self, message):
+        self.events.append("send")
+        self.messages.append(message)
+
+    async def close(self, *, code, reason):
+        self.events.append("close")
+        self.close_calls.append((code, reason))
+
+
+class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authentication_error_is_terminal_and_redacted(self):
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+        secret = "provider-secret-response"  # secret-scan-ok: test fixture
+
+        await processor.process_frame(
+            ErrorFrame(
+                error=f"OpenAI returned 401 invalid_api_key {secret}",
+                fatal=False,
+            ),
+            FrameDirection.UPSTREAM,
+        )
+
+        hangup.assert_called_once_with()
+        self.assertEqual(reports[-1][0], "pipeline_error")
+        self.assertTrue(reports[-1][1]["data"]["terminal"])
+        messages = [
+            frame.message
+            for frame, _direction in processor.pushed
+            if isinstance(frame, OutputTransportMessageUrgentFrame)
+        ]
+        self.assertEqual(len(messages), 1)
+        self.assertNotIn(secret, messages[0])
+        self.assertEqual(
+            json.loads(messages[0])["data"]["code"],
+            "voice_provider_authentication_failed",
+        )
+
+    async def test_elevenlabs_audio_pacing_error_remains_recoverable(self):
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(
+                stt_provider="elevenlabs",
+                stt_model="scribe_v2_realtime",
+            ),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+
+        await processor.process_frame(
+            ErrorFrame(
+                error=(
+                    "ElevenLabs session terminated: audio data is being sent too frequently; "
+                    "reduce the rate"
+                ),
+                fatal=False,
+            ),
+            FrameDirection.UPSTREAM,
+        )
+
+        hangup.assert_not_called()
+        self.assertFalse(reports[-1][1]["data"]["terminal"])
+
+    async def test_terminal_error_sends_safe_frame_then_closes_before_cancel(self):
+        events = []
+        reports = []
+        websocket = OrderedTerminalWebSocket(events)
+        task = Mock()
+
+        async def cancel_task():
+            events.append("cancel")
+
+        task.cancel = AsyncMock(side_effect=cancel_task)
+
+        async def send_error(failure):
+            await websocket.send_text(bot_module.build_rtvi_error_message(failure))
+
+        async def close_terminal():
+            await bot_module._close_terminal_pipeline(websocket, task)
+
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+            send_error=send_error,
+        )
+        processor.handle_terminal = close_terminal
+        secret = "provider-secret-response"  # secret-scan-ok: test fixture
+
+        await processor.process_frame(
+            ErrorFrame(
+                error=f"OpenAI returned 401 invalid_api_key {secret}",
+                fatal=False,
+            ),
+            FrameDirection.UPSTREAM,
+        )
+
+        self.assertEqual(events, ["send", "close", "cancel"])
+        self.assertEqual(
+            websocket.close_calls,
+            [(bot_module.VOICE_TERMINAL_CLOSE_CODE, "terminal voice provider error")],
+        )
+        self.assertEqual(len(websocket.messages), 1)
+        payload = json.loads(websocket.messages[0])
+        self.assertEqual(payload["type"], "error")
+        self.assertTrue(payload["data"]["terminal"])
+        self.assertNotIn(secret, websocket.messages[0])
+        task.cancel.assert_awaited_once_with()
+        self.assertEqual(reports[-1][0], "pipeline_error")
+
+
+class SharedSessionCleanupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pipeline_exception_still_ends_gateway_session(self):
+        session = make_session()
+        close_events = []
+        reporter = lambda phase, **values: close_events.append((phase, values))
+
+        with (
+            patch.object(
+                bot_module,
+                "_run_voice_session_pipeline",
+                new=AsyncMock(side_effect=RuntimeError("provider startup failed")),
+            ),
+            patch.object(
+                bot_module,
+                "_end_gateway_session_safely",
+                new=AsyncMock(),
+            ) as end_gateway,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "provider startup failed"):
+                await bot_module.run_voice_session(
+                    websocket=object(),
+                    session=session,
+                    config=make_config(),
+                    reporter=reporter,
+                )
+
+        end_gateway.assert_awaited_once_with(session)
+        self.assertEqual(close_events[-1][0], "session_closed")
+        self.assertTrue(close_events[-1][1]["data"]["gatewaySessionEnded"])
+
+    async def test_local_reconnect_cleanup_can_preserve_gateway_session(self):
+        session = make_session()
+
+        with (
+            patch.object(
+                bot_module,
+                "_run_voice_session_pipeline",
+                new=AsyncMock(),
+            ),
+            patch.object(
+                bot_module,
+                "_end_gateway_session_safely",
+                new=AsyncMock(),
+            ) as end_gateway,
+        ):
+            await bot_module.run_voice_session(
+                websocket=object(),
+                session=session,
+                config=make_config(),
+                should_end_gateway_session=lambda: False,
+            )
+
+        end_gateway.assert_not_awaited()
+
+    async def test_late_reconnect_policy_wins_before_gateway_cleanup(self):
+        session = make_session()
+        policy = {"end": True}
+
+        async def mark_reconnect_only(_delay):
+            policy["end"] = False
+
+        with (
+            patch.object(
+                bot_module,
+                "_run_voice_session_pipeline",
+                new=AsyncMock(),
+            ),
+            patch.object(
+                bot_module,
+                "_end_gateway_session_safely",
+                new=AsyncMock(),
+            ) as end_gateway,
+            patch.object(
+                bot_module.asyncio,
+                "sleep",
+                new=AsyncMock(side_effect=mark_reconnect_only),
+            ) as grace,
+        ):
+            await bot_module.run_voice_session(
+                websocket=object(),
+                session=session,
+                config=make_config(),
+                should_end_gateway_session=lambda: policy["end"],
+            )
+
+        grace.assert_awaited_once_with(12.0)
+        end_gateway.assert_not_awaited()
+
+
+class FakeTransport:
+    def input(self):
+        return object()
+
+    def output(self):
+        return object()
+
+    def event_handler(self, _name):
+        return lambda function: function
+
+
+class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_realtime_runner_exception_propagates_to_websocket_boundary(self):
+        session = make_session(realtime_mode=True)
+        task = Mock()
+        task.cancel = AsyncMock()
+        upstream_error_handler = Mock()
+        downstream_error_handler = Mock()
+        realtime_service = object()
+        runner = Mock()
+        runner.run = AsyncMock(side_effect=RuntimeError("realtime provider failed"))
+
+        with (
+            patch.object(bot_module, "build_realtime_service", return_value=realtime_service),
+            patch.object(
+                bot_module,
+                "ErrorSpeakProcessor",
+                side_effect=[upstream_error_handler, downstream_error_handler],
+            ),
+            patch.object(bot_module, "Pipeline", return_value=object()) as pipeline,
+            patch.object(bot_module, "PipelineTask", return_value=task),
+            patch.object(bot_module, "PipelineRunner", return_value=runner),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "realtime provider failed"):
+                await bot_module._run_realtime_session(
+                    websocket=object(),
+                    session=session,
+                    config=make_config(),
+                    transport=FakeTransport(),
+                    report=Mock(),
+                )
+
+        processors = pipeline.call_args.args[0]
+        self.assertLess(
+            processors.index(upstream_error_handler),
+            processors.index(realtime_service),
+        )
+        self.assertLess(
+            processors.index(realtime_service),
+            processors.index(downstream_error_handler),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

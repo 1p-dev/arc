@@ -6,7 +6,7 @@ import random
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -22,7 +22,6 @@ from pipecat.frames.frames import (
     OutputAudioRawFrame,
     OutputTransportMessageUrgentFrame,
     TextFrame,
-    TransportMessageUrgentFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
     TTSStartedFrame,
@@ -55,6 +54,14 @@ from pipecat.transports.websocket.fastapi import (
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session, update_voice_config
+from voice_bot.failures import (
+    VOICE_TERMINAL_CLOSE_CODE,
+    VoiceFailure,
+    build_rtvi_error_message,
+    classify_voice_failure,
+    is_terminal_provider_error,
+    validate_voice_session_configuration,
+)
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import build_stt_service, build_tts_service, build_realtime_service
 from voice_bot.turn_admission import (
@@ -182,11 +189,6 @@ class NonSpeechFilter(FrameProcessor):
 
         await self.push_frame(frame, direction)
 
-
-GREETING_TEXT = "The connection is ready, I'm listening."
-# Rejoining a chat that is already in progress: the user has context, so skip the
-# full "connection is ready" line and just confirm we are live.
-GREETING_RESUMED = "Listening."
 
 # Phrases spoken to the user when pipeline errors occur.
 ERROR_PHRASES_TRANSIENT = [
@@ -1075,6 +1077,11 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 "data": {
                     "code": "voice_llm_no_response",
                     "message": phrase,
+                    "terminal": True,
+                    "guidance": (
+                        "Open this agent's Voice settings, check or reset the voice model, "
+                        "then start the call again."
+                    ),
                     "error": (
                         "LLM returned no content after retries -- "
                         "the configured voice model may be unknown to "
@@ -1122,9 +1129,20 @@ class ErrorSpeakProcessor(FrameProcessor):
     _MAX_ERRORS = 3
     _ERROR_WINDOW_SECS = 60.0
 
-    def __init__(self, reporter: Callable[..., None], **kwargs):
+    def __init__(
+        self,
+        reporter: Callable[..., None],
+        *,
+        session: SessionDescriptor | None = None,
+        speak_errors: bool = True,
+        send_error: Callable[[VoiceFailure], Awaitable[None]] | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self._reporter = reporter
+        self._session = session
+        self._speak_errors = speak_errors
+        self._send_error = send_error
         self._last_error_time: float = 0
         self._cooldown_secs: float = 5.0
         self._error_timestamps: list[float] = []
@@ -1134,6 +1152,7 @@ class ErrorSpeakProcessor(FrameProcessor):
         # of a bare pipeline cancel the browser mistakes for a connection
         # loss and tries to reconnect through.
         self.request_hangup: Callable[[], None] | None = None
+        self.handle_terminal: Callable[[], Awaitable[None]] | None = None
 
     def set_pipeline_task(self, task: PipelineTask) -> None:
         self._pipeline_task = task
@@ -1176,6 +1195,8 @@ class ErrorSpeakProcessor(FrameProcessor):
         if any(p in error_text for p in self._STT_RECOVERABLE_PATTERNS):
             logger.info("STT throttle error (auto-recoverable), not terminal")
             return False
+        if is_terminal_provider_error(error.error or ""):
+            return True
         if any(p in error_text for p in self._FATAL_PATTERNS):
             return True
         # Too many errors in a short window → terminal.
@@ -1187,15 +1208,13 @@ class ErrorSpeakProcessor(FrameProcessor):
         self._error_timestamps.append(now)
         return len(self._error_timestamps) >= self._MAX_ERRORS
 
-    async def _send_error_to_client(self, phrase: str, cause: str) -> None:
-        """Push an RTVI error message so the client UI shows it."""
-        import json as _json
-        error_msg = TransportMessageUrgentFrame(
-            message=_json.dumps({
-                "label": "rtvi-ai",
-                "type": "error",
-                "data": {"message": phrase, "error": cause},
-            })
+    async def _send_error_to_client(self, failure: VoiceFailure) -> None:
+        """Push a safe RTVI error message so the client UI can act on it."""
+        if self._send_error:
+            await self._send_error(failure)
+            return
+        error_msg = OutputTransportMessageUrgentFrame(
+            message=build_rtvi_error_message(failure)
         )
         await self.push_frame(error_msg, FrameDirection.DOWNSTREAM)
 
@@ -1209,11 +1228,25 @@ class ErrorSpeakProcessor(FrameProcessor):
             logger.info("LLM→TTS: response ended")
 
         if isinstance(frame, ErrorFrame):
-            logger.warning("pipeline ErrorFrame: %s (fatal=%s)", frame.error, frame.fatal)
             terminal = self._is_terminal(frame)
+            failure = classify_voice_failure(
+                frame.error or "voice pipeline error",
+                self._session,
+                terminal=terminal,
+            )
+            logger.warning(
+                "pipeline ErrorFrame classified as %s (provider=%s fatal=%s terminal=%s)",
+                failure.code,
+                failure.provider or "unknown",
+                frame.fatal,
+                terminal,
+            )
 
             now = time.monotonic()
-            if now - self._last_error_time >= self._cooldown_secs:
+            # A terminal error must never be hidden by the transient-error
+            # cooldown. The client needs the terminal flag to suppress its
+            # reconnect loop and the app needs the event to choose close 4003.
+            if terminal or now - self._last_error_time >= self._cooldown_secs:
                 self._last_error_time = now
                 phrase = (
                     random.choice(ERROR_PHRASES_FATAL)
@@ -1225,25 +1258,33 @@ class ErrorSpeakProcessor(FrameProcessor):
                 )
                 self._reporter(
                     "pipeline_error",
-                    message=f"Error spoken to user: {phrase}",
-                    data={"cause": frame.error, "terminal": terminal},
+                    message=failure.message,
+                    data=failure.client_data(),
                     status="error",
                 )
-                await self.push_frame(
-                    TTSSpeakFrame(text=phrase), FrameDirection.DOWNSTREAM,
-                )
-                await self._send_error_to_client(phrase, frame.error or "")
+                if self._speak_errors and not terminal:
+                    await self.push_frame(
+                        TTSSpeakFrame(text=phrase), FrameDirection.DOWNSTREAM,
+                    )
+                await self._send_error_to_client(failure)
 
             if terminal:
-                if self.request_hangup:
+                if self.handle_terminal:
+                    await self.handle_terminal()
+                elif self.request_hangup:
                     # Clean shutdown: the error phrase plays out, the client
                     # is told the close is intentional, then the pipeline is
                     # cancelled (12s fallback if nothing is speaking).
-                    logger.error("terminal error — hanging up: %s", frame.error)
+                    logger.error(
+                        "terminal voice error; hanging up (code=%s provider=%s)",
+                        failure.code,
+                        failure.provider or "unknown",
+                    )
                     self.request_hangup()
                 elif self._pipeline_task:
                     logger.error(
-                        "terminal error — cancelling pipeline: %s", frame.error,
+                        "terminal voice error; cancelling pipeline (code=%s)",
+                        failure.code,
                     )
                     await self._pipeline_task.cancel()
                 return  # don't push the frame further
@@ -1606,7 +1647,20 @@ class HangupCommandProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def run_voice_session(
+async def _close_terminal_pipeline(websocket, task: PipelineTask) -> None:
+    """Close with the terminal code before Pipecat's default cancellation close."""
+
+    try:
+        await websocket.close(
+            code=VOICE_TERMINAL_CLOSE_CODE,
+            reason="terminal voice provider error",
+        )
+    except Exception:
+        logger.debug("terminal voice socket was already closed", exc_info=True)
+    await task.cancel()
+
+
+async def _run_voice_session_pipeline(
     *,
     websocket,
     session: SessionDescriptor,
@@ -1648,7 +1702,24 @@ async def run_voice_session(
 
     send_beep_pcm = _decode_send_beep()
     phase_processor = SessionPhaseProcessor(report)
-    error_speaker = ErrorSpeakProcessor(report)
+    async def _send_provider_failure(failure: VoiceFailure) -> None:
+        try:
+            await websocket.send_text(build_rtvi_error_message(failure))
+        except Exception:
+            logger.debug("could not send structured voice failure", exc_info=True)
+
+    upstream_error_handler = ErrorSpeakProcessor(
+        report,
+        session=session,
+        speak_errors=False,
+        send_error=_send_provider_failure,
+    )
+    downstream_error_handler = ErrorSpeakProcessor(
+        report,
+        session=session,
+        speak_errors=False,
+        send_error=_send_provider_failure,
+    )
 
     report(
         "session_started",
@@ -1759,6 +1830,10 @@ async def run_voice_session(
     pipeline = Pipeline(
         [
             transport.input(),
+            # Pipecat services emit ErrorFrame upstream. Keep the handler ahead
+            # of every provider so STT, LLM and TTS failures all reach the same
+            # structured terminal path.
+            upstream_error_handler,
             stt,
             noise_filter,
             transcript_admission,
@@ -1770,9 +1845,12 @@ async def run_voice_session(
             speed_processor,
             hangup_processor,
             first_token_tracker,
-            error_speaker,
             say_filter,
             tts,
+            # Some provider implementations yield ErrorFrame downstream while
+            # others push it upstream. Bracket the services so both directions
+            # reach the same terminal handler before a transport closes.
+            downstream_error_handler,
             assistant_audio_activity,
             transport.output(),
             context_aggregator.assistant(),
@@ -1788,7 +1866,8 @@ async def run_voice_session(
 
     # Give the error handler a reference to the task so it can cancel on
     # fatal/repeated errors instead of letting the pipeline loop forever.
-    error_speaker.set_pipeline_task(task)
+    upstream_error_handler.set_pipeline_task(task)
+    downstream_error_handler.set_pipeline_task(task)
 
     # Wire the hang-up: notify the browser first (a JSON text frame the client
     # handles as an intentional end, not a connection loss), then cancel the
@@ -1806,8 +1885,29 @@ async def run_voice_session(
     # Terminal failures end the call through the same clean hang-up: the
     # give-up phrase ("the system is no longer responding") and terminal
     # pipeline errors both arm it instead of leaving the call open dead.
-    first_token_tracker.request_hangup = hangup_processor.arm
-    error_speaker.request_hangup = hangup_processor.arm
+    def _arm_llm_failure_hangup() -> None:
+        failure = VoiceFailure(
+            code="voice_llm_no_response",
+            message="The voice model did not return a response, so the call has ended.",
+            guidance=(
+                "Open this agent's Voice settings, check or reset the voice model, "
+                "then start the call again."
+            ),
+        )
+        report(
+            "pipeline_error",
+            message=failure.message,
+            data=failure.client_data(),
+            status="error",
+        )
+        hangup_processor.arm()
+
+    first_token_tracker.request_hangup = _arm_llm_failure_hangup
+    async def _close_provider_failure() -> None:
+        await _close_terminal_pipeline(websocket, task)
+
+    upstream_error_handler.handle_terminal = _close_provider_failure
+    downstream_error_handler.handle_terminal = _close_provider_failure
 
     # Patch the auto-created RTVIObserver so it never queues word events.
     # The default queues AggregatedTextFrame when _bot_is_speaking is False,
@@ -1827,7 +1927,7 @@ async def run_voice_session(
             break
     logger.info("RTVIObserver no-queue patch applied: %s", _patched)
 
-    # Event handlers registered after task creation so greeting can be queued.
+    # Event handlers registered after task creation.
     @transport.event_handler("on_client_connected")
     async def _on_client_connected(_transport, client):
         report(
@@ -1835,10 +1935,6 @@ async def run_voice_session(
             message="Browser client connected",
             status="connected",
         )
-        greeting = GREETING_RESUMED if session.resumed else GREETING_TEXT
-        logger.info("queuing greeting: %r (resumed=%s)", greeting, session.resumed)
-        await task.queue_frame(TTSSpeakFrame(text=greeting))
-
         # Assert this call into the gateway's live-call registry now that the
         # pipeline is actually connected. The gateway force-loads the voice
         # skill while a call is registered, and that registry is in-memory --
@@ -1884,40 +1980,6 @@ async def run_voice_session(
             await asyncio.wait_for(task.cancel(), timeout=2.0)
         except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
             pass
-    finally:
-        if config.chat.target == "openclaw":
-            try:
-                await asyncio.wait_for(end_voice_session(session), timeout=2.0)
-            except asyncio.TimeoutError:
-                logger.warning(
-                    "timed out ending OpenClaw voice session agent=%s session_key=%s",
-                    session.agent_id,
-                    session.session_key,
-                )
-            except OpenClawControlError as exc:
-                if exc.status_code == 404:
-                    logger.debug(
-                        "OpenClaw voice session already absent agent=%s session_key=%s",
-                        session.agent_id,
-                        session.session_key,
-                    )
-                else:
-                    logger.exception(
-                        "failed to end OpenClaw voice session agent=%s session_key=%s",
-                        session.agent_id,
-                        session.session_key,
-                    )
-            except (asyncio.CancelledError, Exception):
-                logger.debug(
-                    "end voice session interrupted agent=%s session_key=%s",
-                    session.agent_id,
-                    session.session_key,
-                )
-        report(
-            "session_closed",
-            message="Voice pipeline closed",
-            status="closed",
-        )
 
 
 async def _run_realtime_session(
@@ -1943,11 +2005,33 @@ async def _run_realtime_session(
     )
 
     realtime_llm = build_realtime_service(session, config)
+    async def _send_provider_failure(failure: VoiceFailure) -> None:
+        try:
+            await websocket.send_text(build_rtvi_error_message(failure))
+        except Exception:
+            logger.debug("could not send structured realtime failure", exc_info=True)
+
+    upstream_error_handler = ErrorSpeakProcessor(
+        report,
+        session=session,
+        speak_errors=False,
+        send_error=_send_provider_failure,
+    )
+    downstream_error_handler = ErrorSpeakProcessor(
+        report,
+        session=session,
+        speak_errors=False,
+        send_error=_send_provider_failure,
+    )
 
     pipeline = Pipeline(
         [
             transport.input(),
+            # OpenAI Realtime emits ErrorFrame upstream too, so the handler must
+            # sit before the service rather than after it.
+            upstream_error_handler,
             realtime_llm,
+            downstream_error_handler,
             transport.output(),
         ]
     )
@@ -1957,6 +2041,17 @@ async def _run_realtime_session(
         enable_tracing=False,
         idle_timeout_secs=300,
     )
+    upstream_error_handler.set_pipeline_task(task)
+    downstream_error_handler.set_pipeline_task(task)
+
+    # Realtime has no separate TTS stage for a spoken failure phrase. Send the
+    # structured terminal frame, then cancel after it has travelled through
+    # the output transport.
+    async def _close_provider_failure() -> None:
+        await _close_terminal_pipeline(websocket, task)
+
+    upstream_error_handler.handle_terminal = _close_provider_failure
+    downstream_error_handler.handle_terminal = _close_provider_failure
 
     @transport.event_handler("on_client_connected")
     async def _on_client_connected(_transport, client):
@@ -1981,14 +2076,139 @@ async def _run_realtime_session(
         )
     except asyncio.CancelledError:
         logger.info("realtime pipeline cancelled for session %s", session.session_key)
-    except Exception:
-        logger.exception(
-            "unexpected error in realtime pipeline for session %s",
+    except Exception as exc:
+        logger.error(
+            "unexpected error in realtime pipeline for session %s (type=%s)",
             session.session_key,
+            type(exc).__name__,
+        )
+        raise
+
+
+def _consume_gateway_end_task(task: asyncio.Task) -> None:
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("background OpenClaw voice-session cleanup failed")
+
+
+async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
+    for attempt in range(2):
+        control_task = asyncio.create_task(end_voice_session(session))
+        try:
+            await asyncio.wait_for(asyncio.shield(control_task), timeout=2.0)
+            return
+        except asyncio.TimeoutError:
+            control_task.cancel()
+            control_task.add_done_callback(_consume_gateway_end_task)
+            if attempt == 0:
+                await asyncio.sleep(0.15)
+                continue
+            logger.warning(
+                "timed out ending OpenClaw voice session agent=%s session_key=%s",
+                session.agent_id,
+                session.session_key,
+            )
+        except OpenClawControlError as exc:
+            if exc.status_code == 404:
+                logger.debug(
+                    "OpenClaw voice session already absent agent=%s session_key=%s",
+                    session.agent_id,
+                    session.session_key,
+                )
+                return
+            if attempt == 0:
+                await asyncio.sleep(0.15)
+                continue
+            logger.error(
+                "failed to end OpenClaw voice session agent=%s session_key=%s status=%s",
+                session.agent_id,
+                session.session_key,
+                exc.status_code,
+            )
+        except asyncio.CancelledError:
+            # /end or a replacement socket can cancel the handler while its
+            # control request is in flight. Shield that request and consume
+            # its outcome in the background rather than dropping the marker.
+            control_task.add_done_callback(_consume_gateway_end_task)
+            logger.info("gateway voice-session cleanup continuing in background")
+            return
+        except Exception as exc:
+            if attempt == 0:
+                await asyncio.sleep(0.15)
+                continue
+            logger.error(
+                "unexpected failure ending OpenClaw voice session agent=%s "
+                "session_key=%s type=%s",
+                session.agent_id,
+                session.session_key,
+                type(exc).__name__,
+            )
+
+
+async def run_voice_session(
+    *,
+    websocket,
+    session: SessionDescriptor,
+    config: AppConfig,
+    reporter: Callable[..., None] | None = None,
+    should_end_gateway_session: Callable[[], bool] | None = None,
+) -> None:
+    """Run either voice pipeline and apply one shared terminal cleanup path."""
+
+    try:
+        # /start runs the same check so most failures return as HTTP 422 before
+        # a socket is opened. Keep this defence here for direct/internal calls
+        # and for configuration that changes between preparation and connect.
+        validate_voice_session_configuration(session, config)
+        await _run_voice_session_pipeline(
+            websocket=websocket,
+            session=session,
+            config=config,
+            reporter=reporter,
         )
     finally:
-        report(
-            "session_closed",
-            message="Realtime voice pipeline closed",
-            status="closed",
-        )
+        def _read_end_gateway_policy() -> bool:
+            if should_end_gateway_session is None:
+                return True
+            try:
+                return should_end_gateway_session()
+            except Exception:
+                logger.exception("failed to read gateway session cleanup policy")
+                return True
+
+        end_gateway = _read_end_gateway_policy()
+        if (
+            config.chat.target == "openclaw"
+            and end_gateway
+            and should_end_gateway_session is not None
+        ):
+            # A dropped browser socket reaches this finally block before the UI
+            # can mark its old local attempt as reconnect-only via /end. Keep
+            # the gateway call for the UI's full 10-second reconnect window,
+            # plus a small scheduling margin, then sample the mutable policy
+            # again. Explicit /end still closes the gateway immediately and
+            # cancels this local wrapper.
+            await asyncio.sleep(12.0)
+            end_gateway = _read_end_gateway_policy()
+
+        if config.chat.target == "openclaw" and end_gateway:
+            await _end_gateway_session_safely(session)
+        elif config.chat.target == "openclaw":
+            logger.info(
+                "preserving OpenClaw voice session for local cleanup session_key=%s",
+                session.session_key,
+            )
+
+        if reporter:
+            try:
+                reporter(
+                    "session_closed",
+                    message="Voice pipeline closed",
+                    data={"gatewaySessionEnded": end_gateway},
+                    status="closed",
+                )
+            except Exception:
+                logger.exception("failed to report voice pipeline closure")

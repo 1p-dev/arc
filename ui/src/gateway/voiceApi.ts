@@ -1,5 +1,7 @@
 export interface VoiceStartRequest {
   agentId: string;
+  callId?: string;
+  instanceId?: string;
   sessionKey?: string;
   voiceModelProvider?: string;
   voiceModel?: string;
@@ -19,6 +21,8 @@ export interface VoiceStartResponse {
   sessionId: string;
   sessionKey: string;
   callId?: string;
+  /** Fresh token for this call attempt; prevents stale cleanup ending a restart. */
+  instanceId?: string;
   wsUrl?: string;
   session?: Record<string, unknown>;
 }
@@ -40,4 +44,7 @@ export interface VoiceEndRequest {
   sessionId?: string;
   sessionKey?: string;
   callId?: string;
+  instanceId?: string;
+  /** False when discarding only a failed voice-bot reconnect attempt. */
+  endGatewaySession?: boolean;
 }

@@ -96,30 +96,45 @@ If the tool returns `error: no_credential`, no TTS provider key is
 configured. Don't fall back to shell hacks (espeak, festival, python urllib
 to ElevenLabs). Instead:
 
-1. **Ask the operator** with `user_prompt` of type `secret`. Phrase it
-   provider-agnostically -- they may have an ElevenLabs key, an OpenAI key,
-   or neither yet. Suggest ElevenLabs first (it's the better-sounding option
-   and free tier works).
+1. **Ask the operator** which provider the key belongs to and collect it with
+   `user_prompt` of type `secret` in the same form.
 
    ```
    user_prompt({
-     type: "secret",
-     label: "TTS API key",
-     description: "Paste an ElevenLabs API key (elevenlabs.io/app/settings/api-keys) or an OpenAI API key (platform.openai.com/api-keys). Either works.",
+     title: "Connect speech",
+     fields: [
+       {
+         type: "choice",
+         id: "provider",
+         label: "Provider",
+         options: [
+           { value: "openai", label: "OpenAI" },
+           { value: "elevenlabs", label: "ElevenLabs" }
+         ],
+         required: true
+       },
+       {
+         type: "secret",
+         id: "api_key",
+         label: "TTS API key",
+         description: "Paste the API key for the provider selected above."
+       }
+     ],
+     skippable: true
    })
    ```
 
-2. **Detect which provider** from the key shape (ElevenLabs keys start
-   `xi_` or are hex-only; OpenAI keys start `sk-`). If you can't tell,
-   ask the operator which provider it's for.
+2. Stop after `user_prompt`. On the next turn, pass its opaque `vault:` value
+   directly to `voice_setup`. Do not inspect its shape or call `vault_resolve`.
 
-3. **Save the credential**:
+3. **Save and validate the credential** with the selected provider:
    ```
-   voice_setup({ action: "save_credential", provider: "elevenlabs", apiKey: "<key>" })
+   voice_setup({ action: "save_credential", provider: "<provider>", apiKey: "<vault reference>" })
    ```
 
-4. **Retry** `audio_say` with the same text. It will now pick the newly
-   saved credential automatically.
+4. Continue only when the result includes `validated: true`, then retry
+   `audio_say` with the same text. If the secure reference expired, issue the
+   same prompt again. If provider validation fails, show its actionable error.
 
 Never repeat the API key back to the operator -- `voice_setup` returns a
 masked preview which is what you confirm against.

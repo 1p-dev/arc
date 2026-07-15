@@ -27,6 +27,17 @@ type AudioState = {
   connected: boolean;
 };
 
+class VoiceStartCancelledError extends Error {
+  constructor() {
+    super("Voice call start was cancelled");
+    this.name = "VoiceStartCancelledError";
+  }
+}
+
+function assertVoiceGeneration(current: number, expected: number): void {
+  if (current !== expected) throw new VoiceStartCancelledError();
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -314,37 +325,61 @@ export default function VoicePage() {
   });
 
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
+  const clientGenerationRef = useRef<number | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
   const voiceBotUrlRef = useRef<string | null>(null);
+  const callGenerationRef = useRef(0);
+  const finalisingCallsRef = useRef(new WeakMap<object, Promise<void>>());
+  const terminalStopRef = useRef<(message: string, guidance?: string) => void>();
+  const terminalHandledGenerationRef = useRef<number | null>(null);
 
-  const ensureClient = useCallback(() => {
-    if (clientRef.current) return clientRef.current;
+  const ensureClient = useCallback((generation: number) => {
+    if (clientRef.current) {
+      clientGenerationRef.current = generation;
+      return clientRef.current;
+    }
+
+    const isCurrentClient = () => (
+      clientRef.current === client &&
+      clientGenerationRef.current === generation &&
+      callGenerationRef.current === generation
+    );
 
     const client = new WebSocketVoiceClient({
       onConnected: () => {
+        if (!isCurrentClient()) return;
         setError(null);
         setTransportState("connected");
         setBotReady(true);
         setAudioState((s) => ({ ...s, connected: true }));
       },
       onDisconnected: () => {
+        if (!isCurrentClient()) return;
         setTransportState("disconnected");
         setAudioState((s) => ({ ...s, connected: false, remoteAudioLevel: 0 }));
       },
-      onError: (message) => {
+      onError: (message, _code, details) => {
+        if (!isCurrentClient()) return;
+        if (details?.terminal) {
+          terminalStopRef.current?.(message, details.guidance);
+          return;
+        }
         setError(formatVoiceError(message));
         setTransportState((s) => (s === "connecting" ? "disconnected" : s));
       },
       onRemoteAudioLevel: (level) => {
+        if (!isCurrentClient()) return;
         setAudioState((s) => ({ ...s, remoteAudioLevel: level }));
       },
       onUserTranscript: (data) => {
+        if (!isCurrentClient()) return;
         const text = data.text.trim();
         if (text) {
           setTranscript((current) => appendUserTranscript(current, text, data.final));
         }
       },
       onBotOutput: (data) => {
+        if (!isCurrentClient()) return;
         const text = (data.text ?? "").trim();
         if (!text) return;
         if (data.aggregated_by === "word") {
@@ -354,25 +389,29 @@ export default function VoicePage() {
         }
       },
       onBotStoppedSpeaking: () => {
+        if (!isCurrentClient()) return;
         setCurrentUtterance("");
       },
     });
 
     clientRef.current = client;
+    clientGenerationRef.current = generation;
     return client;
   }, []);
 
   const refreshStatus = useCallback(async () => {
-    if (!callRef.current?.callId) return;
+    const activeCall = callRef.current;
+    if (!activeCall?.callId) return;
     try {
       const [botStatus, sessionStatus] = await Promise.all([
-        (voiceBotUrlRef.current ? getVoiceBotCall(voiceBotUrlRef.current, callRef.current.callId) : Promise.resolve(null)).catch(() => null),
+        (voiceBotUrlRef.current ? getVoiceBotCall(voiceBotUrlRef.current, activeCall.callId) : Promise.resolve(null)).catch(() => null),
         getPreparedVoiceSession(gateway, {
-          sessionKey: callRef.current.sessionKey,
-          callId: callRef.current.callId,
+          sessionKey: activeCall.sessionKey,
+          callId: activeCall.callId,
+          instanceId: activeCall.instanceId,
         }).catch(() => null),
       ]);
-      if (botStatus || sessionStatus) {
+      if (callRef.current === activeCall && (botStatus || sessionStatus)) {
         setCallStatus(botStatus ?? sessionStatus);
       }
     } catch {
@@ -382,9 +421,46 @@ export default function VoicePage() {
     }
   }, [gateway]);
 
+  const endCallResources = useCallback((
+    activeCall: VoiceStartResponse | null,
+    voiceBotUrl: string | null,
+  ): Promise<void> => {
+    if (!activeCall) return Promise.resolve();
+    const inFlight = finalisingCallsRef.current.get(activeCall);
+    if (inFlight) return inFlight;
+
+    const finalising = (async () => {
+      const endings: Promise<unknown>[] = [];
+      if (voiceBotUrl) {
+        endings.push(endVoiceBotSession(voiceBotUrl, {
+          sessionId: activeCall.sessionId,
+          sessionKey: activeCall.sessionKey,
+          callId: activeCall.callId,
+          instanceId: activeCall.instanceId,
+        }));
+      }
+      if (activeCall.sessionKey || activeCall.callId) {
+        endings.push(endPreparedVoiceSession(gateway, {
+          sessionKey: activeCall.sessionKey,
+          callId: activeCall.callId,
+          instanceId: activeCall.instanceId,
+        }));
+      }
+      await Promise.allSettled(endings);
+    })().finally(() => {
+      finalisingCallsRef.current.delete(activeCall);
+    });
+    finalisingCallsRef.current.set(activeCall, finalising);
+    return finalising;
+  }, [gateway]);
+
   const stopCall = useCallback(async () => {
+    const generation = ++callGenerationRef.current;
     const activeCall = callRef.current;
+    const activeVoiceBotUrl = voiceBotUrlRef.current;
     const client = clientRef.current;
+    clientRef.current = null;
+    clientGenerationRef.current = null;
 
     setBusy(true);
     setBotReady(false);
@@ -398,52 +474,48 @@ export default function VoicePage() {
     }
 
     try {
-      if (activeCall && voiceBotUrlRef.current) {
-        await endVoiceBotSession(voiceBotUrlRef.current, {
-          sessionId: activeCall.sessionId,
-          sessionKey: activeCall.sessionKey,
-          callId: activeCall.callId,
-        });
-      }
-    } catch (endError) {
-      if (!(endError instanceof Error) || !/not found/i.test(endError.message)) {
-        setError(endError instanceof Error ? endError.message : String(endError));
-      }
-    }
-
-    try {
-      if (activeCall?.sessionKey || activeCall?.callId) {
-        await endPreparedVoiceSession(gateway, {
-          sessionKey: activeCall?.sessionKey,
-          callId: activeCall?.callId,
-        });
-      }
-    } catch (endError) {
-      if (!(endError instanceof Error) || !/not found/i.test(endError.message)) {
-        setError(endError instanceof Error ? endError.message : String(endError));
-      }
+      await endCallResources(activeCall, activeVoiceBotUrl);
     } finally {
-      callRef.current = null;
-      clientRef.current = null;
-      setCall(null);
-      setCallStatus(null);
-      setCurrentUtterance("");
-      setMuted(false);
-      setBusy(false);
-      setTransportState("disconnected");
-      setAudioState({ remoteAudioLevel: 0, connected: false });
+      if (callGenerationRef.current === generation) {
+        callRef.current = null;
+        voiceBotUrlRef.current = null;
+        setCall(null);
+        setCallStatus(null);
+        setCurrentUtterance("");
+        setMuted(false);
+        setBusy(false);
+        setTransportState("disconnected");
+        setAudioState({ remoteAudioLevel: 0, connected: false });
+      }
     }
-  }, [gateway]);
+  }, [endCallResources]);
+
+  terminalStopRef.current = (message, guidance) => {
+    const generation = callGenerationRef.current;
+    if (terminalHandledGenerationRef.current === generation) return;
+    terminalHandledGenerationRef.current = generation;
+    const formatted = formatVoiceError(message);
+    setError(guidance ? `${formatted} ${guidance}` : formatted);
+    void stopCall();
+  };
 
   // Cleanup on unmount.
   useEffect(() => {
     return () => {
+      callGenerationRef.current += 1;
       const client = clientRef.current;
+      const activeCall = callRef.current;
+      const activeVoiceBotUrl = voiceBotUrlRef.current;
+      clientRef.current = null;
+      clientGenerationRef.current = null;
+      callRef.current = null;
+      voiceBotUrlRef.current = null;
       if (client) {
         void client.disconnect();
       }
+      if (activeCall) void endCallResources(activeCall, activeVoiceBotUrl);
     };
-  }, []);
+  }, [endCallResources]);
 
   // Poll server status while call is active.
   useEffect(() => {
@@ -462,13 +534,11 @@ export default function VoicePage() {
       return;
     }
 
-    const client = ensureClient();
     const requestData: VoiceStartRequest & { realtimeMode?: boolean; realtimeVoice?: string } = {
       ...normaliseForm(form),
-      // ChatGPT-voice path: use OpenAI's unified Realtime audio model whenever
-      // the user has OpenAI configured. ~250ms RTT vs ~2-7s for the chained
-      // STT→LLM→TTS pipeline.
-      realtimeMode: form.sttProvider === "openai" || form.ttsProvider === "openai",
+      // The unified Realtime path owns both speech directions, so it is valid
+      // only when STT and TTS are both configured for OpenAI.
+      realtimeMode: form.sttProvider === "openai" && form.ttsProvider === "openai",
       realtimeVoice: form.ttsVoiceId || undefined,
     };
 
@@ -478,6 +548,7 @@ export default function VoicePage() {
       return;
     }
 
+    const generation = ++callGenerationRef.current;
     setBusy(true);
     setError(null);
     setBotReady(false);
@@ -485,9 +556,21 @@ export default function VoicePage() {
     setCall(null);
     setCallStatus(null);
 
+    let preparedCall: VoiceStartResponse | null = null;
+    let startedCall: VoiceStartResponse | null = null;
+    let vbUrl: string | null = null;
+    let client: WebSocketVoiceClient | null = null;
     try {
       const preparedSession = await prepareVoiceSession(gateway, requestData);
-      const vbUrl = preparedSession.voiceBotUrl;
+      preparedCall = {
+        sessionId: "",
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
+      };
+      assertVoiceGeneration(callGenerationRef.current, generation);
+      callRef.current = preparedCall;
+      vbUrl = preparedSession.voiceBotUrl ?? null;
       if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
       voiceBotUrlRef.current = vbUrl;
 
@@ -504,46 +587,54 @@ export default function VoicePage() {
         preparedSession: true,
         body: preparedPayload,
       });
+      startedCall = {
+        ...startResponse,
+        instanceId: startResponse.instanceId ?? preparedCall.instanceId,
+      };
+      assertVoiceGeneration(callGenerationRef.current, generation);
 
-      setCall(startResponse);
-      callRef.current = startResponse;
+      setCall(startedCall);
+      callRef.current = startedCall;
 
       setTransportState("connecting");
-      const wsUrl = startResponse.wsUrl;
+      const wsUrl = startedCall.wsUrl;
       if (!wsUrl) throw new Error("No WebSocket URL in start response");
+      client = ensureClient(generation);
       await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
+      assertVoiceGeneration(callGenerationRef.current, generation);
+      if (clientRef.current !== client) throw new VoiceStartCancelledError();
       await refreshStatus();
+      assertVoiceGeneration(callGenerationRef.current, generation);
     } catch (startError) {
-      setError(startError instanceof Error ? startError.message : String(startError));
-      if (callRef.current && voiceBotUrlRef.current) {
+      await endCallResources(startedCall ?? preparedCall, vbUrl);
+      if (client && clientRef.current === client) {
+        clientRef.current = null;
+        clientGenerationRef.current = null;
         try {
-          await endVoiceBotSession(voiceBotUrlRef.current, {
-            sessionId: callRef.current.sessionId,
-            sessionKey: callRef.current.sessionKey,
-            callId: callRef.current.callId,
-          });
+          await client.disconnect();
         } catch {
-          // Ignore follow-up cleanup errors.
+          // Best-effort local transport cleanup.
         }
       }
-      try {
-        if (callRef.current?.sessionKey || callRef.current?.callId) {
-          await endPreparedVoiceSession(gateway, {
-            sessionKey: callRef.current?.sessionKey,
-            callId: callRef.current?.callId,
-          });
-        }
-      } catch {
-        // Ignore follow-up cleanup errors.
+
+      if (
+        startError instanceof VoiceStartCancelledError ||
+        callGenerationRef.current !== generation
+      ) {
+        return;
       }
-      callRef.current = null;
-      clientRef.current = null;
+
+      setError(startError instanceof Error ? startError.message : String(startError));
+      if (callRef.current === startedCall || callRef.current === preparedCall) {
+        callRef.current = null;
+      }
+      if (voiceBotUrlRef.current === vbUrl) voiceBotUrlRef.current = null;
       setCall(null);
       setCallStatus(null);
     } finally {
-      setBusy(false);
+      if (callGenerationRef.current === generation) setBusy(false);
     }
-  }, [ensureClient, form, gateway, ready, refreshStatus]);
+  }, [endCallResources, ensureClient, form, gateway, ready, refreshStatus]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;

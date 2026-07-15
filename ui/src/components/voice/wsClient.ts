@@ -36,11 +36,17 @@ export interface UserTranscriptData {
   accepted: boolean;
 }
 
+export interface VoiceErrorDetails {
+  terminal?: boolean;
+  provider?: string;
+  guidance?: string;
+}
+
 export interface VoiceCallbacks {
   onConnected?: () => void;
   onDisconnected?: () => void;
   onReconnecting?: () => void;
-  onError?: (message: string, code?: string) => void;
+  onError?: (message: string, code?: string, details?: VoiceErrorDetails) => void;
   onRemoteAudioLevel?: (level: number) => void;
   onLocalAudioLevel?: (level: number) => void;
   onBotStartedSpeaking?: () => void;
@@ -378,10 +384,12 @@ export class WebSocketVoiceClient {
         const wasConnected = this._connected;
         this._connected = false;
         this.clearHeartbeat();
+        const terminal = ev.code === 4003;
         const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
+        const message = terminal ? "The voice provider ended the call." : reason;
         if (!opened) {
           this.cleanup();
-          reject(new Error(reason));
+          reject(new Error(message));
           return;
         }
         if (this._disconnecting) {
@@ -391,7 +399,16 @@ export class WebSocketVoiceClient {
         }
         this.cleanup();
         if (wasConnected || ev.code !== 1000) {
-          this.callbacks.onError?.(reason);
+          this.callbacks.onError?.(
+            message,
+            terminal ? (ev.reason || "voice_terminal_error") : undefined,
+            terminal
+              ? {
+                  terminal: true,
+                  guidance: "Check the saved voice provider and API key, then try again.",
+                }
+              : undefined,
+          );
         }
         this.callbacks.onDisconnected?.();
       };
@@ -706,8 +723,12 @@ export class WebSocketVoiceClient {
           (msg.data?.text as string) ||
           "Voice pipeline error";
         const code = typeof msg.data?.code === "string" ? msg.data.code : undefined;
+        const terminal = msg.data?.terminal === true;
+        const provider = typeof msg.data?.provider === "string" ? msg.data.provider : undefined;
+        const guidance = typeof msg.data?.guidance === "string" ? msg.data.guidance : undefined;
+        if (terminal) this._disconnecting = true;
         console.error("[WS] pipeline error:", errorMsg, code ? `(code=${code})` : "");
-        this.callbacks.onError?.(errorMsg, code);
+        this.callbacks.onError?.(errorMsg, code, { terminal, provider, guidance });
         break;
       }
       default:

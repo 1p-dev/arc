@@ -21,6 +21,11 @@ function SensitivityProbe() {
   );
 }
 
+function VoiceProbe() {
+  const { settings } = useVoiceSettings();
+  return <output aria-label="Saved OpenAI voice">{settings.ttsVoiceId}</output>;
+}
+
 afterEach(() => {
   localStorage.clear();
 });
@@ -46,5 +51,35 @@ describe("voice settings persistence", () => {
       </VoiceSettingsProvider>,
     );
     expect(screen.getByLabelText("Saved Auto timing")).toHaveTextContent("quick");
+  });
+
+  it("migrates a legacy OpenAI TTS-only voice to a Realtime voice", () => {
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      ttsProvider: "openai",
+      ttsVoiceId: "nova",
+    }));
+
+    render(
+      <VoiceSettingsProvider>
+        <VoiceProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    expect(screen.getByLabelText("Saved OpenAI voice")).toHaveTextContent("alloy");
+  });
+
+  it("preserves a current OpenAI Realtime voice", () => {
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      ttsProvider: "openai",
+      ttsVoiceId: "marin",
+    }));
+
+    render(
+      <VoiceSettingsProvider>
+        <VoiceProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    expect(screen.getByLabelText("Saved OpenAI voice")).toHaveTextContent("marin");
   });
 });
