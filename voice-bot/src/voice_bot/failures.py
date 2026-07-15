@@ -66,6 +66,12 @@ def build_rtvi_error_message(failure: VoiceFailure) -> str:
     )
 
 
+def is_expected_local_websocket_close(error: BaseException | str) -> bool:
+    """Return whether a provider error is our own clean WebSocket shutdown."""
+    error_text = str(error).lower()
+    return "sent 1000 (ok)" in error_text
+
+
 def _provider_label(provider: str | None) -> str:
     if provider == "elevenlabs":
         return "ElevenLabs"

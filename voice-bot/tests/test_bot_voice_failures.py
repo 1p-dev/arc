@@ -35,6 +35,33 @@ class OrderedTerminalWebSocket:
 
 
 class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_clean_close_is_not_reported_to_the_caller(self):
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+
+        for detail in (
+            "then received 1000 (OK)",
+            "no close frame received",
+        ):
+            with self.subTest(detail=detail):
+                await processor.process_frame(
+                    ErrorFrame(
+                        error=f"Unknown error occurred: sent 1000 (OK); {detail}",
+                        fatal=False,
+                    ),
+                    FrameDirection.UPSTREAM,
+                )
+
+        hangup.assert_not_called()
+        self.assertEqual(reports, [])
+        self.assertEqual(processor.pushed, [])
+
     async def test_authentication_error_is_terminal_and_redacted(self):
         reports = []
         processor = RecordingErrorProcessor(

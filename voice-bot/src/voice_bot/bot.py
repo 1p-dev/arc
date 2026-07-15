@@ -59,6 +59,7 @@ from voice_bot.failures import (
     VoiceFailure,
     build_rtvi_error_message,
     classify_voice_failure,
+    is_expected_local_websocket_close,
     is_terminal_provider_error,
     validate_voice_session_configuration,
 )
@@ -1247,6 +1248,16 @@ class ErrorSpeakProcessor(FrameProcessor):
             logger.info("LLM→TTS: response ended")
 
         if isinstance(frame, ErrorFrame):
+            if (
+                not frame.fatal
+                and is_expected_local_websocket_close(frame.error or "")
+            ):
+                logger.info(
+                    "suppressing expected local provider WebSocket close: %s",
+                    frame.error,
+                )
+                return
+
             terminal = self._is_terminal(frame)
             failure = classify_voice_failure(
                 frame.error or "voice pipeline error",

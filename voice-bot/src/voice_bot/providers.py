@@ -87,6 +87,21 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         await super()._close_context(context_id)
         self._recent_closes.append(time.monotonic())
 
+    async def _recycle_websocket(self) -> None:
+        """Recycle TTS through the complete Pipecat service lifecycle.
+
+        Calling the low-level WebSocket methods directly leaves the receive
+        task running. It then interprets our deliberate close as a provider
+        disconnect and starts a competing reconnect, which can emit a bogus
+        ``1000 (OK)`` ErrorFrame.
+        """
+        await self._disconnect()
+        self._live_ctxs.clear()
+        self._recent_closes.clear()
+        self._pending_close_ctx = None
+        self._interrupts_since_tts = 0
+        await self._connect()
+
     async def _receive_task_handler(self, on_error):
         """Wrap parent receive task to log raw messages from ElevenLabs."""
         import json as _json
@@ -201,8 +216,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
             self._interrupts_since_tts = 0
             self._pending_close_ctx = None
             try:
-                await self._disconnect_websocket()
-                await self._connect_websocket()
+                await self._recycle_websocket()
             except Exception:
                 logger.warning("TTS WebSocket reconnect failed", exc_info=True)
             return
@@ -248,10 +262,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                 "context guard: %d live contexts on server, reconnecting WS before new TTS",
                 len(self._live_ctxs),
             )
-            self._live_ctxs.clear()
-            self._recent_closes.clear()
-            await self._disconnect_websocket()
-            await self._connect_websocket()
+            await self._recycle_websocket()
 
         # Safety net: reconnect if close_context calls still pile up.
         self._prune_closes()
@@ -261,10 +272,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                 len(self._recent_closes),
                 _CONTEXT_WINDOW_SECS,
             )
-            self._recent_closes.clear()
-            self._live_ctxs.clear()
-            await self._disconnect_websocket()
-            await self._connect_websocket()
+            await self._recycle_websocket()
 
         # Track this context as live until ElevenLabs sends isFinal.
         self._live_ctxs.add(context_id)
