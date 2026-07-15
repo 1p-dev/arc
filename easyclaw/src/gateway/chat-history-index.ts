@@ -1276,7 +1276,12 @@ function attachOpenClawMeta(message: unknown, meta: Record<string, unknown>): un
 function parseMarkerValue(
   text: string,
   kind: OffsetItemKind,
-): { provider?: string; modelId?: string; level?: string } | null {
+): {
+  provider?: string;
+  modelId?: string;
+  credentialType?: string;
+  level?: string;
+} | null {
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(text) as Record<string, unknown>;
@@ -1291,6 +1296,8 @@ function parseMarkerValue(
     return {
       provider: typeof data.provider === "string" ? data.provider : undefined,
       modelId: typeof data.modelId === "string" ? data.modelId : undefined,
+      credentialType:
+        typeof data.credentialType === "string" ? data.credentialType : undefined,
     };
   }
   return { level: typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined };
@@ -1330,6 +1337,8 @@ function reconstruct(
         : parsed;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const modelId = typeof data.modelId === "string" ? data.modelId : undefined;
+    const credentialType =
+      typeof data.credentialType === "string" ? data.credentialType : undefined;
     if (!provider && !modelId) return null;
     const ts =
       toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
@@ -1351,6 +1360,7 @@ function reconstruct(
         seq,
         ...(provider ? { provider } : {}),
         ...(modelId ? { modelId } : {}),
+        ...(credentialType ? { credentialType } : {}),
         ...(level ? { thinkingLevel: level } : {}),
       },
     };

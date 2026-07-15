@@ -93,7 +93,7 @@ export type RawChatMessage = {
    * the divider reads "Switched to <model> · <level>" (a simultaneous effort
    * change is folded into this marker by the gateway readers).
    */
-  modelChange?: { provider?: string; modelId?: string; thinkingLevel?: string };
+  modelChange?: { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string };
   /**
    * Set when this is a mid-conversation effort (thinking level) switch
    * (`__openclaw.kind:"thinking_level_change"`). Rendered as an
@@ -219,7 +219,7 @@ export interface SeedMessageMeta {
    *  from the first paint instead of popping in on the later fetch. */
   compaction?: { id?: string };
   /** Model-switch marker, same first-paint rationale as `compaction`. */
-  modelChange?: { provider?: string; modelId?: string; thinkingLevel?: string };
+  modelChange?: { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string };
   /** Effort-switch marker, same first-paint rationale as `modelChange`. */
   thinkingChange?: { level?: string };
 }
@@ -242,6 +242,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         kind?: string;
         provider?: string;
         modelId?: string;
+        credentialType?: string;
         thinkingLevel?: string;
       }
     | undefined;
@@ -256,6 +257,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.modelChange = {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
+      credentialType: typeof oc.credentialType === "string" ? oc.credentialType : undefined,
       thinkingLevel: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
   }
@@ -356,6 +358,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           system?: unknown;
           provider?: string;
           modelId?: string;
+          credentialType?: string;
           thinkingLevel?: string;
         }
       | undefined;
@@ -465,6 +468,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       entry.modelChange = {
         provider: typeof ocMeta.provider === "string" ? ocMeta.provider : undefined,
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
+        credentialType: typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
         thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }

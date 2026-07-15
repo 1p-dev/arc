@@ -14,6 +14,7 @@ import {
   type TeamChatRecord,
 } from "../../sessions/team-chat.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
+import type { ResolvedProviderAuth } from "../model-auth.js";
 import {
   downgradeOpenAIFunctionCallReasoningPairs,
   downgradeOpenAIReasoningBlocks,
@@ -529,6 +530,7 @@ type ModelSnapshotEntry = {
   provider?: string;
   modelApi?: string | null;
   modelId?: string;
+  credentialType?: ResolvedProviderAuth["mode"];
 };
 
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
@@ -680,6 +682,7 @@ export async function sanitizeSessionHistory(params: {
   modelApi?: string | null;
   modelId?: string;
   provider?: string;
+  credentialType?: ResolvedProviderAuth["mode"];
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
   thinkingLevel?: string;
   config?: OpenClawConfig;
@@ -760,6 +763,7 @@ export async function sanitizeSessionHistory(params: {
       provider: params.provider,
       modelApi: params.modelApi,
       modelId: params.modelId,
+      credentialType: params.credentialType,
     });
   }
 

@@ -949,10 +949,16 @@ describe("gateway chat history index switch-marker rendering", () => {
     thinkingLevel,
     timestamp: "2026-06-01T09:59:00.000Z",
   });
-  const snapModel = (provider: string, modelId: string): Entry => ({
+  const snapModel = (provider: string, modelId: string, credentialType?: string): Entry => ({
     type: "custom",
     customType: "model-snapshot",
-    data: { timestamp: 1748772000000, provider, modelApi: "x", modelId },
+    data: {
+      timestamp: 1748772000000,
+      provider,
+      modelApi: "x",
+      modelId,
+      ...(credentialType ? { credentialType } : {}),
+    },
   });
   const snapThinking = (thinkingLevel: string): Entry => ({
     type: "custom",
@@ -1022,7 +1028,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       snapThinking("low"),
       msg("e1", null, "user", "one"),
       msg("e2", "e1", "assistant", "two"),
-      snapModel("xai", "grok-4.3"), // runner order: model first,
+      snapModel("xai", "grok-4.3", "oauth"), // runner order: model first,
       snapThinking("high"), //          thinking right behind it
       msg("e3", "e2", "user", "three"),
       msg("e4", "e3", "assistant", "four"),
@@ -1037,9 +1043,10 @@ describe("gateway chat history index switch-marker rendering", () => {
     ]);
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { modelId?: string; thinkingLevel?: string };
+      __openclaw?: { modelId?: string; credentialType?: string; thinkingLevel?: string };
     };
     expect(divider.__openclaw?.modelId).toBe("grok-4.3");
+    expect(divider.__openclaw?.credentialType).toBe("oauth");
     expect(divider.__openclaw?.thinkingLevel).toBe("high");
     expect(divider.content[0].text).toBe("Switched to grok-4.3 · effort high");
   });

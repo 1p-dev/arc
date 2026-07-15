@@ -128,6 +128,24 @@ export function isSubscriptionServed(provider: string, credentialType?: string):
   return OAUTH_SUBSCRIPTION_PROVIDERS.has(provider) && credentialType === "oauth";
 }
 
+/**
+ * Operator-facing label for the account type serving a model. Keep this next
+ * to `isSubscriptionServed` so every model surface shares the same billing
+ * distinction instead of growing its own provider/auth mapping.
+ */
+export function providerAccountTypeLabel(provider: string, credentialType?: string): string {
+  const family = resolveProviderFamily(provider);
+  if (isSubscriptionServed(provider, credentialType)) return `${family.label} subscription`;
+  if (credentialType === "api_key" || credentialType === "api-key") {
+    // The subscription brand is Claude; direct usage is sold as the Anthropic API.
+    const apiLabel = provider === "anthropic" ? "Anthropic" : family.label;
+    return `${apiLabel} API`;
+  }
+  if (credentialType === "oauth") return `${family.label} OAuth`;
+  if (credentialType === "token") return `${family.label} token`;
+  return family.label;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Model name display                                                         */
 /* -------------------------------------------------------------------------- */

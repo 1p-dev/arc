@@ -6,6 +6,7 @@ import type { SessionSystemPromptReport } from "../../../config/sessions/types.j
 import type { ContextEngine } from "../../../context-engine/types.js";
 import type { PluginHookBeforeAgentStartResult } from "../../../plugins/types.js";
 import type { AbortReason } from "../../abort-reason.js";
+import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
@@ -23,6 +24,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextTokenBudget?: number;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
+  /** Credential class selected for this attempt, without account identity. */
+  credentialType?: ResolvedProviderAuth["mode"];
   /** Source for the resolved auth profile (user-locked or automatic). */
   authProfileIdSource?: "auto" | "user";
   provider: string;

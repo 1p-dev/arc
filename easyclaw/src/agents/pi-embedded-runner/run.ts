@@ -505,6 +505,7 @@ export async function runEmbeddedPiAgent(
       let thinkLevel = initialThinkLevel;
       const attemptedThinking = new Set<ThinkLevel>();
       let apiKeyInfo: ApiKeyInfo | null = null;
+      let credentialType: ApiKeyInfo["mode"] | undefined;
       let lastProfileId: string | undefined;
       let runtimeAuthState: RuntimeAuthState | null = null;
       let runtimeAuthRefreshCancelled = false;
@@ -707,6 +708,7 @@ export async function runEmbeddedPiAgent(
 
       const applyApiKeyInfo = async (candidate?: string): Promise<void> => {
         apiKeyInfo = await resolveApiKeyForCandidate(candidate);
+        credentialType = apiKeyInfo.mode;
         const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
         if (!apiKeyInfo.apiKey) {
           if (apiKeyInfo.mode !== "aws-sdk") {
@@ -1072,6 +1074,7 @@ export async function runEmbeddedPiAgent(
             modelId,
             model: applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
             authProfileId: lastProfileId,
+            credentialType,
             authProfileIdSource:
               preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
             authStorage,

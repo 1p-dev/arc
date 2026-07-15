@@ -721,6 +721,41 @@ describe("sanitizeSessionHistory", () => {
     expect(result).toEqual([]);
   });
 
+  it("persists the selected credential type on a changed model snapshot", async () => {
+    setNonGoogleModelApi();
+    const sessionEntries = [
+      makeModelSnapshotEntry({
+        provider: "openai",
+        modelApi: "openai-responses",
+        modelId: "gpt-5.5",
+      }),
+    ];
+    const sessionManager = makeInMemorySessionManager(sessionEntries);
+
+    await sanitizeSessionHistory({
+      messages: makeSimpleUserMessages(),
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-opus-4-8",
+      credentialType: "oauth",
+      sessionManager,
+      sessionId: TEST_SESSION_ID,
+    });
+
+    const snapshot = sessionEntries.at(-1);
+    expect(snapshot).toMatchObject({
+      type: "custom",
+      customType: "model-snapshot",
+      data: {
+        provider: "anthropic",
+        modelApi: "anthropic-messages",
+        modelId: "claude-opus-4-8",
+        credentialType: "oauth",
+      },
+    });
+    expect(snapshot?.data).not.toHaveProperty("profileId");
+  });
+
   it("drops orphaned toolResult entries when switching from openai history to anthropic", async () => {
     const sessionEntries = [
       makeModelSnapshotEntry({

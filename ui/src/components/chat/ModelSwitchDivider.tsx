@@ -1,8 +1,10 @@
 import { Squiggle } from "./CompactionDivider";
+import { providerAccountTypeLabel } from "@/components/modelProviders";
 
 interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
+  credentialType?: string;
   animateEntrance?: boolean;
   /** Effort level in effect at the switch point — shown as "· <level>" so the
    *  one squiggle tells the whole story. A simultaneous model+effort change is
@@ -18,18 +20,25 @@ interface ModelSwitchDividerProps {
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
  * the replay.
  */
-export function ModelSwitchDivider({ provider, modelId, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
+export function ModelSwitchDivider({ provider, modelId, credentialType, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
+  const accountType = provider ? providerAccountTypeLabel(provider, credentialType) : undefined;
   const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
   return (
     <div
       className="my-3 flex items-center gap-3 select-none"
-      title={`${provider && modelId ? `${provider}/${modelId}` : label}${effort ? ` · effort: ${effort}` : ""}`}
+      title={`${provider && modelId ? `${provider}/${modelId}` : label}${accountType ? ` · ${accountType}` : ""}${effort ? ` · effort: ${effort}` : ""}`}
     >
       <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
         Switched to <span className="font-medium text-foreground/70">{label}</span>
+        {accountType && (
+          <>
+            {" · "}
+            <span className="font-medium text-foreground/70">{accountType}</span>
+          </>
+        )}
         {effort && (
           <>
             {" · "}

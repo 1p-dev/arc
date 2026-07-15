@@ -959,3 +959,39 @@ describe("message-converter voice recording state", () => {
     ]);
   });
 });
+
+describe("message-converter model-change account metadata", () => {
+  it("carries credential type through seeded and paged history", () => {
+    const raw = {
+      role: "system",
+      content: "Switched model",
+      __openclaw: {
+        id: "model-change-account",
+        seq: 7_100,
+        kind: "model_change",
+        provider: "anthropic",
+        modelId: "claude-opus-4-8",
+        credentialType: "api-key",
+        thinkingLevel: "high",
+      },
+    };
+
+    expect(extractSeedMeta(raw).modelChange).toEqual({
+      provider: "anthropic",
+      modelId: "claude-opus-4-8",
+      credentialType: "api-key",
+      thinkingLevel: "high",
+    });
+
+    const mapped = mapRawChatMessages([raw]);
+    expect(mapped[0].modelChange).toEqual({
+      provider: "anthropic",
+      modelId: "claude-opus-4-8",
+      credentialType: "api-key",
+      thinkingLevel: "high",
+    });
+    expect(convertToThreadMessages(mapped)[0].metadata?.custom?.modelChange).toEqual(
+      mapped[0].modelChange,
+    );
+  });
+});

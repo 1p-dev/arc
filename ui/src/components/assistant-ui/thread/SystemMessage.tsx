@@ -26,13 +26,14 @@ export const SystemMessage = memo(function SystemMessage() {
   }
 
   const modelChange = custom?.modelChange as
-    | { provider?: string; modelId?: string; thinkingLevel?: string }
+    | { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string }
     | undefined;
   if (modelChange) {
     return (
       <ModelSwitchDivider
         provider={modelChange.provider}
         modelId={modelChange.modelId}
+        credentialType={modelChange.credentialType}
         thinkingLevel={modelChange.thinkingLevel}
         animateEntrance={animateEntrance}
       />

@@ -675,14 +675,64 @@ type SystemNoticeMeta = {
   data?: Record<string, unknown>;
 };
 
+type ModelFallbackNoticeParts = { transition: string; reason: string };
+
+const MODEL_FALLBACK_ATTEMPT_PREFIX = "Attempting model fallback from ";
+const MODEL_FALLBACK_COMPLETE_PREFIX = "Model fell back from ";
+
+function readFallbackDataString(data: Record<string, unknown> | undefined, key: string): string {
+  const value = data?.[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function splitModelFallbackNotice(
+  text: string,
+  data: Record<string, unknown> | undefined,
+): ModelFallbackNoticeParts | null {
+  const trimmed = text.trim();
+  const prefix = trimmed.startsWith(MODEL_FALLBACK_COMPLETE_PREFIX)
+    ? MODEL_FALLBACK_COMPLETE_PREFIX
+    : trimmed.startsWith(MODEL_FALLBACK_ATTEMPT_PREFIX)
+      ? MODEL_FALLBACK_ATTEMPT_PREFIX
+      : undefined;
+
+  const from = [readFallbackDataString(data, "fromProvider"), readFallbackDataString(data, "fromModel")]
+    .filter(Boolean)
+    .join("/");
+  const to = [readFallbackDataString(data, "toProvider"), readFallbackDataString(data, "toModel")]
+    .filter(Boolean)
+    .join("/");
+  const structuredReason = stripLeadingWarningEmoji(readFallbackDataString(data, "reason")).trim();
+  if (from && to && structuredReason) {
+    return {
+      transition: `${prefix ?? MODEL_FALLBACK_ATTEMPT_PREFIX}${from} to ${to}`,
+      reason: structuredReason,
+    };
+  }
+  if (!prefix) return null;
+
+  const toIndex = trimmed.indexOf(" to ", prefix.length);
+  const reasonStart = trimmed.indexOf(" (", toIndex + 4);
+  const withoutFinalPeriod = trimmed.endsWith(".") ? trimmed.slice(0, -1) : trimmed;
+  if (toIndex <= prefix.length || reasonStart <= toIndex + 4 || !withoutFinalPeriod.endsWith(")")) {
+    return null;
+  }
+
+  const transition = trimmed.slice(0, reasonStart).trim();
+  const reason = stripLeadingWarningEmoji(withoutFinalPeriod.slice(reasonStart + 2, -1)).trim();
+  return transition && reason ? { transition, reason } : null;
+}
+
 /** A non-error system entry (model-fallback, gateway-restart, notice): a small
  *  muted strip with a severity-toned icon. */
 const SystemNoticeStrip = ({
   severity,
   text,
+  detail,
 }: {
   severity: "info" | "warn" | "error";
   text: string;
+  detail?: string;
 }) => {
   // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
   // anything that needs attention, the solid WarningSign instead of a thin
@@ -696,7 +746,16 @@ const SystemNoticeStrip = ({
       ) : (
         <WarningSign className="w-5 h-5 shrink-0" />
       )}
-      <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
+      {detail ? (
+        <div className="min-w-0">
+          <div className="break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
+          <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
+            {stripLeadingWarningEmoji(detail)}
+          </div>
+        </div>
+      ) : (
+        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
+      )}
     </div>
   );
 };
@@ -790,6 +849,12 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   // A tool-failure guard stepped in: a distinct, protective card (not an error).
   if (system.type === "tool-guard") {
     return <GuardedNoticeCard text={text} data={system.data} />;
+  }
+  if (system.type === "model-fallback") {
+    const parts = splitModelFallbackNotice(text, system.data);
+    if (parts) {
+      return <SystemNoticeStrip severity={system.severity} text={parts.transition} detail={parts.reason} />;
+    }
   }
   return <SystemNoticeStrip severity={system.severity} text={text} />;
 }

@@ -107,11 +107,12 @@ export function attachOpenClawTranscriptMeta(
  */
 function readModelMarker(
   parsed: Record<string, unknown>,
-): { provider?: string; modelId?: string } | null {
+): { provider?: string; modelId?: string; credentialType?: string } | null {
   if (parsed?.type === "model_change") {
     return {
       provider: typeof parsed.provider === "string" ? parsed.provider : undefined,
       modelId: typeof parsed.modelId === "string" ? parsed.modelId : undefined,
+      credentialType: typeof parsed.credentialType === "string" ? parsed.credentialType : undefined,
     };
   }
   if (parsed?.type === "custom" && parsed.customType === "model-snapshot") {
@@ -123,6 +124,7 @@ function readModelMarker(
       return {
         provider: typeof data.provider === "string" ? data.provider : undefined,
         modelId: typeof data.modelId === "string" ? data.modelId : undefined,
+        credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
       };
     }
   }
@@ -170,7 +172,11 @@ interface TranscriptParseState {
   messages: unknown[];
   messageSeq: number;
   sawConversation: boolean;
-  lastModelMarker: { provider?: string; modelId?: string } | null;
+  lastModelMarker: {
+    provider?: string;
+    modelId?: string;
+    credentialType?: string;
+  } | null;
   lastThinkingMarker: string | null;
 }
 
@@ -324,6 +330,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           seq: st.messageSeq,
           ...(marker.provider ? { provider: marker.provider } : {}),
           ...(marker.modelId ? { modelId: marker.modelId } : {}),
+          ...(marker.credentialType ? { credentialType: marker.credentialType } : {}),
           // The effective effort level at the switch point, so the divider
           // can read "Switched to X · effort high". Null for transcripts
           // predating thinking markers.

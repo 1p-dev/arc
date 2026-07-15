@@ -615,10 +615,16 @@ describe("readSessionMessages switch-marker dividers", () => {
     modelId,
   });
   const piThinking = (thinkingLevel: string) => ({ type: "thinking_level_change", thinkingLevel });
-  const snapModel = (provider: string, modelId: string) => ({
+  const snapModel = (provider: string, modelId: string, credentialType?: string) => ({
     type: "custom",
     customType: "model-snapshot",
-    data: { timestamp: 1748772000000, provider, modelApi: "x", modelId },
+    data: {
+      timestamp: 1748772000000,
+      provider,
+      modelApi: "x",
+      modelId,
+      ...(credentialType ? { credentialType } : {}),
+    },
   });
   const snapThinking = (thinkingLevel: string) => ({
     type: "custom",
@@ -660,7 +666,7 @@ describe("readSessionMessages switch-marker dividers", () => {
       snapThinking("low"),
       userMsg("one"),
       assistantMsg("two"),
-      snapModel("xai", "grok-4.3"),
+      snapModel("xai", "grok-4.3", "oauth"),
       snapThinking("high"),
       userMsg("three"),
     ]);
@@ -670,9 +676,14 @@ describe("readSessionMessages switch-marker dividers", () => {
     expect(seqs(out)).toEqual([3, 4, 5, 7]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
-      __openclaw?: { modelId?: string; thinkingLevel?: string };
+      __openclaw?: {
+        modelId?: string;
+        credentialType?: string;
+        thinkingLevel?: string;
+      };
     };
     expect(divider.__openclaw?.modelId).toBe("grok-4.3");
+    expect(divider.__openclaw?.credentialType).toBe("oauth");
     expect(divider.__openclaw?.thinkingLevel).toBe("high");
     expect(divider.content?.[0]?.text).toBe("Switched to grok-4.3 · effort high");
   });
