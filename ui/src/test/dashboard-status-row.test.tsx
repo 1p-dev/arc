@@ -170,8 +170,10 @@ describe("DashboardStatusRow", () => {
     const branding = screen.getByRole("link", { name: "Open branding settings" });
     expect(branding).toHaveAttribute("href", "/settings");
     expect(within(branding).getByRole("img", { name: "Northstar" })).toHaveClass(
-      "max-h-14",
-      "max-w-full",
+      "h-auto",
+      "w-full",
+      "max-h-24",
+      "max-w-[28rem]",
       "object-contain",
     );
     expect(within(branding).getByText("Move the work that matters")).toBeInTheDocument();

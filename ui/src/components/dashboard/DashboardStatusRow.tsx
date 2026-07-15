@@ -126,7 +126,7 @@ function BrandLogo({ candidates, name }: { candidates: string[]; name: string })
     <img
       src={logoSrc}
       alt={name}
-      className="max-h-14 max-w-full object-contain object-left"
+      className="h-auto w-full max-h-24 max-w-[28rem] object-contain object-left"
       onError={() => setCandidateIndex((index) => index + 1)}
     />
   );
