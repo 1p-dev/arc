@@ -1,24 +1,21 @@
-/**
- * Full-width audio recorder that replaces the composer input.
- *
- * Shows a live waveform visualiser with purple/blue bars, elapsed time,
- * and cancel (trash) / send controls.
- */
+/** Compact recorder row that replaces the composer's normal bottom controls. */
 
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowUp, Loader2, Square, Volume2 } from "lucide-react";
+import { ArrowUp, AudioLines, Loader2, Pause, Play, Square } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
+import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
 
 interface AudioRecorderProps {
   state: AudioRecorderState;
   controls: AudioRecorderControls;
   onSend: () => void;
   onCancel: () => void;
-  speakBackEnabled: boolean;
-  speakBackPending: boolean;
-  onSpeakBackChange: (enabled: boolean) => void;
+  sendDisabled: boolean;
+  continueListeningEnabled: boolean;
+  onContinueListeningChange: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
   onAutoSubmitChange: (enabled: boolean) => void;
 }
@@ -70,17 +67,20 @@ function WaveformCanvas({ waveform }: { waveform: Uint8Array | null }) {
     }
   }, [waveform]);
 
-  return <canvas ref={canvasRef} className="w-full h-12" style={{ imageRendering: "pixelated" }} />;
+  return <canvas ref={canvasRef} className="h-7 w-full" style={{ imageRendering: "pixelated" }} />;
 }
+
+const recorderActionClass =
+  "flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full transition-colors sm:min-h-0 sm:min-w-0";
 
 export function AudioRecorder({
   state,
   controls,
   onSend,
   onCancel,
-  speakBackEnabled,
-  speakBackPending,
-  onSpeakBackChange,
+  sendDisabled,
+  continueListeningEnabled,
+  onContinueListeningChange,
   autoSubmitEnabled,
   onAutoSubmitChange,
 }: AudioRecorderProps) {
@@ -89,72 +89,105 @@ export function AudioRecorder({
     onCancel();
   }, [controls, onCancel]);
 
+  const isPaused = state.phase === "paused";
+  const canSend = state.phase === "recording" || isPaused;
+  const handlePauseToggle = useCallback(() => {
+    if (isPaused) controls.resume();
+    else controls.pause();
+  }, [controls, isPaused]);
+
   return (
-    <div className="flex w-full items-center gap-2 px-2 py-3 sm:gap-3 sm:px-4">
-      {/* Stop / cancel button */}
-      <button
-        type="button"
-        onClick={handleCancel}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-destructive text-white transition-colors hover:bg-destructive"
-        aria-label="Cancel recording"
-        title="Cancel recording"
+    <TooltipProvider delayDuration={300}>
+      <div
+        className="flex h-9 w-full min-w-0 items-center gap-1"
+        data-testid="audio-recorder-row"
+        data-recorder-phase={state.phase}
       >
-        <Square className="w-3.5 h-3.5 fill-current" />
-      </button>
-
-      {/* Pulsing record indicator + time */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="w-2.5 h-2.5 rounded-full bg-destructive animate-pulse" />
-        <span className="text-sm font-mono text-foreground tabular-nums min-w-[3ch]">
-          {formatTime(state.elapsed)}
-        </span>
-        {state.streaming && (
-          <span
-            className="hidden rounded bg-brand-icon/12 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brand-icon sm:inline-flex"
-            title="Streaming chunks to chat"
-          >
-            Stream
-          </span>
-        )}
-      </div>
-
-      {/* Live waveform */}
-      <div className="flex-1 min-w-0">
-        <WaveformCanvas waveform={state.waveform} />
-      </div>
-
-      <TooltipProvider delayDuration={300}>
-        <div
-          className="flex shrink-0 items-center gap-1.5"
-          role="group"
-          aria-label="Voice recording options"
-        >
+        <div className="flex shrink-0 items-center gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label="Speak back"
-                aria-pressed={speakBackEnabled}
-                disabled={speakBackPending}
-                onClick={() => onSpeakBackChange(!speakBackEnabled)}
-                className={cn(
-                  "flex h-11 w-11 items-center justify-center rounded-full border transition-colors disabled:opacity-60",
-                  speakBackEnabled
-                    ? "border-brand-icon/35 bg-brand-icon/12 text-brand-icon"
-                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
+                onClick={handleCancel}
+                className={cn(recorderActionClass, "text-destructive hover:bg-destructive/10")}
+                aria-label="Cancel recording"
               >
-                {speakBackPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Volume2 className="h-4 w-4" />
-                )}
+                <Square className="h-3.5 w-3.5 fill-current" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="top">
-              Speak back: include a spoken version of each assistant reply.
+            <TooltipContent side="top" arrow className="p-3">
+              <ComposerActionTooltipPanel
+                icon={<Square className="h-3.5 w-3.5 fill-current" />}
+                title="Cancel recording"
+                description="Discard this voice note and return to the message input."
+              />
             </TooltipContent>
           </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handlePauseToggle}
+                disabled={state.phase !== "recording" && !isPaused}
+                className={cn(
+                  recorderActionClass,
+                  "disabled:opacity-60",
+                  isPaused
+                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+                aria-label={isPaused ? "Resume recording" : "Pause recording"}
+                aria-pressed={isPaused}
+              >
+                {isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top" arrow className="p-3">
+              <ComposerActionTooltipPanel
+                icon={isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                title={isPaused ? "Resume recording" : "Pause recording"}
+                description={isPaused
+                  ? "Continue recording without losing the audio already captured."
+                  : "Pause capture without discarding the audio already recorded."}
+              />
+            </TooltipContent>
+          </Tooltip>
+        </div>
+
+        <div className="flex min-w-0 flex-1 items-center gap-1 px-0 sm:gap-2 sm:px-2">
+          {state.phase === "warming" ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : isPaused ? (
+            <Pause className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-destructive" />
+          )}
+          <span className="min-w-[3ch] shrink-0 font-mono text-xs tabular-nums text-foreground">
+            {formatTime(state.elapsed)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <WaveformCanvas waveform={state.waveform} />
+          </div>
+          {state.streaming ? (
+            <span
+              className="hidden shrink-0 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline"
+              title="Streaming chunks to chat"
+            >
+              Stream
+            </span>
+          ) : null}
+        </div>
+
+        <div
+          className="flex shrink-0 items-center gap-1"
+          role="group"
+          aria-label="Voice recording options"
+        >
+          <ContinueListeningButton
+            enabled={continueListeningEnabled}
+            onChange={onContinueListeningChange}
+          />
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -164,17 +197,21 @@ export function AudioRecorder({
                 aria-pressed={autoSubmitEnabled}
                 onClick={() => onAutoSubmitChange(!autoSubmitEnabled)}
                 className={cn(
-                  "flex h-11 min-w-12 items-center justify-center rounded-full border px-2 text-[10px] font-semibold uppercase tracking-wide transition-colors",
+                  "flex h-8 min-h-[36px] min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-semibold uppercase tracking-wide transition-colors sm:min-h-0",
                   autoSubmitEnabled
-                    ? "border-brand-icon/35 bg-brand-icon/12 text-brand-icon"
-                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
+                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
                 Auto
               </button>
             </TooltipTrigger>
-            <TooltipContent side="top">
-              Auto send: submit the recording after you stop speaking.
+            <TooltipContent side="top" arrow className="p-3">
+              <ComposerActionTooltipPanel
+                icon={<AudioLines className="h-4 w-4" />}
+                title="Auto send"
+                description="Detect the pause after you finish speaking and submit the recording automatically."
+              />
             </TooltipContent>
           </Tooltip>
 
@@ -183,17 +220,26 @@ export function AudioRecorder({
               <button
                 type="button"
                 onClick={onSend}
-                disabled={speakBackPending}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background transition-colors hover:bg-foreground/80 disabled:opacity-60"
+                disabled={!canSend || sendDisabled}
+                className={cn(
+                  recorderActionClass,
+                  "bg-foreground text-background hover:bg-foreground/80 disabled:opacity-60",
+                )}
                 aria-label="Send recording"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="top">Send recording now.</TooltipContent>
+            <TooltipContent side="top" arrow className="p-3">
+              <ComposerActionTooltipPanel
+                icon={<ArrowUp className="h-4 w-4" />}
+                title="Send now"
+                description="Stop recording and submit this voice note immediately."
+              />
+            </TooltipContent>
           </Tooltip>
         </div>
-      </TooltipProvider>
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
   extractAutoplayAudioSources,
   getLatestTurnAutoplaySources,
@@ -106,5 +107,22 @@ describe("chat audio autoplay", () => {
       snapshot(["other-history.mp3"], { scopeKey: "chat-b" }),
     );
     expect(state.targetSource).toBeNull();
+  });
+
+  it("publishes natural playback completion only to current subscribers", () => {
+    const events = createChatAudioPlaybackEvents("chat-a");
+    const first = vi.fn();
+    const second = vi.fn();
+    const unsubscribeFirst = events.subscribe(first);
+    events.subscribe(second);
+
+    events.emitEnded("first.mp3");
+    unsubscribeFirst();
+    events.emitEnded("second.mp3");
+
+    expect(events.scopeKey).toBe("chat-a");
+    expect(first).toHaveBeenCalledOnce();
+    expect(first).toHaveBeenCalledWith("first.mp3");
+    expect(second.mock.calls).toEqual([["first.mp3"], ["second.mp3"]]);
   });
 });

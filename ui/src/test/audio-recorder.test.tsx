@@ -1,49 +1,80 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
+import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
+import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import type { AudioRecorderControls } from "@/hooks/useAudioRecorder";
 
 function controls(): AudioRecorderControls {
   return {
     start: vi.fn(async () => {}),
     stop: vi.fn(async () => null),
+    pause: vi.fn(),
+    resume: vi.fn(),
     cancel: vi.fn(),
     setSending: vi.fn(),
     setIdle: vi.fn(),
   };
 }
 
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("AudioRecorder mode controls", () => {
-  it("exposes Speak back and Auto as pressed-state buttons beside Send", () => {
-    const onSpeakBackChange = vi.fn();
+  it("orders Continue listening, Auto, and Send with primary selected states", () => {
+    const recorderControls = controls();
+    const onContinueListeningChange = vi.fn();
     const onAutoSubmitChange = vi.fn();
     const onSend = vi.fn();
 
     render(
       <AudioRecorder
         state={{ phase: "recording", elapsed: 4, waveform: null, streaming: false }}
-        controls={controls()}
+        controls={recorderControls}
         onSend={onSend}
         onCancel={vi.fn()}
-        speakBackEnabled
-        speakBackPending={false}
-        onSpeakBackChange={onSpeakBackChange}
+        sendDisabled={false}
+        continueListeningEnabled
+        onContinueListeningChange={onContinueListeningChange}
         autoSubmitEnabled={false}
         onAutoSubmitChange={onAutoSubmitChange}
       />,
     );
 
-    const speakBack = screen.getByRole("button", { name: "Speak back" });
+    const continueListening = screen.getByRole("button", { name: "Continue listening" });
     const auto = screen.getByRole("button", { name: "Auto send" });
     const send = screen.getByRole("button", { name: "Send recording" });
-    expect(speakBack).toHaveAttribute("aria-pressed", "true");
+    const row = screen.getByTestId("audio-recorder-row");
+    expect(row).toHaveClass("h-9");
+    expect(row).not.toHaveClass("border", "bg-card");
+    expect(within(screen.getByRole("group", { name: "Voice recording options" }))
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")))
+      .toEqual(["Continue listening", "Auto send", "Send recording"]);
+    expect(continueListening).toHaveAttribute("aria-pressed", "true");
+    expect(continueListening).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(screen.queryByRole("button", { name: "Speak back" })).not.toBeInTheDocument();
     expect(auto).toHaveAttribute("aria-pressed", "false");
+    expect(auto).toHaveClass("text-muted-foreground");
+    expect(auto).not.toHaveClass("bg-muted/50");
 
-    fireEvent.click(speakBack);
+    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    fireEvent.click(continueListening);
     fireEvent.click(auto);
     fireEvent.click(send);
-    expect(onSpeakBackChange).toHaveBeenCalledWith(false);
+    expect(recorderControls.pause).toHaveBeenCalledOnce();
+    expect(onContinueListeningChange).toHaveBeenCalledWith(false);
     expect(onAutoSubmitChange).toHaveBeenCalledWith(true);
     expect(onSend).toHaveBeenCalledOnce();
   });
@@ -55,23 +86,144 @@ describe("AudioRecorder mode controls", () => {
         controls={controls()}
         onSend={vi.fn()}
         onCancel={vi.fn()}
-        speakBackEnabled={false}
-        speakBackPending={false}
-        onSpeakBackChange={vi.fn()}
+        sendDisabled={false}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
         autoSubmitEnabled={false}
         onAutoSubmitChange={vi.fn()}
       />,
     );
 
-    fireEvent.focus(screen.getByRole("button", { name: "Speak back" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Continue listening" }));
     await waitFor(() => {
-      expect(screen.getAllByText(/include a spoken version/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Continue listening").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/start recording again/i).length).toBeGreaterThan(0);
+      expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
     });
 
-    fireEvent.blur(screen.getByRole("button", { name: "Speak back" }));
+    fireEvent.blur(screen.getByRole("button", { name: "Continue listening" }));
     fireEvent.focus(screen.getByRole("button", { name: "Auto send" }));
     await waitFor(() => {
-      expect(screen.getAllByText(/after you stop speaking/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Auto send").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/detect the pause/i).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("keeps a compact cancel action available while the microphone warms up", () => {
+    const recorderControls = controls();
+    const onCancel = vi.fn();
+
+    render(
+      <AudioRecorder
+        state={{ phase: "warming", elapsed: 0, waveform: null, streaming: false }}
+        controls={recorderControls}
+        onSend={vi.fn()}
+        onCancel={onCancel}
+        sendDisabled={false}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Auto send" })).toHaveClass(
+      "bg-primary",
+      "text-primary-foreground",
+    );
+    expect(screen.getByRole("button", { name: "Continue listening" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
+    expect(recorderControls.cancel).toHaveBeenCalledOnce();
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("resumes a paused recording and still allows it to be sent", () => {
+    const recorderControls = controls();
+
+    render(
+      <AudioRecorder
+        state={{ phase: "paused", elapsed: 8, waveform: null, streaming: false }}
+        controls={recorderControls}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+      />,
+    );
+
+    const resume = screen.getByRole("button", { name: "Resume recording" });
+    expect(resume).toHaveAttribute("aria-pressed", "true");
+    expect(resume).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeEnabled();
+
+    fireEvent.click(resume);
+    expect(recorderControls.resume).toHaveBeenCalledOnce();
+  });
+});
+
+describe("SpeakBackButton", () => {
+  it("uses the primary selected state and the rich composer tooltip", async () => {
+    const onChange = vi.fn();
+    render(<SpeakBackButton enabled pending={false} onChange={onChange} />);
+
+    const button = screen.getByRole("button", { name: "Speak back" });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).toHaveClass("bg-primary", "text-primary-foreground");
+
+    fireEvent.focus(button);
+    await waitFor(() => {
+      expect(screen.getAllByText("Have the agent read back replies automatically").length)
+        .toBeGreaterThan(0);
+      expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
+    });
+
+    fireEvent.click(button);
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("ContinueListeningButton", () => {
+  it("uses the white rotating-border treatment in the composer mic slot", () => {
+    const onChange = vi.fn();
+    render(
+      <ContinueListeningButton
+        enabled
+        appearance="composer"
+        onChange={onChange}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Continue listening" });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).toHaveClass("search-border-glow", "bg-white", "text-primary");
+    expect(button.querySelector("svg")).toHaveClass("text-primary");
+
+    fireEvent.click(button);
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("ComposerActionTooltip", () => {
+  it("renders an optional flag beside the panel title", async () => {
+    render(
+      <ComposerActionTooltip
+        icon={<span aria-hidden="true">V</span>}
+        title="Voice call"
+        description="Start a live voice conversation with the agent."
+        badge="Experimental"
+      >
+        <button type="button">Voice call</button>
+      </ComposerActionTooltip>,
+    );
+
+    fireEvent.focus(screen.getByRole("button", { name: "Voice call" }));
+    await waitFor(() => {
+      expect(screen.getAllByText("Experimental").length).toBeGreaterThan(0);
     });
   });
 });

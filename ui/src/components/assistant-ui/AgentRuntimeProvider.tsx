@@ -45,7 +45,9 @@ import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePres
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import {
+  ChatAudioPlaybackEventsContext,
   ChatAudioAutoplayTargetContext,
+  createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
   getLatestTurnAutoplaySources,
   reconcileChatAudioAutoplayState,
@@ -612,6 +614,13 @@ export function AgentRuntimeProvider({
     setAudioAutoplayState(reconciledAudioAutoplayState);
   }
   const audioAutoplayTarget = reconciledAudioAutoplayState.targetSource;
+  // New event channel per chat. A voice reply from a chat that is being left
+  // may finish after its React tree unmounts; keeping the channel scoped to the
+  // session prevents that old completion from opening the new chat's mic.
+  const audioPlaybackEvents = useMemo(
+    () => createChatAudioPlaybackEvents(effectiveKey),
+    [effectiveKey],
+  );
 
   // Bumped whenever the user presses Stop. assistant-ui restores the cancelled
   // message back into the composer on cancel; the composer watches this nonce to
@@ -970,9 +979,11 @@ export function AgentRuntimeProvider({
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
       <ChatAudioAutoplayTargetContext.Provider value={audioAutoplayTarget}>
+      <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
+      </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>

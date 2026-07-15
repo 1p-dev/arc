@@ -54,4 +54,20 @@ describe("AudioGapDetector", () => {
     expect(feed(detector, clock, 0.03, 600)).toBe(false);
     expect(feed(detector, clock, 0.003, 2_000)).toBe(false);
   });
+
+  it("excludes paused time from end-of-speech detection", () => {
+    const detector = new AudioGapDetector({
+      minimumSpeechMs: 100,
+      silenceMs: 500,
+      minimumRecordingMs: 0,
+    });
+
+    expect(detector.push(0.08, 0, true)).toBe(false);
+    expect(detector.push(0.08, 120, true)).toBe(false);
+    detector.pause(150);
+    expect(detector.push(0.003, 1_000, true)).toBe(false);
+    detector.resume(1_150);
+    expect(detector.push(0.003, 1_151, true)).toBe(false);
+    expect(detector.push(0.003, 1_621, true)).toBe(true);
+  });
 });

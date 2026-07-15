@@ -1,8 +1,8 @@
 /**
  * Hook for recording audio via MediaRecorder with live waveform data.
  *
- * Exposes a three-phase lifecycle:
- *   idle -> warming (mic acquired, recorder starting) -> recording (capturing)
+ * Exposes a recording lifecycle:
+ *   idle -> warming -> recording <-> paused -> sending -> idle
  *
  * The Composer uses `phase` to decide what UI to show.
  */
@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioGapDetector } from "@/lib/audio-gap-detector";
 
-export type RecorderPhase = "idle" | "warming" | "recording" | "sending";
+export type RecorderPhase = "idle" | "warming" | "recording" | "paused" | "sending";
 
 export interface AudioRecorderState {
   /** Current lifecycle phase. */
   phase: RecorderPhase;
-  /** Elapsed recording time in seconds (only meaningful when recording). */
+  /** Captured duration in seconds, excluding time spent paused. */
   elapsed: number;
   /** Live waveform samples (0-255 range, ~64 bars). Updated at ~30fps. */
   waveform: Uint8Array | null;
@@ -55,6 +55,10 @@ export interface AudioRecorderControls {
   start: (options?: StartOptions) => Promise<void>;
   /** Stop recording and return the audio blob (null in streaming mode — chunks were already delivered). */
   stop: () => Promise<Blob | null>;
+  /** Pause capture without discarding buffered audio. */
+  pause: () => void;
+  /** Resume a paused capture. */
+  resume: () => void;
   /** Cancel recording and discard audio. */
   cancel: () => void;
   /** Transition to the "sending" phase (shown while transcribing). */
@@ -81,7 +85,13 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   const rafRef = useRef<number>(0);
   const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
   const startTimeRef = useRef(0);
+  const capturedDurationRef = useRef(0);
+  const capturePausedRef = useRef(false);
   const resolveStopRef = useRef<((blob: Blob | null) => void) | null>(null);
+  const startGenerationRef = useRef(0);
+  const invalidatePendingStart = useCallback(() => {
+    startGenerationRef.current++;
+  }, []);
 
   // Streaming-mode refs
   const streamingRef = useRef(false);
@@ -108,13 +118,14 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   // Clean up on unmount
   useEffect(() => {
     return () => {
+      invalidatePendingStart();
       cancelAnimationFrame(rafRef.current);
       if (timerRef.current) clearInterval(timerRef.current);
       if (cycleTimerRef.current) clearTimeout(cycleTimerRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioCtxRef.current?.close();
     };
-  }, []);
+  }, [invalidatePendingStart]);
 
   // Smoothed waveform for slow decay effect
   const smoothedRef = useRef<Float32Array | null>(null);
@@ -169,6 +180,25 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       rafRef.current = requestAnimationFrame(updateWaveform);
     }
   }, []);
+
+  const stopVisualTracking = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = undefined;
+    }
+  }, []);
+
+  const startVisualTracking = useCallback(() => {
+    stopVisualTracking();
+    rafRef.current = requestAnimationFrame(updateWaveform);
+    timerRef.current = setInterval(() => {
+      const activeDuration = capturePausedRef.current
+        ? 0
+        : Math.max(0, Date.now() - startTimeRef.current);
+      setElapsed(Math.floor((capturedDurationRef.current + activeDuration) / 1000));
+    }, 1000 / FPS);
+  }, [stopVisualTracking, updateWaveform]);
 
   const scheduleNextCycle = useCallback(() => {
     if (cycleTimerRef.current) clearTimeout(cycleTimerRef.current);
@@ -238,7 +268,10 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   }, [scheduleNextCycle]);
 
   const start = useCallback(async (options?: StartOptions) => {
+    const startGeneration = ++startGenerationRef.current;
     setPhase("warming");
+    capturedDurationRef.current = 0;
+    capturePausedRef.current = false;
 
     const useStreaming = !!(options?.chunkMs && options.chunkMs > 0 && options.onChunk);
     streamingRef.current = useStreaming;
@@ -263,6 +296,10 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     setStreaming(useStreaming);
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (startGeneration !== startGenerationRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     streamRef.current = stream;
 
     // Set up analyser for live waveform
@@ -287,38 +324,32 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     // Wait for the recorder to actually start capturing before transitioning
     await new Promise<void>((resolve) => {
       recorder.onstart = () => {
-        if (useStreaming) scheduleNextCycle();
+        if (startGeneration === startGenerationRef.current && useStreaming) {
+          scheduleNextCycle();
+        }
         resolve();
       };
       // In one-shot mode keep the existing 1s timeslice for buffering.
       recorder.start(useStreaming ? undefined : 1000);
     });
 
+    if (startGeneration !== startGenerationRef.current) return;
+
     startTimeRef.current = Date.now();
     setPhase("recording");
     setElapsed(0);
-
-    // Start waveform animation
-    rafRef.current = requestAnimationFrame(updateWaveform);
-
-    // Start elapsed timer
-    timerRef.current = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTimeRef.current) / 1000));
-    }, 1000 / FPS);
-  }, [updateWaveform, buildRecorder, scheduleNextCycle]);
+    startVisualTracking();
+  }, [buildRecorder, scheduleNextCycle, startVisualTracking]);
 
   const cleanup = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = undefined;
-    }
+    stopVisualTracking();
     if (cycleTimerRef.current) {
       clearTimeout(cycleTimerRef.current);
       cycleTimerRef.current = undefined;
     }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    mediaRecorderRef.current = null;
     audioCtxRef.current?.close();
     audioCtxRef.current = null;
     analyserRef.current = null;
@@ -328,15 +359,55 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     gapDetectorRef.current = null;
     gapEnabledRef.current = null;
     gapCallbackRef.current = null;
+    capturedDurationRef.current = 0;
+    capturePausedRef.current = false;
     setStreaming(false);
     setPhase("idle");
     setElapsed(0);
     setWaveform(null);
-  }, []);
+  }, [stopVisualTracking]);
+
+  const pause = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state !== "recording" || capturePausedRef.current) return;
+    const now = Date.now();
+    try {
+      recorder.pause();
+    } catch {
+      return;
+    }
+    capturedDurationRef.current += Math.max(0, now - startTimeRef.current);
+    capturePausedRef.current = true;
+    stopVisualTracking();
+    if (cycleTimerRef.current) {
+      clearTimeout(cycleTimerRef.current);
+      cycleTimerRef.current = undefined;
+    }
+    gapDetectorRef.current?.pause(now);
+    setElapsed(Math.floor(capturedDurationRef.current / 1000));
+    setPhase("paused");
+  }, [stopVisualTracking]);
+
+  const resume = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state !== "paused" || !capturePausedRef.current) return;
+    const now = Date.now();
+    try {
+      recorder.resume();
+    } catch {
+      return;
+    }
+    capturePausedRef.current = false;
+    startTimeRef.current = now;
+    gapDetectorRef.current?.resume(now);
+    if (streamingRef.current) scheduleNextCycle();
+    setPhase("recording");
+    startVisualTracking();
+  }, [scheduleNextCycle, startVisualTracking]);
 
   const stop = useCallback(async (): Promise<Blob | null> => {
     const recorder = mediaRecorderRef.current;
-    if (!recorder || recorder.state !== "recording") {
+    if (!recorder || (recorder.state !== "recording" && recorder.state !== "paused")) {
       cleanup();
       return null;
     }
@@ -344,7 +415,10 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     // In streaming mode there is no minimum -- stop emits the final chunk and resolves null.
     // In one-shot mode enforce a minimum so accidental taps don't ship empty audio.
     if (!streamingRef.current) {
-      const duration = Date.now() - startTimeRef.current;
+      const activeDuration = capturePausedRef.current
+        ? 0
+        : Math.max(0, Date.now() - startTimeRef.current);
+      const duration = capturedDurationRef.current + activeDuration;
       if (duration < MIN_DURATION_MS) {
         cleanup();
         return null;
@@ -360,16 +434,13 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     const wasStreaming = streamingRef.current;
     return new Promise<Blob | null>((resolve) => {
       resolveStopRef.current = (blob) => {
-        // Stop media. In one-shot mode keep phase as "recording" so the caller can
+        // Stop media. In one-shot mode keep the current capture phase so the caller can
         // transition to "sending" while the blob is uploaded. In streaming mode the
         // chunks were already shipped, so go straight to idle.
-        cancelAnimationFrame(rafRef.current);
-        if (timerRef.current) {
-          clearInterval(timerRef.current);
-          timerRef.current = undefined;
-        }
+        stopVisualTracking();
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        mediaRecorderRef.current = null;
         audioCtxRef.current?.close();
         audioCtxRef.current = null;
         analyserRef.current = null;
@@ -381,6 +452,8 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
         gapDetectorRef.current = null;
         gapEnabledRef.current = null;
         gapCallbackRef.current = null;
+        capturedDurationRef.current = 0;
+        capturePausedRef.current = false;
         setStreaming(false);
         setWaveform(null);
         if (wasStreaming) {
@@ -393,12 +466,13 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       try { recorder.requestData(); } catch { /* not all browsers support this */ }
       recorder.stop();
     });
-  }, [cleanup]);
+  }, [cleanup, stopVisualTracking]);
 
   const cancel = useCallback(() => {
+    invalidatePendingStart();
     const recorder = mediaRecorderRef.current;
     stopRequestedRef.current = true;
-    if (recorder && recorder.state === "recording") {
+    if (recorder && recorder.state !== "inactive") {
       // Clear the onstop handler so it doesn't resolve or emit a final chunk
       recorder.onstop = null;
       recorder.stop();
@@ -406,7 +480,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     resolveStopRef.current = null;
     chunksRef.current = [];
     cleanup();
-  }, [cleanup]);
+  }, [cleanup, invalidatePendingStart]);
 
   const setSending = useCallback(() => setPhase("sending"), []);
   const setIdle = useCallback(() => {
@@ -415,7 +489,15 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   }, []);
 
   const state: AudioRecorderState = { phase, elapsed, waveform, streaming };
-  const controls: AudioRecorderControls = { start, stop, cancel, setSending, setIdle };
+  const controls: AudioRecorderControls = {
+    start,
+    stop,
+    pause,
+    resume,
+    cancel,
+    setSending,
+    setIdle,
+  };
 
   return [state, controls];
 }

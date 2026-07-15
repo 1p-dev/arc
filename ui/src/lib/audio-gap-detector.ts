@@ -31,6 +31,7 @@ export class AudioGapDetector {
   private lastSpeechAt: number | undefined;
   private speechDetected = false;
   private emitted = false;
+  private pausedAt: number | undefined;
 
   constructor(options: AudioGapDetectorOptions = {}) {
     this.silenceMs = options.silenceMs ?? DEFAULT_SILENCE_MS;
@@ -41,6 +42,7 @@ export class AudioGapDetector {
 
   push(rms: number, now: number, enabled: boolean): boolean {
     if (this.emitted) return false;
+    if (this.pausedAt !== undefined) return false;
     if (this.startedAt === undefined) this.startedAt = now;
 
     const level = Number.isFinite(rms) ? Math.max(0, rms) : 0;
@@ -80,5 +82,21 @@ export class AudioGapDetector {
       return true;
     }
     return false;
+  }
+
+  pause(now: number): void {
+    this.pausedAt ??= now;
+  }
+
+  resume(now: number): void {
+    if (this.pausedAt === undefined) return;
+    const pausedFor = Math.max(0, now - this.pausedAt);
+    const shift = (value: number | undefined) => (
+      value === undefined ? undefined : value + pausedFor
+    );
+    this.startedAt = shift(this.startedAt);
+    this.speechCandidateAt = shift(this.speechCandidateAt);
+    this.lastSpeechAt = shift(this.lastSpeechAt);
+    this.pausedAt = undefined;
   }
 }

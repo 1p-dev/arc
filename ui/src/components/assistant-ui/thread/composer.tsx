@@ -25,7 +25,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
+import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
+import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
@@ -40,6 +43,7 @@ import {
   type ComposerDraftScheduler,
 } from "@/lib/composer-drafts";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
+import { ChatAudioPlaybackEventsContext } from "@/lib/chat-audio-autoplay";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -133,20 +137,34 @@ const ComposerAttachmentItem = () => {
             )}
           </span>
         </button>
-        <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-          <X className="w-3 h-3" />
-        </AttachmentPrimitive.Remove>
+        <ComposerActionTooltip
+          icon={<X className="h-3.5 w-3.5" />}
+          title="Remove attachment"
+          description="Remove this pasted text from the message."
+        >
+          <AttachmentPrimitive.Remove
+            aria-label="Remove attachment"
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </AttachmentPrimitive.Remove>
+        </ComposerActionTooltip>
         {/* Sibling of the card, not nested -- the card is itself a <button>. */}
         {pastedText && (
-          <button
-            type="button"
-            onClick={expandIntoInput}
-            title="Edit as text — move the pasted content into the input"
-            aria-label="Move pasted text into the input for editing"
-            className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+          <ComposerActionTooltip
+            icon={<PencilLine className="h-3.5 w-3.5" />}
+            title="Edit pasted text"
+            description="Move this pasted content into the message input for editing."
           >
-            <PencilLine className="w-3 h-3" />
-          </button>
+            <button
+              type="button"
+              onClick={expandIntoInput}
+              aria-label="Move pasted text into the input for editing"
+              className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <PencilLine className="w-3 h-3" />
+            </button>
+          </ComposerActionTooltip>
         )}
         <ClipboardPreviewDialog
           open={previewOpen}
@@ -179,9 +197,18 @@ const ComposerAttachmentItem = () => {
           </div>
         )}
       </div>
-      <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-        <X className="w-3 h-3" />
-      </AttachmentPrimitive.Remove>
+      <ComposerActionTooltip
+        icon={<X className="h-3.5 w-3.5" />}
+        title="Remove attachment"
+        description="Remove this file from the message."
+      >
+        <AttachmentPrimitive.Remove
+          aria-label="Remove attachment"
+          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+        >
+          <X className="w-3 h-3" />
+        </AttachmentPrimitive.Remove>
+      </ComposerActionTooltip>
     </AttachmentPrimitive.Root>
   );
 };
@@ -248,30 +275,42 @@ const SendOrCancel = memo(() => {
   return (
     <div className="flex items-center gap-1.5">
       {isRunning && (
-        <ComposerPrimitive.Cancel
-          className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+        <ComposerActionTooltip
+          icon={<Square className="h-3.5 w-3.5 fill-current" />}
           title="Stop reply"
-          aria-label="Stop reply"
+          description="Stop the agent's current reply."
         >
-          <Square className="w-3.5 h-3.5 fill-current" />
-        </ComposerPrimitive.Cancel>
+          <ComposerPrimitive.Cancel
+            className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+            aria-label="Stop reply"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+          </ComposerPrimitive.Cancel>
+        </ComposerActionTooltip>
       )}
       {showQueueButton && (
         <div className={cn(queueMode && "search-border-glow rounded-full")}>
-          <button
-            type="button"
-            onClick={queueComposerDraft}
-            className={cn(
-              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
-              queueMode
-                ? "border border-border bg-background text-foreground hover:bg-accent"
-                : "bg-foreground text-background hover:bg-foreground/80",
-            )}
-            title={queueMode ? "Add to queue" : "Send"}
-            aria-label={queueMode ? "Add to queue" : "Send"}
+          <ComposerActionTooltip
+            icon={<ArrowUp className="h-4 w-4" />}
+            title={queueMode ? "Add to queue" : "Send message"}
+            description={queueMode
+              ? "Add this message to the queue for the agent to handle next."
+              : "Send this message to the agent."}
           >
-            <ArrowUp className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={queueComposerDraft}
+              className={cn(
+                "relative z-[1] shrink-0 flex h-8 w-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
+                queueMode
+                  ? "border border-border bg-background text-foreground hover:bg-accent"
+                  : "bg-foreground text-background hover:bg-foreground/80",
+              )}
+              aria-label={queueMode ? "Add to queue" : "Send"}
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          </ComposerActionTooltip>
         </div>
       )}
     </div>
@@ -315,16 +354,21 @@ const ComposerAddAttachmentButton = memo(() => {
         className="hidden"
         onChange={handleChange}
       />
-      <button
-        type="button"
-        onClick={handleClick}
-        disabled={disabled}
-        className="w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+      <ComposerActionTooltip
+        icon={<Paperclip className="h-4 w-4" />}
         title="Attach files"
-        aria-label="Attach files"
+        description="Choose one or more files to add to this message."
       >
-        <Paperclip className="w-4 h-4" />
-      </button>
+        <button
+          type="button"
+          onClick={handleClick}
+          disabled={disabled}
+          className="w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+          aria-label="Attach files"
+        >
+          <Paperclip className="w-4 h-4" />
+        </button>
+      </ComposerActionTooltip>
     </>
   );
 });
@@ -332,16 +376,23 @@ ComposerAddAttachmentButton.displayName = "ComposerAddAttachmentButton";
 
 const VOICE_BETA_KEY = "voice-beta-acknowledged";
 
-const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
+const VoiceCallButton = ({
+  onClick,
+  disabled = false,
+}: {
+  onClick?: () => void;
+  disabled?: boolean;
+}) => {
   const [showBetaWarning, setShowBetaWarning] = useState(false);
 
   const handleClick = useCallback(() => {
+    if (disabled) return;
     if (localStorage.getItem(VOICE_BETA_KEY)) {
       onClick?.();
     } else {
       setShowBetaWarning(true);
     }
-  }, [onClick]);
+  }, [disabled, onClick]);
 
   const handleAccept = useCallback(() => {
     localStorage.setItem(VOICE_BETA_KEY, "1");
@@ -351,15 +402,31 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={handleClick}
+      <ComposerActionTooltip
+        icon={<AudioLines className="h-4 w-4" />}
         title="Voice call"
-        aria-label="Voice call"
-        className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
+        description={disabled
+          ? "Turn off Speak Back to start a live voice conversation."
+          : "Start a live voice conversation with the agent."}
+        badge="Experimental"
       >
-        <AudioLines className="w-4 h-4" />
-      </button>
+        <span
+          className={cn(
+            "inline-flex shrink-0 rounded-full",
+            disabled && "cursor-not-allowed",
+          )}
+        >
+          <button
+            type="button"
+            onClick={handleClick}
+            disabled={disabled}
+            aria-label="Voice call"
+            className="flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground sm:min-h-0 sm:min-w-0"
+          >
+            <AudioLines className="h-4 w-4" />
+          </button>
+        </span>
+      </ComposerActionTooltip>
       <AlertDialog open={showBetaWarning} onOpenChange={setShowBetaWarning}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -544,7 +611,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const flat = sidebarHidden || squeezed || isMobile;
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
+  const recorderOpen = recorderState.phase !== "idle";
+  const setDraftSurfaceRef = useCallback((node: HTMLDivElement | null) => {
+    node?.toggleAttribute("inert", recorderOpen);
+  }, [recorderOpen]);
   const audioCtx = useAudioRecording();
+  const audioPlaybackEvents = useContext(ChatAudioPlaybackEventsContext);
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
@@ -567,10 +639,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     setEnabled: setSpeakBackEnabled,
   } = useSpeakBackMode(composerSessionKey, composerAgentName);
   const speakBackPending = speakBackLoading || speakBackUpdating;
+  const showComposerVoiceCall = voiceEnabled
+    && !hideVoiceCall
+    && !voiceSettings.continueListeningEnabled;
   const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
   autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
+  const continueListeningEnabledRef = useRef(voiceSettings.continueListeningEnabled);
+  continueListeningEnabledRef.current = voiceSettings.continueListeningEnabled;
+  const recorderPhaseRef = useRef(recorderState.phase);
+  recorderPhaseRef.current = recorderState.phase;
   const speakBackPendingRef = useRef(speakBackPending);
   speakBackPendingRef.current = speakBackPending;
+  const startRecordingRef = useRef<() => void>(() => {});
   const finishRecordingRef = useRef<() => void>(() => {});
   const finishRecordingInFlightRef = useRef(false);
   const queueComposerDraft = useQueueComposerDraft();
@@ -746,6 +826,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       toast.error(msg);
     }
   }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
+  startRecordingRef.current = () => {
+    void handleStartRecording();
+  };
+
+  useEffect(() => {
+    if (!audioPlaybackEvents) return;
+    return audioPlaybackEvents.subscribe(() => {
+      if (!continueListeningEnabledRef.current) return;
+      if (recorderPhaseRef.current !== "idle") return;
+      startRecordingRef.current();
+    });
+  }, [audioPlaybackEvents]);
 
   const handleRecordingCancel = useCallback(() => {
     finishRecordingInFlightRef.current = false;
@@ -759,6 +851,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
 
   const handleAutoSubmitChange = useCallback((enabled: boolean) => {
     updateVoiceSettings({ autoSubmitEnabled: enabled });
+  }, [updateVoiceSettings]);
+
+  const handleContinueListeningChange = useCallback((enabled: boolean) => {
+    updateVoiceSettings({ continueListeningEnabled: enabled });
   }, [updateVoiceSettings]);
 
   // Mobile home "Photo" shortcut. A hidden image-only file input -- no `capture`
@@ -783,41 +879,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     handleSend();
   }, [composerIsEmpty, handleSend]);
 
-  // Sending: audio sent, waiting for transcription / upload
-  if (recorderState.phase === "sending") {
-    return (
-      <div className={cn("relative z-30", compact ? "px-1 pb-3 w-full" : "px-3 pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-lg bg-card">
-          <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm">Sending audio...</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Recording: full waveform UI
-  if (recorderState.phase === "recording") {
-    return (
-      <div className={cn("relative z-30", compact ? "px-1 pb-3 w-full" : "px-3 pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-lg bg-card">
-          <AudioRecorder
-            state={recorderState}
-            controls={recorderControls}
-            onSend={() => void finishRecording()}
-            onCancel={handleRecordingCancel}
-            speakBackEnabled={speakBackEnabled}
-            speakBackPending={speakBackPending}
-            onSpeakBackChange={handleSpeakBackChange}
-            autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
-            onAutoSubmitChange={handleAutoSubmitChange}
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
@@ -833,7 +894,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           photo), mic (record a voice message), and voice mode. Each just fires
           the same handler its small composer-toolbar twin uses, so there's no
           duplicated logic. Hidden on desktop and on any opened/active chat. */}
-      {homeQuickActions && isMobile && !started && !voiceMode && (
+      {homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen && (
         <div className="flex items-start justify-center gap-7 mb-9 select-none">
           {!hideAttachments && (
             <>
@@ -902,6 +963,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         onSubmit={handleComposerSubmit}
         className={cn(
           "composer-root flex bg-card transition-all",
+          recorderOpen && "overflow-hidden",
           flat
             // Phones / sidebar-hidden embed: flat bar, top border only.
             ? "border-t border-border"
@@ -929,128 +991,207 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           />
           <SystemMessageGuard />
           <StopRestoreGuard />
-          <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
-            <ComposerPrimitive.Attachments
-              components={{
-                Image: ComposerAttachmentItem,
-                Document: ComposerAttachmentItem,
-                File: ComposerAttachmentItem,
-              }}
-            />
-          </div>
-          <SlashCommandPalette />
-          {uploadProgress.active && (
-            <div className="px-4 pt-1 pb-2">
-              <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{uploadProgress.label}</span>
-                  {uploadProgress.canCancel && uploadProgress.cancel && (
-                    <button
-                      type="button"
-                      onClick={uploadProgress.cancel}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                      title="Cancel upload"
-                      aria-label="Cancel upload"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-                <span>{uploadProgress.value}%</span>
-              </div>
-              <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
-            </div>
-          )}
-          {/*
-           * ChatGPT/Claude composer layout: input is the top row, taking
-           * the full bubble width; controls (model + attach left, mic +
-           * voice + send right) live on a second row underneath. This
-           * lets long messages wrap inside the full bubble instead of
-           * being squeezed into the middle column between the side
-           * controls.
-           */}
-          <div className={cn("flex flex-col pt-2.5 pb-2 min-w-0 gap-1", compact ? "px-1.5" : "px-3")}>
-            <ComposerPrimitive.Input
-              placeholder={placeholder ?? "Ask anything"}
-              className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
-              minRows={minRows}
-              // Cap visible rows before the textarea scrolls internally.
-              // 16 was too tall — on a laptop or phone the composer would
-              // grow into ~half the viewport for a long paste and obscure
-              // the conversation behind it (no scroll-behind permitted).
-              // 8 rows keeps the conversation visible and matches the
-              // composer cap most chat apps settle on; further text
-              // scrolls inside the textarea itself.
-              maxRows={8}
-              // Don't autofocus on mobile -- it pops the OS keyboard every time
-              // the chat surface mounts (entering chat, or switching back from
-              // the preview tab), which is intrusive on a phone. Desktop keeps
-              // autofocus so you can just start typing.
-              autoFocus={!isMobile}
-              enterKeyHint="send"
-              onKeyDown={handleComposerKeyDown}
-              onBlur={handleComposerBlur}
-              onPaste={handleComposerPaste}
-            />
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              {/* Left group: agent + model labels can shrink/truncate so the
-                  rigid action buttons on the right stay on screen. min-w-0
-                  is required for flex children to actually shrink below
-                  their intrinsic content width. */}
-              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-                {extra}
-                {/* Split chip (operator design 2026-07-05): the model-name zone
-                    opens the full picker; the adjoining effort zone opens a
-                    mini level menu. Thin divider between the zones; the effort
-                    zone renders nothing for models without a controllable
-                    effort surface. */}
-                <ComposerModelControlsReveal ready={modelControlsReady}>
-                <div className="flex items-center shrink-0 min-w-0">
-                  <ModelMenuPopover
-                    currentSessionTokens={currentSessionTokens}
-                    onCompactRequest={() => setCompactConfirmOpen(true)}
+          {/* Keep the complete draft surface mounted while recording so text,
+              attachments, and upload state survive. The grid row collapses
+              only the visual space after the recorder starts revealing. */}
+          <div
+            ref={setDraftSurfaceRef}
+            aria-hidden={recorderOpen}
+            className={cn(
+              "grid min-w-0 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+              recorderOpen ? "grid-rows-[0fr] [transition-delay:70ms]" : "grid-rows-[1fr]",
+            )}
+          >
+            <div className={cn("min-h-0", recorderOpen ? "overflow-hidden" : "overflow-visible")}>
+              <div
+                className={cn(
+                  "min-w-0 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
+                  recorderOpen
+                    ? "translate-y-3 opacity-0 [transition-delay:70ms]"
+                    : "translate-y-0 opacity-100",
+                )}
+              >
+                <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
+                  <ComposerPrimitive.Attachments
+                    components={{
+                      Image: ComposerAttachmentItem,
+                      Document: ComposerAttachmentItem,
+                      File: ComposerAttachmentItem,
+                    }}
                   />
-                  {/* Divider lives inside EffortMenu so it renders only when the
-                      effort zone does — a model with no controllable effort
-                      surface shows the model chip alone, not a dangling
-                      separator. */}
-                  <EffortMenu />
                 </div>
-                {!hideAttachments && <ComposerAddAttachmentButton />}
-                </ComposerModelControlsReveal>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <ContextUsageIndicator
-                  sessionRow={currentSessionRow}
-                  sessionKey={composerSessionKey}
-                  confirmOpen={compactConfirmOpen}
-                  onConfirmOpenChange={setCompactConfirmOpen}
-                  onCompactRequest={() => {
-                    // Inject the `/compact` slash command into the composer
-                    // and send it. chat.send treats `/compact` as a server-
-                    // side command, acks immediately, and runs the actual
-                    // compaction asynchronously (see useChatSync's
-                    // sendSlashCommand).
-                    aui.composer().setText("/compact");
-                    aui.composer().send();
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleStartRecording}
-                  disabled={recorderState.phase === "warming"}
-                  title="Record audio"
-                  aria-label="Record audio"
-                  className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
-                >
-                  {recorderState.phase === "warming"
-                    ? <Loader2 className="w-4 h-4 animate-spin" />
-                    : <Mic className="w-4 h-4" />}
-                </button>
-                {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
-                <SendOrCancel />
+                <SlashCommandPalette />
+                {uploadProgress.active && (
+                  <div className="px-4 pt-1 pb-2">
+                    <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate">{uploadProgress.label}</span>
+                        {uploadProgress.canCancel && uploadProgress.cancel && (
+                          <ComposerActionTooltip
+                            icon={<X className="h-3.5 w-3.5" />}
+                            title="Cancel upload"
+                            description="Stop uploading this attachment."
+                          >
+                            <button
+                              type="button"
+                              onClick={uploadProgress.cancel}
+                              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                              aria-label="Cancel upload"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </ComposerActionTooltip>
+                        )}
+                      </div>
+                      <span>{uploadProgress.value}%</span>
+                    </div>
+                    <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
+                  </div>
+                )}
+                <div className={cn("min-w-0 pt-2.5", compact ? "px-1.5" : "px-3")}>
+                  <ComposerPrimitive.Input
+                    placeholder={placeholder ?? "Ask anything"}
+                    className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
+                    minRows={minRows}
+                    // Cap visible rows before the textarea scrolls internally.
+                    // 16 was too tall -- on a laptop or phone the composer would
+                    // grow into ~half the viewport for a long paste and obscure
+                    // the conversation behind it (no scroll-behind permitted).
+                    // 8 rows keeps the conversation visible and matches the
+                    // composer cap most chat apps settle on; further text
+                    // scrolls inside the textarea itself.
+                    maxRows={8}
+                    // Don't autofocus on mobile -- it pops the OS keyboard every time
+                    // the chat surface mounts (entering chat, or switching back from
+                    // the preview tab), which is intrusive on a phone. Desktop keeps
+                    // autofocus so you can just start typing.
+                    autoFocus={!isMobile}
+                    disabled={recorderOpen}
+                    enterKeyHint="send"
+                    onKeyDown={handleComposerKeyDown}
+                    onBlur={handleComposerBlur}
+                    onPaste={handleComposerPaste}
+                  />
+                </div>
               </div>
             </div>
+          </div>
+
+          {/* The bottom slot never changes height. Recording replaces the
+              normal controls in place, then reveals leftwards from the mic. */}
+          <div
+            className={cn(
+              "min-w-0 pb-2",
+              compact ? "px-1.5" : "px-3",
+              recorderOpen ? "pt-2" : "pt-1",
+            )}
+          >
+            {recorderOpen ? (
+              <div
+                className="composer-recorder-reveal"
+                data-voice-call={showComposerVoiceCall ? "true" : "false"}
+              >
+                {recorderState.phase === "sending" ? (
+                  <div
+                    className="flex h-9 items-center justify-center gap-2 text-muted-foreground"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span className="text-sm">Sending audio...</span>
+                  </div>
+                ) : (
+                  <AudioRecorder
+                    state={recorderState}
+                    controls={recorderControls}
+                    onSend={() => void finishRecording()}
+                    onCancel={handleRecordingCancel}
+                    sendDisabled={speakBackPending}
+                    continueListeningEnabled={voiceSettings.continueListeningEnabled}
+                    onContinueListeningChange={handleContinueListeningChange}
+                    autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
+                    onAutoSubmitChange={handleAutoSubmitChange}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                {/* Left group: agent + model labels can shrink/truncate so the
+                    rigid action buttons on the right stay on screen. min-w-0
+                    is required for flex children to actually shrink below
+                    their intrinsic content width. */}
+                <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                  {extra}
+                  {/* Split chip (operator design 2026-07-05): the model-name zone
+                      opens the full picker; the adjoining effort zone opens a
+                      mini level menu. Thin divider between the zones; the effort
+                      zone renders nothing for models without a controllable
+                      effort surface. */}
+                  <ComposerModelControlsReveal ready={modelControlsReady}>
+                  <div className="flex items-center shrink-0 min-w-0">
+                    <ModelMenuPopover
+                      currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
+                      onCompactRequest={() => setCompactConfirmOpen(true)}
+                    />
+                    {/* Divider lives inside EffortMenu so it renders only when the
+                        effort zone does -- a model with no controllable effort
+                        surface shows the model chip alone, not a dangling
+                        separator. */}
+                    <EffortMenu />
+                  </div>
+                  {!hideAttachments && <ComposerAddAttachmentButton />}
+                  </ComposerModelControlsReveal>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <ContextUsageIndicator
+                    sessionRow={currentSessionRow}
+                    sessionKey={composerSessionKey}
+                    confirmOpen={compactConfirmOpen}
+                    onConfirmOpenChange={setCompactConfirmOpen}
+                    onCompactRequest={() => {
+                      // Inject the `/compact` slash command into the composer
+                      // and send it. chat.send treats `/compact` as a server-
+                      // side command, acks immediately, and runs the actual
+                      // compaction asynchronously (see useChatSync's
+                      // sendSlashCommand).
+                      aui.composer().setText("/compact");
+                      aui.composer().send();
+                    }}
+                  />
+                  <SpeakBackButton
+                    enabled={speakBackEnabled}
+                    pending={speakBackPending}
+                    onChange={handleSpeakBackChange}
+                  />
+                  {voiceSettings.continueListeningEnabled ? (
+                    <ContinueListeningButton
+                      enabled
+                      appearance="composer"
+                      onChange={handleContinueListeningChange}
+                    />
+                  ) : (
+                    <ComposerActionTooltip
+                      icon={<Mic className="h-4 w-4" />}
+                      title="Voice Message"
+                      description="Send a voice message to your agent."
+                    >
+                      <button
+                        type="button"
+                        onClick={handleStartRecording}
+                        aria-label="Record audio"
+                        className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <Mic className="w-4 h-4" />
+                      </button>
+                    </ComposerActionTooltip>
+                  )}
+                  {showComposerVoiceCall && (
+                    <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
+                  )}
+                  <SendOrCancel />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </ComposerPrimitive.Root>

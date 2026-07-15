@@ -134,3 +134,32 @@ export function reconcileChatAudioAutoplayState(
 
 /** Stable source key selected for one-shot autoplay in the current chat. */
 export const ChatAudioAutoplayTargetContext = createContext<string | null>(null);
+
+export interface ChatAudioPlaybackEvents {
+  readonly scopeKey: string;
+  subscribe: (listener: (source: string) => void) => () => void;
+  emitEnded: (source: string) => void;
+}
+
+/**
+ * Per-chat event channel for the natural end of a fresh autoplayed voice reply.
+ * It stays outside React state so one playback event does not rerender the
+ * complete message tree.
+ */
+export function createChatAudioPlaybackEvents(scopeKey: string): ChatAudioPlaybackEvents {
+  const listeners = new Set<(source: string) => void>();
+  return {
+    scopeKey,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emitEnded(source) {
+      for (const listener of [...listeners]) listener(source);
+    },
+  };
+}
+
+export const ChatAudioPlaybackEventsContext = createContext<ChatAudioPlaybackEvents | null>(null);

@@ -55,6 +55,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 
 /** Format n as "23k", "1.2M", or "0". */
 function formatTokens(n: number | undefined): string {
@@ -213,19 +214,18 @@ export function ContextUsageIndicator({
         ? "bg-[hsl(var(--status-warn))]"
         : "bg-muted-foreground";
 
-  // Tooltip text: native title attribute keeps this dependency-free. Lines
-  // separated by literal newlines render fine in browser tooltips.
-  const title = [
-    `Context: ${formatTokens(effective)} / ${formatTokens(contextWindow)} (${pctRounded}%)`,
-    modelName ? `Model: ${modelName}` : null,
+  const contextDescription = [
+    `${formatTokens(effective)} of ${formatTokens(contextWindow)} used (${pctRounded}%).`,
+    modelName ? `Model: ${modelName}.` : null,
     pct >= 80
-      ? "Close to the compaction point. The next turn may auto-compact the thread."
+      ? "Close to the compaction point."
       : pct >= 50
-        ? "Filling up. Compaction will trigger near 80%."
-        : "Plenty of room.",
+        ? "Filling up; compaction will trigger near 80%."
+        : "Plenty of room remains.",
+    onCompactRequest ? "Select to compact this thread now." : null,
   ]
     .filter(Boolean)
-    .join("\n");
+    .join(" ");
 
   const gauge = (
     <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
@@ -260,28 +260,38 @@ export function ContextUsageIndicator({
 
   if (!onCompactRequest) {
     return (
-      <div
-        role="img"
-        aria-label={`Context usage ${pctRounded}% of window`}
-        title={title}
-        className={`${sharedClass} cursor-default`}
+      <ComposerActionTooltip
+        icon={gauge}
+        title="Context usage"
+        description={contextDescription}
       >
-        {gauge}
-      </div>
+        <div
+          role="img"
+          aria-label={`Context usage ${pctRounded}% of window`}
+          className={`${sharedClass} cursor-default`}
+        >
+          {gauge}
+        </div>
+      </ComposerActionTooltip>
     );
   }
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setConfirmOpen(true)}
-        aria-label={`Context usage ${pctRounded}% of window. Click to compact this thread now.`}
-        title={`${title}\n\nClick to compact this thread now.`}
-        className={`${sharedClass} cursor-pointer`}
+      <ComposerActionTooltip
+        icon={gauge}
+        title="Context usage"
+        description={contextDescription}
       >
-        {gauge}
-      </button>
+        <button
+          type="button"
+          onClick={() => setConfirmOpen(true)}
+          aria-label={`Context usage ${pctRounded}% of window. Click to compact this thread now.`}
+          className={`${sharedClass} cursor-pointer`}
+        >
+          {gauge}
+        </button>
+      </ComposerActionTooltip>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>

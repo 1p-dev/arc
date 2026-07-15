@@ -25,6 +25,8 @@ export interface VoiceSettings {
   vadThreshold: number;
   /** Automatically submit a voice recording after a sustained pause. */
   autoSubmitEnabled: boolean;
+  /** Start a new recording after a fresh assistant voice reply finishes playing. */
+  continueListeningEnabled: boolean;
 }
 
 const STORAGE_KEY = "aa:voice-settings";
@@ -54,6 +56,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   vadEnabled: false,
   vadThreshold: 0.05,
   autoSubmitEnabled: true,
+  continueListeningEnabled: false,
 };
 
 // Anthropic model IDs that used to ship without a date suffix. The catalogue
@@ -171,6 +174,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (typeof patched.autoSubmitEnabled !== "boolean") {
     patched.autoSubmitEnabled = defaultVoiceSettings.autoSubmitEnabled;
+  }
+
+  if (typeof patched.continueListeningEnabled !== "boolean") {
+    patched.continueListeningEnabled = defaultVoiceSettings.continueListeningEnabled;
   }
 
   return patched;

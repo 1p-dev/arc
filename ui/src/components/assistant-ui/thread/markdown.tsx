@@ -20,7 +20,10 @@ import {
   playAudioWithOutputPrime,
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
-import { ChatAudioAutoplayTargetContext } from "@/lib/chat-audio-autoplay";
+import {
+  ChatAudioPlaybackEventsContext,
+  ChatAudioAutoplayTargetContext,
+} from "@/lib/chat-audio-autoplay";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -290,13 +293,18 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
  */
 const AUTOPLAY_DEBOUNCE_MS = 300;
 
+interface PendingAutoplayRequest {
+  key: string;
+  onEnded?: (source: string) => void;
+}
+
 interface AutoplayCoordinator {
-  pending: Map<HTMLAudioElement, string>;
+  pending: Map<HTMLAudioElement, PendingAutoplayRequest>;
   pendingKey: string | null;
   seen: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
   globalListenerInstalled: boolean;
-  request(el: HTMLAudioElement, key: string): void;
+  request(el: HTMLAudioElement, key: string, onEnded?: (source: string) => void): void;
   flush(): void;
   installGlobalListenerOnce(): void;
 }
@@ -326,7 +334,7 @@ const autoplayCoordinator: AutoplayCoordinator = {
     );
   },
 
-  request(el, key) {
+  request(el, key, onEnded) {
     this.installGlobalListenerOnce();
     if (this.seen.has(key)) return;
     // A newer transcript target supersedes an older request that is still in
@@ -335,20 +343,21 @@ const autoplayCoordinator: AutoplayCoordinator = {
       this.pending.clear();
       this.pendingKey = key;
     }
-    this.pending.set(el, key);
+    this.pending.set(el, { key, onEnded });
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), AUTOPLAY_DEBOUNCE_MS);
   },
 
   flush() {
     this.timer = null;
-    const requests = Array.from(this.pending.entries());
+    const requests: Array<[HTMLAudioElement, PendingAutoplayRequest]> = [];
+    this.pending.forEach((request, element) => requests.push([element, request]));
     this.pending.clear();
     this.pendingKey = null;
     if (requests.length === 0) return;
 
     // Mark every request as seen -- played or skipped, this URL is decided.
-    requests.forEach(([, key]) => this.seen.add(key));
+    requests.forEach(([, request]) => this.seen.add(request.key));
 
     // Keep only elements still in the DOM.
     const alive = requests.filter(([el]) => document.body.contains(el));
@@ -357,16 +366,15 @@ const autoplayCoordinator: AutoplayCoordinator = {
     // Pick the last in document order -- that's the most recent clip the
     // user can see right now. compareDocumentPosition handles arbitrary
     // virtualisation / portal placement.
-    const winner = alive
-      .map(([el]) => el)
-      .sort((a, b) => {
+    alive.sort(([a], [b]) => {
         const pos = a.compareDocumentPosition(b);
         if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
         if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
         return 0;
-      })
-      .pop();
-    if (!winner) return;
+      });
+    const winnerRequest = alive.at(-1);
+    if (!winnerRequest) return;
+    const [winner, request] = winnerRequest;
     // Defensive: if something already started this clip (manual click,
     // duplicate render race, browser preload heuristic), pause + rewind
     // before play() so we don't end up with two overlapping reads of the
@@ -377,7 +385,27 @@ const autoplayCoordinator: AutoplayCoordinator = {
     cancelPendingAudioPlayback(winner);
     try { winner.currentTime = 0; } catch { /* may throw if not seekable yet */ }
 
+    let removeCompletionListeners: (() => void) | undefined;
+    if (request.onEnded) {
+      const handlePause = () => {
+        // A manual pause or another audio taking priority cancels hands-free
+        // continuation. Only a natural end of this autoplay attempt counts.
+        if (!winner.ended) removeCompletionListeners?.();
+      };
+      const handleEnded = () => {
+        removeCompletionListeners?.();
+        request.onEnded?.(request.key);
+      };
+      removeCompletionListeners = () => {
+        winner.removeEventListener("pause", handlePause);
+        winner.removeEventListener("ended", handleEnded);
+      };
+      winner.addEventListener("pause", handlePause);
+      winner.addEventListener("ended", handleEnded);
+    }
+
     void playAudioWithOutputPrime(winner).catch(() => {
+      removeCompletionListeners?.();
       /* browser policy blocked -- play button is the fallback */
     });
   },
@@ -434,6 +462,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   bumpRender("InlineWorkspaceMedia");
   const gateway = useGateway();
   const autoplayTarget = useContext(ChatAudioAutoplayTargetContext);
+  const playbackEvents = useContext(ChatAudioPlaybackEventsContext);
 
   const parsed = useMemo(() => {
     if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
@@ -495,8 +524,8 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     if (!selectedForAutoplay || !compact || mediaType !== "audio") return;
     if (!playableAudioUrl) return;
     const el = getOrCreatePersistentAudio(playableAudioUrl);
-    autoplayCoordinator.request(el, src);
-  }, [compact, mediaType, playableAudioUrl, selectedForAutoplay, src]);
+    autoplayCoordinator.request(el, src, (source) => playbackEvents?.emitEnded(source));
+  }, [compact, mediaType, playableAudioUrl, playbackEvents, selectedForAutoplay, src]);
 
   if (!parsed) {
     // Not a workspace URL -- relative gateway paths were resolved above.
