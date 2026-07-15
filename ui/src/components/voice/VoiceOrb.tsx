@@ -975,8 +975,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         preparedPayload.realtimeMode = true;
         preparedPayload.realtimeVoice = preparedPayload.ttsVoiceId ?? "alloy";
       }
-      // Keep the existing-history hint for older voice-bot deployments. New
-      // deployments do not emit a startup greeting or agent turn.
+      // Let the voice bot shorten its local TTS connection cue in an existing
+      // conversation. The cue is not an agent turn and is never persisted.
       if (resumedRef.current) preparedPayload.resumed = true;
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken; // secret-scan-ok: short-lived runtime token

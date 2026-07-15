@@ -41,8 +41,8 @@ class SessionDescriptor(BaseModel):
     tts_base_url: str | None = None
     gateway_id: str | None = None
     # True when the call joins a chat that already has conversation history.
-    # Retained as session context for reconnect behaviour; startup itself is
-    # silent and waits for the caller rather than spending a greeting turn.
+    # Its local TTS connection cue is shortened to "Listening.". The cue does
+    # not create an agent turn or appear in the transcript.
     resumed: bool = False
     # When True, skip the STT→LLM→TTS pipeline and route everything through
     # OpenAI's Realtime API for ChatGPT-voice-style latency (~250ms).

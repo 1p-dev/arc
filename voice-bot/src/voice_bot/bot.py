@@ -190,6 +190,24 @@ class NonSpeechFilter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+GREETING_TEXT = "The connection is ready, I'm listening."
+# A call started part-way through an existing conversation only needs the
+# shorter connection cue. Both greetings go directly to TTS: neither creates
+# an agent turn nor appears in the chat transcript.
+GREETING_RESUMED = "Listening."
+
+
+async def _queue_startup_greeting(
+    task: PipelineTask,
+    session: SessionDescriptor,
+) -> None:
+    greeting = GREETING_RESUMED if session.resumed else GREETING_TEXT
+    logger.info("queuing greeting: %r (resumed=%s)", greeting, session.resumed)
+    await task.queue_frame(
+        TTSSpeakFrame(text=greeting, append_to_context=False),
+    )
+
+
 # Phrases spoken to the user when pipeline errors occur.
 ERROR_PHRASES_TRANSIENT = [
     "Hold on, there's been a hiccup. Let me try again.",
@@ -1927,7 +1945,8 @@ async def _run_voice_session_pipeline(
             break
     logger.info("RTVIObserver no-queue patch applied: %s", _patched)
 
-    # Event handlers registered after task creation.
+    # Event handlers registered after task creation so the local TTS greeting
+    # can be queued without asking the agent for a response.
     @transport.event_handler("on_client_connected")
     async def _on_client_connected(_transport, client):
         report(
@@ -1935,6 +1954,8 @@ async def _run_voice_session_pipeline(
             message="Browser client connected",
             status="connected",
         )
+        await _queue_startup_greeting(task, session)
+
         # Assert this call into the gateway's live-call registry now that the
         # pipeline is actually connected. The gateway force-loads the voice
         # skill while a call is registered, and that registry is in-memory --
@@ -2005,6 +2026,11 @@ async def _run_realtime_session(
     )
 
     realtime_llm = build_realtime_service(session, config)
+    # Realtime normally speaks its own model output, but the connection cue
+    # must not spend a model turn. Keep one TTS stage before the Realtime
+    # service solely for TTSSpeakFrame startup cues. Realtime output originates
+    # after this stage, so ordinary model replies cannot be synthesised twice.
+    startup_tts = build_tts_service(session, config)
     async def _send_provider_failure(failure: VoiceFailure) -> None:
         try:
             await websocket.send_text(build_rtvi_error_message(failure))
@@ -2030,6 +2056,7 @@ async def _run_realtime_session(
             # OpenAI Realtime emits ErrorFrame upstream too, so the handler must
             # sit before the service rather than after it.
             upstream_error_handler,
+            startup_tts,
             realtime_llm,
             downstream_error_handler,
             transport.output(),
@@ -2056,6 +2083,7 @@ async def _run_realtime_session(
     @transport.event_handler("on_client_connected")
     async def _on_client_connected(_transport, client):
         report("peer_connected", message="Browser client connected", status="connected")
+        await _queue_startup_greeting(task, session)
 
     @transport.event_handler("on_client_disconnected")
     async def _on_client_disconnected(_transport, client):

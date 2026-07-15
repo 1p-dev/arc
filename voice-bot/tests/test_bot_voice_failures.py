@@ -233,15 +233,48 @@ class SharedSessionCleanupTests(unittest.IsolatedAsyncioTestCase):
         end_gateway.assert_not_awaited()
 
 
+class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_new_call_queues_full_tts_only_connection_cue(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(task, make_session())
+
+        task.queue_frame.assert_awaited_once()
+        frame = task.queue_frame.await_args.args[0]
+        self.assertIsInstance(frame, bot_module.TTSSpeakFrame)
+        self.assertEqual(frame.text, "The connection is ready, I'm listening.")
+        self.assertFalse(frame.append_to_context)
+
+    async def test_existing_chat_queues_short_connection_cue(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(resumed=True),
+        )
+
+        frame = task.queue_frame.await_args.args[0]
+        self.assertEqual(frame.text, "Listening.")
+
+
 class FakeTransport:
+    def __init__(self):
+        self.handlers = {}
+
     def input(self):
         return object()
 
     def output(self):
         return object()
 
-    def event_handler(self, _name):
-        return lambda function: function
+    def event_handler(self, name):
+        def register(function):
+            self.handlers[name] = function
+            return function
+
+        return register
 
 
 class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
@@ -249,14 +282,23 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
         session = make_session(realtime_mode=True)
         task = Mock()
         task.cancel = AsyncMock()
+        task.queue_frame = AsyncMock()
         upstream_error_handler = Mock()
         downstream_error_handler = Mock()
+        startup_tts = object()
         realtime_service = object()
+        transport = FakeTransport()
         runner = Mock()
-        runner.run = AsyncMock(side_effect=RuntimeError("realtime provider failed"))
+
+        async def connect_then_fail(_task):
+            await transport.handlers["on_client_connected"](transport, object())
+            raise RuntimeError("realtime provider failed")
+
+        runner.run = AsyncMock(side_effect=connect_then_fail)
 
         with (
             patch.object(bot_module, "build_realtime_service", return_value=realtime_service),
+            patch.object(bot_module, "build_tts_service", return_value=startup_tts),
             patch.object(
                 bot_module,
                 "ErrorSpeakProcessor",
@@ -271,19 +313,27 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
                     websocket=object(),
                     session=session,
                     config=make_config(),
-                    transport=FakeTransport(),
+                    transport=transport,
                     report=Mock(),
                 )
 
         processors = pipeline.call_args.args[0]
         self.assertLess(
             processors.index(upstream_error_handler),
+            processors.index(startup_tts),
+        )
+        self.assertLess(
+            processors.index(startup_tts),
             processors.index(realtime_service),
         )
         self.assertLess(
             processors.index(realtime_service),
             processors.index(downstream_error_handler),
         )
+        task.queue_frame.assert_awaited_once()
+        greeting = task.queue_frame.await_args.args[0]
+        self.assertIsInstance(greeting, bot_module.TTSSpeakFrame)
+        self.assertEqual(greeting.text, "The connection is ready, I'm listening.")
 
 
 if __name__ == "__main__":
