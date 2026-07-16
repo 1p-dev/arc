@@ -555,9 +555,9 @@ describe("site-settings site-logo format migration", () => {
       accentColor: "#222222",
       topbarIconColor: "#eeeeee",
       userRole: "Owner",
-      logoScale: 1.5,
       updatedAt: 2,
     });
+    expect(settings).not.toHaveProperty("logoScale");
 
     await reconcileBranding(dir, brandSourceFromSettings(settings));
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);

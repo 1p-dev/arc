@@ -60,9 +60,6 @@ export interface SiteSettings {
   /** The signed-in user's role / title shown under their name in the
    *  sidebar user-card (Figma: "Head of AI"). */
   userRole?: string;
-  /** Topbar logo scale (1 = default). Enlarges/shrinks the rendered logo
-   *  within the topbar so a small-looking logo can be sized up. 0.5–2. */
-  logoScale?: number;
   /** Deployment-provided help-centre URL (HELP_URL env var on the gateway).
    *  When set, the sidebar Help item opens this instead of the built-in
    *  default. Not operator-editable: the plugin injects it into the settings
@@ -98,7 +95,6 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.hasUserAvatar === "boolean") settings.hasUserAvatar = value.hasUserAvatar;
-  if (typeof value.logoScale === "number" && Number.isFinite(value.logoScale)) settings.logoScale = Math.min(2, Math.max(0.5, value.logoScale));
   // http(s) only, mirroring the server-side guard — this URL is handed to
   // window.open(), so anything else is dropped rather than trusted.
   if (typeof value.helpUrl === "string" && /^https?:\/\//i.test(value.helpUrl.trim())) settings.helpUrl = value.helpUrl.trim();

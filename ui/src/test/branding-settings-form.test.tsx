@@ -17,13 +17,13 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
       siteDescription: "AI agent orchestration platform",
       userName: "User",
       userRole: "Head of AI",
-      hasSiteLogo: false,
+      hasSiteLogo: true,
       hasSiteIcon: false,
       hasTopbarLogo: false,
       hasUserAvatar: false,
     },
     update: vi.fn(),
-    siteLogoUrl: undefined,
+    siteLogoUrl: "/__branding__/logo.png",
     siteIconUrl: undefined,
     userAvatarUrl: undefined,
   }),
@@ -36,6 +36,13 @@ beforeEach(() => {
 });
 
 describe("BrandingSettingsForm image handling", () => {
+  it("does not show the unused logo-size control", () => {
+    render(<BrandingSettingsForm />);
+
+    expect(screen.queryByText("Logo size")).not.toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+  });
+
   it("keeps display-logo uploads in locked raw mode", async () => {
     render(<BrandingSettingsForm />);
 

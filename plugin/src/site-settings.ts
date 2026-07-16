@@ -74,9 +74,6 @@ export interface SiteSettings {
   userAvatarDataUrl?: string;
   /** Role/title shown under the user's name in the sidebar card. */
   userRole?: string;
-  /** Operator-chosen topbar logo scale (1 = default). Lets a small-looking
-   *  logo be enlarged within the topbar. Clamped 0.5–2. */
-  logoScale?: number;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -159,11 +156,6 @@ function cleanRasterDataUrl(value: unknown): string | undefined {
   return img;
 }
 
-function cleanLogoScale(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return Math.min(2, Math.max(0.5, value));
-}
-
 function cleanTopbarColor(value: unknown): string | undefined {
   // Accept any short-ish CSS colour string. The UI sends a 7-char hex
   // from the native <input type="color"> by default, but a tenant might
@@ -206,8 +198,6 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   if (avatar) settings.userAvatarDataUrl = avatar;
   const role = cleanOptionalString(value.userRole, 80);
   if (role) settings.userRole = role;
-  const logoScale = cleanLogoScale(value.logoScale);
-  if (logoScale !== undefined) settings.logoScale = logoScale;
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
   if (completedAt) settings.brandingCompletedAt = completedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) {
@@ -310,12 +300,6 @@ export async function writeSiteSettings(
     const role = cleanOptionalString(raw.userRole, 80);
     if (role) merged.userRole = role;
     else delete merged.userRole;
-  }
-
-  if ("logoScale" in raw) {
-    const scale = cleanLogoScale(raw.logoScale);
-    if (scale !== undefined) merged.logoScale = scale;
-    else delete merged.logoScale;
   }
 
   if ("brandingCompletedAt" in raw) {
