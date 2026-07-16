@@ -17,10 +17,11 @@ import {
 } from "./manifest.js";
 import { parseProjectSkillEntityId } from "openclaw/plugin-sdk/projects";
 import {
-  listFoldSources,
+  listManualFoldSources,
   listProjectFoldSources,
   type FoldSource,
 } from "openclaw/plugin-sdk/context-sources";
+import { getContextSourceResourceSourceIds } from "../context-sources.js";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
@@ -88,12 +89,18 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
     return { projects: [], memberships: [], globalLinks: [], foldSourceConnections: [] };
   }
   const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(scope);
-  const sourceById = new Map(listFoldSources().map((source) => [source.id, source]));
+  const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
+  const sourceById = new Map(
+    listManualFoldSources()
+      .filter((source) => !resourceDerivedSourceIds.has(source.id))
+      .map((source) => [source.id, source]),
+  );
   const foldSourceConnections = snapshot.projects.flatMap((project) =>
-    listProjectFoldSources(project.sourceId).map((edge) => {
+    listProjectFoldSources(project.sourceId).flatMap((edge) => {
       const source = sourceById.get(edge.sourceId);
-      if (!source) throw new Error(`backup: Fold source '${edge.sourceId}' is missing`);
-      return portableFoldSourceConnection(project.sourceId, source, edge.priority);
+      return source
+        ? [portableFoldSourceConnection(project.sourceId, source, edge.priority)]
+        : [];
     })
   );
   return {

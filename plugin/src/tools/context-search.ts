@@ -15,6 +15,7 @@ import {
   getAgentOwnFoldSourceId,
   getClientForSource,
   getContextSourceResourceBindings,
+  getContextSourceResourceSourceIds,
   getContextSourceResourceSnapshot,
   getProjectSourceIds,
   type ContextSourceProjectResourceScope,
@@ -541,13 +542,13 @@ export function createContextSearchTool(
           type: "string",
           enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults"],
           description:
-            "Current-project source management. sources: list visible/connected sources. sync: re-discover Fold sources. Legacy aliases set_defaults/add_defaults/remove_defaults replace/add/remove ordinary Fold connections for the current project.",
+            "Current-project custom standalone Fold-source management. sources lists only explicitly added custom sources; Memory Space, Workspace and discovered catalogue sources are excluded. sync re-discovers Fold sources. Legacy aliases set_defaults/add_defaults/remove_defaults replace/add/remove custom standalone connections for the current project.",
         },
         sourceIds: {
           type: "array",
           items: { type: "string" },
           description:
-            "Source IDs for current-project set_defaults / add_defaults / remove_defaults.",
+            "Explicitly added custom standalone Fold-source IDs for current-project set_defaults / add_defaults / remove_defaults. Resource-derived and discovered non-custom IDs are rejected.",
         },
       },
     },
@@ -606,13 +607,20 @@ const MEMORY_SYSTEMS_HINT =
 
 function buildProjectSourceManagementSnapshot(agentId: string, projectId: string) {
   const sources = listSources();
+  const resourceSourceIds = getContextSourceResourceSourceIds(sources);
+  const customSources = sources.filter(
+    (source) => source.isManual === true && !resourceSourceIds.has(source.id),
+  );
+  const customSourceIds = new Set(customSources.map((source) => source.id));
   const projectScope = buildProjectContextSearchScope(projectId, agentId);
-  const visible = resolveContextSearchSources(agentId, sources, projectScope, {
+  const visible = resolveContextSearchSources(agentId, customSources, projectScope, {
     kind: "management-visible",
   });
   const visibleIds = new Set(visible.allowedSourceIds);
   return {
     sources,
+    resourceSourceIds,
+    customSourceIds,
     projectScope,
     visible,
     visibleIds,
@@ -657,11 +665,11 @@ async function handleSources(agentId: string, projectId?: string): Promise<strin
     "  agents    | Live agent profile matching (existing team agents)",
   );
   lines.push("");
-  lines.push("Dynamic (semantic/vector):");
+  lines.push("Custom standalone Fold sources (semantic/vector):");
 
   const visibleSources = sources.filter((source) => visibleIds.has(source.id));
   if (visibleSources.length === 0) {
-    lines.push("  (none discovered -- call context_search({ action: \"sync\" }) to discover)");
+    lines.push("  (none added -- use fold_sources to add a custom standalone source)");
   } else {
     for (const s of visibleSources) {
       const marker = selected.has(s.id) ? "* " : "  ";
@@ -674,7 +682,7 @@ async function handleSources(agentId: string, projectId?: string): Promise<strin
   }
 
   lines.push("");
-  lines.push("Configure ordinary Fold connections for this project (legacy action names):");
+  lines.push("Configure custom standalone Fold connections for this project (legacy action names):");
   lines.push('  set_defaults    -- replace connections -> { action: "set_defaults", sourceIds: ["fold:..."] }');
   lines.push('  add_defaults    -- append connections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
   lines.push('  remove_defaults -- drop connections    -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
@@ -774,6 +782,9 @@ async function handleRemoveDefaults(
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
+  const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
+  if (validation) return validation;
+
   const before = new Set(
     buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds,
   );
@@ -794,15 +805,23 @@ async function validateProjectSourceIds(
   sourceIds: string[],
 ): Promise<string | null> {
   await ensureSourcesSynced();
-  const sources = listSources();
-  const resolution = resolveContextSearchSources(
-    agentId,
-    sources,
-    buildProjectContextSearchScope(projectId, agentId),
-    { kind: "management-selection", sourceIds },
-  );
-  return resolution.rejected.length > 0
-    ? formatSourceRejections("sources are unavailable for this project", resolution)
+  const snapshot = buildProjectSourceManagementSnapshot(agentId, projectId);
+  const sourceById = new Map(snapshot.sources.map((source) => [source.id, source]));
+  const rejected = sourceIds.flatMap((sourceId) => {
+    const source = sourceById.get(sourceId);
+    if (!source) return [`${sourceId} (unknown source)`];
+    if (snapshot.resourceSourceIds.has(sourceId)) {
+      return [
+        `${sourceId} (resource-derived sources are managed through project Memory Space/Workspace links)`,
+      ];
+    }
+    if (!snapshot.customSourceIds.has(sourceId)) {
+      return [`${sourceId} (not an explicitly added custom standalone Fold source)`];
+    }
+    return [];
+  });
+  return rejected.length > 0
+    ? formatError(`sources are unavailable for this project: ${rejected.join(", ")}`)
     : null;
 }
 
@@ -841,7 +860,7 @@ function formatProjectSourcesSummary(
   lines.push("");
   const visibleSourceIds = sourceIds.filter((id) => visibleIds.has(id));
   if (visibleSourceIds.length === 0) {
-    lines.push("  (no ordinary Fold sources connected to this project)");
+    lines.push("  (no custom standalone Fold sources connected to this project)");
     return lines.join("\n");
   }
   for (const id of visibleSourceIds) {

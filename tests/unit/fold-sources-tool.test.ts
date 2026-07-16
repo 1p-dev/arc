@@ -101,10 +101,46 @@ describe("fold_sources agent tool", () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
+  it("preserves the resource-derived rejection for agent mutations", async () => {
+    vi.mocked(service.update).mockRejectedValueOnce(
+      new FoldSourcesError(
+        "resource_source_derived",
+        "This Fold project belongs to a Memory Space or Workspace.",
+      ),
+    );
+    const tool = createFoldSourcesTool("main", "session-a", service, async () => "project-a");
+
+    const output = await tool.execute("call-a", {
+      action: "update",
+      id: "fold:memory",
+      display_name: "Changed",
+    });
+
+    expect(payload(output)).toMatchObject({
+      ok: false,
+      error: "resource_source_derived",
+    });
+    expect(output.isError).toBe(true);
+  });
+
+  it("explains the custom-source boundary without blocking explicit registration", () => {
+    const tool = createFoldSourcesTool("main", "session-a", service, async () => "project-a");
+
+    expect(tool.description).toContain("Lists exclude discovered catalogue sources");
+    expect(tool.description).toContain("explicit create may register");
+    expect(tool.description).toContain("resource-derived sources");
+  });
+
   it("registers read and mutation RPCs without exposing service errors", async () => {
     const handlers = new Map<string, (input: any) => Promise<void>>();
     vi.mocked(service.list).mockRejectedValueOnce(
       new FoldSourcesError("project_not_found", "The project was not found."),
+    );
+    vi.mocked(service.create).mockRejectedValueOnce(
+      new FoldSourcesError(
+        "resource_source_derived",
+        "This Fold project belongs to a Memory Space or Workspace.",
+      ),
     );
     registerFoldSourcesRpcs({
       registerGatewayMethod(name: string, handler: (input: any) => Promise<void>) {
@@ -130,6 +166,19 @@ describe("fold_sources agent tool", () => {
       payload: {
         error: "project_not_found",
         message: "The project was not found.",
+      },
+    });
+    await handlers.get("fold_sources.create")?.({
+      params: { project: "project-a" },
+      respond(ok: boolean, payload: unknown) {
+        response = { ok, payload };
+      },
+    });
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "resource_source_derived",
+        message: "This Fold project belongs to a Memory Space or Workspace.",
       },
     });
   });

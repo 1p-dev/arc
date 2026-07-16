@@ -27,6 +27,7 @@ import {
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import {
   addProjectFoldSource,
+  createManualFoldSource,
   deleteFoldSource,
   listFoldSources,
   listProjectFoldSources,
@@ -40,6 +41,7 @@ import {
   setDbPathForTests,
   sqlParams,
 } from "../../plugin/src/db.js";
+import { listSources } from "../../plugin/src/context-sources.js";
 import {
   createProject,
   deleteProject,
@@ -71,6 +73,7 @@ beforeEach(() => {
   process.env.OPENCLAW_STATE_DIR = join(directory, "state");
   setDbPathForTests(join(directory, "data", "orchestration.db"));
   setEasyDbPathForTests(join(directory, "easy.db"));
+  listSources();
 });
 
 afterEach(() => {
@@ -257,9 +260,10 @@ describe("project skill backup schema v5", () => {
       }],
     });
     const foldProjectId = "11111111-1111-4111-8111-111111111111";
-    upsertFoldSource({
+    createManualFoldSource({
       id: "origin-local-source-id",
       name: "Portable knowledge",
+      endpointUrl: "https://origin.fold.invalid",
       foldProjectId,
       config: {
         slug: "portable-knowledge",
@@ -297,22 +301,35 @@ describe("project skill backup schema v5", () => {
     deleteFoldSource("origin-local-source-id");
 
     const targetProject = createProject({ name: "Mapped target project" });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "existing-target-source",
       name: "Existing target knowledge",
+      endpointUrl: "https://existing.fold.invalid",
+      foldProjectId: "22222222-2222-4222-8222-222222222222",
       config: {
         projectId: "22222222-2222-4222-8222-222222222222",
         slug: "existing-target",
       },
     });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "target-local-match",
       name: "Locally discovered match",
+      endpointUrl: "https://target.fold.invalid",
       foldProjectId,
       config: {
         slug: "renamed-on-target",
         url: "https://target.fold.invalid",
         tokenVar: "TARGET_FOLD_TOKEN",
+      },
+    });
+    upsertFoldSource({
+      id: "derived-target-match",
+      name: "Memory-derived match",
+      endpointUrl: "https://derived.fold.invalid",
+      foldProjectId,
+      config: {
+        slug: "derived-target-match",
+        url: "https://derived.fold.invalid",
       },
     });
     addProjectFoldSource(targetProject.id, "existing-target-source", 11);
@@ -344,8 +361,78 @@ describe("project skill backup schema v5", () => {
     expect(listFoldSources().map((source) => source.id)).toEqual([
       "existing-target-source",
       "target-local-match",
+      "derived-target-match",
     ]);
     expect(await getProjectSkill({ ...sourceRef, projectId: targetProject.id })).not.toBeNull();
+  });
+
+  it("rechecks a planned Fold target before import writes a direct project edge", async () => {
+    const sourceProject = createProject({ name: "Source race project" });
+    const sourceRef = {
+      projectId: sourceProject.id,
+      library: "skills" as const,
+      name: "source-race-skill",
+    };
+    await createProjectSkill({
+      ...sourceRef,
+      files: [{
+        filePath: "SKILL.md",
+        content: "---\nname: source-race-skill\ndescription: Race fixture.\n---\n",
+      }],
+    });
+    const foldProjectId = "44444444-4444-4444-8444-444444444444";
+    createManualFoldSource({
+      id: "race-origin-source",
+      name: "Race origin",
+      endpointUrl: "https://race-origin.invalid",
+      foldProjectId,
+      config: { slug: "race-origin" },
+    });
+    addProjectFoldSource(sourceProject.id, "race-origin-source", 4);
+    const importId = await stageExport(await runExport(sourceProject.id));
+    await previewImport(importId);
+
+    await deleteProjectSkillPermanently(sourceRef);
+    deleteProject(sourceProject.id);
+    deleteFoldSource("race-origin-source");
+
+    const targetProject = createProject({ name: "Target race project" });
+    createManualFoldSource({
+      id: "race-target-source",
+      name: "Race target",
+      endpointUrl: "https://race-target.invalid",
+      foldProjectId,
+      config: { slug: "race-target" },
+    });
+    const resolution = {
+      perEntity: {},
+      missingDeps: "abort" as const,
+      projectIdMap: { [sourceProject.id]: targetProject.id },
+    };
+    const plan = planImport(importId, resolution)!;
+    expect(plan.foldSourceConnections).toEqual([
+      expect.objectContaining({ targetSourceId: "race-target-source" }),
+    ]);
+
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+      kind, foldProjectId
+    ) VALUES (?, ?, ?, NULL, ?, 0, ?, ?, 'workspace', ?)`)
+      .run(
+        "race-workspace",
+        "race-workspace",
+        "Race Workspace",
+        join(directory, "race-workspace"),
+        now,
+        now,
+        foldProjectId,
+      );
+
+    await expect(
+      applyImport(importId, { ...resolution, expectedPlan: plan }),
+    ).rejects.toThrow("import target changed after review");
+    expect(listProjectFoldSources(targetProject.id)).toEqual([]);
   });
 
   it("rolls back project creation and earlier skill writes when a later bundle fails", async () => {
@@ -374,9 +461,11 @@ describe("project skill backup schema v5", () => {
     await deleteProjectSkillPermanently(second);
     deleteProject(project.id);
     const retainedProject = createProject({ name: "Retained target project" });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "fold-retained",
       name: "Retained context",
+      endpointUrl: "https://fold.invalid",
+      foldProjectId: "33333333-3333-4333-8333-333333333333",
       config: { tokenVar: "FOLD_TOKEN", url: "https://fold.invalid" },
     });
     replaceProjectFoldSources(retainedProject.id, ["fold-retained"]);

@@ -64,6 +64,12 @@ Use `context_connections({ action: "bulk_update", ... })` for project
 membership and resource connection policy. Select targets with `agent_ids`,
 `memory_ids`, `workspace_ids`, and `source_ids`.
 
+Use `fold_sources` to list, create, update or delete explicitly added custom
+Fold sources. Its list excludes discovered catalogue sources and resource
+bindings. Explicit creation may register a discovered non-resource identity as
+custom. A source owned by a Memory Space or Workspace is always managed through
+that resource, even if an old row also marked it custom.
+
 - `membership_action: "ensure"|"remove"` changes membership or a resource
   connection. For a standalone Fold source, it changes the project's direct
   source connection.
@@ -88,6 +94,8 @@ requested confirmation only after the operator confirms.
 Standalone project connections are capped at eight. `bulk_update` rejects an
 addition which would exceed the cap before writing anything. Resource-derived
 Memory Space and Workspace sources do not consume or enter that editable list.
+`context_connections` source inspection and bulk updates expose only explicitly
+custom sources; catalogue-only source IDs are rejected.
 
 The older `context_search` actions `set_defaults`, `add_defaults` and
 `remove_defaults` remain aliases for replacing, adding and removing the current

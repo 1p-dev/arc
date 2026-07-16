@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createManualFoldSource,
   deleteFoldSource,
   listProjectFoldSources,
   replaceProjectFoldSources,
@@ -439,14 +440,18 @@ describe("easy.db Projects store", () => {
     setGlobalLink({ entityType: "memory", entityId: "global-memory", access: "manage" });
     setProjectPinned(project.id, true);
     setSessionProjectId("agent:main:aa:backup", project.id);
-    upsertFoldSource({
+    createManualFoldSource({
       id: "fold-backup-primary",
       name: "Primary context",
+      endpointUrl: "https://fold.invalid",
+      foldProjectId: "11111111-1111-4111-8111-111111111111",
       config: { tokenVar: "FOLD_TOKEN", url: "https://fold.invalid" },
     });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "fold-backup-secondary",
       name: "Secondary context",
+      endpointUrl: "https://secondary.invalid",
+      foldProjectId: "22222222-2222-4222-8222-222222222222",
       config: { tokenVar: "SECONDARY_FOLD_TOKEN", url: "https://secondary.invalid" },
     });
     replaceProjectFoldSources(project.id, ["fold-backup-primary", "fold-backup-secondary"]);
@@ -501,7 +506,12 @@ describe("easy.db Projects store", () => {
 
   it("refuses to approximate a restore when a referenced Fold source is missing", () => {
     const project = createProject({ name: "Missing source guard" });
-    upsertFoldSource({ id: "fold-removed", name: "Removed", config: {} });
+    createManualFoldSource({
+      id: "fold-removed",
+      name: "Removed",
+      endpointUrl: "https://removed.invalid",
+      foldProjectId: "33333333-3333-4333-8333-333333333333",
+    });
     replaceProjectFoldSources(project.id, ["fold-removed"]);
     const snapshot = exportProjectsBackupState();
 
@@ -512,6 +522,29 @@ describe("easy.db Projects store", () => {
       "project_fold_source_source_missing",
     );
     expect(exportProjectsBackupState()).toEqual(beforeRestore);
+  });
+
+  it("refuses to restore a direct project edge to a non-custom Fold source", () => {
+    const project = createProject({ name: "Custom source restore guard" });
+    upsertFoldSource({
+      id: "fold-derived",
+      name: "Workspace-derived source",
+      endpointUrl: "https://derived.invalid",
+      foldProjectId: "55555555-5555-4555-8555-555555555555",
+      config: { slug: "derived" },
+    });
+    const snapshot = exportProjectsBackupState();
+    snapshot.projectFoldSources = [{
+      projectId: project.id,
+      sourceId: "fold-derived",
+      priority: 1,
+      createdAt: new Date().toISOString(),
+    }];
+
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
+      "project_fold_source_source_missing",
+    );
+    expect(listProjectFoldSources(project.id)).toEqual([]);
   });
 
   it("normalizes the built-in project name when restoring an older backup", () => {
@@ -646,7 +679,12 @@ describe("easy.db Projects store", () => {
   it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {
     const project = createProject({ name: "Keep Me" });
     linkEntity("workspace", "workspace-a", project.id);
-    upsertFoldSource({ id: "fold-keep", name: "Keep", config: {} });
+    createManualFoldSource({
+      id: "fold-keep",
+      name: "Keep",
+      endpointUrl: "https://keep.invalid",
+      foldProjectId: "44444444-4444-4444-8444-444444444444",
+    });
     replaceProjectFoldSources(project.id, ["fold-keep"]);
     const before = exportProjectsBackupState();
     const broken = structuredClone(before);

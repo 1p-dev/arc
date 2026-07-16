@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import {
   addProjectFoldSource,
-  upsertFoldSource,
+  createManualFoldSource,
 } from "../../easyclaw/src/plugin-sdk/context-sources.js";
 import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { listSources } from "../../plugin/src/context-sources.js";
 
 import {
   captureExportProjectGraph,
@@ -44,10 +46,14 @@ let directory = "";
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "backup-scope-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  listSources();
 });
 
 afterEach(() => {
+  closeDb();
   closeEasyDb();
+  setDbPathForTests(null);
   setEasyDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
@@ -107,9 +113,10 @@ describe("backup V2 export scope", () => {
   it("captures direct Fold edges for selected projects without local connection details", () => {
     const selected = createProject({ name: "Selected" });
     const outside = createProject({ name: "Outside" });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "local-selected-source",
       name: "Selected knowledge",
+      endpointUrl: "https://origin-fold.invalid",
       foldProjectId: "11111111-1111-4111-8111-111111111111",
       config: {
         slug: "selected-knowledge",
@@ -118,9 +125,11 @@ describe("backup V2 export scope", () => {
         tokenVar: "ORIGIN_FOLD_TOKEN",
       },
     });
-    upsertFoldSource({
+    createManualFoldSource({
       id: "local-outside-source",
       name: "Outside knowledge",
+      endpointUrl: "https://outside.invalid",
+      foldProjectId: "22222222-2222-4222-8222-222222222222",
       config: {
         projectId: "22222222-2222-4222-8222-222222222222",
         slug: "outside-knowledge",
@@ -128,7 +137,29 @@ describe("backup V2 export scope", () => {
         tokenVar: "OUTSIDE_FOLD_TOKEN",
       },
     });
+    createManualFoldSource({
+      id: "stale-manual-workspace-source",
+      name: "Workspace-owned knowledge",
+      endpointUrl: "https://workspace.invalid",
+      foldProjectId: "33333333-3333-4333-8333-333333333333",
+      config: { slug: "workspace-owned-knowledge" },
+    });
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+      kind, foldProjectId
+    ) VALUES (?, ?, ?, NULL, ?, 0, ?, ?, 'workspace', ?)`)
+      .run(
+        "workspace-owned",
+        "workspace-owned",
+        "Workspace owned",
+        join(directory, "workspace-owned"),
+        now,
+        now,
+        "33333333-3333-4333-8333-333333333333",
+      );
     addProjectFoldSource(selected.id, "local-selected-source", 7);
+    addProjectFoldSource(selected.id, "stale-manual-workspace-source", 6);
     addProjectFoldSource(outside.id, "local-outside-source", 5);
 
     const captured = captureExportProjectGraph({ kind: "project", projectId: selected.id });
@@ -145,6 +176,7 @@ describe("backup V2 export scope", () => {
     expect(serialized).not.toContain("origin-fold");
     expect(serialized).not.toContain("private/source");
     expect(serialized).not.toContain("ORIGIN_FOLD_TOKEN");
+    expect(serialized).not.toContain("Workspace-owned knowledge");
     expect(captureExportProjectGraph({ kind: "global" }).foldSourceConnections).toEqual([]);
   });
 });

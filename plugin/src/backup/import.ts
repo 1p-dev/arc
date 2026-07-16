@@ -52,8 +52,9 @@ import {
 } from "openclaw/plugin-sdk/projects";
 import {
   addProjectFoldSource,
-  listFoldSources,
+  listManualFoldSources,
 } from "openclaw/plugin-sdk/context-sources";
+import { getContextSourceResourceSourceIds } from "../context-sources.js";
 import {
   createImport,
   getImport,
@@ -533,7 +534,13 @@ export async function applyImport(
       }
       if (plan.foldSourceConnections.length > 0) {
         projectGraphApplied = true;
+        const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
         for (const connection of plan.foldSourceConnections) {
+          if (resourceDerivedSourceIds.has(connection.targetSourceId)) {
+            throw new Error(
+              `Fold source '${connection.targetSourceId}' is now managed through its Memory Space or Workspace`,
+            );
+          }
           addProjectFoldSource(
             connection.targetProjectId,
             connection.targetSourceId,
@@ -730,7 +737,9 @@ function buildPlanForApply(
 }
 
 function discoverTargetFoldSources(): TargetFoldSource[] {
-  return listFoldSources().flatMap((source) => {
+  const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
+  return listManualFoldSources().flatMap((source) => {
+    if (resourceDerivedSourceIds.has(source.id)) return [];
     const foldProjectId = durableFoldProjectId(source);
     return foldProjectId
       ? [{ sourceId: source.id, foldProjectId }]

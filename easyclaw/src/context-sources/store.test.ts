@@ -215,6 +215,20 @@ describe("easy.db Fold-source store", () => {
         config: { slug: id },
       });
     }
+    upsertFoldSource({
+      id: "fold:derived",
+      name: "Workspace-derived source",
+      config: { slug: "derived", projectId: "33333333-3333-4333-8333-333333333333" },
+      endpointUrl: "https://fold.example.test",
+      foldProjectId: "33333333-3333-4333-8333-333333333333",
+    });
+
+    expect(() => addProjectFoldSource(project.id, "fold:derived", 3)).toThrow(
+      "fold_source_not_manual",
+    );
+    expect(() => replaceProjectFoldSources(project.id, ["fold:derived"])).toThrow(
+      "fold_source_not_manual",
+    );
 
     replaceProjectFoldSources(project.id, ["fold:one", "fold:two"]);
     const direct = listProjectFoldSources(project.id);
@@ -274,6 +288,19 @@ describe("easy.db Fold-source store", () => {
     expect(first.projectIdsBySourceId.get("manual:2")).toEqual([project.id]);
     const second = listManualFoldSourcesPage({ query: "handbook", limit: 2, offset: 2 });
     expect(second.items.map((item) => item.id)).toEqual(["manual:3", "manual:4"]);
+
+    const withoutDerivedBindings = listManualFoldSourcesPage({
+      query: "handbook",
+      limit: 10,
+      offset: 0,
+      excludeSourceIds: ["manual:2", "manual:5", "manual:2", ""],
+    });
+    expect(withoutDerivedBindings.items.map((item) => item.id)).toEqual([
+      "manual:1",
+      "manual:3",
+      "manual:4",
+    ]);
+    expect(withoutDerivedBindings.total).toBe(3);
 
     const linked = listManualFoldSourcesPage({
       query: "fold-",

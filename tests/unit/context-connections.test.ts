@@ -150,14 +150,14 @@ function makeHarness(options: {
     { id: "ws-main", name: "Main workspace", description: null, kind: "agent" as const, agentId: "main", sourceId: null },
   ];
   const sources = [
-    { id: "source-1", type: "fold" as const, name: "Source 1", description: null },
-    { id: "source-2", type: "fold" as const, name: "Source 2", description: null },
-    { id: "source-3", type: "fold" as const, name: "Source 3", description: null },
-    { id: "mem-source", type: "fold" as const, name: "Memory source", description: null },
-    { id: "mem-public", type: "fold" as const, name: "Public memory source", description: null },
-    { id: "mem-owned", type: "fold" as const, name: "Owned memory source", description: null },
-    { id: "ws-source", type: "fold" as const, name: "Workspace source", description: null },
-    { id: "unrelated", type: "fold" as const, name: "Unrelated", description: null },
+    { id: "source-1", type: "fold" as const, name: "Source 1", description: null, custom: true, resourceDerived: false },
+    { id: "source-2", type: "fold" as const, name: "Source 2", description: null, custom: true, resourceDerived: false },
+    { id: "source-3", type: "fold" as const, name: "Source 3", description: null, custom: true, resourceDerived: false },
+    { id: "mem-source", type: "fold" as const, name: "Memory source", description: null, custom: true, resourceDerived: true },
+    { id: "mem-public", type: "fold" as const, name: "Public memory source", description: null, custom: false, resourceDerived: true },
+    { id: "mem-owned", type: "fold" as const, name: "Owned memory source", description: null, custom: false, resourceDerived: true },
+    { id: "ws-source", type: "fold" as const, name: "Workspace source", description: null, custom: false, resourceDerived: true },
+    { id: "unrelated", type: "fold" as const, name: "Discovered catalogue source", description: null, custom: false, resourceDerived: false },
   ];
   const memberships = new Map<string, string[]>([
     ["agent:main", ["p1"]],
@@ -423,18 +423,37 @@ describe("context connections service", () => {
       project: "p1",
       agentIds: ["system"],
       memoryIds: ["unbound"],
-      sourceIds: ["mem-source"],
+      sourceIds: ["mem-source", "unrelated"],
       membershipAction: "remove",
     }, { actor: "ui" })).rejects.toMatchObject({
       code: "validation_failed",
       issues: expect.arrayContaining([
         expect.objectContaining({ code: "resource_source_derived" }),
+        expect.objectContaining({ code: "source_not_custom" }),
         expect.objectContaining({ code: "system_agent_membership_immutable" }),
         expect.objectContaining({ code: "inherited_membership_immutable" }),
       ]),
     });
     expect(state.setMembershipCalls).toHaveLength(0);
     expect(state.sourceWrites).toHaveLength(0);
+  });
+
+  it("lists only explicit custom sources and hides resource-derived bindings", async () => {
+    const { service } = makeHarness();
+
+    const inspected = await service.inspect({
+      project: "p1",
+      kind: "sources",
+      membership: "all",
+    }, { actor: "ui" });
+
+    expect(inspected.items.map((item) => item.id)).toEqual([
+      "source-1",
+      "source-2",
+      "source-3",
+    ]);
+    expect(inspected.items.map((item) => item.id)).not.toContain("mem-source");
+    expect(inspected.items.map((item) => item.id)).not.toContain("unrelated");
   });
 
   it("requires explicit sandbox confirmation for agent membership", async () => {
@@ -832,6 +851,38 @@ describe("context connections adapters", () => {
         callerAgentId: "main",
         requireProjectAccess: true,
       },
+    });
+  });
+
+  it("documents and preserves custom-source validation for agent mutations", async () => {
+    const service = {
+      inspect: async () => ({}),
+      preview: async () => ({}),
+      bulkUpdate: async () => {
+        throw new ContextConnectionsError("validation_failed", "Invalid source selection.", [{
+          code: "resource_source_derived",
+          message: "Source fold:memory is managed through its Memory Space.",
+          entityType: "source",
+          entityId: "fold:memory",
+        }]);
+      },
+    } as unknown as ContextConnectionsService;
+    const tool = createContextConnectionsTool("main", "session", service, () => "p1");
+
+    expect(tool.description).toContain("explicitly added standalone Fold sources");
+    expect(tool.parameters.properties.source_ids.description).toContain(
+      "Resource-derived and discovered catalogue sources are rejected",
+    );
+    const result = await tool.execute("call", {
+      action: "bulk_update",
+      source_ids: ["fold:memory"],
+      membership_action: "ensure",
+    });
+    const payload = JSON.parse(result.content[0]!.text);
+    expect(result.isError).toBe(true);
+    expect(payload).toMatchObject({
+      error: "validation_failed",
+      issues: [expect.objectContaining({ code: "resource_source_derived" })],
     });
   });
 

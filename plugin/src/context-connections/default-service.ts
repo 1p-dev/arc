@@ -8,12 +8,16 @@ import {
 let singleton: Promise<ContextConnectionsService> | undefined;
 
 async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
-  const { listSources } = await import("../context-sources.js");
-  return listSources().map((source) => ({
+  const { getContextSourceResourceSourceIds, listSources } = await import("../context-sources.js");
+  const sources = listSources();
+  const resourceDerivedSourceIds = getContextSourceResourceSourceIds(sources);
+  return sources.map((source) => ({
     id: source.id,
     type: source.type,
     name: source.name,
     description: source.description,
+    custom: source.isManual === true,
+    resourceDerived: resourceDerivedSourceIds.has(source.id),
   }));
 }
 

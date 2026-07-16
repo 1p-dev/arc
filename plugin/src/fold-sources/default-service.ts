@@ -7,11 +7,17 @@ import {
 
 let singleton: Promise<FoldSourcesService> | undefined;
 
+async function resourceDerivedSourceIds(): Promise<ReadonlySet<string>> {
+  const { getContextSourceResourceSourceIds } = await import("../context-sources.js");
+  return getContextSourceResourceSourceIds();
+}
+
 function toRecord(source: {
   id: string;
   name: string;
   endpointUrl?: string | null;
   foldProjectId?: string | null;
+  isManual?: boolean;
   config: Record<string, unknown>;
   updatedAt: string;
 }): ManualFoldSourceRecord {
@@ -26,6 +32,7 @@ function toRecord(source: {
     slug: typeof source.config.slug === "string" ? source.config.slug : "",
     ...(typeof source.config.provider === "string" ? { provider: source.config.provider } : {}),
     ...(typeof source.config.rootPath === "string" ? { rootPath: source.config.rootPath } : {}),
+    custom: source.isManual === true,
     updatedAt: source.updatedAt,
   };
 }
@@ -71,6 +78,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
         limit: input.limit,
         offset: input.offset,
         ...(input.linkedProjectId ? { projectId: input.linkedProjectId } : {}),
+        ...(input.excludeSourceIds ? { excludeSourceIds: input.excludeSourceIds } : {}),
       });
       return {
         items: page.items.map(toRecord),
@@ -124,10 +132,11 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async isResourceDerivedSource(sourceId) {
-      const { getContextSourceResourceBindings } = await import("../context-sources.js");
-      const bindings = getContextSourceResourceBindings("main");
-      return bindings.memories.some((binding) => binding.sourceId === sourceId) ||
-        bindings.workspaces.some((binding) => binding.sourceId === sourceId);
+      return (await resourceDerivedSourceIds()).has(sourceId);
+    },
+
+    async listResourceDerivedSourceIds() {
+      return resourceDerivedSourceIds();
     },
 
     async hasCredential(sourceId) {

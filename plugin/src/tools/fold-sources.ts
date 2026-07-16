@@ -65,7 +65,7 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage manually added standalone Fold sources for an Easy project. Memory Space and Workspace Fold indexes follow those resources and do not belong here. Create/update accepts only a vault token from a user_prompt secret field, never a raw API key. The current chat project is used by default.",
+      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. Create/update accepts only a vault token from a user_prompt secret field, never a raw API key. The current chat project is used by default.",
     parameters: {
       type: "object",
       properties: {

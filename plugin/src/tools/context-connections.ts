@@ -59,7 +59,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, Workspaces and standalone Fold sources apply to a project. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
+      "Inspect and manage which agents, shared Memory Spaces, Workspaces and explicitly added standalone Fold sources apply to a project. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
     parameters: {
       type: "object",
       properties: {
@@ -75,7 +75,11 @@ export function createContextConnectionsTool(
         agent_ids: { type: "array", items: { type: "string" } },
         memory_ids: { type: "array", items: { type: "string" } },
         workspace_ids: { type: "array", items: { type: "string" } },
-        source_ids: { type: "array", items: { type: "string" } },
+        source_ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "Explicitly added standalone Fold Source ids only. Resource-derived and discovered catalogue sources are rejected.",
+        },
         membership_action: {
           type: "string",
           enum: ["ensure", "remove"],

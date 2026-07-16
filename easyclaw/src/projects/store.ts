@@ -1437,7 +1437,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   }
 
   const db = getEasyDb();
-  const findFoldSource = db.prepare("SELECT 1 FROM fold_sources WHERE id = ?");
+  const findFoldSource = db.prepare(
+    "SELECT 1 FROM fold_sources WHERE id = ? AND is_manual = 1",
+  );
   for (const edge of projectFoldSources) {
     if (!projectIds.has(nonEmpty(edge?.projectId, "project_id_required"))) {
       throw new Error("project_fold_source_project_missing");

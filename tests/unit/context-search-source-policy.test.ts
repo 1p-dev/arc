@@ -13,11 +13,15 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  closeEasyDb,
+  getEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
+import { createManualFoldSource } from "../../easyclaw/src/plugin-sdk/context-sources.js";
 import {
   getProjectSourceIds,
   listSources,
-  setProjectSources,
   upsertSource,
 } from "../../plugin/src/context-sources.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
@@ -27,8 +31,10 @@ import {
 } from "../../plugin/src/projects.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {
+  buildProjectContextSearchScope,
   createContextSearchTool,
   handleSearch,
+  resolveContextSearchSources,
 } from "../../plugin/src/tools/context-search.js";
 
 let directory: string;
@@ -79,11 +85,21 @@ function seedMemorySource(): { projectA: string; projectB: string } {
     name: "Private B marker",
     config: { slug: "private-b", projectId: "fold-private-b" },
   });
-  upsertSource({
+  createManualFoldSource({
     id: "fold:ordinary",
-    type: "fold",
     name: "Ordinary marker",
-    config: { slug: "ordinary", projectId: "fold-ordinary" },
+    endpointUrl: "https://fold-custom.invalid",
+    foldProjectId: "11111111-1111-4111-8111-111111111111",
+    config: { slug: "ordinary" },
+  });
+  upsertSource({
+    id: "fold:discovered",
+    type: "fold",
+    name: "Discovered marker",
+    config: {
+      slug: "discovered",
+      projectId: "22222222-2222-4222-8222-222222222222",
+    },
   });
   return { projectA, projectB };
 }
@@ -165,7 +181,12 @@ describe("context_search project source policy", () => {
   it("does not reveal a resource-backed source from another project in management output", async () => {
     const { projectA } = seedMemorySource();
     // Simulate a stale migrated direct edge. Resource classification must win.
-    setProjectSources(projectA, ["fold:private-b"]);
+    getEasyDb()
+      .prepare(
+        `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(projectA, "fold:private-b", 1, new Date().toISOString());
     const sessionKey = "agent:main:aa:context-project-a";
     setSessionProjectId(sessionKey, projectA);
     const tool = createContextSearchTool("main", undefined, sessionKey);
@@ -173,9 +194,12 @@ describe("context_search project source policy", () => {
     const output = await tool.execute("call", { action: "sources" });
 
     expect(output).toContain("Ordinary marker");
+    expect(output).toContain("1 visible");
     expect(output).toContain("0/8 connected");
     expect(output).not.toContain("Private B marker");
     expect(output).not.toContain("fold:private-b");
+    expect(output).not.toContain("Discovered marker");
+    expect(output).not.toContain("fold:discovered");
 
     await tool.execute("call", {
       action: "add_defaults",
@@ -184,17 +208,53 @@ describe("context_search project source policy", () => {
     expect(getProjectSourceIds(projectA)).toEqual(["fold:ordinary"]);
   });
 
-  it("rejects resource-derived sources from direct project Fold management", async () => {
-    const { projectA } = seedMemorySource();
-    const sessionKey = "agent:main:aa:context-project-management";
-    setSessionProjectId(sessionKey, projectA);
-    const tool = createContextSearchTool("main", undefined, sessionKey);
+  it.each(["set_defaults", "add_defaults", "remove_defaults"] as const)(
+    "rejects resource-derived sources from direct project Fold management through %s",
+    async (action) => {
+      const { projectA } = seedMemorySource();
+      const sessionKey = "agent:main:aa:context-project-management";
+      setSessionProjectId(sessionKey, projectA);
+      const tool = createContextSearchTool("main", undefined, sessionKey);
 
-    const output = await tool.execute("call", {
-      action: "set_defaults",
-      sourceIds: ["fold:private-b"],
-    });
+      const output = await tool.execute("call", {
+        action,
+        sourceIds: ["fold:private-b"],
+      });
 
-    expect(output).toContain("resource-derived sources are managed through project Memory Space/Workspace links");
+      expect(output).toContain(
+        "resource-derived sources are managed through project Memory Space/Workspace links",
+      );
+    },
+  );
+
+  it.each(["set_defaults", "add_defaults", "remove_defaults"] as const)(
+    "rejects discovered non-custom source IDs through %s",
+    async (action) => {
+      const { projectA } = seedMemorySource();
+      const sessionKey = "agent:main:aa:context-project-discovered";
+      setSessionProjectId(sessionKey, projectA);
+      const tool = createContextSearchTool("main", undefined, sessionKey);
+
+      const output = await tool.execute("call", {
+        action,
+        sourceIds: ["fold:discovered"],
+      });
+
+      expect(output).toContain("not an explicitly added custom standalone Fold source");
+      expect(getProjectSourceIds(projectA)).toEqual([]);
+    },
+  );
+
+  it("keeps project-linked Memory Space sources in runtime search resolution", () => {
+    const { projectB } = seedMemorySource();
+    const sources = listSources();
+    const resolution = resolveContextSearchSources(
+      "main",
+      sources,
+      buildProjectContextSearchScope(projectB, "main"),
+      { kind: "automatic" },
+    );
+
+    expect(resolution.allowedSourceIds).toContain("fold:private-b");
   });
 });

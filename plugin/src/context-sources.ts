@@ -466,6 +466,17 @@ export function getContextSourceResourceBindings(
   return { memories: snapshot.memories, workspaces: snapshot.workspaces };
 }
 
+/** Classify source IDs owned by a Memory Space or Workspace once for custom-source management. */
+export function getContextSourceResourceSourceIds(
+  sources: ContextSource[] = listSources(),
+): ReadonlySet<string> {
+  const bindings = getContextSourceResourceBindings("main", undefined, sources);
+  return new Set([
+    ...bindings.memories.map((binding) => binding.sourceId),
+    ...bindings.workspaces.map((binding) => binding.sourceId),
+  ]);
+}
+
 /**
  * Build the resource classification and result provenance for one search call.
  * This intentionally reads every binding once: an off-project Memory Space or

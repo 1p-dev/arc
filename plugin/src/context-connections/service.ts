@@ -78,6 +78,8 @@ export type ConnectionSourceRecord = {
   type: "fold";
   name: string;
   description: string | null;
+  custom: boolean;
+  resourceDerived: boolean;
 };
 export type ConnectionProjectSkillRecord = {
   name: string;
@@ -588,12 +590,8 @@ export function createContextConnectionsService(
         deps.listWorkspaces(),
         deps.listProjectSourceLinks(project.id),
       ]);
-      const derived = new Set([
-        ...memories.map((memory) => memory.sourceId).filter((id): id is string => Boolean(id)),
-        ...workspaces.map((workspace) => workspace.sourceId).filter((id): id is string => Boolean(id)),
-      ]);
       const linksById = new Map(sourceLinks.map((link) => [link.sourceId, link]));
-      items = sources.filter((source) => !derived.has(source.id)).map((source) => {
+      items = sources.filter((source) => source.custom && !source.resourceDerived).map((source) => {
         const state = linkMembership(linksById.get(source.id));
         return {
           entityType: "source" as const,
@@ -929,10 +927,9 @@ export function createContextConnectionsService(
     const memoryById = new Map(memories.map((memory) => [memory.id, memory]));
     const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
     const sourceById = new Map(sources.map((source) => [source.id, source]));
-    const derivedSourceIds = new Set([
-      ...memories.map((memory) => memory.sourceId).filter((id): id is string => Boolean(id)),
-      ...workspaces.map((workspace) => workspace.sourceId).filter((id): id is string => Boolean(id)),
-    ]);
+    const derivedSourceIds = new Set(
+      sources.filter((source) => source.resourceDerived).map((source) => source.id),
+    );
 
     for (const agentId of agentIds) {
       if (agentId === deps.passthroughAgentId) {
@@ -983,6 +980,13 @@ export function createContextConnectionsService(
         issues.push({
           code: "resource_source_derived",
           message: `Source ${sourceId} is managed through its Memory Space or Workspace.`,
+          entityType: "source",
+          entityId: sourceId,
+        });
+      } else if (!sourceById.get(sourceId)?.custom) {
+        issues.push({
+          code: "source_not_custom",
+          message: `Source ${sourceId} is not an explicitly added standalone Fold source.`,
           entityType: "source",
           entityId: sourceId,
         });
@@ -1054,7 +1058,7 @@ export function createContextConnectionsService(
       for (const project of targetProjects) {
         const existing = (sourceLinksByProject.get(project.id) ?? [])
           .map((link) => link.sourceId)
-          .filter((sourceId) => sourceById.has(sourceId) && !derivedSourceIds.has(sourceId));
+          .filter((sourceId) => sourceById.get(sourceId)?.custom && !derivedSourceIds.has(sourceId));
         const after = uniqueStrings([...existing, ...sourceIds]);
         if (after.length > deps.sourceLimit) {
           issues.push({
@@ -1220,7 +1224,7 @@ export function createContextConnectionsService(
           const current = uniqueStrings(existingLinks
             .filter((link) => linkMembership(link).mutable)
             .map((link) => link.sourceId)
-            .filter((sourceId) => sourceById.has(sourceId) && !derivedSourceIds.has(sourceId)));
+            .filter((sourceId) => sourceById.get(sourceId)?.custom && !derivedSourceIds.has(sourceId)));
           const next = membershipAction === "ensure"
             ? uniqueStrings([
                 ...current,

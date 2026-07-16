@@ -57,6 +57,8 @@ export type ManualFoldSourcePageInput = {
   offset: number;
   /** When set, return only sources directly linked to this Easy project. */
   projectId?: string;
+  /** Hide resource-derived identities even if stale data marked them as manual. */
+  excludeSourceIds?: readonly string[];
 };
 
 export type ManualFoldSourcePage = {
@@ -240,6 +242,9 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
   const query = input.query?.trim() ?? "";
   const projectId = input.projectId?.trim() ?? "";
   if (input.projectId !== undefined && !projectId) throw new Error("project_id_required");
+  const excludedSourceIds = [
+    ...new Set(input.excludeSourceIds?.map((sourceId) => sourceId.trim()).filter(Boolean) ?? []),
+  ];
 
   const db = getEasyDb();
   const join = projectId
@@ -248,6 +253,10 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
   const conditions = ["source.is_manual = 1"];
   const parameters: Array<string | number> = [];
   if (projectId) parameters.push(projectId);
+  if (excludedSourceIds.length > 0) {
+    conditions.push(`source.id NOT IN (${excludedSourceIds.map(() => "?").join(", ")})`);
+    parameters.push(...excludedSourceIds);
+  }
   if (query) {
     conditions.push(`(
       instr(lower(source.name), lower(?)) > 0 OR
@@ -361,13 +370,6 @@ function requireManualSource(db: DatabaseSync, sourceId: string): FoldSourceRow 
   const row = requireSource(db, sourceId);
   if (row.is_manual !== 1) throw new Error("fold_source_not_manual");
   return row;
-}
-
-function promoteSourceForDirectLink(db: DatabaseSync, sourceId: string): void {
-  requireSource(db, sourceId);
-  db.prepare(
-    "UPDATE fold_sources SET is_manual = 1, updated_at = ? WHERE id = ? AND is_manual = 0",
-  ).run(new Date().toISOString(), sourceId);
 }
 
 function manualConfig(
@@ -623,7 +625,7 @@ export function addProjectFoldSource(projectId: string, sourceId: string, priori
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
-    promoteSourceForDirectLink(db, sourceId);
+    requireManualSource(db, sourceId);
     db.prepare(
       `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
        VALUES (?, ?, ?, ?)
@@ -651,7 +653,7 @@ export function replaceProjectFoldSources(projectId: string, sourceIds: string[]
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
-    for (const sourceId of uniqueSourceIds) promoteSourceForDirectLink(db, sourceId);
+    for (const sourceId of uniqueSourceIds) requireManualSource(db, sourceId);
     const existingRows = listExisting.all(projectId) as Array<{
       source_id: string;
       created_at: string;

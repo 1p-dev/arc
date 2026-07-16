@@ -26,16 +26,18 @@ export type ManualFoldSourceRecord = {
   slug: string;
   provider?: string;
   rootPath?: string;
+  custom: boolean;
   updatedAt: string;
 };
 
-export type ManualFoldSourceWrite = Omit<ManualFoldSourceRecord, "updatedAt">;
+export type ManualFoldSourceWrite = Omit<ManualFoldSourceRecord, "custom" | "updatedAt">;
 
 export type ManualFoldSourcePageRequest = {
   query: string;
   limit: number;
   offset: number;
   linkedProjectId?: string;
+  excludeSourceIds?: readonly string[];
 };
 
 export type ManualFoldSourcePageResult = {
@@ -59,6 +61,7 @@ export type FoldSourcesServiceDependencies = {
   setSourceLinkedToProject(sourceId: string, projectId: string, linked: boolean): Awaitable<void>;
   listSourceProjectIds(sourceId: string): Awaitable<string[]>;
   deleteManualSource(id: string): Awaitable<void>;
+  listResourceDerivedSourceIds(): Awaitable<ReadonlySet<string>>;
   isResourceDerivedSource(sourceId: string): Awaitable<boolean>;
   hasCredential(sourceId: string): Awaitable<boolean>;
   listCredentialSourceIds(sourceIds: readonly string[]): Awaitable<ReadonlySet<string>>;
@@ -236,6 +239,25 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     };
   }
 
+  async function requireStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
+    if (await deps.isResourceDerivedSource(source.id)) {
+      throw new FoldSourcesError(
+        "resource_source_derived",
+        "This Fold project belongs to a Memory Space or Workspace. Manage it through that resource instead.",
+      );
+    }
+  }
+
+  async function requireCustomStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
+    await requireStandaloneSource(source);
+    if (!source.custom) {
+      throw new FoldSourcesError(
+        "source_not_custom",
+        "This Fold project is a discovered catalogue source and cannot be managed here.",
+      );
+    }
+  }
+
   function toListItem(
     source: ManualFoldSourceRecord,
     projectId: string,
@@ -271,11 +293,13 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       projectOnly: Boolean(context.requireProjectAccess),
     });
     const offset = decodeCursor(input.cursor, signature);
+    const resourceDerivedSourceIds = await deps.listResourceDerivedSourceIds();
     const page = await deps.listManualSources({
       query,
       limit,
       offset,
       ...(context.requireProjectAccess ? { linkedProjectId: project.id } : {}),
+      excludeSourceIds: [...resourceDerivedSourceIds],
     });
     const credentialSourceIds = await deps.listCredentialSourceIds(
       page.items.map((source) => source.id),
@@ -308,12 +332,9 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
     const id = existing?.id ?? `manual-fold:${randomUUID()}`;
     if (existing) {
-      if (await deps.isResourceDerivedSource(existing.id)) {
-        throw new FoldSourcesError(
-          "resource_source_derived",
-          "This Fold project already belongs to a Memory Space or Workspace. Manage it through that resource instead.",
-        );
-      }
+      // An explicit create is the operation which turns a discovered catalogue
+      // identity into a custom source. Resource-owned identities stay locked.
+      await requireStandaloneSource(existing);
       await requireSourceAccess(existing.id, context);
     }
     const previousCredential = existing ? await deps.readCredential(id) : null;
@@ -358,6 +379,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const id = cleanSourceId(input.id);
     const current = await deps.getManualSource(id);
     if (!current) throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
+    await requireCustomStandaloneSource(current);
     await requireSourceAccess(id, context);
     const displayName = input.displayName === undefined ? current.displayName : cleanName(input.displayName);
     const endpointUrl = input.endpointUrl === undefined
@@ -374,6 +396,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       foldProject = await openFoldProject(endpointUrl, apiKey, foldProjectId);
       const collision = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
       if (collision && collision.id !== id) {
+        await requireCustomStandaloneSource(collision);
         throw new FoldSourcesError("source_already_exists", "That Fold project is already connected.");
       }
     }
@@ -414,6 +437,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const id = cleanSourceId(input.id);
     const source = await deps.getManualSource(id);
     if (!source) throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
+    await requireCustomStandaloneSource(source);
     const projectIds = await requireSourceAccess(id, context);
     if (input.confirm !== id) {
       throw new FoldSourcesError(
