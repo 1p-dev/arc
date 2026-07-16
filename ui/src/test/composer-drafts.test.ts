@@ -6,6 +6,7 @@ import {
   composerDraftStorageKey,
   createComposerDraftScheduler,
   readComposerDraft,
+  removeComposerDraft,
   writeComposerDraft,
 } from "@/lib/composer-drafts";
 
@@ -99,5 +100,22 @@ describe("composer drafts", () => {
     expect(save).not.toHaveBeenCalled();
     vi.advanceTimersByTime(500);
     expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("cannot restore a submitted draft from a pending save", () => {
+    vi.useFakeTimers();
+    const draftId = "submitted-draft";
+    writeComposerDraft(draftId, "Send this now", { storage: localStorage });
+    const scheduler = createComposerDraftScheduler(() => {
+      writeComposerDraft(draftId, "Send this now", { storage: localStorage });
+    });
+
+    scheduler.schedule();
+    scheduler.cancel();
+    removeComposerDraft(draftId, { storage: localStorage });
+
+    expect(localStorage.getItem(composerDraftStorageKey(draftId))).toBeNull();
+    vi.advanceTimersByTime(COMPOSER_DRAFT_MAX_WAIT_MS);
+    expect(localStorage.getItem(composerDraftStorageKey(draftId))).toBeNull();
   });
 });

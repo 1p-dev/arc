@@ -227,7 +227,7 @@ const ComposerAttachmentItem = () => {
   );
 };
 
-const SendOrCancel = memo(() => {
+const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
   // thread.isRunning is the assistant-ui auto-status signal driven by
   // useExternalStoreRuntime's isRunning, which only flips true after the
@@ -282,7 +282,6 @@ const SendOrCancel = memo(() => {
   const isRunning = threadIsRunning || inflightAssistantReply;
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused } = useChatComposer();
-  const queueComposerDraft = useQueueComposerDraft();
   const queueMode = isRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
 
@@ -313,7 +312,7 @@ const SendOrCancel = memo(() => {
           >
             <button
               type="button"
-              onClick={queueComposerDraft}
+              onClick={onSend}
               className={cn(
                 "relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors md:h-8 md:w-8",
                 queueMode
@@ -468,7 +467,7 @@ const ComposerDraftPersister = ({
   discardRef,
 }: {
   draftId: string;
-  discardRef: MutableRefObject<(() => void) | null>;
+  discardRef: MutableRefObject<((discardedText?: string) => void) | null>;
 }) => {
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
@@ -524,10 +523,10 @@ const ComposerDraftPersister = ({
     scheduler.schedule();
   }, [text]);
 
-  const discard = useCallback(() => {
+  const discard = useCallback((discardedText = latestTextRef.current) => {
     schedulerRef.current?.cancel();
     discardPendingRef.current = true;
-    discardedTextRef.current = latestTextRef.current;
+    discardedTextRef.current = discardedText;
     removeComposerDraft(draftId);
   }, [draftId]);
 
@@ -674,15 +673,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const finishRecordingInFlightRef = useRef(false);
   const finishRecordingGenerationRef = useRef(0);
   const queueComposerDraft = useQueueComposerDraft();
-  const discardDraftRef = useRef<(() => void) | null>(null);
+  const discardDraftRef = useRef<((discardedText?: string) => void) | null>(null);
   // Every send from the input funnels through here (form submit / Enter, Enter-
   // to-queue while running, mobile keyboard-dismiss). On any of them, jump the
   // thread to the bottom (onSend == the "scroll to end" pill) so the scroll lock
   // re-engages and follows the reply -- even when the message is only queued.
-  const handleSend = useCallback(() => {
-    discardDraftRef.current?.();
+  const acceptComposerTurn = useCallback((send: () => void) => {
+    discardDraftRef.current?.(aui.composer().getState().text);
     onSend?.();
-    queueComposerDraft();
+    send();
     // Queuing/steering a message mid-run mounts the queue panel above the
     // composer, which blurs the textarea. Refocus so the user can keep typing
     // (desktop only -- refocusing on mobile would re-pop the OS keyboard).
@@ -691,7 +690,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         composerRef.current?.querySelector("textarea")?.focus();
       });
     }
-  }, [onSend, queueComposerDraft, isMobile]);
+  }, [aui, onSend, isMobile]);
+  const handleSend = useCallback(() => {
+    acceptComposerTurn(queueComposerDraft);
+  }, [acceptComposerTurn, queueComposerDraft]);
+  const handleCompactSend = useCallback(() => {
+    aui.composer().setText("/compact");
+    acceptComposerTurn(() => aui.composer().send());
+  }, [acceptComposerTurn, aui]);
   // Look up the current session's input-token usage so the model picker can
   // hard-disable models whose context window can't hold this thread. Reads
   // from the agent's recent sessions list (page 1, ordered by lastTextAt
@@ -1282,8 +1288,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           // side command, acks immediately, and runs the actual
                           // compaction asynchronously (see useChatSync's
                           // sendSlashCommand).
-                          aui.composer().setText("/compact");
-                          aui.composer().send();
+                          handleCompactSend();
                         }}
                       />
                     </div>
@@ -1316,7 +1321,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}
                   <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
-                    <SendOrCancel />
+                    <SendOrCancel onSend={handleSend} />
                     {isMobile ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
