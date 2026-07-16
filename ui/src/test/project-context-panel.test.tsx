@@ -523,6 +523,17 @@ describe("Project Knowledge context connections", () => {
     expect(toolbar).toHaveClass("sticky", "z-[9]", "pr-6");
     expect(toolbar).not.toHaveClass("border-b");
     expect(actions).not.toHaveClass("border-t");
+    const metadata = screen.getByTestId("project-connection-metadata");
+    expect(toolbar).toContainElement(metadata);
+    expect(Array.from(metadata.children).map((child) => child.textContent)).toEqual([
+      "1 agent selected",
+      "Select loaded",
+      "Clear selected",
+      "3 results",
+    ]);
+    expect(
+      within(metadata).queryByRole("button", { name: "Add selected" }),
+    ).not.toBeInTheDocument();
     expect(
       within(toolbar as HTMLElement).getByRole("textbox", {
         name: "Search agents",
@@ -567,6 +578,9 @@ describe("Project Knowledge context connections", () => {
         name: "How agents use Research",
       }),
     ).toHaveTextContent("Use and update");
+    expect(
+      screen.getByRole("combobox", { name: "How agents use Research" }),
+    ).toHaveClass("h-11", "sm:h-8", "sm:w-40");
     expect(
       screen.getByRole("checkbox", { name: /Global handbook/ }),
     ).toBeDisabled();

@@ -406,15 +406,11 @@ export default function ProjectContextPanel({
 }
 
 function ProjectSelectionActions({
-  selectedCount,
-  itemLabel,
   pendingAction,
   disabled,
   onAdd,
   onRemove,
 }: {
-  selectedCount: number;
-  itemLabel: string;
   pendingAction: string | null;
   disabled: boolean;
   onAdd: () => void;
@@ -425,21 +421,15 @@ function ProjectSelectionActions({
       className="flex min-w-0 flex-wrap items-center gap-1.5"
       data-testid="project-selection-actions"
     >
-      <div className="flex min-h-11 items-center sm:min-h-8">
-        <p className="whitespace-nowrap text-xs text-muted-foreground" aria-live="polite">
-          {selectedCount} {itemLabel}
-          {selectedCount === 1 ? "" : "s"} selected
-        </p>
-        {pendingAction ? (
-          <span
-            className="ml-2 flex items-center gap-1.5 text-xs text-muted-foreground"
-            role="status"
-          >
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Applying {pendingAction}…
-          </span>
-        ) : null}
-      </div>
+      {pendingAction ? (
+        <span
+          className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground sm:min-h-8"
+          role="status"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Applying {pendingAction}…
+        </span>
+      ) : null}
       <div className="flex min-w-0 flex-1 gap-1.5 sm:flex-none">
           <Button
             type="button"
@@ -534,12 +524,49 @@ function ConnectionPicker({
           <p className={cn(PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS, "min-w-0")}>
             {description}
           </p>
-          <span
-            className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
-            aria-live="polite"
+          <div
+            className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:min-h-8 sm:justify-end"
+            data-testid="project-connection-metadata"
           >
-            {total} result{total === 1 ? "" : "s"}
-          </span>
+            {selected.size > 0 ? (
+              <span className="whitespace-nowrap" aria-live="polite">
+                {selected.size} {kind === "memory_spaces" ? "Memory Space" : kind.slice(0, -1)}
+                {selected.size === 1 ? "" : "s"} selected
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
+              disabled={selectableItems.length === 0 || allLoadedSelected}
+              onClick={() => {
+                setSelected((current) => {
+                  const next = new Set(current);
+                  for (const item of selectableItems) next.add(item.id);
+                  return next;
+                });
+              }}
+            >
+              Select loaded
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
+              disabled={selected.size === 0}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear selected
+            </Button>
+            <span
+              className="ml-1 shrink-0 whitespace-nowrap"
+              aria-live="polite"
+            >
+              {total} result{total === 1 ? "" : "s"}
+            </span>
+          </div>
         </div>
         <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
           <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
@@ -584,35 +611,11 @@ function ConnectionPicker({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1 lg:shrink-0">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
-              disabled={selectableItems.length === 0 || allLoadedSelected}
-              onClick={() => {
-                setSelected((current) => {
-                  const next = new Set(current);
-                  for (const item of selectableItems) next.add(item.id);
-                  return next;
-                });
-              }}
-            >
-              Select loaded
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
-              disabled={selected.size === 0}
-              onClick={() => setSelected(new Set())}
-            >
-              Clear selected
-            </Button>
-            {selectionActions}
-          </div>
+          {selectionActions ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1 lg:shrink-0">
+              {selectionActions}
+            </div>
+          ) : null}
         </div>
       </ProjectKnowledgeStickyHeader>
 
@@ -734,7 +737,7 @@ function ConnectionPicker({
                       }
                     >
                       <SelectTrigger
-                        className="h-11 w-full sm:w-44"
+                        className="h-11 w-full text-xs sm:h-8 sm:w-40"
                         aria-label={`How agents use ${item.name}`}
                       >
                         <SelectValue />
@@ -918,8 +921,6 @@ function ProjectConnectionPanel({
         onLinkPolicyChange={changeLinkPolicy}
         selectionActions={selected.size > 0 ? (
           <ProjectSelectionActions
-            selectedCount={selected.size}
-            itemLabel={itemLabel}
             pendingAction={pendingAction}
             disabled={disabled}
             onAdd={() => void addSelected()}
