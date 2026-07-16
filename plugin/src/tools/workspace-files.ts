@@ -3,10 +3,7 @@ import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
 import {
   ensureDefaultWorkspace,
-  workspaceCreate,
   workspaceDelete,
-  workspaceGet,
-  workspaceList,
   workspaceUpdate,
 } from "./workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
@@ -29,16 +26,55 @@ import {
   WorkspaceWriteFileInput,
 } from "../tool-schemas.js";
 import { updatePlanTimestampForWorkspace } from "../registry.js";
+import {
+  listAccessibleWorkspaces,
+  isPathWithinWorkspace,
+  requireWorkspaceBasePathAccess,
+  requireWorkspaceAccess,
+  requireWorkspaceFileAccess,
+  type WorkspaceAccessRequirement,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-async function resolveRef(workspaceId: string, basePath?: string): Promise<WorkspaceRef> {
-  const ws = await workspaceGet(workspaceId);
-  if (!ws) throw new Error("workspace_not_found");
-  const uri = basePath ? path.join(ws.localPath, basePath) : ws.localPath;
-  return { provider: "local", uri };
+async function resolveAccessibleRef(
+  workspaceId: string,
+  basePath: string | undefined,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+  relativePath?: string,
+): Promise<{
+  workspaceId: string;
+  workspaceRoot: string;
+  basePath?: string;
+  ref: WorkspaceRef;
+}> {
+  const access = relativePath !== undefined
+    ? await requireWorkspaceFileAccess(
+        workspaceId,
+        basePath,
+        relativePath,
+        context,
+        requirement,
+      )
+    : await requireWorkspaceBasePathAccess(
+        workspaceId,
+        basePath,
+        context,
+        requirement,
+      );
+  const uri = access.basePath
+    ? path.join(access.workspace.localPath, access.basePath)
+    : access.workspace.localPath;
+  return {
+    workspaceId: access.workspace.id,
+    workspaceRoot: access.workspace.localPath,
+    basePath: access.basePath,
+    ref: { provider: "local", uri },
+  };
 }
 
 // Per-file mutex: serialises concurrent read-modify-write cycles on the same
@@ -74,8 +110,8 @@ function createKeyedAsyncLock() {
 // racing on the same file must wait for each other, not just two edits.
 const workspaceFileLock = createKeyedAsyncLock();
 
-// Canonical lock key for a workspace file. resolveRef has already folded the
-// basePath into ref.uri and workspaceGet resolves slug/UUID aliases to one
+// Canonical lock key for a workspace file. resolveAccessibleRef has already folded the
+// basePath into ref.uri and the access guard resolves slug/UUID aliases to one
 // localPath, so path.resolve collapses every basePath/path split that points
 // at the same physical file onto a single key.
 function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
@@ -102,7 +138,7 @@ function isTextMime(mimeType: string): boolean {
 // workspace_list — list all workspaces
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceListTool() {
+export function createWorkspaceListTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_list",
     label: "List Workspaces",
@@ -110,8 +146,8 @@ export function createWorkspaceListTool() {
     parameters: {},
     async execute() {
       try {
-        const all = await workspaceList();
-        const summary = all.map((ws) => ({
+        const all = await listAccessibleWorkspaces(context);
+        const summary = all.map(({ workspace: ws, access }) => ({
           id: ws.id,
           name: ws.name,
           slug: ws.slug,
@@ -120,6 +156,7 @@ export function createWorkspaceListTool() {
           agentId: ws.agentId || undefined,
           kind: ws.kind || "workspace",
           description: ws.description || undefined,
+          access: access.manage ? "manage" : "use",
         }));
         return ok(summary);
       } catch (error) {
@@ -133,7 +170,7 @@ export function createWorkspaceListTool() {
 // workspace_get — get a single workspace by ID
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceGetTool() {
+export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_get",
     label: "Get Workspace",
@@ -149,8 +186,7 @@ export function createWorkspaceGetTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId } = params as { workspaceId: string };
       try {
-        const ws = await workspaceGet(workspaceId);
-        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+        const { workspace: ws, access } = await requireWorkspaceAccess(workspaceId, context, "use");
         return ok({
           id: ws.id,
           name: ws.name,
@@ -160,6 +196,7 @@ export function createWorkspaceGetTool() {
           agentId: ws.agentId || undefined,
           kind: ws.kind || "workspace",
           description: ws.description || undefined,
+          access: access.manage ? "manage" : "use",
         });
       } catch (error) {
         return err("workspace_get_failed", (error as Error).message);
@@ -172,7 +209,7 @@ export function createWorkspaceGetTool() {
 // workspace_delete — delete a workspace
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceDeleteTool() {
+export function createWorkspaceDeleteTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_delete",
     label: "Delete Workspace",
@@ -188,7 +225,8 @@ export function createWorkspaceDeleteTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId } = params as { workspaceId: string };
       try {
-        const result = await workspaceDelete(workspaceId);
+        const { workspace } = await requireWorkspaceAccess(workspaceId, context, "manage");
+        const result = await workspaceDelete(workspace.id);
         return ok({ deleted: true, id: result.id, message: "Workspace deleted." });
       } catch (error) {
         return err("workspace_delete_failed", (error as Error).message);
@@ -201,7 +239,7 @@ export function createWorkspaceDeleteTool() {
 // workspace_update — update workspace name/description
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceUpdateTool() {
+export function createWorkspaceUpdateTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_update",
     label: "Update Workspace",
@@ -219,7 +257,8 @@ export function createWorkspaceUpdateTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, name, description } = params as { workspaceId: string; name?: string; description?: string };
       try {
-        const ws = await workspaceUpdate(workspaceId, { name, description });
+        const { workspace } = await requireWorkspaceAccess(workspaceId, context, "manage");
+        const ws = await workspaceUpdate(workspace.id, { name, description });
         return ok({ id: ws.id, name: ws.name, description: ws.description, message: "Workspace updated." });
       } catch (error) {
         return err("workspace_update_failed", (error as Error).message);
@@ -232,7 +271,7 @@ export function createWorkspaceUpdateTool() {
 // workspace_list_files — list directory contents
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceListFilesTool() {
+export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_list_files",
     label: "List Workspace Files",
@@ -241,7 +280,13 @@ export function createWorkspaceListFilesTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
-        const ref = await resolveRef(workspaceId, basePath);
+        const { ref } = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath ?? ".",
+        );
         const result = await listWorkspaceDirectory(ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
@@ -297,7 +342,7 @@ function flowNameFromPath(relPath: string): string | null {
   return parts[idx - 1] || null;
 }
 
-export function createWorkspaceReadFileTool() {
+export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_read_file",
     label: "Read Workspace File",
@@ -307,7 +352,14 @@ export function createWorkspaceReadFileTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path: string };
       try {
-        const ref = await resolveRef(workspaceId, basePath);
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath,
+        );
+        const ref = resolved.ref;
         const result = await readWorkspaceFileForDownload(ref, relPath);
 
         let content: string;
@@ -318,8 +370,8 @@ export function createWorkspaceReadFileTool() {
           content = result.contentBase64;
         }
 
-        const linkPath = basePath ? `${basePath}/${relPath}` : relPath;
-        const workspaceLink = `[${result.fileName}](workspace://${workspaceId}/${linkPath})`;
+        const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
+        const workspaceLink = `[${result.fileName}](workspace://${resolved.workspaceId}/${linkPath})`;
 
         const response: Record<string, unknown> = {
           fileName: result.fileName,
@@ -357,7 +409,7 @@ function isProtectedSandboxPath(relPath: string): boolean {
   return false;
 }
 
-export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
+export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_write_file",
     label: "Write Workspace File",
@@ -383,10 +435,10 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
       // is append-only via suggestion_record (not workspace_write_file).
       // The owner (main) writing into a sandboxed agent's workspace goes
       // through sandbox_agent_edit, not this tool directly.
-      if (callerAgentId && relPath) {
+      if (context.agentId && relPath) {
         try {
           const { isAgentSandboxed } = await import("../agent-sandbox.js");
-          if (isAgentSandboxed(callerAgentId) && isProtectedSandboxPath(relPath)) {
+          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
@@ -414,7 +466,16 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
           effectiveBasePath = rawBasePath;
         }
 
-        const ref = await resolveRef(effectiveWsId, effectiveBasePath);
+        const resolved = await resolveAccessibleRef(
+          effectiveWsId,
+          effectiveBasePath,
+          context,
+          "manage",
+          relPath,
+        );
+        effectiveWsId = resolved.workspaceId;
+        effectiveBasePath = resolved.basePath;
+        const ref = resolved.ref;
 
         // Hold the per-file lock across the actual write so a blind overwrite
         // can't land between an in-flight workspace_edit_file's read and write
@@ -442,7 +503,10 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
         // resolved without effectiveBasePath since that's what the job's
         // workspaces[0].uri stores.
         if (!temp && (relPath === "plan.md" || relPath.endsWith("/plan.md"))) {
-          const baseRef = await resolveRef(effectiveWsId);
+          const baseRef: WorkspaceRef = {
+            provider: "local",
+            uri: resolved.workspaceRoot,
+          };
           const planBasePath = relPath === "plan.md"
             ? (effectiveBasePath ?? "")
             : (effectiveBasePath ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}` : relPath.slice(0, -"/plan.md".length));
@@ -473,7 +537,7 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
 // workspace_edit_file — surgical string-replacement edit (cheaper than rewrite)
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceEditFileTool(callerAgentId: string = "") {
+export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_edit_file",
     label: "Edit Workspace File",
@@ -511,10 +575,10 @@ export function createWorkspaceEditFileTool(callerAgentId: string = "") {
       // Protected paths: same rule as workspace_write_file. Sandboxed agents
       // can't touch their own identity/knowledge/suggestions files via edit
       // either.
-      if (callerAgentId) {
+      if (context.agentId) {
         try {
           const { isAgentSandboxed } = await import("../agent-sandbox.js");
-          if (isAgentSandboxed(callerAgentId) && isProtectedSandboxPath(relPath)) {
+          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
@@ -526,8 +590,19 @@ export function createWorkspaceEditFileTool(callerAgentId: string = "") {
       // Resolve the ref BEFORE taking the lock so the key is the canonical
       // absolute path (folds away basePath/path-split aliases of one file).
       let ref: WorkspaceRef;
+      let effectiveWorkspaceId: string;
+      let effectiveBasePath: string | undefined;
       try {
-        ref = await resolveRef(rawWsId, rawBasePath);
+        const resolved = await resolveAccessibleRef(
+          rawWsId,
+          rawBasePath,
+          context,
+          "manage",
+          relPath,
+        );
+        ref = resolved.ref;
+        effectiveWorkspaceId = resolved.workspaceId;
+        effectiveBasePath = resolved.basePath;
       } catch (error) {
         return err("workspace_edit_file_failed", (error as Error).message);
       }
@@ -584,9 +659,9 @@ export function createWorkspaceEditFileTool(callerAgentId: string = "") {
           const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
           const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
 
-          const linkPath = rawBasePath ? `${rawBasePath}/${relPath}` : relPath;
-          emitWorkspaceFilesUpdated(rawWsId, { action: "write", path: linkPath });
-          const workspaceLink = `[${path.basename(relPath)}](workspace://${rawWsId}/${linkPath})`;
+          const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+          emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
+          const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWorkspaceId}/${linkPath})`;
 
           return ok({
             path: result.path,
@@ -609,7 +684,7 @@ export function createWorkspaceEditFileTool(callerAgentId: string = "") {
 // workspace_search — search files by name and content
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceSearchTool() {
+export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_search",
     label: "Search Workspace",
@@ -624,7 +699,13 @@ export function createWorkspaceSearchTool() {
         path?: string;
       };
       try {
-        const ref = await resolveRef(workspaceId, basePath);
+        const { ref } = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath ?? ".",
+        );
         const result = await searchWorkspace(ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {
@@ -638,7 +719,7 @@ export function createWorkspaceSearchTool() {
 // workspace_show — open the workspace browser in the operator's UI
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceShowTool() {
+export function createWorkspaceShowTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_show",
     label: "Show Workspace",
@@ -647,9 +728,23 @@ export function createWorkspaceShowTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
-        const ws = await workspaceGet(workspaceId);
-        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
-        const effectivePath = basePath && relPath ? `${basePath}/${relPath}` : basePath || relPath || "";
+        const access = await requireWorkspaceFileAccess(
+          workspaceId,
+          basePath,
+          relPath ?? ".",
+          context,
+          "use",
+        );
+        const ws = access.workspace;
+        const effectivePath = access.basePath && relPath
+          ? `${access.basePath}/${relPath}`
+          : access.basePath || relPath || "";
+        const authorizedRoot = access.basePath
+          ? path.resolve(ws.localPath, access.basePath)
+          : path.resolve(ws.localPath);
+        if (!isPathWithinWorkspace(authorizedRoot, path.resolve(ws.localPath, effectivePath))) {
+          return err("invalid_workspace_path", "path must stay inside the authorised Workspace scope.");
+        }
         return ok({
           action: "show_workspace",
           workspaceId: ws.id,
@@ -668,7 +763,7 @@ export function createWorkspaceShowTool() {
 // workspace_preview — open a file in the operator's preview pane
 // ---------------------------------------------------------------------------
 
-export function createWorkspacePreviewTool() {
+export function createWorkspacePreviewTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_preview",
     label: "Preview File",
@@ -695,15 +790,27 @@ export function createWorkspacePreviewTool() {
         mode?: "standard" | "wide";
       };
       try {
-        const ws = await workspaceGet(workspaceId);
-        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+        const access = await requireWorkspaceFileAccess(
+          workspaceId,
+          basePath,
+          relPath,
+          context,
+          "use",
+        );
+        const ws = access.workspace;
 
-        const effectivePath = basePath && relPath
-          ? `${basePath}/${relPath}`
+        const effectivePath = access.basePath && relPath
+          ? `${access.basePath}/${relPath}`
           : relPath;
 
         // Verify the file exists
-        const fullPath = path.join(ws.localPath, effectivePath);
+        const authorizedRoot = access.basePath
+          ? path.resolve(ws.localPath, access.basePath)
+          : path.resolve(ws.localPath);
+        const fullPath = path.resolve(ws.localPath, effectivePath);
+        if (!isPathWithinWorkspace(authorizedRoot, fullPath)) {
+          return err("invalid_workspace_path", "path must stay inside the authorised Workspace scope.");
+        }
         const stat = await fs.stat(fullPath);
         if (!stat.isFile()) return err("not_a_file", `${effectivePath} is not a file.`);
 
@@ -790,7 +897,7 @@ const PANEL_COMMANDS = new Set([
   "page.navigate",
 ]);
 
-export function createPanelCommandTool() {
+export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "panel_command",
     label: "Panel Command",
@@ -847,6 +954,12 @@ export function createPanelCommandTool() {
         // V2 layout: flows live at `flows/<name>/FLOW.md`.
         if (!/(?:^|[\\/])FLOW\.md$/.test(path)) {
           return err("bad_path", "path must point at a FLOW.md file (V2 layout: flows/<name>/FLOW.md)");
+        }
+        try {
+          const { workspace } = await requireWorkspaceAccess(workspaceId, context, "use");
+          params.workspaceId = workspace.id;
+        } catch (error) {
+          return err("workspace_access_failed", (error as Error).message);
         }
       }
       if (command === "provider.approval") {

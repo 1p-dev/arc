@@ -18,8 +18,146 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "10",
+      value: "13",
     });
+    db.close();
+  });
+
+  it("seeds general once as a removable member of every existing project", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    db.prepare(
+      `INSERT INTO projects (id, name, created_at, updated_at)
+       VALUES ('existing-project', 'Existing', '2026-01-01', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      "UPDATE easy_meta SET value = '12' WHERE key = 'schema_version'",
+    ).run();
+
+    migrateEasyDb(db);
+    expect(
+      db
+        .prepare(
+          `SELECT project_id FROM project_links
+            WHERE entity_type = 'agent' AND entity_id = 'general'
+            ORDER BY project_id`,
+        )
+        .all(),
+    ).toEqual([
+      { project_id: DEFAULT_PROJECT_ID },
+      { project_id: "existing-project" },
+    ]);
+
+    db.prepare(
+      `DELETE FROM project_links
+        WHERE project_id = 'existing-project'
+          AND entity_type = 'agent'
+          AND entity_id = 'general'`,
+    ).run();
+    migrateEasyDb(db);
+    expect(
+      db
+        .prepare(
+          `SELECT 1 FROM project_links
+            WHERE project_id = 'existing-project'
+              AND entity_type = 'agent'
+              AND entity_id = 'general'`,
+        )
+        .get(),
+    ).toBeUndefined();
+    db.close();
+  });
+
+  it("adds default-use project access and first-class global resource links", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE project_links (
+        project_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, entity_type, entity_id)
+      );
+      INSERT INTO projects (id, name, created_at, updated_at)
+      VALUES ('legacy', 'Legacy', '2026-01-01', '2026-01-01');
+      INSERT INTO project_links (project_id, entity_type, entity_id, created_at)
+      VALUES ('legacy', 'memory', 'memory-one', '2026-01-01');
+    `);
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    expect(
+      db
+        .prepare(
+          "SELECT access FROM project_links WHERE project_id = 'legacy' AND entity_id = 'memory-one'",
+        )
+        .get(),
+    ).toEqual({ access: "use" });
+    expect(db.prepare("PRAGMA table_info(global_links)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "entity_type" }),
+        expect.objectContaining({ name: "entity_id" }),
+        expect.objectContaining({ name: "access", dflt_value: "'use'" }),
+      ]),
+    );
+    db.prepare(
+      `INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at)
+       VALUES ('memory', 'memory-one', 'manage', '2026-01-01', '2026-01-01')`,
+    ).run();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at)
+       VALUES ('job', 'job-one', 'use', '2026-01-01', '2026-01-01')`,
+        )
+        .run(),
+    ).toThrow();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at)
+       VALUES ('memory', 'memory-two', 'owner', '2026-01-01', '2026-01-01')`,
+        )
+        .run(),
+    ).toThrow();
+    db.close();
+  });
+
+  it("removes stale Global rows for unsupported resource categories", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE global_links (
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        access TEXT NOT NULL DEFAULT 'use',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (entity_type, entity_id)
+      );
+      INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at)
+      VALUES ('job', 'stale-job', 'use', '2026-01-01', '2026-01-01'),
+             ('memory', 'shared-memory', 'use', '2026-01-01', '2026-01-01');
+    `);
+
+    migrateEasyDb(db);
+
+    expect(
+      db
+        .prepare("SELECT entity_type, entity_id FROM global_links ORDER BY entity_type, entity_id")
+        .all(),
+    ).toEqual([{ entity_type: "memory", entity_id: "shared-memory" }]);
     db.close();
   });
 
@@ -48,6 +186,9 @@ describe("easy.db schema", () => {
       "config_json",
       "created_at",
       "updated_at",
+      "endpoint_url",
+      "fold_project_id",
+      "is_manual",
     ]);
 
     const linkColumns = db.prepare("PRAGMA table_info(project_fold_sources)").all() as Array<{
@@ -83,6 +224,13 @@ describe("easy.db schema", () => {
         )
         .get(),
     ).toEqual({ name: "idx_project_fold_sources_project_priority" });
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'",
+        )
+        .get(),
+    ).toEqual({ name: "idx_fold_sources_endpoint_project" });
 
     db.prepare("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)").run(
       "project-one",
@@ -119,6 +267,104 @@ describe("easy.db schema", () => {
       count: 0,
     });
 
+    db.close();
+  });
+
+  it("backfills Fold identities and reconciles duplicate endpoint/project rows without losing links", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE easy_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE fold_sources (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE project_fold_sources (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        source_id TEXT NOT NULL REFERENCES fold_sources(id) ON DELETE CASCADE,
+        priority INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, source_id)
+      );
+      INSERT INTO projects (id, name, description, created_at, updated_at)
+      VALUES ('p1', 'One', NULL, '2026-01-01', '2026-01-01'),
+             ('p2', 'Two', NULL, '2026-01-01', '2026-01-01');
+      INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at)
+      VALUES (
+        'fold:old',
+        'Old slug',
+        NULL,
+        '{"url":"https://FOLD.example.test/","projectId":"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA","slug":"old"}',
+        '2026-01-01',
+        '2026-01-02'
+      ), (
+        'fold:new',
+        'New slug',
+        NULL,
+        '{"url":"https://fold.example.test","projectId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","slug":"new"}',
+        '2026-01-01',
+        '2026-01-03'
+      );
+      INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+      VALUES ('p1', 'fold:old', 4, '2026-02-01'),
+             ('p1', 'fold:new', 7, '2026-03-01'),
+             ('p2', 'fold:new', 3, '2026-04-01');
+    `);
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    expect(
+      db
+        .prepare(
+          `SELECT id, endpoint_url, fold_project_id, is_manual
+         FROM fold_sources`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "fold:new",
+        endpoint_url: "https://fold.example.test",
+        fold_project_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        is_manual: 1,
+      },
+    ]);
+    expect(
+      db
+        .prepare(
+          `SELECT project_id, source_id, priority, created_at
+         FROM project_fold_sources
+        ORDER BY project_id`,
+        )
+        .all(),
+    ).toEqual([
+      { project_id: "p1", source_id: "fold:new", priority: 7, created_at: "2026-02-01" },
+      { project_id: "p2", source_id: "fold:new", priority: 3, created_at: "2026-04-01" },
+    ]);
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO fold_sources
+         (id, name, config_json, created_at, updated_at, endpoint_url, fold_project_id)
+       VALUES ('duplicate', 'Duplicate', '{}', '2026-01-01', '2026-01-01', ?, ?)`,
+        )
+        .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    ).toThrow();
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "13",
+    });
     db.close();
   });
 

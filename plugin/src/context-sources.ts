@@ -29,6 +29,18 @@ import { emitContextConnectionsUpdated } from "./events/publishers.js";
 import { FoldClient, getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
 import { listMemorySystems } from "./memory-systems.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "./projects.js";
+import {
+  resolveMemorySystemAccess,
+  type MemorySystemScopePolicy,
+} from "./memory-system-access.js";
+import {
+  memorySystemScopePolicy,
+  resolveMemorySystemScopePolicies,
+} from "./memory-system-access-store.js";
+import {
+  resolveProjectResourceAccess,
+  type EffectiveProjectResourceConnection,
+} from "./project-resource-access.js";
 import type {
   ContextProjectRelation,
   ContextSourceMemoryBinding,
@@ -47,9 +59,28 @@ export type ContextSource = {
   name: string;
   description: string | null;
   config: FoldSourceConfig | Record<string, unknown>;
+  endpointUrl?: string | null;
+  foldProjectId?: string | null;
+  isManual?: boolean;
   createdAt: string;
   updatedAt: string;
 };
+
+/** Resolve the durable Fold project identity from its first-class column.
+ * Legacy config remains a read-only fallback for rows created before easy.db
+ * gained the dedicated identity fields. */
+export function sourceFoldProjectId(
+  source: { config: unknown; foldProjectId?: unknown },
+): string | null {
+  const firstClass = typeof source.foldProjectId === "string"
+    ? source.foldProjectId.trim()
+    : "";
+  if (firstClass) return firstClass;
+  const legacy = source.config && typeof source.config === "object"
+    ? (source.config as Partial<FoldSourceConfig>).projectId
+    : undefined;
+  return typeof legacy === "string" && legacy.trim() ? legacy.trim() : null;
+}
 
 export type AgentContextDefault = {
   agentId: string;
@@ -61,7 +92,10 @@ export type AgentContextDefault = {
 
 export type ContextSourceProjectResourceScope = {
   memoryRelations: ReadonlyMap<string, ContextProjectRelation>;
+  memoryPolicies?: ReadonlyMap<string, MemorySystemScopePolicy>;
   workspaceRelations: ReadonlyMap<string, ContextProjectRelation>;
+  workspaceConnections?: ReadonlyMap<string, EffectiveProjectResourceConnection>;
+  ownedWorkspaceIds?: ReadonlySet<string>;
 };
 
 export type ContextSourceResourceBindings = {
@@ -134,10 +168,28 @@ const _clientCache = new Map<string, FoldClient>();
  * Reads the token from the env var named in config.tokenVar.
  * Falls back to the global client if no url/tokenVar stored.
  */
-export function getClientForSource(source: ContextSource): FoldClient | null {
+export async function getClientForSource(source: ContextSource): Promise<FoldClient | null> {
   const cfg = source.config as Partial<FoldSourceConfig>;
-  const url = cfg.url;
+  const url = source.endpointUrl || cfg.url;
   const tokenVar = cfg.tokenVar;
+
+  if (source.isManual) {
+    if (!url) return null;
+    const { readFoldSourceCredential } = await import("./fold-source-credentials.js");
+    // Some operator-managed Fold endpoints are intentionally unauthenticated.
+    // Keep an absent credential distinct from a missing endpoint: FoldClient
+    // sends an empty bearer value and the endpoint decides whether that is
+    // acceptable. The create/update probe has already verified the project.
+    const token = await readFoldSourceCredential(source.id) ?? "";
+    const normUrl = url.replace(/\/+$/, "");
+    const cacheKey = `manual:${source.id}`;
+    let client = _clientCache.get(cacheKey);
+    if (!client) {
+      client = new FoldClient(normUrl, token);
+      _clientCache.set(cacheKey, client);
+    }
+    return client;
+  }
 
   if (!url || !tokenVar) {
     // Legacy source without endpoint info -- use global client
@@ -158,6 +210,10 @@ export function getClientForSource(source: ContextSource): FoldClient | null {
     _clientCache.set(cacheKey, client);
   }
   return client;
+}
+
+export function clearFoldSourceClientCache(sourceId: string): void {
+  _clientCache.delete(`manual:${sourceId}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +254,7 @@ function legacyResourceSourceIds(
   const byFoldProjectId = new Map<string, string>();
   const sourceIds = new Set(sources.map((source) => source.id));
   for (const source of sources) {
-    const foldProjectId = (source.config as Partial<FoldSourceConfig>).projectId;
+    const foldProjectId = sourceFoldProjectId(source);
     if (foldProjectId) byFoldProjectId.set(foldProjectId, source.id);
   }
 
@@ -361,15 +417,10 @@ export function removeProjectSources(projectId: string, sourceIds: string[]): vo
 }
 
 /**
- * Fold source IDs for the memory systems this agent auto-searches. An agent
- * auto-searches a system ONLY when it is an owner OR has an explicit named
- * `s: true` (the flag the Advanced → Memory toggle flips). The `*` fallback
- * row is deliberately ignored here — including the legacy `s = r` default it
- * can carry — so one agent's memory doesn't bleed into every other agent's
- * fan-out just because it is world-readable internally. access.json on disk
- * is the source of truth; this resolves each granted system's Fold project to
- * its Fold source id so context_search fans out across them without the
- * operator hand-adding sources. Best-effort: never throws.
+ * Fold source IDs for the Memory Spaces this agent auto-searches. Canonical
+ * primary ownership, project/global connection policy and additive legacy
+ * overlays all use the same resolver as context_search and save_memory. The
+ * wildcard row never creates normal scope. Best-effort: never throws.
  */
 export function getAgentMemorySystemSourceIds(agentId: string, projectId?: string): string[] {
   let systems: ReturnType<typeof listMemorySystems>;
@@ -379,22 +430,20 @@ export function getAgentMemorySystemSourceIds(agentId: string, projectId?: strin
     return [];
   }
   if (systems.length === 0) return [];
-  let projectMemoryIds: Set<string> | undefined;
-  if (projectId) {
-    try {
-      projectMemoryIds = projectMembershipSet(projectId, "memory");
-    } catch {
-      return [];
-    }
-  }
+  let policies: ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
+  try { policies = resolveMemorySystemScopePolicies(projectId); }
+  catch { policies = undefined; }
   const sources = listSources();
   const out: string[] = [];
   for (const sys of systems) {
-    if (projectMemoryIds && !projectMemoryIds.has(sys.slug)) continue;
-    const isOwner = sys.access_json.owners.includes(agentId);
-    const named = sys.access_json.agents[agentId];
-    const searchDefault = isOwner || named?.s === true;
-    if (!searchDefault) continue;
+    const access = resolveMemorySystemAccess({
+      agentId,
+      spaceKind: sys.space_kind,
+      ownerAgentId: sys.owner_agent_id,
+      access: sys.access_json,
+      policy: memorySystemScopePolicy(policies, sys.slug),
+    });
+    if (!access.search) continue;
     const sourceId = resolveMemorySystemFoldSourceId(sys, sources);
     if (sourceId) out.push(sourceId);
   }
@@ -441,22 +490,41 @@ export function getContextSourceResourceSnapshot(
     addMemorySystemProvenance(memoryProvenanceByFoldSlug, system);
     const sourceId = resolveMemorySystemFoldSourceId(system, sources);
     if (!sourceId) continue;
-    const named = system.access_json.agents[agentId];
+    const policy = memorySystemScopePolicy(scope?.memoryPolicies, system.slug);
+    const access = resolveMemorySystemAccess({
+      agentId,
+      spaceKind: system.space_kind,
+      ownerAgentId: system.owner_agent_id,
+      access: system.access_json,
+      policy,
+    });
+    const priority = access.scope === "primary"
+      ? 0
+      : access.scope === "global"
+        ? 1
+        : access.scope === "project"
+          ? 2
+          : access.scope === "legacy"
+            ? 3
+            : 4;
     memories.push({
       sourceId,
       memoryId: system.slug,
       projectRelation: scope?.memoryRelations.get(system.slug) ?? null,
-      isOwner: system.access_json.owners.includes(agentId),
-      hasNamedAccess: named !== undefined,
-      namedRead: named?.r === true,
-      namedSearch: named?.s === true,
-      wildcardRead: system.access_json.agents["*"]?.r === true,
+      global: policy.global,
+      readAccess: access.read,
+      writeAccess: access.write,
+      searchAccess: access.search,
+      primaryOwner: access.primaryOwner,
+      legacyNamedOverlay: access.legacyNamedOverlay,
+      legacyOwnerOverlay: access.legacyOwnerOverlay,
+      priority,
     });
   }
 
   const sourceIdByProjectId = new Map<string, string>();
   for (const source of sources) {
-    const projectId = (source.config as Partial<FoldSourceConfig>).projectId;
+    const projectId = sourceFoldProjectId(source);
     if (projectId) sourceIdByProjectId.set(projectId, source.id);
   }
   const workspaces: ContextSourceWorkspaceBinding[] = [];
@@ -469,10 +537,18 @@ export function getContextSourceResourceSnapshot(
     for (const row of rows) {
       const sourceId = sourceIdByProjectId.get(row.foldProjectId);
       if (!sourceId) continue;
+      const connection = scope?.workspaceConnections?.get(row.id);
+      const owner = scope?.ownedWorkspaceIds?.has(row.id) ?? false;
+      const access = resolveProjectResourceAccess({ owner, connection });
       workspaces.push({
         sourceId,
         workspaceId: row.id,
         projectRelation: scope?.workspaceRelations.get(row.id) ?? null,
+        global: connection?.global ?? false,
+        readAccess: access.use,
+        writeAccess: access.manage,
+        owner,
+        priority: owner ? 0 : connection?.global ? 1 : connection ? 2 : 3,
       });
     }
   } catch {
@@ -493,8 +569,7 @@ export function resolveMemorySystemFoldSourceId(
   if (sys.fold_project_id) {
     for (const src of sources) {
       if (src.type !== "fold") continue;
-      const cfg = src.config as Partial<FoldSourceConfig>;
-      if (cfg.projectId === sys.fold_project_id) return src.id;
+      if (sourceFoldProjectId(src) === sys.fold_project_id) return src.id;
     }
   }
   if (sys.fold_project) {
@@ -502,76 +577,6 @@ export function resolveMemorySystemFoldSourceId(
     if (direct) return direct.id;
   }
   return null;
-}
-
-export interface MemorySystemSearchSubscription {
-  agent: string;
-  subscribed: boolean;
-  /** Why the agent will NOT auto-search the system (absent when subscribed). */
-  reason?: string;
-}
-
-/**
- * Explicitly verify that each of `agentIds` will ACTUALLY auto-search memory
- * system `slug`. Same rules as getAgentMemorySystemSourceIds — owner OR named
- * `s:true` (the `*` row is ignored), plus a Fold project that resolves to a
- * registered context source — so `subscribed: true` here means exactly "the
- * next context_search fans out over it". memory_system_create runs this after
- * registering so a create can never silently leave its intended searcher
- * without working recall. Best-effort: never throws.
- */
-export function verifyMemorySystemSearchSubscriptions(
-  slug: string,
-  agentIds: string[],
-): MemorySystemSearchSubscription[] {
-  let sys: ReturnType<typeof listMemorySystems>[number] | undefined;
-  try {
-    sys = listMemorySystems().find((s) => s.slug === slug);
-  } catch {
-    sys = undefined;
-  }
-  if (!sys) {
-    return agentIds.map((agent) => ({
-      agent,
-      subscribed: false,
-      reason: `memory system '${slug}' is not registered`,
-    }));
-  }
-  const sourceId = resolveMemorySystemFoldSourceId(sys);
-  const out: MemorySystemSearchSubscription[] = [];
-  for (const agent of agentIds) {
-    const isOwner = sys.access_json.owners.includes(agent);
-    const named = sys.access_json.agents[agent];
-    if (!isOwner && named?.s !== true) {
-      out.push({
-        agent,
-        subscribed: false,
-        reason:
-          "no search-default in access.json: not an owner and no named s:true row (the '*' row is ignored by fan-out) — grant via memory_system_search_access / memory_system_update_access or the agent page Memory toggle",
-      });
-      continue;
-    }
-    if (!sys.fold_project && !sys.fold_project_id) {
-      out.push({
-        agent,
-        subscribed: false,
-        reason:
-          "no Fold project attached — the system is invisible to context_search; run memory_system_attach_fold",
-      });
-      continue;
-    }
-    if (!sourceId) {
-      out.push({
-        agent,
-        subscribed: false,
-        reason:
-          "Fold project bound but not registered as a context source (source sync pending or Fold unreachable) — context_search cannot resolve it yet",
-      });
-      continue;
-    }
-    out.push({ agent, subscribed: true });
-  }
-  return out;
 }
 
 export interface MemoryProvenance {
@@ -687,8 +692,7 @@ export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
 
     const sources = listSources();
     for (const s of sources) {
-      const cfg = s.config as Partial<FoldSourceConfig>;
-      if (cfg.projectId === projectId) {
+      if (sourceFoldProjectId(s) === projectId) {
         return {
           kind: "fold_attached_synced",
           workspaceId,
@@ -733,8 +737,8 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
   // Map projectId -> source id once
   const projectIdToSource = new Map<string, string>();
   for (const s of sources) {
-    const cfg = s.config as Partial<FoldSourceConfig>;
-    if (cfg.projectId) projectIdToSource.set(cfg.projectId, s.id);
+    const projectId = sourceFoldProjectId(s);
+    if (projectId) projectIdToSource.set(projectId, s.id);
   }
 
   for (const row of rows) {
@@ -848,12 +852,25 @@ export async function ensureSourcesSynced(): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 function rowToSource(row: Record<string, unknown>): ContextSource {
+  const endpointUrl = typeof row.endpointUrl === "string"
+    ? row.endpointUrl
+    : typeof row.endpoint_url === "string"
+      ? row.endpoint_url
+      : undefined;
+  const foldProjectId = typeof row.foldProjectId === "string"
+    ? row.foldProjectId
+    : typeof row.fold_project_id === "string"
+      ? row.fold_project_id
+      : undefined;
   return {
     id: row.id as string,
     type: row.type as "fold",
     name: row.name as string,
     description: (row.description as string) ?? null,
     config: JSON.parse((row.config as string) || "{}"),
+    ...(endpointUrl ? { endpointUrl } : {}),
+    ...(foldProjectId ? { foldProjectId } : {}),
+    ...((row.isManual === 1 || row.is_manual === 1) ? { isManual: true } : {}),
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Dialog,
   DialogContent,
@@ -44,11 +45,13 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
-import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { useProjectLinks } from "@/hooks/useProjectLinks";
+import { memorySystemMatchesProject } from "@/lib/memory-scope";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import {
   deleteMemorySystem,
+  getGlobalMemoryAccess,
   getMemorySystem,
   getMemorySystemFoldStatus,
   listTrashedMemorySystems,
@@ -59,10 +62,10 @@ import {
   setMemorySystemFoldProject,
   setMemorySystemSettings,
   setMemorySystemTitle,
+  setGlobalMemoryAccess,
   triggerSleep,
-  updateMemorySystemAccess,
-  type AccessAgentEntry,
   type AccessJson,
+  type GlobalMemoryAccess,
   type MemorySystemDetail,
   type MemorySystemFoldStatus,
   type MemorySystemRow,
@@ -115,11 +118,20 @@ export default function Memories() {
   const systems = useMemorySystemList();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const projectLinks = useProjectLinks("memory");
+  const agentProjectLinks = useProjectLinks("agent");
   const projectSystems = useMemo(
     () => projectsEnabled
-      ? systems.filter((system) => isEntityInProject(projectLinks, system.slug, selectedProjectId))
+      ? systems.filter(
+          (system) =>
+            memorySystemMatchesProject(
+              system,
+              projectLinks,
+              agentProjectLinks,
+              selectedProjectId,
+            ),
+        )
       : systems,
-    [projectLinks, projectsEnabled, selectedProjectId, systems],
+    [agentProjectLinks, projectLinks, projectsEnabled, selectedProjectId, systems],
   );
   const { loading } = useMemorySystemsMonitor();
   // Selected system is driven by the URL (/manage/memories/:slug) so an agent
@@ -1299,7 +1311,13 @@ function MemoryDetailContent({
           <SearchTab detail={detail} />
         </TabsContent>
         <TabsContent value="access">
-          <AccessEditor slug={detail.slug} initial={detail.access_json} audience={detail.audience} />
+          <MemoryAccessPanel
+            slug={detail.slug}
+            initial={detail.access_json}
+            audience={detail.audience}
+            spaceKind={detail.space_kind}
+            ownerAgentId={detail.owner_agent_id}
+          />
         </TabsContent>
         <TabsContent value="sleep">
           <SleepEditor
@@ -1312,7 +1330,12 @@ function MemoryDetailContent({
         </TabsContent>
         {projectsEnabled ? (
           <TabsContent value="projects">
-            <EntityProjectsTab entityType="memory" entityId={detail.slug} entityLabel="this memory" />
+            <EntityProjectsTab
+              entityType="memory"
+              entityId={detail.slug}
+              entityLabel="this memory"
+              ownerAgentId={detail.owner_agent_id}
+            />
           </TabsContent>
         ) : null}
       </Tabs>
@@ -1728,164 +1751,350 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
 }
 
 // ---------------------------------------------------------------------------
-// Access editor — r/w/p toggles per agent, add/remove agent, save back
+// Access summary — first-class Global Memory plus preserved legacy ACL rows
 // ---------------------------------------------------------------------------
 
-function AccessEditor({
+export function MemoryAccessPanel({
   slug,
   initial,
   audience,
+  spaceKind = "shared",
+  ownerAgentId = null,
 }: {
   slug: string;
   initial: AccessJson;
   audience: "internal" | "public";
+  spaceKind?: "agent" | "shared";
+  ownerAgentId?: string | null;
 }) {
   const gw = useContext(GatewayContext);
-  const [draft, setDraft] = useState<AccessJson>(() => deepClone(initial));
-  const [newAgent, setNewAgent] = useState("");
+  const isPrimary = spaceKind === "agent";
+  const [savedGlobal, setSavedGlobal] = useState<GlobalMemoryAccess | null>(null);
+  const [globalDraft, setGlobalDraft] = useState<GlobalMemoryAccess | null>(null);
+  const [loadingGlobal, setLoadingGlobal] = useState(true);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [reloadGlobal, setReloadGlobal] = useState(0);
+  const [confirmGlobalWrite, setConfirmGlobalWrite] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Reset draft when the row updates underneath us (e.g. another tab edited)
-  useEffect(() => { setDraft(deepClone(initial)); }, [initial]);
-
-  const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial]);
-
-  function setFlag(agent: string, flag: keyof AccessAgentEntry, value: boolean) {
-    setDraft((d) => ({
-      ...d,
-      agents: { ...d.agents, [agent]: { ...d.agents[agent], [flag]: value } },
-    }));
-  }
-
-  function addAgent() {
-    const name = newAgent.trim();
-    if (!name) return;
-    if (draft.agents[name]) {
-      toast.error(`"${name}" is already listed`);
+  useEffect(() => {
+    if (isPrimary) {
+      setSavedGlobal(null);
+      setGlobalDraft(null);
+      setGlobalError(null);
+      setLoadingGlobal(false);
+      setConfirmGlobalWrite(false);
       return;
     }
-    setDraft((d) => ({
-      ...d,
-      agents: { ...d.agents, [name]: { r: true, w: false, s: true } },
-    }));
-    setNewAgent("");
-  }
+    let cancelled = false;
+    setLoadingGlobal(true);
+    setGlobalError(null);
+    setConfirmGlobalWrite(false);
+    void getGlobalMemoryAccess(gw, slug)
+      .then((access) => {
+        if (cancelled) return;
+        setSavedGlobal(access);
+        setGlobalDraft(access);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setGlobalError(
+          error instanceof Error
+            ? error.message
+            : "Global Memory could not be loaded.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingGlobal(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gw, isPrimary, reloadGlobal, slug]);
 
-  function removeAgent(agent: string) {
-    if (agent === "*") return;
-    setDraft((d) => {
-      const next = { ...d.agents };
-      delete next[agent];
-      return { ...d, agents: next };
-    });
-  }
+  const isDirty =
+    savedGlobal !== null &&
+    globalDraft !== null &&
+    (savedGlobal.enabled !== globalDraft.enabled ||
+      savedGlobal.linkPolicy !== globalDraft.linkPolicy);
 
   async function save() {
+    if (!globalDraft) return;
     setSaving(true);
     try {
-      await updateMemorySystemAccess(gw, slug, draft);
-      toast.success("Access updated");
+      const updated = await setGlobalMemoryAccess(
+        gw,
+        slug,
+        globalDraft,
+        globalDraft.enabled &&
+          globalDraft.linkPolicy === "manage" &&
+          confirmGlobalWrite,
+      );
+      setSavedGlobal(updated);
+      setGlobalDraft(updated);
+      setConfirmGlobalWrite(false);
+      toast.success("Global Memory access updated.");
     } catch (e) {
-      toast.error(e?.message ?? "Save failed");
+      toast.error(e instanceof Error ? e.message : "Global Memory update failed.");
     } finally {
       setSaving(false);
     }
   }
 
-  const rows = useMemo(() => {
-    const entries = Object.entries(draft.agents);
-    // "*" pinned to top, rest alphabetical
-    entries.sort(([a], [b]) => (a === "*" ? -1 : b === "*" ? 1 : a.localeCompare(b)));
-    return entries;
-  }, [draft.agents]);
+  const legacyRows = useMemo(
+    () =>
+      Object.entries(initial.agents).sort(([left], [right]) =>
+        left === "*" ? -1 : right === "*" ? 1 : left.localeCompare(right),
+      ),
+    [initial.agents],
+  );
+  const writeNeedsConfirmation =
+    globalDraft?.enabled === true && globalDraft.linkPolicy === "manage";
 
   return (
-    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
-      {audience === "public" && (
-        <div className="rounded-xl bg-destructive/10 text-destructive border border-destructive/30 px-3 py-2 mb-4 text-sm">
-          <span className="font-medium">PUBLIC system</span> — content here exits the trust boundary. Be deliberate
-          about who writes.
+    <Card className="mt-3 space-y-6 rounded-2xl border-border p-4 shadow-sm sm:p-6">
+      {isPrimary ? (
+        <section className="space-y-3" aria-labelledby={`primary-memory-${slug}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={`primary-memory-${slug}`} className="text-base font-semibold">
+              Primary Memory
+            </h3>
+            <Badge variant="secondary">Follows its agent</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            This Memory Space belongs to {ownerAgentId ? (
+              <code className="text-foreground/80">{ownerAgentId}</code>
+            ) : (
+              "its owner"
+            )}. It stays private to that agent and follows it between projects.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Manage the agent&apos;s project membership to change where this Memory is available.
+          </p>
+        </section>
+      ) : (
+      <section className="space-y-4" aria-labelledby={`global-memory-${slug}`}>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={`global-memory-${slug}`} className="text-base font-semibold">
+              Global Memory
+            </h3>
+            <Badge variant="secondary">All agents</Badge>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Make this Memory Space available to every current and future agent,
+            regardless of project. Global agents always receive read and search
+            together.
+          </p>
         </div>
+
+        {loadingGlobal ? (
+          <div className="flex min-h-24 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading Global Memory access…
+          </div>
+        ) : globalError ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+            <p className="text-sm text-destructive">{globalError}</p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3 min-h-11"
+              onClick={() => setReloadGlobal((current) => current + 1)}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : globalDraft ? (
+          <div className="space-y-4">
+            <div className="flex min-h-14 items-center justify-between gap-4 rounded-lg border px-4 py-2">
+              <Label htmlFor={`global-memory-enabled-${slug}`} className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                Available to all agents
+              </Label>
+              <Switch
+                id={`global-memory-enabled-${slug}`}
+                checked={globalDraft.enabled}
+                onCheckedChange={(enabled) => {
+                  setGlobalDraft((current) =>
+                    current ? { ...current, enabled } : current,
+                  );
+                  setConfirmGlobalWrite(false);
+                }}
+              />
+            </div>
+
+            {globalDraft.enabled ? (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-semibold">
+                  Should every agent be allowed to update it?
+                </legend>
+                <RadioGroup
+                  value={globalDraft.linkPolicy}
+                  onValueChange={(linkPolicy) => {
+                    setGlobalDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            linkPolicy: linkPolicy as GlobalMemoryAccess["linkPolicy"],
+                          }
+                        : current,
+                    );
+                    setConfirmGlobalWrite(false);
+                  }}
+                  className="gap-3"
+                >
+                  <Label
+                    htmlFor={`global-memory-use-${slug}`}
+                    className={cn(
+                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                      globalDraft.linkPolicy === "use" &&
+                        "border-primary bg-primary/5",
+                    )}
+                  >
+                    <RadioGroupItem
+                      id={`global-memory-use-${slug}`}
+                      value="use"
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold">
+                        Read and search only
+                      </span>
+                      <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                        Every agent can use this knowledge, but only separately
+                        authorised agents can update it.
+                      </span>
+                    </span>
+                  </Label>
+                  <Label
+                    htmlFor={`global-memory-manage-${slug}`}
+                    className={cn(
+                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                      globalDraft.linkPolicy === "manage" &&
+                        "border-destructive bg-destructive/5",
+                    )}
+                  >
+                    <RadioGroupItem
+                      id={`global-memory-manage-${slug}`}
+                      value="manage"
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold">
+                        Read, search and update
+                      </span>
+                      <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                        Every agent can add or change memories, including agents
+                        created later.
+                      </span>
+                    </span>
+                  </Label>
+                </RadioGroup>
+
+                {writeNeedsConfirmation ? (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+                    <p className="text-sm font-semibold text-destructive">
+                      Global write access affects every agent
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {audience === "public"
+                        ? "This is a public Memory Space. Global writes can move untrusted content across the trust boundary."
+                        : "Only use this for knowledge that every agent is trusted to change."}
+                    </p>
+                    <Label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                      <Checkbox
+                        checked={confirmGlobalWrite}
+                        onCheckedChange={(checked) =>
+                          setConfirmGlobalWrite(checked === true)
+                        }
+                      />
+                      I understand that every agent can update this Memory Space.
+                    </Label>
+                  </div>
+                ) : null}
+              </fieldset>
+            ) : null}
+
+            <div className="flex justify-end border-t pt-4">
+              <Button
+                type="button"
+                className="min-h-11"
+                disabled={
+                  !isDirty ||
+                  saving ||
+                  (writeNeedsConfirmation && !confirmGlobalWrite)
+                }
+                onClick={() => void save()}
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Save Global Memory
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </section>
       )}
 
-      <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-4 text-sm text-foreground/80 space-y-1">
-        <p>
-          <span className="font-medium">Read</span> — can this agent see what&apos;s in here. With Read off, this
-          memory is invisible to them.
-        </p>
-        <p>
-          <span className="font-medium">Write</span> — can this agent add new entries here. With Write off, they
-          can read but can&apos;t contribute.
-        </p>
-        <p>
-          <span className="font-medium">Search</span> — should this memory show up automatically in this agent&apos;s
-          everyday searches. Turn it off and the agent can still look here on purpose, but it won&apos;t mix in with
-          their normal results — handy when one agent&apos;s notes would just clutter another agent&apos;s lookups.
-        </p>
-        <p className="text-foreground/60">
-          The <code className="text-foreground/70">*</code> row covers any agent not listed below — think of it as
-          the default rule.
-        </p>
-      </blockquote>
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Agent</TableHead>
-            <TableHead className="w-[80px] text-center" title="Can this agent see what's stored here">Read</TableHead>
-            <TableHead className="w-[80px] text-center" title="Can this agent add new entries here">Write</TableHead>
-            <TableHead className="w-[90px] text-center" title="Show this memory in this agent's everyday searches by default (off: they can still look here on purpose)">Search</TableHead>
-            <TableHead className="w-[60px]" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map(([agent, entry]) => (
-            <TableRow key={agent}>
-              <TableCell className="font-medium">{agent === "*" ? <span className="text-muted-foreground">* (fallback)</span> : agent}</TableCell>
-              <TableCell className="text-center"><Switch checked={entry.r} onCheckedChange={(v) => setFlag(agent, "r", v)} /></TableCell>
-              <TableCell className="text-center"><Switch checked={entry.w} onCheckedChange={(v) => setFlag(agent, "w", v)} /></TableCell>
-              <TableCell className="text-center"><Switch checked={entry.s ?? entry.r} onCheckedChange={(v) => setFlag(agent, "s", v)} disabled={!entry.r} /></TableCell>
-              <TableCell>
-                {agent !== "*" && (
-                  <Button variant="ghost" size="icon" onClick={() => removeAgent(agent)} title="Remove agent">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-
-      <div className="flex items-end gap-2 mt-4 pt-4 border-t">
-        <div className="flex-1">
-          <Label htmlFor={`add-agent-${slug}`} className="text-xs text-muted-foreground">Add agent</Label>
-          <Input
-            id={`add-agent-${slug}`}
-            placeholder="agent name (e.g. lo, voice-bot)"
-            value={newAgent}
-            onChange={(e) => setNewAgent(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") addAgent(); }}
-          />
+      <section className="space-y-4 border-t pt-6" aria-labelledby={`legacy-memory-access-${slug}`}>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={`legacy-memory-access-${slug}`} className="text-base font-semibold">
+              Legacy direct access
+            </h3>
+            <Badge variant="outline">Compatibility only</Badge>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Existing named and wildcard ACL rows are preserved for older
+            integrations. They are shown for reference only. Add normal scope
+            through Project Knowledge or Global Memory.
+          </p>
         </div>
-        <Button variant="outline" onClick={addAgent} disabled={!newAgent.trim()}>
-          <Plus className="w-4 h-4 mr-2" /> Add
-        </Button>
-      </div>
 
-      <div className="flex items-center justify-between mt-5 pt-4 border-t">
+        {legacyRows.length > 0 ? (
+          <div className="divide-y overflow-hidden rounded-lg border">
+            {legacyRows.map(([agent, entry]) => {
+              const permissions = [
+                ...(entry.r ? ["Read"] : []),
+                ...(entry.w ? ["Write"] : []),
+                ...(entry.s ? ["Legacy search"] : []),
+              ];
+              return (
+                <div
+                  key={agent}
+                  className="flex min-h-14 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {agent === "*" ? "Wildcard fallback" : agent}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      Preserved legacy rule
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap gap-1">
+                    {(permissions.length > 0 ? permissions : ["No access"]).map(
+                      (permission) => (
+                        <Badge key={permission} variant="outline">
+                          {permission}
+                        </Badge>
+                      ),
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">
+            No legacy direct ACL rows are stored.
+          </p>
+        )}
+
         <p className="text-xs text-muted-foreground">
-          Owners ({draft.owners.length}): {draft.owners.join(", ") || "—"}. Owners is metadata only — flags above are the gate.
+          Owners ({initial.owners.length}): {initial.owners.join(", ") || "None"}.
+          Owner metadata is preserved and cannot be changed here.
         </p>
-        <Button onClick={save} disabled={!isDirty || saving}>
-          {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-          Save access
-        </Button>
-      </div>
+      </section>
     </Card>
   );
-}
-
-function deepClone<T>(x: T): T {
-  return JSON.parse(JSON.stringify(x));
 }

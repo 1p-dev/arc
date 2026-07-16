@@ -44,6 +44,10 @@ import { workspaceFindByLocalPath, workspaceGet } from "./workspace-manager.js";
 import { getRun } from "../flowRegistry.js";
 import { listAsks, markCompleted } from "../runtime/pendingAsks.js";
 import { publishEvent } from "../runtime/eventBus.js";
+import {
+  requireWorkspaceAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
@@ -144,7 +148,12 @@ const activeRuns = new Map<string, InlineRun>();
 // Tool factory
 // ---------------------------------------------------------------------------
 
-export function createFlowStepTool(workspaceDir: string, _agentId: string) {
+export function createFlowStepTool(
+  workspaceDir: string,
+  agentId: string,
+  sessionKey?: string,
+  callerContext: WorkspaceCallerContext = { agentId, sessionKey },
+) {
   return {
     name: "flow_step",
     label: "Flow Step",
@@ -174,7 +183,7 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
         }
         switch (action) {
           case "start":
-            return await handleStart(params, workspaceDir);
+            return await handleStart(params, workspaceDir, callerContext);
           case "complete":
           case "branch":
             return handleAdvance(params);
@@ -204,6 +213,7 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
 async function handleStart(
   params: Record<string, unknown>,
   workspaceDir: string,
+  callerContext: WorkspaceCallerContext,
 ) {
   const flowName = typeof params.flowName === "string" ? params.flowName : "";
   if (!flowName) return err("missing_flow_name", "flowName is required for start.");
@@ -216,7 +226,7 @@ async function handleStart(
   // context without an agent workspace (cross-workspace, or a test harness),
   // mirroring flow_runs_start's workspaceId param.
   const explicitWorkspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
-  const workspace = explicitWorkspaceId
+  let workspace = explicitWorkspaceId
     ? await workspaceGet(explicitWorkspaceId)
     : await workspaceFindByLocalPath(workspaceDir);
   if (!workspace) {
@@ -226,6 +236,11 @@ async function handleStart(
         ? `No workspace '${explicitWorkspaceId}'.`
         : `No workspace registered for ${workspaceDir}. Pass workspaceId to target one explicitly.`,
     );
+  }
+  try {
+    workspace = (await requireWorkspaceAccess(workspace.id, callerContext, "use")).workspace;
+  } catch (error) {
+    return err("workspace_access_denied", (error as Error).message);
   }
 
   const entry = resolveFlow(flowName, {

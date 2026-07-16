@@ -53,7 +53,6 @@ import { useGateway } from "@/gateway/hooks";
 import {
   useJobList,
   useJobsApi,
-  type NamedWorkspace,
   type SessionIndexRow,
 } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -69,10 +68,11 @@ import {
   PROJECT_MANAGE_SKILLS_ROUTE,
   PROJECT_ROUTE,
   projectEntityManageRoute,
+  projectKnowledgeRoute,
   projectManageRoute,
+  type ProjectKnowledgeSection,
 } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
-import { useAgentList, useMemorySystemList } from "@/monitors/hooks";
 import { projectsMonitor } from "@/monitors/instances";
 import {
   DEFAULT_PROJECT_ID,
@@ -95,12 +95,16 @@ const RECENT_CHAT_LIMIT = 8;
 
 type EntityItem = { id: string; name: string };
 type DashboardTab = "overview" | "manage" | "knowledge" | "advanced";
-type ProjectManageSection = ProjectEntityType | "skills";
+type ManageEntityType = Exclude<
+  ProjectEntityType,
+  "agent" | "workspace" | "memory"
+>;
+type ProjectManageSection = ManageEntityType | "skills";
 
 const ProjectSkillsPanel = lazy(() => import("./ProjectSkillsPanel"));
 const ProjectKnowledgePanel = lazy(() => import("./ProjectContextPanel"));
 
-const SECTIONS: Array<{
+const RESOURCE_SECTIONS: Array<{
   type: ProjectEntityType;
   label: string;
   icon: typeof Bot;
@@ -113,6 +117,15 @@ const SECTIONS: Array<{
   { type: "scheduled_task", label: "Scheduled tasks", icon: CalendarClock },
   { type: "contact_list", label: "Contact lists", icon: Contact2 },
 ];
+
+const MANAGE_SECTIONS = RESOURCE_SECTIONS.filter(
+  (section): section is (typeof RESOURCE_SECTIONS)[number] & {
+    type: ManageEntityType;
+  } =>
+    section.type !== "agent" &&
+    section.type !== "workspace" &&
+    section.type !== "memory",
+);
 
 function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
   return {
@@ -127,23 +140,33 @@ function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
 }
 
 function typeLabel(type: ProjectEntityType): string {
-  return SECTIONS.find((section) => section.type === type)?.label ?? "Items";
+  return RESOURCE_SECTIONS.find((section) => section.type === type)?.label ?? "Items";
 }
 
 function metricValue(project: Project, type: ProjectEntityType): number {
   return project.counts[type];
 }
 
-function isProjectEntityType(
+function isManageEntityType(
   value: string | undefined,
-): value is ProjectEntityType {
-  return SECTIONS.some((section) => section.type === value);
+): value is ManageEntityType {
+  return MANAGE_SECTIONS.some((section) => section.type === value);
 }
 
 function isProjectManageSection(
   value: string | undefined,
 ): value is ProjectManageSection {
-  return value === "skills" || isProjectEntityType(value);
+  return value === "skills" || isManageEntityType(value);
+}
+
+function isProjectKnowledgeSection(
+  value: string | undefined,
+): value is Exclude<ProjectKnowledgeSection, "agents"> {
+  return (
+    value === "memory-spaces" ||
+    value === "workspaces" ||
+    value === "fold-sources"
+  );
 }
 
 export function ProjectDashboard({ project }: { project: Project }) {
@@ -152,9 +175,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const { openWithPrompt } = useSiteAssist();
   const { "*": routePath = "" } = useParams<{ "*": string }>();
   const gateway = useGateway();
-  const { listNamedWorkspaces, listSessionIndex } = useJobsApi();
-  const agents = useAgentList();
-  const memories = useMemorySystemList();
+  const { listSessionIndex } = useJobsApi();
   const { jobs } = useJobList({ limit: 1000 });
   const { jobs: scheduledTasks } = useCronJobs();
   const { flows } = useFlows();
@@ -176,23 +197,28 @@ export function ProjectDashboard({ project }: { project: Project }) {
             ? "manage"
             : "overview";
   const typeSegment = routeSegments[1];
+  const activeKnowledgeSection: ProjectKnowledgeSection =
+    activeTab === "knowledge" && isProjectKnowledgeSection(typeSegment)
+      ? typeSegment
+      : "agents";
   const activeSection: ProjectManageSection = isProjectManageSection(typeSegment)
     ? typeSegment
-    : "agent";
-  const activeType: ProjectEntityType = isProjectEntityType(activeSection)
+    : "job";
+  const activeType: ManageEntityType = isManageEntityType(activeSection)
     ? activeSection
-    : "agent";
+    : "job";
   const canonicalRoute =
     activeTab === "overview"
       ? ""
       : activeTab === "knowledge"
-        ? "knowledge"
+        ? activeKnowledgeSection === "agents"
+          ? "knowledge"
+          : `knowledge/${activeKnowledgeSection}`
         : activeTab === "advanced"
           ? "advanced"
-          : activeSection === "agent"
+          : activeSection === "job"
             ? "manage"
             : `manage/${activeSection}`;
-  const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] =
     useState<Record<ProjectEntityType, Set<string>>>(emptyEntityLinks);
@@ -208,13 +234,20 @@ export function ProjectDashboard({ project }: { project: Project }) {
       activeTab === "overview"
         ? PROJECT_ROUTE
         : activeTab === "knowledge"
-          ? PROJECT_KNOWLEDGE_ROUTE
+          ? projectKnowledgeRoute(activeKnowledgeSection)
           : activeTab === "advanced"
             ? PROJECT_ADVANCED_ROUTE
             : projectManageRoute(activeSection),
       { replace: true },
     );
-  }, [activeSection, activeTab, canonicalRoute, navigate, routePath]);
+  }, [
+    activeKnowledgeSection,
+    activeSection,
+    activeTab,
+    canonicalRoute,
+    navigate,
+    routePath,
+  ]);
 
   const refreshLinks = useCallback(async () => {
     try {
@@ -267,11 +300,6 @@ export function ProjectDashboard({ project }: { project: Project }) {
     void refreshRecentChats();
   }, [refreshRecentChats]);
   useEffect(() => {
-    void listNamedWorkspaces()
-      .then(setWorkspaces)
-      .catch(() => setWorkspaces([]));
-  }, [listNamedWorkspaces]);
-  useEffect(() => {
     void gateway
       .request("contacts.lists.list", {})
       .then((response) => {
@@ -318,22 +346,8 @@ export function ProjectDashboard({ project }: { project: Project }) {
     ),
   );
 
-  const entities = useMemo<Record<ProjectEntityType, EntityItem[]>>(
+  const entities = useMemo<Record<ManageEntityType, EntityItem[]>>(
     () => ({
-      agent: agents
-        .filter((agent) => agent.id !== PASSTHROUGH_AGENT_ID)
-        .map((agent) => ({
-          id: agent.id,
-          name: agent.name || agent.identity?.name || agent.id,
-        })),
-      workspace: workspaces.map((workspace) => ({
-        id: workspace.id,
-        name: workspace.name,
-      })),
-      memory: memories.map((memory) => ({
-        id: memory.slug,
-        name: memory.title || memory.slug,
-      })),
       job: jobs.map((job) => ({ id: job.id, name: job.title || job.id })),
       flow: flows.map((flow) => ({
         id: `${flow.workspaceId}::${flow.name}`,
@@ -345,7 +359,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
       })),
       contact_list: contactLists,
     }),
-    [agents, contactLists, flows, jobs, memories, scheduledTasks, workspaces],
+    [contactLists, flows, jobs, scheduledTasks],
   );
 
   const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
@@ -377,12 +391,14 @@ export function ProjectDashboard({ project }: { project: Project }) {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
-        <ProjectHeaderEditor
-          project={project}
-          projects={projects}
-          gateway={gateway}
-          editable={activeTab === "manage"}
-        />
+        {activeTab === "overview" || activeTab === "manage" ? (
+          <ProjectHeaderEditor
+            project={project}
+            projects={projects}
+            gateway={gateway}
+            editable={activeTab === "manage"}
+          />
+        ) : null}
 
         {activeTab === "overview" ? (
           <ProjectOverview
@@ -394,7 +410,15 @@ export function ProjectDashboard({ project }: { project: Project }) {
               navigate(`/chat/${key.replaceAll(":", "/")}`)
             }
             onManageType={(type) => {
-              navigate(projectEntityManageRoute(type));
+              if (type === "agent") {
+                navigate(projectKnowledgeRoute("agents"));
+              } else if (type === "memory") {
+                navigate(projectKnowledgeRoute("memory-spaces"));
+              } else if (type === "workspace") {
+                navigate(projectKnowledgeRoute("workspaces"));
+              } else {
+                navigate(projectEntityManageRoute(type));
+              }
             }}
           />
         ) : activeTab === "manage" && activeSection === "skills" ? (
@@ -425,7 +449,14 @@ export function ProjectDashboard({ project }: { project: Project }) {
           />
         ) : activeTab === "knowledge" ? (
           <Suspense fallback={<ProjectKnowledgePanelFallback />}>
-            <ProjectKnowledgePanel key={project.id} project={project} />
+            <ProjectKnowledgePanel
+              key={project.id}
+              project={project}
+              section={activeKnowledgeSection}
+              onSectionChange={(section: ProjectKnowledgeSection) =>
+                navigate(projectKnowledgeRoute(section))
+              }
+            />
           </Suspense>
         ) : (
           <ProjectAdvanced
@@ -488,7 +519,8 @@ function ProjectManageShell({
       <div className="border-b border-border px-4 py-4">
         <h2 className="text-base font-semibold">Project resources</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Manage memberships and skills owned by this project.
+          Manage operational resources and project-owned skills. Agents,
+          Memory Spaces and Workspaces are managed in Project Knowledge.
         </p>
       </div>
       <Tabs
@@ -499,15 +531,24 @@ function ProjectManageShell({
       >
         <div className="border-b border-border px-4 pt-3">
           <TabsList variant="underline">
-            {SECTIONS.map(({ type, label: sectionLabel }) => (
-              <TabsTrigger key={type} variant="underline" value={type}>
+            {MANAGE_SECTIONS.map(({ type, label: sectionLabel }) => (
+              <TabsTrigger
+                key={type}
+                variant="underline"
+                value={type}
+                className="min-h-11"
+              >
                 {sectionLabel}
                 <Badge variant="secondary" className="ml-2">
                   {links[type].size}
                 </Badge>
               </TabsTrigger>
             ))}
-            <TabsTrigger variant="underline" value="skills">
+            <TabsTrigger
+              variant="underline"
+              value="skills"
+              className="min-h-11"
+            >
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
               Skills
             </TabsTrigger>
@@ -631,7 +672,7 @@ function ProjectOverview({
             </p>
           </div>
           <div className="divide-y divide-border">
-            {SECTIONS.map(({ type, label, icon: Icon }) => (
+            {RESOURCE_SECTIONS.map(({ type, label, icon: Icon }) => (
               <button
                 key={type}
                 type="button"
@@ -1043,7 +1084,7 @@ function ProjectAdvanced({
             Current resource impact
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {SECTIONS.map(({ type, label }) => (
+            {RESOURCE_SECTIONS.map(({ type, label }) => (
               <div
                 key={type}
                 className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm"
@@ -1110,11 +1151,11 @@ function ProjectMembershipEditor({
 }: {
   project: Project;
   gateway: ReturnType<typeof useGateway>;
-  entities: Record<ProjectEntityType, EntityItem[]>;
+  entities: Record<ManageEntityType, EntityItem[]>;
   links: Record<ProjectEntityType, Set<string>>;
   lockedLinks: Record<ProjectEntityType, Set<string>>;
-  activeType: ProjectEntityType;
-  onActiveTypeChange: (type: ProjectEntityType) => void;
+  activeType: ManageEntityType;
+  onActiveTypeChange: (type: ManageEntityType) => void;
   onSkills: () => void;
   onRefresh: () => Promise<void>;
 }) {
@@ -1213,7 +1254,7 @@ function ProjectMembershipEditor({
         else onActiveTypeChange(section);
       }}
     >
-        {SECTIONS.map(({ type }) => (
+        {MANAGE_SECTIONS.map(({ type }) => (
           <TabsContent key={type} value={type} className="m-0">
             {type === activeType ? (
               <>

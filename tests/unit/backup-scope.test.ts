@@ -13,6 +13,7 @@ import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
+  filterGraphToExportedEntities,
   validateExportScope,
   validateSelectionAgainstProjectGraph,
   type ExportProjectGraph,
@@ -23,8 +24,17 @@ const graph: ExportProjectGraph = {
     { sourceId: "project-a", name: "A", description: null, isDefault: false },
   ],
   memberships: [
-    { sourceProjectId: "project-a", entityType: "agent", sourceEntityId: "agent-a" },
-    { sourceProjectId: "project-a", entityType: "workspace", sourceEntityId: "workspace-a" },
+    { sourceProjectId: "project-a", entityType: "agent", sourceEntityId: "agent-a", access: "use" },
+    {
+      sourceProjectId: "project-a",
+      entityType: "workspace",
+      sourceEntityId: "workspace-a",
+      access: "manage",
+    },
+  ],
+  globalLinks: [
+    { entityType: "memory", sourceEntityId: "memory-global", access: "use" },
+    { entityType: "workspace", sourceEntityId: "workspace-outside", access: "manage" },
   ],
   foldSourceConnections: [],
 };
@@ -76,8 +86,22 @@ describe("backup V2 export scope", () => {
   it("maps only stored project memberships to backup entity ids", () => {
     expect(eligibleIdsByEntityType(graph)).toMatchObject({
       agent: new Set(["agent-a"]),
-      workspace: new Set(["workspace-a"]),
+      workspace: new Set(["workspace-a", "workspace-outside"]),
+      memorySystem: new Set(["memory-global"]),
     });
+  });
+
+  it("keeps policies while filtering project and global links to exported entities", () => {
+    const filtered = filterGraphToExportedEntities(graph, [
+      { type: "workspace", id: "workspace-a" },
+      { type: "memorySystem", id: "memory-global" },
+    ]);
+    expect(filtered.memberships).toEqual([
+      expect.objectContaining({ sourceEntityId: "workspace-a", access: "manage" }),
+    ]);
+    expect(filtered.globalLinks).toEqual([
+      { entityType: "memory", sourceEntityId: "memory-global", access: "use" },
+    ]);
   });
 
   it("captures direct Fold edges for selected projects without local connection details", () => {
@@ -86,8 +110,8 @@ describe("backup V2 export scope", () => {
     upsertFoldSource({
       id: "local-selected-source",
       name: "Selected knowledge",
+      foldProjectId: "11111111-1111-4111-8111-111111111111",
       config: {
-        projectId: "11111111-1111-4111-8111-111111111111",
         slug: "selected-knowledge",
         url: "https://origin-fold.invalid",
         rootPath: "C:/private/source",

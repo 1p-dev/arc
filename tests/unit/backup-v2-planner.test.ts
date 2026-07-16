@@ -329,6 +329,45 @@ describe("backup v2 immutable import planning", () => {
       }),
       expect.objectContaining({ entityType: "job", targetEntityId: "new-job", mode: "set" }),
     ]);
+    expect(plan.globalLinks).toEqual([]);
+  });
+
+  it("maps v5 membership policy and only plans global links for included entities", () => {
+    const value = manifest();
+    value.schemaVersion = 5;
+    value.foldSourceConnections = [];
+    value.memberships[0]!.access = "manage";
+    value.memberships[1]!.access = "use";
+    value.globalLinks = [
+      { entityType: "workspace", sourceEntityId: "ws-1", access: "manage" },
+      // Simulate a malformed archive reaching the pure planner without the
+      // staged-import validation gate.
+      { entityType: "job" as never, sourceEntityId: "job-1", access: "use" },
+      { entityType: "memory", sourceEntityId: "not-selected", access: "manage" },
+    ];
+
+    const plan = buildImportPlan({
+      manifest: value,
+      selectedEntityKeys: ["job:job-1"],
+      projectIdMap: { "source-project": "target-project" },
+      resolutions: {
+        "workspace:ws-1": { operation: "keep", targetId: "existing-ws", linkToProjects: true },
+        "job:job-1": { operation: "create", targetId: "new-job" },
+      },
+    });
+
+    expect(plan.memberships).toEqual([
+      expect.objectContaining({ targetEntityId: "existing-ws", access: "manage" }),
+      expect.objectContaining({ targetEntityId: "new-job", access: "use" }),
+    ]);
+    expect(plan.globalLinks).toEqual([
+      {
+        entityType: "workspace",
+        sourceEntityId: "ws-1",
+        targetEntityId: "existing-ws",
+        access: "manage",
+      },
+    ]);
   });
 
   it("does not silently link a kept existing entity", () => {

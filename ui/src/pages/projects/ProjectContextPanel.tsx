@@ -5,26 +5,18 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import {
   AlertCircle,
-  Bot,
-  Brain,
-  BriefcaseBusiness,
   Check,
-  ChevronDown,
-  Eye,
-  HardDrive,
   Loader2,
   Lock,
   Search,
-  ShieldMinus,
-  Sparkles,
   Unplug,
   X,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,14 +32,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -56,66 +52,50 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import {
   ContextConnectionsRequestError,
-  type ContextConnectionAccessPreset,
   type ContextConnectionInspectItem,
+  type ContextConnectionLinkPolicy,
   type ContextConnectionKind,
   type ContextConnectionMembershipFilter,
-  type ContextConnectionPreviewSource,
-  type ContextConnectionPreviewUnavailable,
   type ContextConnectionsBulkUpdateRequest,
   type ContextConnectionsBulkUpdateResponse,
   type ContextConnectionsIssue,
   useContextConnectionsBulkMutation,
   useContextConnectionsEventRefresh,
   useContextConnectionsInspect,
-  useContextConnectionsPreview,
 } from "@/gateway/contextConnectionsApi";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
-import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
+import { type ProjectKnowledgeSection } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/monitors/projects";
+import FoldSourcesPanel from "./FoldSourcesPanel";
+import ProjectKnowledgeStickyHeader, {
+  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
+} from "./ProjectKnowledgeStickyHeader";
 
 const PAGE_SIZE = 40;
 
-const ACCESS_PRESETS: Array<{
-  id: ContextConnectionAccessPreset;
+const KNOWLEDGE_SECTIONS: Array<{
+  id: ProjectKnowledgeSection;
   label: string;
-  description: string;
-  icon: typeof Brain;
 }> = [
-  {
-    id: "use_for_context",
-    label: "Use for context",
-    description: "Allow reading and automatic search without changing write access.",
-    icon: Brain,
-  },
-  {
-    id: "use_for_work",
-    label: "Use for work",
-    description: "Allow reading, automatic search and saving.",
-    icon: BriefcaseBusiness,
-  },
-  {
-    id: "read_only",
-    label: "Read only",
-    description: "Allow reading, but not saving or automatic search.",
-    icon: Eye,
-  },
-  {
-    id: "remove_access",
-    label: "Remove access",
-    description: "Remove access from every project. Project membership is unchanged.",
-    icon: ShieldMinus,
-  },
+  { id: "agents", label: "Agents" },
+  { id: "memory-spaces", label: "Memory Spaces" },
+  { id: "workspaces", label: "Workspaces" },
+  { id: "fold-sources", label: "Fold Sources" },
 ];
-
-type PreviewAgent = { id: string; name: string };
 
 type MembershipRemoval = {
   request: ContextConnectionsBulkUpdateRequest;
   title: string;
   description: string;
+  onApplied?: () => void;
 };
 
 type ServerConfirmation = {
@@ -161,9 +141,8 @@ function describeItem(item: ContextConnectionInspectItem): string | null {
   return item.sandboxed ? "Sandboxed agent" : null;
 }
 
-function formatCode(value: string): string {
-  const words = value.replaceAll("_", " ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+function knowledgePolicyLabel(policy: ContextConnectionLinkPolicy): string {
+  return policy === "manage" ? "Use and update" : "Use as knowledge";
 }
 
 function flattenPages(
@@ -176,18 +155,15 @@ function flattenPages(
   return [...byId.values()];
 }
 
-function selectionLabel(agents: number, memories: number): string {
-  return `${agents} agent${agents === 1 ? "" : "s"} and ${memories} Memory Space${memories === 1 ? "" : "s"}`;
-}
-
-export default function ProjectContextPanel({ project }: { project: Project }) {
-  const [selectedAgents, setSelectedAgents] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [selectedMemories, setSelectedMemories] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [previewAgent, setPreviewAgent] = useState<PreviewAgent | null>(null);
+export default function ProjectContextPanel({
+  project,
+  section,
+  onSectionChange,
+}: {
+  project: Project;
+  section: ProjectKnowledgeSection;
+  onSectionChange: (section: ProjectKnowledgeSection) => void;
+}) {
   const [lastResult, setLastResult] =
     useState<ContextConnectionsBulkUpdateResponse | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -195,8 +171,6 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
     useState<MembershipRemoval | null>(null);
   const [serverConfirmation, setServerConfirmation] =
     useState<ServerConfirmation | null>(null);
-  const [accessRemoval, setAccessRemoval] =
-    useState<ContextConnectionsBulkUpdateRequest | null>(null);
   const [stateProjectId, setStateProjectId] = useState(project.id);
   const currentProjectIdRef = useRef(project.id);
   const { mutateAsync, isPending: mutationPending } =
@@ -205,14 +179,10 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
   if (stateProjectId !== project.id) {
     setStateProjectId(project.id);
     currentProjectIdRef.current = project.id;
-    setSelectedAgents(new Set());
-    setSelectedMemories(new Set());
-    setPreviewAgent(null);
     setLastResult(null);
     setPendingAction(null);
     setMembershipRemoval(null);
     setServerConfirmation(null);
-    setAccessRemoval(null);
   }
 
   useContextConnectionsEventRefresh(project.id);
@@ -282,197 +252,79 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
     [mutateAsync],
   );
 
-  const applyPreset = useCallback(
-    (preset: ContextConnectionAccessPreset, label: string) => {
-      if (selectedAgents.size === 0 || selectedMemories.size === 0) return;
-      const request: ContextConnectionsBulkUpdateRequest = {
-        project: project.id,
-        agentIds: [...selectedAgents],
-        memoryIds: [...selectedMemories],
-        accessPreset: preset,
-      };
-      if (preset === "remove_access") {
-        setAccessRemoval(request);
-        return;
-      }
-      request.membershipAction = "ensure";
-      void applyBulkUpdate(request, label);
-    },
-    [applyBulkUpdate, project.id, selectedAgents, selectedMemories],
-  );
-
-  const changePrimaryMembership = useCallback(
-    (action: "ensure" | "remove") => {
-      if (selectedAgents.size === 0 && selectedMemories.size === 0) return;
-      const request: ContextConnectionsBulkUpdateRequest = {
-        project: project.id,
-        agentIds: [...selectedAgents],
-        memoryIds: [...selectedMemories],
-        membershipAction: action,
-      };
-      if (action === "remove") {
-        setMembershipRemoval({
-          request,
-          title: "Remove selected items from this project?",
-          description:
-            "This changes project membership only. Existing Memory Space access may still apply in other projects.",
-        });
-        return;
-      }
-      void applyBulkUpdate(request, "Project membership");
-    },
-    [applyBulkUpdate, project.id, selectedAgents, selectedMemories],
-  );
-
-  const selectedRelationshipCount =
-    selectedAgents.size * selectedMemories.size;
-  const canApplyPreset =
-    selectedAgents.size > 0 &&
-    selectedMemories.size > 0 &&
-    !mutationPending;
-  const hasPrimarySelection =
-    selectedAgents.size > 0 || selectedMemories.size > 0;
-
   return (
-    <div className="space-y-5">
-      <div className="max-w-3xl">
-        <h2 className="text-xl font-semibold">Project Knowledge</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Connect agents to Memory Spaces for {project.name}.
-        </p>
-      </div>
-
-      <div
-        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
-        data-testid="primary-connection-pickers"
+    <div className="space-y-4">
+      <Tabs
+        value={section}
+        onValueChange={(value) =>
+          onSectionChange(value as ProjectKnowledgeSection)
+        }
       >
-        <ConnectionPicker
-          projectId={project.id}
-          kind="agents"
-          title="1. Select agents"
-          description="Choose the agents that can use this project's knowledge."
-          selected={selectedAgents}
-          setSelected={setSelectedAgents}
-          previewAgent={previewAgent}
-          onPreviewAgent={setPreviewAgent}
-        />
-        <ConnectionPicker
-          projectId={project.id}
-          kind="memory_spaces"
-          title="2. Select Memory Spaces"
-          description="Choose the Memory Spaces those agents can use."
-          selected={selectedMemories}
-          setSelected={setSelectedMemories}
-        />
-      </div>
-
-      <AccessPresetBar
-        projectName={project.name}
-        agentCount={selectedAgents.size}
-        memoryCount={selectedMemories.size}
-        relationshipCount={selectedRelationshipCount}
-        pendingAction={pendingAction}
-        canApply={canApplyPreset}
-        onApply={applyPreset}
-      />
-
-      <Card className="p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold">Project membership</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Project membership is separate from Memory Space access. Removing
-              an item here does not revoke access in other projects.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              type="button"
-              variant="outline"
+        <TabsList variant="underline" aria-label="Project knowledge sections">
+          {KNOWLEDGE_SECTIONS.map((item) => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              variant="underline"
               className="min-h-11"
-              disabled={!hasPrimarySelection || mutationPending}
-              onClick={() => changePrimaryMembership("ensure")}
             >
-              <Check />
-              Add selected to project
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 text-destructive hover:text-destructive"
-              disabled={!hasPrimarySelection || mutationPending}
-              onClick={() => changePrimaryMembership("remove")}
-            >
-              <Unplug />
-              Remove selected from project
-            </Button>
-          </div>
-        </div>
-      </Card>
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <EffectiveContextPreview
-        projectId={project.id}
-        agent={previewAgent}
-      />
+        <TabsContent value="agents" className="mt-5">
+          <ProjectConnectionPanel
+            key={`agents:${project.id}`}
+            projectId={project.id}
+            projectName={project.name}
+            kind="agents"
+            title="Agents"
+            description="Agents in this project. Adding one also brings its primary Memory Space and own Workspace."
+            applyBulkUpdate={applyBulkUpdate}
+            onRemove={setMembershipRemoval}
+            disabled={mutationPending}
+            pendingAction={pendingAction}
+          />
+        </TabsContent>
+
+        <TabsContent value="memory-spaces" className="mt-5">
+          <ProjectConnectionPanel
+            key={`memory-spaces:${project.id}`}
+            projectId={project.id}
+            projectName={project.name}
+            kind="memory_spaces"
+            title="Memory Spaces"
+            description="Shared Memory Spaces only. Agent-owned Memory Spaces follow their agents."
+            applyBulkUpdate={applyBulkUpdate}
+            onRemove={setMembershipRemoval}
+            disabled={mutationPending}
+            pendingAction={pendingAction}
+          />
+        </TabsContent>
+
+        <TabsContent value="workspaces" className="mt-5">
+          <ProjectConnectionPanel
+            key={`workspaces:${project.id}`}
+            projectId={project.id}
+            projectName={project.name}
+            kind="workspaces"
+            title="Workspaces"
+            description="Workspaces in this project. An attached Fold source follows its Workspace."
+            applyBulkUpdate={applyBulkUpdate}
+            onRemove={setMembershipRemoval}
+            disabled={mutationPending}
+            pendingAction={pendingAction}
+          />
+        </TabsContent>
+
+        <TabsContent value="fold-sources" className="mt-5">
+          <FoldSourcesPanel key={`fold-sources:${project.id}`} project={project} />
+        </TabsContent>
+
+      </Tabs>
 
       {lastResult ? <BulkResultSummary result={lastResult} /> : null}
-
-      <div className="space-y-3">
-        <div>
-          <h3 className="text-base font-semibold">Other knowledge sources</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage Workspaces and standalone Fold sources for this project.
-          </p>
-        </div>
-        <SecondaryConnectionSection
-          projectId={project.id}
-          kind="workspaces"
-          title="Workspaces"
-          description="A Workspace can contribute its attached Fold source."
-          applyBulkUpdate={applyBulkUpdate}
-          onRemove={setMembershipRemoval}
-          disabled={mutationPending}
-        />
-        <SecondaryConnectionSection
-          projectId={project.id}
-          kind="sources"
-          title="Standalone Fold sources"
-          description="Memory Space and Workspace sources are managed through their resources."
-          applyBulkUpdate={applyBulkUpdate}
-          onRemove={setMembershipRemoval}
-          disabled={mutationPending}
-        />
-      </div>
-
-      <AlertDialog
-        open={accessRemoval !== null}
-        onOpenChange={(open) => {
-          if (!open) setAccessRemoval(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove access from every project?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This removes the selected agents&apos; access to these Memory Spaces
-              in every project. Project memberships are unchanged.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="min-h-11">Keep access</AlertDialogCancel>
-            <AlertDialogAction
-              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                const request = accessRemoval;
-                setAccessRemoval(null);
-                if (request) void applyBulkUpdate(request, "Remove access");
-              }}
-            >
-              Remove access from all projects
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog
         open={membershipRemoval !== null}
@@ -493,8 +345,15 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
               className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => {
                 const request = membershipRemoval?.request;
+                const onApplied = membershipRemoval?.onApplied;
                 setMembershipRemoval(null);
-                if (request) void applyBulkUpdate(request, "Project removal");
+                if (request) {
+                  void applyBulkUpdate(request, "Project removal").then(
+                    (result) => {
+                      if (result) onApplied?.();
+                    },
+                  );
+                }
               }}
             >
               Remove from project
@@ -511,9 +370,9 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm this access change</AlertDialogTitle>
+            <AlertDialogTitle>Confirm this project change</AlertDialogTitle>
             <AlertDialogDescription>
-              Review these warnings before changing access.
+              Review these warnings before updating the project.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="space-y-2 text-sm text-muted-foreground">
@@ -530,10 +389,10 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
               onClick={() => {
                 const request = serverConfirmation?.request;
                 setServerConfirmation(null);
-                if (request) void applyBulkUpdate(request, "Confirmed access preset");
+                if (request) void applyBulkUpdate(request, "Confirmed project update");
               }}
             >
-              Confirm access change
+              Confirm project change
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -542,103 +401,94 @@ export default function ProjectContextPanel({ project }: { project: Project }) {
   );
 }
 
-function AccessPresetBar({
-  projectName,
-  agentCount,
-  memoryCount,
-  relationshipCount,
+function ProjectSelectionActions({
+  selectedCount,
+  itemLabel,
   pendingAction,
-  canApply,
-  onApply,
+  disabled,
+  onAdd,
+  onRemove,
 }: {
-  projectName: string;
-  agentCount: number;
-  memoryCount: number;
-  relationshipCount: number;
+  selectedCount: number;
+  itemLabel: string;
   pendingAction: string | null;
-  canApply: boolean;
-  onApply: (preset: ContextConnectionAccessPreset, label: string) => void;
+  disabled: boolean;
+  onAdd: () => void;
+  onRemove: () => void;
 }) {
   return (
-    <Card className="sticky bottom-3 z-20 border-primary/25 bg-card/95 p-4 shadow-lg backdrop-blur">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold">3. Apply access</h3>
-            <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-              {selectionLabel(agentCount, memoryCount)} selected
-              {relationshipCount > 0
-                ? `, affecting ${relationshipCount} relationship${relationshipCount === 1 ? "" : "s"}`
-                : ". Select at least one of each to continue."}
-            </p>
-          </div>
-          {pendingAction ? (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Applying {pendingAction}…
-            </span>
-          ) : null}
-        </div>
-        <p className="rounded-lg border border-border bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-          Memory Space access applies across projects. Project membership here
-          applies only to {projectName}.
+    <div
+      className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between"
+      data-testid="project-selection-actions"
+    >
+      <div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {selectedCount} {itemLabel}
+          {selectedCount === 1 ? "" : "s"} selected
         </p>
-        <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-          {ACCESS_PRESETS.map((preset) => {
-            const Icon = preset.icon;
-            return (
-              <Button
-                key={preset.id}
-                type="button"
-                variant={preset.id === "use_for_context" ? "default" : "outline"}
-                className={cn(
-                  "h-auto min-h-14 justify-start whitespace-normal px-3 py-2 text-left sm:px-4",
-                  preset.id === "remove_access" &&
-                    "text-destructive hover:text-destructive",
-                )}
-                disabled={!canApply}
-                onClick={() => onApply(preset.id, preset.label)}
-              >
-                <Icon className="h-4 w-4" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{preset.label}</span>
-                  <span className="mt-0.5 hidden text-xs font-normal opacity-75 sm:block">
-                    {preset.description}
-                  </span>
-                </span>
-              </Button>
-            );
-          })}
-        </div>
+        {pendingAction ? (
+          <span
+            className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
+            role="status"
+          >
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Applying {pendingAction}…
+          </span>
+        ) : null}
       </div>
-    </Card>
+      <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-11 sm:min-h-9"
+            disabled={disabled}
+            onClick={onAdd}
+          >
+            <Check />
+            Add selected
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11 text-destructive hover:text-destructive sm:min-h-9"
+            disabled={disabled}
+            onClick={onRemove}
+          >
+            <Unplug />
+            Remove selected
+          </Button>
+      </div>
+    </div>
   );
 }
 
 function ConnectionPicker({
   projectId,
   kind,
-  title,
   description,
   selected,
   setSelected,
-  previewAgent,
-  onPreviewAgent,
+  policyUpdatingId,
+  onLinkPolicyChange,
+  selectionActions,
 }: {
   projectId: string;
   kind: ContextConnectionKind;
-  title: string;
   description: string;
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
-  previewAgent?: PreviewAgent | null;
-  onPreviewAgent?: (agent: PreviewAgent) => void;
+  policyUpdatingId?: string | null;
+  onLinkPolicyChange?: (
+    entityId: string,
+    policy: ContextConnectionLinkPolicy,
+  ) => void;
+  selectionActions: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [membership, setMembership] =
     useState<ContextConnectionMembershipFilter>("all");
   const debouncedQuery = useDebouncedValue(query);
-  const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const result = useContextConnectionsInspect({
     project: projectId,
@@ -668,23 +518,15 @@ function ConnectionPicker({
 
   useInfiniteSentinel(
     sentinelRef,
-    listRef,
+    null,
     loadMore,
     Boolean(hasNextPage) && !isFetchingNextPage,
   );
 
   return (
-    <Card className="flex min-h-[28rem] flex-col overflow-hidden">
-      <div className="border-b border-border p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold">{title}</h3>
-            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-          </div>
-          <Badge variant="secondary" className="shrink-0">
-            {selected.size} selected
-          </Badge>
-        </div>
+    <div className="min-w-0">
+      <ProjectKnowledgeStickyHeader>
+        <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>{description}</p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <div className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -693,17 +535,19 @@ function ConnectionPicker({
               onChange={(event) => setQuery(event.target.value)}
               placeholder={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}…`}
               aria-label={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}`}
-              className={cn("h-11 pl-9", query && "pr-11")}
+              className={cn("h-11 pl-9 sm:h-9", query && "pr-11")}
             />
             {query ? (
-              <button
+              <Button
                 type="button"
-                className="absolute right-0 top-0 flex h-11 w-11 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
+                variant="ghost"
+                size="icon"
+                className="absolute right-0 top-0 h-11 w-11 cursor-pointer text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
                 aria-label={`Clear ${kind === "memory_spaces" ? "Memory Spaces" : kind} search`}
                 onClick={() => setQuery("")}
               >
                 <X className="h-4 w-4" />
-              </button>
+              </Button>
             ) : null}
           </div>
           <Select
@@ -713,7 +557,7 @@ function ConnectionPicker({
             }
           >
             <SelectTrigger
-              className="h-11 w-full sm:w-40"
+              className="h-11 w-full sm:h-9 sm:w-40"
               aria-label={`Filter ${kind} by project membership`}
             >
               <SelectValue />
@@ -734,7 +578,7 @@ function ConnectionPicker({
               type="button"
               size="sm"
               variant="ghost"
-              className="min-h-11"
+              className="min-h-11 sm:min-h-9"
               disabled={selectableItems.length === 0 || allLoadedSelected}
               onClick={() => {
                 setSelected((current) => {
@@ -750,7 +594,7 @@ function ConnectionPicker({
               type="button"
               size="sm"
               variant="ghost"
-              className="min-h-11"
+              className="min-h-11 sm:min-h-9"
               disabled={selected.size === 0}
               onClick={() => setSelected(new Set())}
             >
@@ -758,21 +602,12 @@ function ConnectionPicker({
             </Button>
           </div>
         </div>
-      </div>
+        {selectionActions}
+      </ProjectKnowledgeStickyHeader>
 
       <div
-        ref={listRef}
-        className="max-h-[min(52dvh,32rem)] flex-1 divide-y divide-border overflow-y-scroll [scrollbar-gutter:stable]"
+        className="divide-y divide-border"
         data-testid={`${kind}-connection-list`}
-        onScroll={(event) => {
-          const list = event.currentTarget;
-          if (
-            hasNextPage &&
-            list.scrollHeight - list.scrollTop - list.clientHeight <= 200
-          ) {
-            loadMore();
-          }
-        }}
       >
         {result.isPending ? (
           <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
@@ -811,7 +646,7 @@ function ConnectionPicker({
             return (
               <div
                 key={item.id}
-                className="flex min-h-16 items-center gap-2 [content-visibility:auto] [contain-intrinsic-size:0_64px]"
+                className="flex min-h-16 flex-col items-stretch gap-2 py-1 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
               >
                 <label
                   htmlFor={checkboxId}
@@ -842,6 +677,12 @@ function ConnectionPicker({
                           <Lock className="mr-1 h-3 w-3" /> Locked
                         </Badge>
                       ) : null}
+                      {(item.entityType === "memory" || item.entityType === "workspace") &&
+                      item.global ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          Global
+                        </Badge>
+                      ) : null}
                       {item.entityType === "memory" || item.entityType === "workspace" ? (
                         <Badge
                           variant={item.binding === "bound" ? "outline" : "destructive"}
@@ -863,19 +704,41 @@ function ConnectionPicker({
                     ) : null}
                   </span>
                 </label>
-                {item.entityType === "agent" && onPreviewAgent ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={previewAgent?.id === item.id ? "secondary" : "ghost"}
-                    className="mr-2 min-h-11 shrink-0 sm:mr-3"
-                    aria-pressed={previewAgent?.id === item.id}
-                    onClick={() => onPreviewAgent({ id: item.id, name: item.name })}
-                  >
-                    <Eye />
-                    <span className="hidden sm:inline">Preview</span>
-                    <span className="sr-only sm:hidden">Preview {item.name}</span>
-                  </Button>
+                {(item.entityType === "memory" || item.entityType === "workspace") &&
+                item.linked &&
+                item.membershipMutable ? (
+                  <div className="px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
+                    <Select
+                      value={item.linkPolicy ?? "use"}
+                      disabled={policyUpdatingId === item.id}
+                      onValueChange={(value) =>
+                        onLinkPolicyChange?.(
+                          item.id,
+                          value as ContextConnectionLinkPolicy,
+                        )
+                      }
+                    >
+                      <SelectTrigger
+                        className="h-11 w-full sm:w-44"
+                        aria-label={`How agents use ${item.name}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="use">
+                          Use as knowledge
+                        </SelectItem>
+                        <SelectItem value="manage">
+                          Use and update
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="sr-only" aria-live="polite">
+                      {policyUpdatingId === item.id
+                        ? `Updating ${item.name}`
+                        : knowledgePolicyLabel(item.linkPolicy ?? "use")}
+                    </span>
+                  </div>
                 ) : null}
               </div>
             );
@@ -889,180 +752,6 @@ function ConnectionPicker({
           </div>
         ) : null}
       </div>
-    </Card>
-  );
-}
-
-function EffectiveContextPreview({
-  projectId,
-  agent,
-}: {
-  projectId: string;
-  agent: PreviewAgent | null;
-}) {
-  const preview = useContextConnectionsPreview(projectId, agent?.id ?? null);
-
-  return (
-    <Card className="overflow-hidden">
-      <div className="border-b border-border p-4">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" />
-          <h3 className="text-base font-semibold">Effective knowledge</h3>
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          This uses the same source rules and limit as an agent search.
-        </p>
-      </div>
-      {!agent ? (
-        <div className="flex min-h-36 flex-col items-center justify-center gap-2 p-4 text-center">
-          <Bot className="h-7 w-7 text-muted-foreground/60" />
-          <p className="text-sm font-medium">Choose an agent to preview</p>
-          <p className="text-xs text-muted-foreground">
-            Select Preview beside an agent.
-          </p>
-        </div>
-      ) : preview.isPending ? (
-        <div className="flex min-h-36 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading {agent.name}&apos;s knowledge…
-        </div>
-      ) : preview.isError ? (
-        <div className="flex min-h-36 flex-col items-center justify-center gap-3 p-4 text-center">
-          <p className="text-sm text-destructive">
-            {preview.error instanceof Error
-              ? preview.error.message
-              : "Could not load the effective knowledge preview."}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => void preview.refetch()}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : preview.data ? (
-        <div className="space-y-4 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">{agent.name}</span>
-            <Badge variant={preview.data.agentLinkedToProject ? "secondary" : "destructive"}>
-              {preview.data.agentLinkedToProject ? "In project" : "Outside project"}
-            </Badge>
-            {preview.data.runtimeSourceLimit.applied ? (
-              <Badge variant="outline">
-                Runtime source limit: {preview.data.runtimeSourceLimit.cap}
-              </Badge>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-lg border border-border bg-muted/20 p-3">
-              <h4 className="text-sm font-medium">Always available</h4>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Built-in providers remain available without a Fold connection.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {preview.data.alwaysAvailable.map((provider) => (
-                  <Badge key={provider.provider} variant="secondary">
-                    {provider.label}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border bg-muted/20 p-3">
-              <h4 className="text-sm font-medium">Project skills</h4>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Uses this project&apos;s current skill visibility settings.
-              </p>
-              {preview.data.projectSkills.length === 0 ? (
-                <p className="mt-2 text-xs text-muted-foreground">None</p>
-              ) : (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {preview.data.projectSkills.slice(0, 8).map((skill) => (
-                    <Badge key={`${skill.library}:${skill.name}`} variant="outline">
-                      {skill.name} · {formatCode(skill.visibility)}
-                    </Badge>
-                  ))}
-                  {preview.data.projectSkills.length > 8 ? (
-                    <Button asChild size="sm" variant="ghost" className="min-h-11">
-                      <Link to={PROJECT_MANAGE_SKILLS_ROUTE}>
-                        +{preview.data.projectSkills.length - 8} more in Skills
-                      </Link>
-                    </Button>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-            <PreviewGroup
-              title="Automatic"
-              description="Used automatically in this project."
-              items={preview.data.automatic}
-            />
-            <PreviewGroup
-              title="Available on demand"
-              description="Used when the agent narrows a search to these sources."
-              items={preview.data.onDemand}
-            />
-            <PreviewGroup
-              title="Unavailable"
-              description="Excluded by membership, access, binding or source limits."
-              items={preview.data.unavailable}
-            />
-          </div>
-        </div>
-      ) : null}
-    </Card>
-  );
-}
-
-function PreviewGroup({
-  title,
-  description,
-  items,
-}: {
-  title: string;
-  description: string;
-  items: Array<ContextConnectionPreviewSource | ContextConnectionPreviewUnavailable>;
-}) {
-  return (
-    <div className="rounded-lg border border-border bg-muted/20 p-3">
-      <h4 className="text-sm font-medium">{title}</h4>
-      <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-      {items.length === 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">None</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {items.map((item) => {
-            const rejected = "reason" in item ? item : null;
-            const via = "via" in item ? item.via : null;
-            return (
-              <li
-                key={`${item.sourceId ?? "missing"}:${item.resources.map((resource) => `${resource.entityType}:${resource.entityId}`).join(",") || item.name}:${rejected?.reason ?? via ?? "source"}`}
-                className="rounded-lg bg-card px-3 py-2"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-sm font-medium">{item.name}</span>
-                  {via ? (
-                    <Badge variant="outline" className="text-[10px]">
-                      {formatCode(via)}
-                    </Badge>
-                  ) : null}
-                </div>
-                {item.description ? (
-                  <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>
-                ) : null}
-                {rejected ? (
-                  <p className="mt-1 text-xs text-destructive">
-                    {formatCode(rejected.reason)}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </div>
   );
 }
@@ -1097,17 +786,20 @@ function BulkResultSummary({
   );
 }
 
-function SecondaryConnectionSection({
+function ProjectConnectionPanel({
   projectId,
+  projectName,
   kind,
   title,
   description,
   applyBulkUpdate,
   onRemove,
   disabled,
+  pendingAction,
 }: {
   projectId: string;
-  kind: "workspaces" | "sources";
+  projectName: string;
+  kind: ContextConnectionKind;
   title: string;
   description: string;
   applyBulkUpdate: (
@@ -1116,11 +808,31 @@ function SecondaryConnectionSection({
   ) => Promise<ContextConnectionsBulkUpdateResponse | null>;
   onRemove: (value: MembershipRemoval) => void;
   disabled: boolean;
+  pendingAction: string | null;
 }) {
-  const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const Icon = kind === "workspaces" ? HardDrive : Brain;
-  const idsKey = kind === "workspaces" ? "workspaceIds" : "sourceIds";
+  const [linkPolicyOpen, setLinkPolicyOpen] = useState(false);
+  const [linkPolicy, setLinkPolicy] =
+    useState<ContextConnectionLinkPolicy>("use");
+  const [policyUpdatingId, setPolicyUpdatingId] = useState<string | null>(null);
+  const idsKey =
+    kind === "agents"
+      ? "agentIds"
+      : kind === "memory_spaces"
+        ? "memoryIds"
+        : kind === "workspaces"
+          ? "workspaceIds"
+          : "sourceIds";
+  const itemLabel =
+    kind === "agents"
+      ? "agent"
+      : kind === "memory_spaces"
+        ? "Memory Space"
+        : kind === "workspaces"
+          ? "Workspace"
+          : "Fold Source";
+  const policyItemLabel =
+    kind === "memory_spaces" ? "shared Memory Space" : "Workspace";
 
   const membershipRequest = useCallback(
     (action: "ensure" | "remove"): ContextConnectionsBulkUpdateRequest => ({
@@ -1131,83 +843,185 @@ function SecondaryConnectionSection({
     [idsKey, projectId, selected],
   );
 
+  const addSelected = useCallback(async () => {
+    if (kind === "memory_spaces" || kind === "workspaces") {
+      setLinkPolicy("use");
+      setLinkPolicyOpen(true);
+      return;
+    }
+    const result = await applyBulkUpdate(
+      membershipRequest("ensure"),
+      `${title} membership`,
+    );
+    if (result) setSelected(new Set());
+  }, [applyBulkUpdate, kind, membershipRequest, title]);
+
+  const applyLinkPolicy = useCallback(async () => {
+    const result = await applyBulkUpdate(
+      {
+        ...membershipRequest("ensure"),
+        linkPolicy,
+      },
+      `${policyItemLabel} use`,
+    );
+    if (!result) return;
+    setLinkPolicyOpen(false);
+    setSelected(new Set());
+  }, [applyBulkUpdate, linkPolicy, membershipRequest, policyItemLabel]);
+
+  const changeLinkPolicy = useCallback(
+    async (entityId: string, policy: ContextConnectionLinkPolicy) => {
+      setPolicyUpdatingId(entityId);
+      try {
+        await applyBulkUpdate(
+          {
+            project: projectId,
+            ...(kind === "memory_spaces"
+              ? { memoryIds: [entityId] }
+              : { workspaceIds: [entityId] }),
+            membershipAction: "ensure",
+            linkPolicy: policy,
+          },
+          `${policyItemLabel} use`,
+        );
+      } finally {
+        setPolicyUpdatingId(null);
+      }
+    },
+    [applyBulkUpdate, kind, policyItemLabel, projectId],
+  );
+
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <Card className="overflow-hidden">
-        <CollapsibleTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-auto min-h-14 w-full justify-between rounded-none px-4 py-3 text-left"
+    <div>
+      <ConnectionPicker
+        projectId={projectId}
+        kind={kind}
+        description={description}
+        selected={selected}
+        setSelected={setSelected}
+        policyUpdatingId={policyUpdatingId}
+        onLinkPolicyChange={changeLinkPolicy}
+        selectionActions={selected.size > 0 ? (
+          <ProjectSelectionActions
+            selectedCount={selected.size}
+            itemLabel={itemLabel}
+            pendingAction={pendingAction}
+            disabled={disabled}
+            onAdd={() => void addSelected()}
+            onRemove={() =>
+              onRemove({
+                request: membershipRequest("remove"),
+                title: `Remove selected ${title.toLowerCase()} from this project?`,
+                description:
+                  kind === "agents"
+                    ? "This removes the selected agents, their primary Memory Spaces and their own Workspaces from this project. Shared resources stay if they are connected separately."
+                    : kind === "memory_spaces"
+                      ? "This removes the selected shared Memory Spaces from this project."
+                      : kind === "workspaces"
+                        ? "This removes the selected Workspaces from this project."
+                        : "This disconnects the selected Fold Sources from this project.",
+                onApplied: () => setSelected(new Set()),
+              })
+            }
+          />
+        ) : (
+          <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+            Select one or more {itemLabel}s to update this project.
+          </p>
+        )}
+      />
+
+      <Dialog
+        open={linkPolicyOpen}
+        onOpenChange={(open) => {
+          if (!disabled) setLinkPolicyOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              How should agents in this project use it?
+            </DialogTitle>
+            <DialogDescription>
+              This policy applies to the selected {policyItemLabel}
+              {selected.size === 1 ? "" : "s"} in {projectName}.
+            </DialogDescription>
+          </DialogHeader>
+          <RadioGroup
+            value={linkPolicy}
+            onValueChange={(value) =>
+              setLinkPolicy(value as ContextConnectionLinkPolicy)
+            }
+            className="gap-3"
           >
-            <span className="flex min-w-0 items-center gap-3">
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">{title}</span>
-                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                  {description}
+            <Label
+              htmlFor="project-memory-policy-knowledge"
+              className={cn(
+                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                linkPolicy === "use" && "border-primary bg-primary/5",
+              )}
+            >
+              <RadioGroupItem
+                id="project-memory-policy-knowledge"
+                value="use"
+                className="mt-0.5"
+              />
+              <span>
+                <span className="block text-sm font-semibold">
+                  Use as knowledge
+                </span>
+                <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                  Agents in this project can read and search it. This is the
+                  recommended default.
                 </span>
               </span>
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              {selected.size > 0 ? (
-                <Badge variant="secondary">{selected.size} selected</Badge>
-              ) : null}
-              <ChevronDown
-                className={cn("h-4 w-4 transition-transform", open && "rotate-180")}
+            </Label>
+            <Label
+              htmlFor="project-memory-policy-knowledge-write"
+              className={cn(
+                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                linkPolicy === "manage" &&
+                  "border-primary bg-primary/5",
+              )}
+            >
+              <RadioGroupItem
+                id="project-memory-policy-knowledge-write"
+                value="manage"
+                className="mt-0.5"
               />
-            </span>
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="space-y-3 border-t border-border p-3 sm:p-4">
-            <ConnectionPicker
-              projectId={projectId}
-              kind={kind}
-              title={title}
-              description={description}
-              selected={selected}
-              setSelected={setSelected}
-            />
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                disabled={selected.size === 0 || disabled}
-                onClick={() =>
-                  void applyBulkUpdate(
-                    membershipRequest("ensure"),
-                    `${title} membership`,
-                  )
-                }
-              >
-                <Check />
-                Add selected to project
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11 text-destructive hover:text-destructive"
-                disabled={selected.size === 0 || disabled}
-                onClick={() =>
-                  onRemove({
-                    request: membershipRequest("remove"),
-                    title: `Remove selected ${title.toLowerCase()} from this project?`,
-                    description:
-                      kind === "workspaces"
-                        ? "This removes the selected Workspaces from this project."
-                        : "This disconnects the selected standalone Fold sources from this project.",
-                  })
-                }
-              >
-                <Unplug />
-                Remove selected from project
-              </Button>
-            </div>
-          </div>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
+              <span>
+                <span className="block text-sm font-semibold">
+                  Use and update
+                </span>
+                <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                  Agents can read, search and update it. Use this only when
+                  every project agent may make changes.
+                </span>
+              </span>
+            </Label>
+          </RadioGroup>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={disabled}
+              onClick={() => setLinkPolicyOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              disabled={disabled}
+              onClick={() => void applyLinkPolicy()}
+            >
+              {disabled ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Add to project
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

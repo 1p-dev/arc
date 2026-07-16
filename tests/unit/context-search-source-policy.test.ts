@@ -23,9 +23,9 @@ import {
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
-  setEntityProjects,
   setSessionProjectId,
 } from "../../plugin/src/projects.js";
+import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {
   createContextSearchTool,
   handleSearch,
@@ -64,7 +64,7 @@ function seedMemorySource(): { projectA: string; projectB: string } {
       join(directory, "private-b", "memory"),
       JSON.stringify({
         audience: "internal",
-        owners: ["main"],
+        owners: [],
         agents: { "*": { r: false, w: false, s: false } },
       }),
       "private-b",
@@ -72,7 +72,7 @@ function seedMemorySource(): { projectA: string; projectB: string } {
       now,
       now,
     );
-  setEntityProjects("memory", "private-b", [projectB]);
+  setProjectMemoryAccess({ projectId: projectB, memoryId: "private-b", linkPolicy: "use" });
   upsertSource({
     id: "fold:private-b",
     type: "fold",

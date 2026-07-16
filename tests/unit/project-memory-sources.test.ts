@@ -2,8 +2,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   getContextSourceResourceBindings,
@@ -12,7 +22,16 @@ import {
   setProjectSources,
   upsertSource,
 } from "../../plugin/src/context-sources.js";
-import { createProject, setEntityProjects } from "../../plugin/src/projects.js";
+import {
+  createProject,
+  listLinksForProject,
+  setProjectLink,
+} from "../../plugin/src/projects.js";
+import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
+import {
+  buildProjectContextSearchScope,
+  resolveContextSearchSources,
+} from "../../plugin/src/tools/context-search.js";
 import { resolveEffectiveContextSources } from "../../plugin/src/tools/context-source-resolver.js";
 
 let directory: string;
@@ -32,37 +51,41 @@ afterEach(() => {
 });
 
 describe("project-aware memory source fan-out", () => {
-  it("filters linked memory spaces before applying the existing agent ACL", () => {
+  it("uses project Memory policy without named ACL rows", () => {
     const one = createProject({ name: "Memory one" });
     const two = createProject({ name: "Memory two" });
     const db = getDb();
     const now = new Date().toISOString();
+    listSources();
     const insert = db.prepare(`INSERT INTO memory_systems (
       slug, workspace_path, system_root, audience, purpose, categories, access_json,
       fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
     ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`);
-    for (const [slug, foldId, owners] of [
-      ["memory-one", "fold-one", ["main"]],
-      ["memory-two", "fold-two", ["main"]],
-      ["denied", "fold-denied", ["other"]],
+    for (const [slug, foldId] of [
+      ["memory-one", "fold-one"],
+      ["memory-two", "fold-two"],
     ] as const) {
       insert.run(
         slug,
         join(directory, slug, "workspace"),
         join(directory, slug, "memory"),
-        JSON.stringify({ audience: "internal", owners, agents: { "*": { r: false, w: false, s: false } } }),
+        JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: false, w: false, s: false } } }),
         slug,
         foldId,
         now,
         now,
       );
-      upsertSource({ id: `fold:${slug}`, type: "fold", name: slug, config: { projectId: foldId } });
+      upsertFoldSource({
+        id: `fold:${slug}`,
+        name: slug,
+        config: { slug },
+        foldProjectId: foldId,
+      });
     }
-    setEntityProjects("memory", "memory-one", [one.id]);
-    setEntityProjects("memory", "memory-two", [two.id]);
-    setEntityProjects("memory", "denied", [one.id]);
+    setProjectMemoryAccess({ projectId: one.id, memoryId: "memory-one", linkPolicy: "use" });
+    setProjectMemoryAccess({ projectId: two.id, memoryId: "memory-two", linkPolicy: "use" });
 
-    expect(getAgentMemorySystemSourceIds("main")).toEqual(["fold:memory-one", "fold:memory-two"]);
+    expect(getAgentMemorySystemSourceIds("main")).toEqual([]);
     expect(getAgentMemorySystemSourceIds("main", one.id)).toEqual(["fold:memory-one"]);
     expect(getAgentMemorySystemSourceIds("main", two.id)).toEqual(["fold:memory-two"]);
 
@@ -74,6 +97,12 @@ describe("project-aware memory source fan-out", () => {
       "main",
       {
         memoryRelations: new Map([["memory-one", "direct"]]),
+        memoryPolicies: new Map([["memory-one", {
+          projectLinked: true,
+          projectWrite: false,
+          global: false,
+          globalWrite: false,
+        }]]),
         workspaceRelations: new Map(),
       },
       sources,
@@ -115,12 +144,18 @@ describe("project-aware memory source fan-out", () => {
         now,
         "fold-workspace-a",
       );
-    setEntityProjects("workspace", "workspace-a", [project.id]);
-    upsertSource({
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "workspace-a",
+      access: "use",
+    });
+    listSources();
+    upsertFoldSource({
       id: "fold:workspace-a",
-      type: "fold",
       name: "Workspace A",
-      config: { projectId: "fold-workspace-a" },
+      config: { slug: "workspace-a" },
+      foldProjectId: "fold-workspace-a",
     });
 
     const sources = listSources();
@@ -129,6 +164,11 @@ describe("project-aware memory source fan-out", () => {
       {
         memoryRelations: new Map(),
         workspaceRelations: new Map([["workspace-a", "direct"]]),
+        workspaceConnections: new Map([["workspace-a", {
+          access: "use",
+          projectIds: [project.id],
+          global: false,
+        }]]),
       },
       sources,
     );
@@ -145,5 +185,161 @@ describe("project-aware memory source fan-out", () => {
       via: "workspace",
       projectRelation: "direct",
     });
+  });
+
+  it("keeps the caller's primary Memory and canonical Workspace across projects without links", () => {
+    const project = createProject({ name: "Owner resources" });
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(`INSERT INTO memory_systems (
+        slug, workspace_path, system_root, audience, purpose, categories, access_json,
+        fold_project, fold_project_id, is_legacy_engram, created_at, updated_at,
+        space_kind, owner_agent_id
+      ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?, 'agent', 'main')`)
+      .run(
+        "main-primary",
+        join(directory, "main-workspace"),
+        join(directory, "main-workspace", "memory"),
+        JSON.stringify({
+          audience: "internal",
+          owners: ["main"],
+          agents: { "*": { r: false, w: false, s: false } },
+        }),
+        "main-primary",
+        "fold-main-primary",
+        now,
+        now,
+      );
+    getDb()
+      .prepare(`INSERT INTO workspaces (
+        id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+        foldProjectId, agentId, kind
+      ) VALUES (?, ?, ?, NULL, ?, 0, ?, ?, ?, 'main', 'agent')`)
+      .run(
+        "main-workspace",
+        "main-workspace",
+        "Main Workspace",
+        join(directory, "main-workspace"),
+        now,
+        now,
+        "fold-main-workspace",
+      );
+    upsertSource({
+      id: "fold:main-primary",
+      type: "fold",
+      name: "Main primary",
+      config: { projectId: "fold-main-primary" },
+    });
+    upsertSource({
+      id: "fold:main-workspace",
+      type: "fold",
+      name: "Main workspace",
+      config: { projectId: "fold-main-workspace" },
+    });
+
+    expect(listLinksForProject(project.id, "memory")).toEqual([]);
+    expect(listLinksForProject(project.id, "workspace")).toEqual([]);
+    const sources = listSources();
+    const scope = buildProjectContextSearchScope(project.id, "main");
+    const resolution = resolveContextSearchSources(
+      "main",
+      sources,
+      scope,
+      { kind: "automatic" },
+    );
+    expect(resolution.allowedSourceIds).toEqual([
+      "fold:main-primary",
+      "fold:main-workspace",
+    ]);
+  });
+
+  it("threads inherited project IDs into Memory and Workspace source provenance", () => {
+    const parent = createProject({ name: "Context parent" });
+    const child = createProject({ name: "Context child" });
+    const now = new Date().toISOString();
+    const memoryFoldProjectId = "33333333-3333-4333-8333-333333333333";
+    const workspaceFoldProjectId = "44444444-4444-4444-8444-444444444444";
+    getDb()
+      .prepare(`INSERT INTO memory_systems (
+        slug, workspace_path, system_root, audience, purpose, categories, access_json,
+        fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
+      ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
+      .run(
+        "inherited-memory",
+        join(directory, "inherited-memory", "workspace"),
+        join(directory, "inherited-memory", "memory"),
+        JSON.stringify({
+          audience: "internal",
+          owners: [],
+          agents: { "*": { r: false, w: false, s: false } },
+        }),
+        "inherited-memory",
+        memoryFoldProjectId,
+        now,
+        now,
+      );
+    getDb()
+      .prepare(`INSERT INTO workspaces (
+        id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+        foldProjectId, kind
+      ) VALUES (?, ?, ?, NULL, ?, 0, ?, ?, ?, 'workspace')`)
+      .run(
+        "inherited-workspace",
+        "inherited-workspace",
+        "Inherited Workspace",
+        join(directory, "inherited-workspace"),
+        now,
+        now,
+        workspaceFoldProjectId,
+      );
+    setProjectMemoryAccess({
+      projectId: parent.id,
+      memoryId: "inherited-memory",
+      linkPolicy: "manage",
+    });
+    setProjectLink({
+      projectId: parent.id,
+      entityType: "workspace",
+      entityId: "inherited-workspace",
+      access: "manage",
+    });
+    listSources();
+    upsertFoldSource({
+      id: "fold:inherited-memory",
+      name: "Inherited memory",
+      config: { slug: "inherited-memory" },
+      foldProjectId: memoryFoldProjectId,
+    });
+    upsertFoldSource({
+      id: "fold:inherited-workspace",
+      name: "Inherited workspace",
+      config: { slug: "inherited-workspace" },
+      foldProjectId: workspaceFoldProjectId,
+    });
+
+    const scope = buildProjectContextSearchScope(child.id, "main", [parent.id]);
+    expect(scope.memoryRelations.get("inherited-memory")).toBe("inherited");
+    expect(scope.memoryPolicies.get("inherited-memory")).toMatchObject({
+      projectLinked: true,
+      projectWrite: true,
+    });
+    expect(scope.workspaceRelations.get("inherited-workspace")).toBe("inherited");
+    expect(scope.workspaceConnections.get("inherited-workspace")).toMatchObject({
+      access: "manage",
+      projectIds: [parent.id],
+    });
+
+    const resolution = resolveContextSearchSources(
+      "main",
+      listSources(),
+      scope,
+      { kind: "automatic" },
+    );
+    expect(resolution.allowedSourceIds).toEqual([
+      "fold:inherited-memory",
+      "fold:inherited-workspace",
+    ]);
+    expect(resolution.provenance["fold:inherited-memory"]?.projectRelation).toBe("inherited");
+    expect(resolution.provenance["fold:inherited-workspace"]?.projectRelation).toBe("inherited");
   });
 });

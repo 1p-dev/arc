@@ -60,7 +60,7 @@ A memory system is a folder of structured knowledge with a defined contract. Eng
 - `README.md` — purpose / audience / owners. Its **first heading** (any level) is the system's title; a one-line `## Summary` near the top is the label shown beside its hits in another agent's search. Both are cached on the registry row (re-derived on a rescan).
 - `READ.md` — the layout: which folders and categories exist, where to look for what.
 - `WRITE.md` — the filing rules: where new entries go, naming, voice, when to update vs create.
-- `system/access.json` — per-agent ACLs: `r` (read), `w` (write), `s` (include in this agent's default `context_search` fan-out).
+- `system/access.json` — legacy per-agent compatibility rows plus audience metadata. New sharing uses project/global connection policy.
 - `system/settings.json` — sleep thresholds, the `memory_write_skill` (a `memory-style-*` skill), and the `zones` (below). Absent `zones` resolves to a sensible default set.
 
 **Audience is binary:** `internal` (operator-only) or `public` (customers/bots/search engines may read — every save warns the agent to keep secrets out).
@@ -76,47 +76,34 @@ A memory system is a folder of structured knowledge with a defined contract. Eng
 
 Systems are created via a plain-English chat (no folder pickers): the operator says what they want to remember and who reads it; the LLM drafts the contract and confirms before building. See `memory-system`.
 
-A new system inherits the current chat's project. To place it elsewhere, call `project_list`, then pass that project's id or exact name as `project_id` to `memory_system_create`.
+A shared project Memory defaults to the current chat's project. It may instead be explicitly global. An agent's canonical primary follows only that owner across projects.
 
-## Which memories you search — and how to change it
+## Which memories you search
 
-You don't auto-search every memory system. Your `context_search` fan-out includes a system only when:
+`context_search` includes:
 
-- **you own it** (you're in its `owners`), or
-- **you've been explicitly granted search** — your named row has `s: true`.
+- your canonical primary Memory, in every project;
+- shared Memories connected to the current project (`use` or `manage`);
+- explicitly global shared Memories;
+- existing positive named legacy rows, plus legacy shared owners as read/search compatibility.
 
-Read access alone — including the world-readable `*` row many internal systems carry — does **not** add a system to your search. That keeps other agents' memories out of your results by default.
+`manage` adds write. `use` grants read/search only. The wildcard row never creates normal agent scope, and a primary never becomes shared through a project/global link.
 
 **Discover** what exists: `memory_system_list` shows **every registered** system (slug, purpose, audience, categories, sleep state, Fold binding — no title or owners; `memory_system_get` has those) — including ones owned by other agents that you can't read. Judge "does this memory exist" from here, not from your `context_search` sources (which list only what you can already search). A system that's in the list but you can't read is **another agent's** — it exists; you just need access.
 
-**Subscribe yourself** to a system you should be searching:
-
-```
-memory_system_search_access({ slug: "<slug>", include: true })    # add to your search
-memory_system_search_access({ slug: "<slug>", include: false })   # remove
-```
-
-It's read-gated: you can only self-subscribe to an **internal** system you can **already read**, and it changes only *your* search context.
-
-**Ask the operator** when you need more than that (they use `memory_system_update_access`):
-
-- a system you **can't read** (you need read access first),
-- a **public** system,
-- adding/removing **another** agent.
-
-So when told "use the X memory in your work": `memory_system_list` to find it → `memory_system_search_access({ slug, include: true })` → now `context_search` includes it. If it's in the list but you **can't read it, it's another agent's** — say so and ask the operator for read access, don't report it as missing. If the tool refuses (no read access / public), tell the operator exactly what you need.
+Use `context_connections` or Project Knowledge to inspect and change shared project/global policy. `memory_system_update_access` exists only to maintain legacy ACL rows; do not create new named grants.
 
 ## save_memory — one tool, smart routing
 
-Agents call `save_memory` to find where a memory belongs. For memory systems it's a **guide tool** — it returns the target's READ.md (layout) + WRITE.md (filing rules) and the agent writes the file itself with `write` / `workspace_write_file`. It does not write memory-system files directly.
+Agents call `save_memory` to find where a memory belongs. For memory systems it's a **guide tool** — it returns the target's READ.md (layout) + WRITE.md (filing rules), then the agent uses the guarded `workspace_write_file` or `workspace_edit_file` tools. Those tools enforce the same effective Memory `manage` policy. Do not use an unscoped raw file tool for Memory content. `save_memory` does not write memory-system files directly.
 
 ```
 save_memory({})                                  # discovery: returns the systems writable by this agent
-save_memory({ target_slug: "<system>" })         # returns that system's READ.md + WRITE.md + root path
+save_memory({ target_slug: "<system>" })         # requires write; returns READ.md + WRITE.md + root path
 save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
 
-A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool checks `access.json` (read access to see the guide) and surfaces the audience so the agent knows whether a system is public before saving sensitive content there.
+A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
 
 Sandboxed agents get jailed equivalents: `sandbox_memory_search` + `sandbox_search_get_file` read the systems they're granted, and floor `save_memory` serves the memory-system route only (the skill-notes route is refused in the jail). With no file-write path, their observations land via `suggestion_record` — see `sandbox-remember`.
 
@@ -134,10 +121,8 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 
 `context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
 
-- Every Memory Space linked to the chat's project which the caller auto-searches
-  — owner or named `s: true` row (the `*` row is ignored), resolved through the
-  system's Fold project
-- Workspaces linked to the chat's project which have a durable Fold binding
+- Every readable/searchable Memory Space from primary ownership, project/global policy or a legacy direct overlay
+- The caller's canonical Workspace, plus shared Workspaces connected to the project or globally, when they have a durable Fold binding
 - The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
 - The live skill catalogue
 - The live tool catalogue
@@ -146,19 +131,13 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 
 Natural-language queries, per-source results, deduplicated and interleaved.
 
-Fan-out is gated per Memory Space by both project membership and the
-search-default: the space belongs to the chat's project, the caller is an
-**owner** or has a named `s: true` row (the `*` row never counts), and the
-space's Fold project resolves to a registered source. Plain `r` read access
-never adds a space to the fan-out — it only lets the agent read that space when
-targeted explicitly. A named ACL row overrides the wildcard row. Toggling a
-project link or access flag takes effect on the next call; no daemon to bounce.
+Project-only resources fail closed when no project is resolved. Primary ownership, global connections and legacy direct Memory overlays still work. Automatic sources are ordered primary, global, project, legacy, then standalone and Workspace sources. More than eight automatic Fold sources are trimmed deterministically with a warning; any eligible Memory remains explicitly selectable.
 
 ## Fold — semantic search
 
 Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). The access key remains in the referenced environment or credential store, never in `easy.db`. Workspaces and standalone project sources can also bind Fold projects. Agents usually reach Fold through `context_search` rather than directly.
 
-**A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` now auto-attaches and verifies Fold for every new system (the result carries `fold_indexing` and per-agent `search_context`), so only older or hand-registered systems should ever be unbound.
+**A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` auto-attaches and verifies Fold for every new system through `fold_indexing`, so only older or hand-registered systems should ever be unbound.
 
 ## Full-text search index
 
@@ -170,7 +149,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 
 ## Creative compositions
 
-- **Public support KB + voice bot.** Build a `public` memory system holding FAQs and policies. Grant the bot search access (a named `s: true` row — read alone never joins the fan-out). A sandboxed bot reads its granted KB through `sandbox_memory_search` / `sandbox_search_get_file`; a non-jailed bot gets it in its `context_search` fan-out.
+- **Public support KB + voice bot.** Build a public shared Memory holding FAQs and policies, then connect it to the bot's project with `use`. A sandboxed bot reads its granted KB through `sandbox_memory_search` / `sandbox_search_get_file`; a regular internal agent gets it through `context_search`.
 - **Teach once, know forever.** Correct an agent's behaviour with a skill edit. Future loads of that skill surface the correction. You never correct the same thing twice.
 - **Persona priming.** Put a tight set of operator preferences in a custom agent's AGENTS.md. The agent shows up talking in the right voice from turn one.
 - **Bulk-drop company docs.** A memory system's `library/` zone takes raw files (PDFs, exports, spreadsheets) — drop them in directly, or run a `memory-building` session where Easy files each one per the system's WRITE.md.
@@ -178,8 +157,8 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 ## Invariants
 
 - `context_search` is the first-call read tool — it covers recall.
-- For memory-system saves, `save_memory` is a **guide**: it returns the target's READ.md + WRITE.md and you write the file yourself. Don't guess a slug — `save_memory({})` lists what's writable for you. The only direct-write route is `save_memory({ skill, lesson })` → a skill's NOTES.md. There is no engram-core fallback.
-- Memory systems are gated by `access.json`. Edit it via the Memories UI; changes take effect on the next call.
+- For memory-system saves, `save_memory` is a **guide**: it returns the target's READ.md + WRITE.md, then you use guarded Workspace file tools. Don't guess a slug — `save_memory({})` lists what's writable for you. The only direct-write route is `save_memory({ skill, lesson })` → a skill's NOTES.md. There is no engram-core fallback.
+- Memory Spaces use canonical primary ownership and project/global connection policy. Existing named ACL rows remain additive compatibility only.
 - The engram agent consolidates inboxes on a schedule, following each system's own WRITE.md.
 - Sandboxed agents never write directly — they use `suggestion_record` (see `sandbox-remember`).
 

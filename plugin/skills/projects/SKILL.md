@@ -11,16 +11,18 @@ metadata:
 
 A Project is Easy's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
 
-Projects are organisation, not a security boundary. Access rules still come from agent, workspace, memory, and sandbox policy.
+Projects are the normal context and shared-resource access scope. Agent ownership,
+explicit Global links, legacy compatibility and sandbox/operator policy still add
+their own boundaries.
 
 ## The model that matters
 
 - Every chat has one current project. New agents, workspaces, memory systems, jobs, flows, scheduled tasks, and contact lists inherit it unless their creation tool receives an explicit `project_id`.
 - Most entities may appear in several projects. Jobs and scheduled tasks belong to exactly one, so adding either to another project is a reassignment.
-- System-tagged agents are implicitly present in every project and cannot be changed through project membership. Passthrough is implicitly available only in Default Project and is not project-managed.
+- `main` is a required immutable member of every project. System-tagged agents are implicitly present and cannot be changed through project membership. New projects get both automatically; boot and `project_admin repair_defaults` repair drift. The ordinary `general` agent is also seeded into each project once, but remains removable. Passthrough is implicitly available only in Default Project and is not project-managed.
 - A contact list belongs to projects; individual contacts do not. A flow's identity is `<workspaceId>::<flowName>`.
 - Project skills belong to one project. For agents working in that project they resolve before same-named workspace, role, shared or bundled skills. `skills/` entries are searchable; `skill-data/` entries are routed by exact name. Visibility may make a project skill force-loaded, hinted or search-only.
-- Project Knowledge composes project membership, Memory Space access, durable Workspace/Fold bindings, standalone Fold connections, and project skills into the context an agent receives. Memory access is shared across projects, so changing an ACL and changing project membership are separate operations.
+- Project Knowledge is the canonical editor for project context. A shared Memory Space or Workspace connection uses `use` for read/search and `manage` for write/edit. An explicit Global link applies that policy across projects. An agent's primary Memory and canonical Workspace follow only that owner across projects.
 - Put project-specific process, terminology, business rules and knowledge in project skills. Keep an agent's generally reusable craft and working methods in its workspace, and use shared scope only for skills that genuinely apply to every agent and project.
 - Removing an entity's final membership moves it to Default Project. Deleting a project moves chats and true membership orphans to Default Project.
 - Switching a chat with `project_current` changes that chat's inheritance, project-aware search, base prompt and skill resolution. The move clears session-pinned skills and appends a system notice for the next turn without starting one. In the current turn, treat previously loaded project-specific guidance as stale and re-check the destination project's skills before continuing. It does not change the operator's global header selection.
@@ -33,7 +35,7 @@ Use the `project-set` toolset. It is available to every active internal agent:
 - `project_get` returns one project and its members. Pass an optional entity type when the full member list would be noisy.
 - `project_current` reads or switches this chat's project by id or exact name.
 - `project_skills` lists project skill metadata or reads one project skill by exact name. Omit `project` to use this chat's project.
-- `context_connections` inspects paged project connections, previews one agent's exact effective context, and applies validated bulk membership or Memory Space access presets. It defaults to this chat's project and refuses a project outside the caller's scope. Load `context-sources` for the precise contract.
+- `context_connections` inspects paged project connections, previews bounded effective context for diagnostics, and applies validated project/Global connection policy. It defaults to this chat's project and refuses a project outside the caller's scope. Load `context-sources` for the precise contract.
 
 Inspect before changing anything. Use exact ids from these tools for entity membership; names are accepted only for identifying projects.
 
@@ -41,7 +43,7 @@ Inspect before changing anything. Use exact ids from these tools for entity memb
 
 The operator-facing main agent can load `project-admin-set`. It includes `project-set` plus:
 
-- `project_admin` creates, updates, or deletes projects. Create and update may set `avatar_kind` to `default`, `initials`, or `icon`. For an icon, also pass an accepted `avatar_value`; omit it for the other kinds. Uploaded business images are managed on the Project page because they use the browser's binary upload path.
+- `project_admin` creates, updates or deletes projects. If inspection shows that required main or protected System-agent membership is missing, main may run the idempotent `repair_defaults` action directly. It restores only those required memberships and does not change ordinary project or resource-link choices. Create and update may set `avatar_kind` to `default`, `initials`, or `icon`. For an icon, also pass an accepted `avatar_value`; omit it for the other kinds. Uploaded business images are managed on the Project page because they use the browser's binary upload path.
 - `project_membership` lists, adds, removes, or replaces an entity's memberships. For add/remove, omitting `project` means this chat's current project. `set` replaces the complete list.
 - `project_sessions` inspects or assigns batches of existing chats by exact session key. Use `dry_run` before a large move. The result includes every previous project assignment so the batch can be reversed.
 - `project_skills_admin` creates, updates, copies, moves, changes visibility, trashes, restores or permanently deletes project skills. Address the project, library and skill name; never construct a project skill path yourself.
@@ -49,8 +51,8 @@ The operator-facing main agent can load `project-admin-set`. It includes `projec
 When the operator says "put X in Y", inspect X's current memberships, make the smallest requested change, then inspect again and report the resulting project names. Do not use raw SQLite or filesystem edits.
 
 The selected project's connection workbench is [Project Knowledge](/project/knowledge).
-It uses the same `context_connections` service as agents, so its effective
-preview and write guards are authoritative rather than browser-side guesses.
+It uses the same `context_connections` service as agents, so its write guards are
+authoritative rather than browser-side guesses.
 
 ## Deleting a project
 

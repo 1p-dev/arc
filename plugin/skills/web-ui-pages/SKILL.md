@@ -40,9 +40,12 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `advanced`. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
 | `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together. Each card links into the specific run/flow/job. When it's empty, the operator sets automations up by asking an agent. |
 | `/project` | Manage Project: Overview | Overview of the **currently selected** project: recent chats, metrics, and membership counts. A project groups its own agents, workspaces, memory systems, jobs, flows, scheduled tasks, contacts and chats, and the selected project scopes the whole app. No per-project URL and no all-projects list page: switch, pin, or create projects from the dark project-name selector in the header. The adjacent project avatar opens `/dashboard`. Feature-gated: only present when projects are enabled. |
-| `/project/manage` | Manage Project: Manage | Rename or describe the selected project and manage its agents, workspaces, memory systems, jobs, flows, scheduled tasks, and contact lists. Resource sub-tabs extend this route with `/<type>`, for example `/project/manage/job`; the base route opens Agents. |
+| `/project/manage` | Manage Project: Manage | Rename or describe the selected project, change its avatar, and manage Jobs, Flows, Scheduled Tasks and Contact Lists. Resource sub-tabs extend this route with `/<type>`, for example `/project/manage/job`. Agents, Memory Spaces and Workspaces are under Knowledge. |
 | `/project/manage/skills` | Manage Project: Skills | The project's own skills library: browse, search, and preview its skills; set each searchable skill's visibility (Always loaded / Hinted / Searchable — routed children stay routed-only); create, import, or edit through the assistant; remove to recoverable trash. Project skills override same-named shared skills inside the project; `/skills` remains the shared catalogue. |
-| `/project/knowledge` | Manage Project: Knowledge | Open **Project Knowledge** for the selected project. Connect agents to Memory Spaces, apply shared read/write/search presets in bulk, inspect Workspace and standalone Fold connections, and preview the exact context an agent receives, including project skills, unavailable bindings, and sources trimmed by the runtime limit. |
+| `/project/knowledge` | Manage Project: Knowledge agents | Add or remove ordinary agents from the selected project. Required `main` and System agents are locked. |
+| `/project/knowledge/memory-spaces` | Manage Project: Knowledge Memory Spaces | Connect shared Memory Spaces to the selected project as `use` or `manage`. |
+| `/project/knowledge/workspaces` | Manage Project: Knowledge Workspaces | Connect shared named Workspaces to the selected project as `use` or `manage`. |
+| `/project/knowledge/fold-sources` | Manage Project: Knowledge Fold Sources | Manage manually added standalone Fold sources for the selected project. |
 | `/project/advanced` | Manage Project: Advanced | Review the impact of deleting the selected project, choose a migration destination, and start the logged, confirmation-gated assistant deletion process. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
@@ -127,7 +130,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from `memory_system_list`, not the title)
-- **Project Knowledge** — `/project/knowledge` (connections and effective-context preview for the currently selected project)
+- **Project Knowledge** — `/project/knowledge` (Agents), `/project/knowledge/memory-spaces`, `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: `/manage/active-agents/by-project` · one project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)

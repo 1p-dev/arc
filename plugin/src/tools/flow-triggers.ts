@@ -31,6 +31,11 @@ import {
   buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import {
+  listAccessibleWorkspaces,
+  requireWorkspaceAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
   if (value === "active" || value === "disabled") return value;
@@ -55,7 +60,10 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
 // flow_triggers_list
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersListTool(_workspaceDir: string) {
+export function createFlowTriggersListTool(
+  _workspaceDir: string,
+  context: WorkspaceCallerContext = {},
+) {
   return {
     name: "flow_triggers_list",
     label: "List flow triggers",
@@ -72,10 +80,18 @@ export function createFlowTriggersListTool(_workspaceDir: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+        const requestedWorkspaceId = typeof params.workspaceId === "string"
+          ? params.workspaceId.trim() || undefined
+          : undefined;
+        const workspaceId = requestedWorkspaceId
+          ? (await requireWorkspaceAccess(requestedWorkspaceId, context, "use")).workspace.id
+          : undefined;
         const flowName    = typeof params.flowName    === "string" ? params.flowName    : undefined;
+        const allowedWorkspaceIds = workspaceId
+          ? new Set([workspaceId])
+          : new Set((await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id));
         const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
-          .filter((s) => !flowName || s.flowName === flowName);
+          .filter((s) => allowedWorkspaceIds.has(s.workspaceId) && (!flowName || s.flowName === flowName));
         return ok({ count: subscriptions.length, subscriptions });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
@@ -88,7 +104,10 @@ export function createFlowTriggersListTool(_workspaceDir: string) {
 // flow_triggers_unregister_flow  (DELETE — operator retires a flow)
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string) {
+export function createFlowTriggersUnregisterFlowTool(
+  _workspaceDir: string,
+  context: WorkspaceCallerContext = {},
+) {
   return {
     name: "flow_triggers_unregister_flow",
     label: "Unregister all triggers for a flow",
@@ -109,9 +128,36 @@ export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string) {
       try {
         const flowName = typeof params.flowName === "string" ? params.flowName : "";
         if (!flowName) return err("flowName is required");
-        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
-        const removed = deleteFlowTriggerStateForFlow({ workspaceId, flowName });
-        return ok({ ok: true, flowName, workspaceId: workspaceId ?? null, removed });
+        const requestedWorkspaceId = typeof params.workspaceId === "string"
+          ? params.workspaceId.trim() || undefined
+          : undefined;
+        if (requestedWorkspaceId) {
+          const workspaceId = (await requireWorkspaceAccess(
+            requestedWorkspaceId,
+            context,
+            "manage",
+          )).workspace.id;
+          const removed = deleteFlowTriggerStateForFlow({ workspaceId, flowName });
+          return ok({ ok: true, flowName, workspaceId, removed });
+        }
+
+        const allowedWorkspaceIds = new Set(
+          (await listAccessibleWorkspaces(context))
+            .filter(({ access }) => access.manage)
+            .map(({ workspace }) => workspace.id),
+        );
+        const workspaceIds = [...new Set(
+          (await getAllFlowTriggerSubscriptions())
+            .filter((subscription) =>
+              subscription.flowName === flowName &&
+              allowedWorkspaceIds.has(subscription.workspaceId))
+            .map((subscription) => subscription.workspaceId),
+        )];
+        const removed = workspaceIds.reduce(
+          (count, workspaceId) => count + deleteFlowTriggerStateForFlow({ workspaceId, flowName }),
+          0,
+        );
+        return ok({ ok: true, flowName, workspaceId: null, workspaceIds, removed });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
       }
@@ -123,7 +169,10 @@ export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string) {
 // flow_triggers_set_state  (pause / resume)
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersSetStateTool(_workspaceDir: string) {
+export function createFlowTriggersSetStateTool(
+  _workspaceDir: string,
+  context: WorkspaceCallerContext = {},
+) {
   return {
     name: "flow_triggers_set_state",
     label: "Set flow trigger state",
@@ -145,6 +194,7 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string) {
         if (!id) return err("id is required");
         const state = parseState(params.state);
         const subscription = await requireSubscription(id);
+        await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
         // Activating a trigger whose flow has no accepted build arms a
         // schedule that fires into the void on every slot (the dispatcher
         // fails each fire until someone recompiles). Refuse up front --
@@ -179,7 +229,10 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string) {
 // flow_triggers_fire
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersTestFireTool(_workspaceDir: string) {
+export function createFlowTriggersTestFireTool(
+  _workspaceDir: string,
+  context: WorkspaceCallerContext = {},
+) {
   return {
     name: "flow_triggers_fire",
     label: "Manually fire a flow trigger",
@@ -209,6 +262,7 @@ export function createFlowTriggersTestFireTool(_workspaceDir: string) {
         const id = typeof params.id === "string" ? params.id : "";
         if (!id) return err("id is required");
         const subscription = await requireSubscription(id);
+        await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
         const api = FIRE_API_REF.current;
         if (!api) return err("fire_api_unbound -- plugin api not set; cannot fire triggers from this context");
         // For channel triggers, pass `message: <raw inbound>` — the runtime
@@ -241,4 +295,3 @@ const FIRE_API_REF: { current: OpenClawPluginApi | null } = { current: null };
 export function bindFireApi(api: OpenClawPluginApi) {
   FIRE_API_REF.current = api;
 }
-

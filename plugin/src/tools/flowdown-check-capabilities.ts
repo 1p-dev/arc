@@ -2,7 +2,8 @@ import nodePath from "node:path";
 import nodeFs from "node:fs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
-import { resolveFlowPath } from "./flowdown-lint.js";
+import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
+import type { WorkspaceCallerContext } from "../workspace-access.js";
 
 export const FlowdownCheckCapabilitiesInput = {
   type: "object",
@@ -12,6 +13,10 @@ export const FlowdownCheckCapabilitiesInput = {
       type: "string",
       description:
         "Path to a FLOW.md file (V2 layout: `flows/<name>/FLOW.md`). Relative to the workspace root unless absolute.",
+    },
+    workspaceId: {
+      type: "string",
+      description: "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
     },
     available: {
       type: "array",
@@ -30,7 +35,10 @@ export const FlowdownCheckCapabilitiesInput = {
  * Takes a flow file and a list of available capability IDs, returns a JSON
  * report showing which declared and implicit requirements are available.
  */
-export function createFlowdownCheckCapabilitiesTool(workspaceDir: string) {
+export function createFlowdownCheckCapabilitiesTool(
+  workspaceDir: string,
+  callerContext: WorkspaceCallerContext = {},
+) {
   return {
     name: "flowdown_check_capabilities",
     label: "Flowdown Check Capabilities",
@@ -46,7 +54,20 @@ export function createFlowdownCheckCapabilitiesTool(workspaceDir: string) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "missing_path" }) }] };
       }
 
-      const resolved = nodePath.isAbsolute(rawPath) ? rawPath : nodePath.join(workspaceDir, rawPath);
+      let resolved: string;
+      try {
+        resolved = (await resolveAgentFlowPath({
+          rawPath,
+          workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+          workspaceDir,
+          context: callerContext,
+        })).resolved;
+      } catch (error) {
+        return { content: [{ type: "text", text: JSON.stringify({
+          error: "workspace_access_failed",
+          message: (error as Error).message,
+        }) }] };
+      }
       if (!nodeFs.existsSync(resolved)) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }) }] };
       }

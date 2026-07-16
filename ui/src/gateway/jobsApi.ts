@@ -275,6 +275,8 @@ export type NamedWorkspace = {
   foldSubdir?: string;
   /** Whether the workspace is pinned to the top of the list. */
   isPinned?: boolean;
+  /** Explicit instance-wide shared access for non-agent Workspaces. */
+  globalAccess?: "use" | "manage" | null;
   /** ISO timestamp of last user interaction. */
   lastUsedAt?: string;
   createdAt: string;

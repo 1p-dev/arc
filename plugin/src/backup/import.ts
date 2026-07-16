@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
 import { dataDir, getDb } from "../db.js";
 import { mutateConfigFile } from "../config-write.js";
+import { getMemorySystem } from "../memory-systems.js";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier, snapshotOpenClawConfigUndo } from "./apply.js";
 import { writeAudit } from "./audit.js";
@@ -17,6 +18,8 @@ import {
   isMasterManifest,
   isMasterManifestV2,
   isMasterManifestV4,
+  isMasterManifestV5,
+  isManifestGlobalLinkEntityType,
   isSupportedBackupSchemaVersion,
   parseDepId,
   type EntityType,
@@ -41,7 +44,7 @@ import {
   restoreProjectsBackupState,
 } from "../projects.js";
 import { installImportedProjectAvatar } from "../project-avatars.js";
-import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
+import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
 import {
   parseProjectSkillEntityId,
@@ -509,6 +512,7 @@ export async function applyImport(
       }
     }
     if (plan && v2Master) {
+      validatePlannedGlobalLinkTargets(plan.globalLinks);
       applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),
         memberships: plan.memberships.map((membership) => ({
@@ -516,9 +520,17 @@ export async function applyImport(
           entityType: membership.entityType,
           targetEntityId: membership.targetEntityId,
           mode: membership.mode,
+          access: membership.access,
+        })),
+        globalLinks: plan.globalLinks.map((link) => ({
+          entityType: link.entityType,
+          targetEntityId: link.targetEntityId,
+          access: link.access,
         })),
       });
-      if (projectInputs.length > 0 || plan.memberships.length > 0) projectGraphApplied = true;
+      if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
+        projectGraphApplied = true;
+      }
       if (plan.foldSourceConnections.length > 0) {
         projectGraphApplied = true;
         for (const connection of plan.foldSourceConnections) {
@@ -719,11 +731,8 @@ function buildPlanForApply(
 
 function discoverTargetFoldSources(): TargetFoldSource[] {
   return listFoldSources().flatMap((source) => {
-    const config = source.config && typeof source.config === "object"
-      ? source.config as Record<string, unknown>
-      : {};
-    const foldProjectId = typeof config.projectId === "string" ? config.projectId.trim() : "";
-    return isFoldProjectUuid(foldProjectId)
+    const foldProjectId = durableFoldProjectId(source);
+    return foldProjectId
       ? [{ sourceId: source.id, foldProjectId }]
       : [];
   });
@@ -740,6 +749,7 @@ function validateStagedExport(
   stagingDir: string,
   partsPresent: number,
 ): void {
+  validateProjectLinkPolicies(master, stagingDir);
   validateFoldSourceConnections(master);
   if (typeof master.partCount === "number" && partsPresent < master.partCount) {
     throw new Error(
@@ -766,12 +776,13 @@ function validateStagedExport(
 }
 
 function validateFoldSourceConnections(master: MasterManifest): void {
-  if (master.schemaVersion !== 4) return;
-  if (!isMasterManifestV4(master)) {
-    throw new Error("invalid V4 Fold source connection section");
+  if (master.schemaVersion !== 4 && master.schemaVersion !== 5) return;
+  if ((master.schemaVersion === 4 && !isMasterManifestV4(master)) ||
+      (master.schemaVersion === 5 && !isMasterManifestV5(master))) {
+    throw new Error(`invalid V${master.schemaVersion} Fold source connection section`);
   }
-  const sourceProjectIds = new Set(master.projects.map((project) => project.sourceId));
-  for (const connection of master.foldSourceConnections) {
+  const sourceProjectIds = new Set(master.projects!.map((project) => project.sourceId));
+  for (const connection of master.foldSourceConnections!) {
     if (!sourceProjectIds.has(connection.sourceProjectId)) {
       throw new Error(`Fold source connection project is missing: ${connection.sourceProjectId}`);
     }
@@ -780,6 +791,89 @@ function validateFoldSourceConnections(master: MasterManifest): void {
         typeof connection.sourceName !== "string" || !connection.sourceName.trim() ||
         !Number.isSafeInteger(connection.priority)) {
       throw new Error(`invalid Fold source connection: ${connection.sourceProjectId}`);
+    }
+  }
+}
+
+function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string): void {
+  if (master.schemaVersion !== 5) return;
+  if (!isMasterManifestV5(master)) {
+    throw new Error("invalid V5 project link policy section");
+  }
+  const sourceProjectIds = new Set(master.projects.map((project) => project.sourceId));
+  const entityTypeByProjectType: Record<string, EntityType> = {
+    agent: "agent",
+    workspace: "workspace",
+    memory: "memorySystem",
+    job: "job",
+    flow: "flow",
+    scheduled_task: "scheduledTask",
+    contact_list: "contactList",
+  };
+  const entityKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const entitiesByKey = new Map(
+    master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]),
+  );
+  const validAccess = (value: unknown) => value === "use" || value === "manage";
+  for (const membership of master.memberships) {
+    if (!sourceProjectIds.has(membership.sourceProjectId) ||
+        !validAccess(membership.access)) {
+      throw new Error(`invalid project membership policy: ${membership.sourceEntityId}`);
+    }
+  }
+  for (const link of master.globalLinks) {
+    const entityType = entityTypeByProjectType[link.entityType];
+    const entity = entityType
+      ? entitiesByKey.get(`${entityType}:${link.sourceEntityId}`)
+      : undefined;
+    if (!isManifestGlobalLinkEntityType(link.entityType) || !entityType ||
+        !validAccess(link.access) ||
+        !entityKeys.has(`${entityType}:${link.sourceEntityId}`) || !entity) {
+      throw new Error(`invalid global link policy: ${link.sourceEntityId}`);
+    }
+    let metadata: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(
+        readFileSync(safeStagingPath(stagingDir, entity.path), "utf-8"),
+      ) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+      metadata = parsed as Record<string, unknown>;
+    } catch {
+      throw new Error(`invalid global link target: ${link.sourceEntityId}`);
+    }
+    if (
+      (link.entityType === "workspace" &&
+        (metadata.kind === "agent" ||
+          (typeof metadata.agentId === "string" && metadata.agentId.trim() !== ""))) ||
+      (link.entityType === "memory" &&
+        (metadata.spaceKind !== "shared" || metadata.ownerAgentId != null))
+    ) {
+      throw new Error(`invalid global link target: ${link.sourceEntityId}`);
+    }
+  }
+}
+
+function validatePlannedGlobalLinkTargets(links: ImportPlan["globalLinks"]): void {
+  const workspaceById = getDb().prepare(
+    "SELECT kind, agentId FROM workspaces WHERE id = ?",
+  );
+  for (const link of links) {
+    if (link.entityType === "memory") {
+      const memory = getMemorySystem(link.targetEntityId);
+      if (!memory || memory.space_kind !== "shared" || memory.owner_agent_id !== null) {
+        throw new Error(`invalid global link target: ${link.targetEntityId}`);
+      }
+      continue;
+    }
+    const workspace = workspaceById.get(link.targetEntityId) as
+      | { kind: string | null; agentId: string | null }
+      | undefined;
+    if (
+      !workspace ||
+      workspace.kind === "agent" ||
+      (typeof workspace.agentId === "string" && workspace.agentId.trim() !== "")
+    ) {
+      throw new Error(`invalid global link target: ${link.targetEntityId}`);
     }
   }
 }

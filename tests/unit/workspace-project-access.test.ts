@@ -1,0 +1,558 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  createProject,
+  setGlobalLink,
+  setProjectLink,
+  setSessionProjectId,
+} from "../../plugin/src/projects.js";
+import {
+  listAccessibleWorkspaces,
+  requireWorkspaceAccess,
+  type WorkspaceCallerContext,
+} from "../../plugin/src/workspace-access.js";
+import {
+  createWorkspaceGetTool,
+  createWorkspaceEditFileTool,
+  createWorkspaceListTool,
+  createWorkspacePreviewTool,
+  createWorkspaceReadFileTool,
+  createWorkspaceWriteFileTool,
+} from "../../plugin/src/tools/workspace-files.js";
+import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
+import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
+import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
+import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
+import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
+import type { Workspace } from "../../plugin/src/types.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "workspace-project-access-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function createWorkspace(input: {
+  name: string;
+  projectIds: string[];
+  agentId?: string;
+}): Promise<Workspace> {
+  const localPath = join(directory, input.name.toLowerCase().replaceAll(" ", "-"));
+  mkdirSync(localPath, { recursive: true });
+  const workspace = await workspaceCreate({
+    name: input.name,
+    localPath,
+    projectIds: input.projectIds,
+  });
+  if (input.agentId) {
+    getDb()
+      .prepare("UPDATE workspaces SET agentId = ?, kind = 'agent' WHERE id = ?")
+      .run(input.agentId, workspace.id);
+    return { ...workspace, agentId: input.agentId, kind: "agent" };
+  }
+  return workspace;
+}
+
+function payload<T = Record<string, unknown>>(result: { content: Array<{ text: string }> }): T {
+  return JSON.parse(result.content[0]!.text) as T;
+}
+
+function insertJob(input: {
+  id: string;
+  workspaceId: string;
+  workspaceUri: string;
+  basePath: string;
+}): void {
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(`INSERT INTO jobs (
+      id, title, description, status, createdAt, updatedAt, workspaces, team, runs
+    ) VALUES (?, ?, '', 'active', ?, ?, ?, '{}', '[]')`)
+    .run(
+      input.id,
+      input.id,
+      now,
+      now,
+      JSON.stringify([{
+        workspaceId: input.workspaceId,
+        uri: input.workspaceUri,
+        path: input.basePath,
+      }]),
+    );
+}
+
+function insertSharedMemory(input: {
+  slug: string;
+  workspacePath: string;
+  systemRoot: string;
+}): void {
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
+    ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, 0, ?, ?, 'shared', NULL)`)
+    .run(
+      input.slug,
+      input.workspacePath,
+      input.systemRoot,
+      JSON.stringify({
+        audience: "internal",
+        owners: [],
+        agents: { "*": { r: false, w: false, s: false } },
+      }),
+      now,
+      now,
+    );
+}
+
+describe("Workspace project access", () => {
+  it("filters unrelated Workspaces and separates use from manage", async () => {
+    const current = createProject({ name: "Current workspace project" });
+    const other = createProject({ name: "Other workspace project" });
+    const useOnly = await createWorkspace({ name: "Use only", projectIds: [current.id] });
+    const managed = await createWorkspace({ name: "Managed", projectIds: [current.id] });
+    const unrelated = await createWorkspace({ name: "Unrelated", projectIds: [other.id] });
+    const owned = await createWorkspace({
+      name: "Owned agent workspace",
+      projectIds: [other.id],
+      agentId: "worker-a",
+    });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: managed.id,
+      access: "manage",
+    });
+    setSessionProjectId("agent:worker-a:current", current.id);
+    const context = { agentId: "worker-a", sessionKey: "agent:worker-a:current" };
+
+    const accessible = await listAccessibleWorkspaces(context);
+    expect(accessible.map(({ workspace }) => workspace.id)).toEqual(
+      expect.arrayContaining([useOnly.id, managed.id, owned.id]),
+    );
+    expect(accessible.map(({ workspace }) => workspace.id)).not.toContain(unrelated.id);
+    await expect(requireWorkspaceAccess(useOnly.id, context, "use")).resolves.toBeDefined();
+    await expect(requireWorkspaceAccess(useOnly.id, context, "manage")).rejects.toThrow(
+      "workspace_manage_access_required",
+    );
+    await expect(requireWorkspaceAccess(managed.id, context, "manage")).resolves.toBeDefined();
+    await expect(requireWorkspaceAccess(owned.id, context, "manage")).resolves.toMatchObject({
+      access: { scope: "owner", use: true, manage: true },
+    });
+    await expect(requireWorkspaceAccess(unrelated.id, context, "use")).rejects.toThrow(
+      "workspace_not_found_or_inaccessible",
+    );
+  });
+
+  it("allows only owner and global Workspaces without a current project", async () => {
+    const project = createProject({ name: "Project-only workspace" });
+    const projectOnly = await createWorkspace({ name: "Project only", projectIds: [project.id] });
+    const global = await createWorkspace({ name: "Global", projectIds: [project.id] });
+    const owned = await createWorkspace({
+      name: "Owner no project",
+      projectIds: [project.id],
+      agentId: "worker-a",
+    });
+    setGlobalLink({ entityType: "workspace", entityId: global.id, access: "use" });
+    const context = { agentId: "worker-a" };
+
+    expect((await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id)).toEqual(
+      expect.arrayContaining([global.id, owned.id]),
+    );
+    await expect(requireWorkspaceAccess(projectOnly.id, context, "use")).rejects.toThrow(
+      "workspace_not_found_or_inaccessible",
+    );
+    await expect(requireWorkspaceAccess(global.id, context, "use")).resolves.toBeDefined();
+    await expect(requireWorkspaceAccess(global.id, context, "manage")).rejects.toThrow(
+      "workspace_manage_access_required",
+    );
+    await expect(requireWorkspaceAccess(owned.id, context, "manage")).resolves.toBeDefined();
+
+    setGlobalLink({ entityType: "workspace", entityId: global.id, access: "manage" });
+    await expect(requireWorkspaceAccess(global.id, context, "manage")).resolves.toBeDefined();
+  });
+
+  it("consumes inherited project IDs through the central resolver", async () => {
+    const parent = createProject({ name: "Parent workspace project" });
+    const child = createProject({ name: "Child workspace project" });
+    const workspace = await createWorkspace({ name: "Inherited", projectIds: [parent.id] });
+    setProjectLink({
+      projectId: parent.id,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+
+    await expect(
+      requireWorkspaceAccess(
+        workspace.id,
+        { agentId: "worker-a", projectId: child.id, inheritedProjectIds: [parent.id] },
+        "manage",
+      ),
+    ).resolves.toBeDefined();
+    await expect(
+      requireWorkspaceAccess(workspace.id, { agentId: "worker-a", projectId: child.id }, "use"),
+    ).rejects.toThrow("workspace_not_found_or_inaccessible");
+  });
+
+  it("enforces scope at list, get, read, preview, and write tool boundaries", async () => {
+    const current = createProject({ name: "Workspace tools current" });
+    const other = createProject({ name: "Workspace tools other" });
+    const readable = await createWorkspace({ name: "Readable", projectIds: [current.id] });
+    const writable = await createWorkspace({ name: "Writable", projectIds: [current.id] });
+    const unrelated = await createWorkspace({ name: "Hidden", projectIds: [other.id] });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: writable.id,
+      access: "manage",
+    });
+    writeFileSync(join(readable.localPath, "note.txt"), "project knowledge", "utf8");
+    writeFileSync(join(unrelated.localPath, "secret.txt"), "not visible", "utf8");
+    setSessionProjectId("agent:worker-a:tools", current.id);
+    const context: WorkspaceCallerContext = {
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:tools",
+    };
+
+    const listed = payload<Array<{ id: string }>>(
+      await createWorkspaceListTool(context).execute("call", {}),
+    );
+    expect(listed.map((workspace) => workspace.id)).toEqual(
+      expect.arrayContaining([readable.id, writable.id]),
+    );
+    expect(listed.map((workspace) => workspace.id)).not.toContain(unrelated.id);
+
+    const read = payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: readable.id,
+      path: "note.txt",
+    }));
+    expect(read.content).toBe("project knowledge");
+    expect(payload(await createWorkspacePreviewTool(context).execute("call", {
+      workspaceId: readable.id,
+      path: "note.txt",
+    }))).toMatchObject({ action: "preview_file", workspaceId: readable.id });
+
+    expect(payload(await createWorkspaceGetTool(context).execute("call", {
+      workspaceId: unrelated.id,
+    }))).toMatchObject({
+      error: "workspace_get_failed",
+      message: "workspace_not_found_or_inaccessible",
+    });
+    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
+      workspaceId: readable.id,
+      path: "blocked.txt",
+      content: "blocked",
+    }))).toMatchObject({
+      error: "workspace_write_file_failed",
+      message: "workspace_manage_access_required",
+    });
+    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
+      workspaceId: writable.id,
+      path: "allowed.txt",
+      content: "allowed",
+    }))).toMatchObject({ message: "File written: allowed.txt" });
+  });
+
+  it("grants a project job only its recorded Workspace basePath", async () => {
+    const current = createProject({ name: "Job workspace current" });
+    const other = createProject({ name: "Job workspace other" });
+    const shared = await createWorkspace({ name: "Shared jobs", projectIds: [other.id] });
+    const ownBasePath = "jobs/2026/July/current-job";
+    const otherBasePath = "jobs/2026/July/other-job";
+    mkdirSync(join(shared.localPath, ownBasePath), { recursive: true });
+    mkdirSync(join(shared.localPath, otherBasePath), { recursive: true });
+    writeFileSync(join(shared.localPath, ownBasePath, "input.txt"), "current input", "utf8");
+    writeFileSync(join(shared.localPath, otherBasePath, "secret.txt"), "other input", "utf8");
+    insertJob({
+      id: "current-job",
+      workspaceId: shared.id,
+      workspaceUri: shared.localPath,
+      basePath: ownBasePath,
+    });
+    insertJob({
+      id: "other-job",
+      workspaceId: shared.id,
+      workspaceUri: shared.localPath,
+      basePath: otherBasePath,
+    });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "job",
+      entityId: "current-job",
+      access: "manage",
+    });
+    setProjectLink({
+      projectId: other.id,
+      entityType: "job",
+      entityId: "other-job",
+      access: "manage",
+    });
+    const context: WorkspaceCallerContext = { agentId: "worker-a", projectId: current.id };
+
+    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: shared.id,
+      basePath: ownBasePath,
+      path: "input.txt",
+    }))).toMatchObject({ content: "current input" });
+    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
+      workspaceId: shared.id,
+      basePath: ownBasePath,
+      path: "plan.md",
+      content: "# Plan",
+    }))).toMatchObject({ message: "File written: plan.md" });
+    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: shared.id,
+      path: "jobs/2026/July/current-job/input.txt",
+    }))).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: "workspace_not_found_or_inaccessible",
+    });
+    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: shared.id,
+      basePath: otherBasePath,
+      path: "secret.txt",
+    }))).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: "workspace_not_found_or_inaccessible",
+    });
+  });
+
+  it("lets Memory policy override its containing Workspace in both directions", async () => {
+    const current = createProject({ name: "Memory workspace current" });
+    const other = createProject({ name: "Memory workspace other" });
+    const workspace = await createWorkspace({ name: "Memory container", projectIds: [current.id] });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+    const useOnlyRoot = join(workspace.localPath, "memory-use-only");
+    const managedRoot = join(workspace.localPath, "memory-managed");
+    mkdirSync(useOnlyRoot, { recursive: true });
+    mkdirSync(managedRoot, { recursive: true });
+    writeFileSync(join(useOnlyRoot, "existing.md"), "before", "utf8");
+    writeFileSync(join(managedRoot, "existing.md"), "before", "utf8");
+    insertSharedMemory({
+      slug: "memory-use-only",
+      workspacePath: workspace.localPath,
+      systemRoot: useOnlyRoot,
+    });
+    insertSharedMemory({
+      slug: "memory-managed",
+      workspacePath: workspace.localPath,
+      systemRoot: managedRoot,
+    });
+    setProjectMemoryAccess({
+      projectId: current.id,
+      memoryId: "memory-use-only",
+      linkPolicy: "use",
+    });
+    setProjectMemoryAccess({
+      projectId: other.id,
+      memoryId: "memory-managed",
+      linkPolicy: "manage",
+    });
+
+    const currentContext: WorkspaceCallerContext = {
+      agentId: "worker-a",
+      projectId: current.id,
+    };
+    expect(payload(await createWorkspaceReadFileTool(currentContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-use-only/existing.md",
+    }))).toMatchObject({ content: "before" });
+    expect(payload(await createWorkspaceReadFileTool(currentContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-managed/existing.md",
+    }))).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: "memory_read_access_required",
+    });
+    expect(payload(await createWorkspaceWriteFileTool(currentContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-use-only/new.md",
+      content: "blocked",
+    }))).toMatchObject({
+      error: "workspace_write_file_failed",
+      message: "memory_write_access_required",
+    });
+    expect(payload(await createWorkspaceEditFileTool(currentContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-use-only/existing.md",
+      old_string: "before",
+      new_string: "blocked",
+    }))).toMatchObject({
+      error: "workspace_edit_file_failed",
+      message: "memory_write_access_required",
+    });
+
+    const otherContext: WorkspaceCallerContext = {
+      agentId: "worker-a",
+      projectId: other.id,
+    };
+    expect(payload(await createWorkspaceReadFileTool(otherContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-managed/existing.md",
+    }))).toMatchObject({ content: "before" });
+    expect(payload(await createWorkspaceWriteFileTool(otherContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-managed/new.md",
+      content: "allowed",
+    }))).toMatchObject({ message: "File written: memory-managed/new.md" });
+    expect(payload(await createWorkspaceEditFileTool(otherContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "memory-managed/existing.md",
+      old_string: "before",
+      new_string: "after",
+    }))).toMatchObject({ message: "Edited memory-managed/existing.md (1 replacement)." });
+  });
+
+  it("honours inherited project Memory policy in file tools and save_memory", async () => {
+    const parent = createProject({ name: "Parent Memory project" });
+    const child = createProject({ name: "Child Memory project" });
+    const workspace = await createWorkspace({
+      name: "Inherited Memory container",
+      projectIds: [parent.id],
+    });
+    const memoryRoot = join(workspace.localPath, "inherited-memory");
+    mkdirSync(memoryRoot, { recursive: true });
+    writeFileSync(join(memoryRoot, "existing.md"), "inherited knowledge", "utf8");
+    insertSharedMemory({
+      slug: "inherited-memory",
+      workspacePath: workspace.localPath,
+      systemRoot: memoryRoot,
+    });
+    setProjectMemoryAccess({
+      projectId: parent.id,
+      memoryId: "inherited-memory",
+      linkPolicy: "manage",
+    });
+
+    const directChildContext: WorkspaceCallerContext = {
+      agentId: "worker-a",
+      projectId: child.id,
+    };
+    expect(payload(await createWorkspaceReadFileTool(directChildContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "inherited-memory/existing.md",
+    }))).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: "memory_read_access_required",
+    });
+    expect(await createSaveMemoryTool(undefined, directChildContext).execute("save", {
+      target_slug: "inherited-memory",
+    })).toMatchObject({
+      status: "error",
+      error: "write_access_denied",
+    });
+
+    const inheritedContext: WorkspaceCallerContext = {
+      ...directChildContext,
+      inheritedProjectIds: [parent.id],
+    };
+    expect(payload(await createWorkspaceReadFileTool(inheritedContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "inherited-memory/existing.md",
+    }))).toMatchObject({ content: "inherited knowledge" });
+    expect(payload(await createWorkspaceWriteFileTool(inheritedContext).execute("call", {
+      workspaceId: workspace.id,
+      path: "inherited-memory/new.md",
+      content: "inherited write",
+    }))).toMatchObject({ message: "File written: inherited-memory/new.md" });
+    expect(await createSaveMemoryTool(undefined, inheritedContext).execute("save", {
+      target_slug: "inherited-memory",
+    })).toContain("# Memory System: `inherited-memory`");
+  });
+
+  it("gives an Engram sleep run access only to its named target Memory", async () => {
+    const other = createProject({ name: "Sleep target project" });
+    const workspace = await createWorkspace({ name: "Sleep container", projectIds: [other.id] });
+    const targetRoot = join(workspace.localPath, "sleep-target");
+    const siblingRoot = join(workspace.localPath, "sleep-sibling");
+    mkdirSync(targetRoot, { recursive: true });
+    mkdirSync(siblingRoot, { recursive: true });
+    writeFileSync(join(targetRoot, "inbox.md"), "pending", "utf8");
+    writeFileSync(join(siblingRoot, "private.md"), "sibling", "utf8");
+    insertSharedMemory({
+      slug: "sleep-target",
+      workspacePath: workspace.localPath,
+      systemRoot: targetRoot,
+    });
+    insertSharedMemory({
+      slug: "sleep-sibling",
+      workspacePath: workspace.localPath,
+      systemRoot: siblingRoot,
+    });
+    const context: WorkspaceCallerContext = {
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:sleep-target:123456",
+    };
+
+    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-target/inbox.md",
+    }))).toMatchObject({ content: "pending" });
+    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-target/consolidated.md",
+      content: "done",
+    }))).toMatchObject({ message: "File written: sleep-target/consolidated.md" });
+    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-sibling/private.md",
+    }))).toMatchObject({
+      error: "workspace_read_file_failed",
+      message: "memory_read_access_required",
+    });
+  });
+
+  it("blocks indirect Flowdown reads and writes to an unrelated Workspace", async () => {
+    const current = createProject({ name: "Indirect current" });
+    const other = createProject({ name: "Indirect other" });
+    const unrelated = await createWorkspace({ name: "Indirect hidden", projectIds: [other.id] });
+    const flowDir = join(unrelated.localPath, "flows", "hidden-flow");
+    mkdirSync(flowDir, { recursive: true });
+    writeFileSync(join(flowDir, "FLOW.md"), "# Flow: Hidden\n\n## Steps\n\n### One\nDo it.\n", "utf8");
+    const context: WorkspaceCallerContext = { agentId: "worker-a", projectId: current.id };
+
+    expect(payload(await createFlowdownLintTool(
+      directory,
+      "worker-a",
+      undefined,
+      context,
+    ).execute("call", {
+      workspaceId: unrelated.id,
+      path: "flows/hidden-flow/FLOW.md",
+    }))).toMatchObject({
+      error: "workspace_access_failed",
+      message: "workspace_not_found_or_inaccessible",
+    });
+    expect(await createFlowCompilationNotesTool(directory, context).execute("call", {
+      workspaceId: unrelated.id,
+      flowName: "hidden-flow",
+      sourceHash: "sha256:test",
+    })).toMatchObject({
+      status: "error",
+      error: "workspace_access_denied",
+      message: "workspace_not_found_or_inaccessible",
+    });
+  });
+});

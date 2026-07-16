@@ -11,15 +11,16 @@ tier: deferred
 
 # Project context sources
 
-`context_search` resolves dynamic context from the current chat's project. It
-does not keep a separate per-agent defaults list.
+`context_search` resolves dynamic context from structural connections. It does
+not keep a separate per-agent defaults list.
 
 Four relationships matter:
 
 1. The agent belongs to the project.
-2. A Memory Space belongs to the project and its `access.json` permits the
-   agent.
-3. A Workspace belongs to the project and has a durable Fold binding.
+2. A shared Memory Space has project/global `use` or `manage` policy. An
+   agent's canonical primary follows only its owner.
+3. A shared Workspace has project/global policy and a durable Fold binding. An
+   agent's canonical Workspace follows only its owner.
 4. A standalone Fold source is connected directly to the project.
 
 Memory Space and Workspace sources are derived from their resource links. Never
@@ -29,6 +30,9 @@ leave a stale path after the resource is removed.
 The operator sees this graph on [Project Knowledge](/project/knowledge). The
 global project selector supplies the page's project lens.
 
+Project Knowledge is the canonical editor for project resource connections.
+The Memories page also exposes explicit global shared-Memory policy.
+
 ## Inspect before changing
 
 Use `context_connections`:
@@ -36,8 +40,8 @@ Use `context_connections`:
 - `inspect` lists one `kind`: `agents`, `memory_spaces`, `workspaces`, or
   `sources`. Use `membership: linked|available|all`, `query`, `limit`, and the
   returned opaque `cursor` to page without loading the whole catalogue. On a
-  Memory Space list, `agent_id` adds that agent's effective owner/named/wildcard
-  access row.
+  Memory Space list, `agent_id` adds that agent's effective structural and
+  legacy compatibility access.
 - `preview` takes `agent_id` and shows automatic, on-demand, unavailable, missing
   and runtime-trimmed sources in resolver order. It also reports the applied
   source cap, project skills, and built-in providers.
@@ -57,40 +61,29 @@ not appeared in the catalogue yet.
 ## Manage connections
 
 Use `context_connections({ action: "bulk_update", ... })` for project
-membership and Memory Space access. Select targets with `agent_ids`,
+membership and resource connection policy. Select targets with `agent_ids`,
 `memory_ids`, `workspace_ids`, and `source_ids`.
 
-- `membership_action: "ensure"|"remove"` changes project membership. For a
-  standalone Fold source, it changes the project's direct source connection.
-- `access_preset` changes every selected agent-to-Memory-Space pair. Access is
-  shared across projects; the selected project does not scope the ACL.
-
-The four access presets are:
-
-- **Use for context**: read and automatic search on; preserve write.
-- **Use for work**: read, write and automatic search on.
-- **Read only**: read on; write and automatic search off.
-- **Remove access**: write a named deny so wildcard access cannot leak through.
-
-Project removal and access removal are different operations. A multi-project
-agent may still need the same Memory Space access elsewhere, so never revoke
-both unless the operator asks for both.
-
-For the normal Connect operation, send `membership_action: "ensure"` together
-with the chosen `access_preset`. **Remove access** is ACL-only. **Remove from
-project** sends only `membership_action: "remove"`.
+- `membership_action: "ensure"|"remove"` changes membership or a resource
+  connection. For a standalone Fold source, it changes the project's direct
+  source connection.
+- Ensuring a Memory Space or Workspace requires `link_policy: "use"|"manage"`.
+  `use` grants read/search; `manage` also grants write/edit.
+- `connection_scope` defaults to `project`. `global` is valid for shared Memory
+  Spaces and shared Workspaces. Global `manage` requires
+  `confirm_global_write: true` after explicit operator confirmation.
+- Canonical primary Memory Spaces and agent Workspaces follow their owner and
+  cannot be connected separately.
 
 `all_current_projects: true` expands a bulk update to normal direct links for
 the projects which exist now and is mutually exclusive with `project`. It is not
 a permanent global rule and does not include projects created later.
 
-The service validates the complete batch before its first write. Inherited
-memberships and System agents are locked; passthrough is not manageable. An
-owner's access cannot be reduced. `use_for_work` on a public Memory Space asks
-for `confirm_public_write`, and any grant or project connection targeting a
-sandboxed agent asks for `confirm_sandbox_targets`. Repeat the unchanged request
-with the requested confirmation flag only after the operator confirms. A later
-runtime failure is returned per entity while successful writes remain applied.
+The service validates the complete batch before its first write. Global and
+inherited memberships, canonical owner resources and System agents are locked;
+passthrough is not manageable. A project connection targeting a sandboxed
+agent asks for `confirm_sandbox_targets`. Repeat the unchanged request with the
+requested confirmation only after the operator confirms.
 
 Standalone project connections are capped at eight. `bulk_update` rejects an
 addition which would exceed the cap before writing anything. Resource-derived
@@ -103,17 +96,19 @@ cannot manage resource-derived sources.
 
 ## Search rules
 
-- Automatic Memory Space fan-out requires current-project membership plus
-  owner status or a named `s: true` row. The wildcard row never enables
-  automatic fan-out.
-- Explicit Memory Space selection still requires current-project membership and
-  read access. A named row overrides the wildcard row, including a named deny.
-- A Workspace source requires current-project Workspace membership.
+- Automatic Memory fan-out follows canonical ownership, project/global policy,
+  or an additive positive legacy direct row. Shared legacy owners retain
+  read/search only. The wildcard row never creates normal scope.
+- Explicit Memory selection requires effective read access through the same
+  resolver.
+- Workspace sources follow canonical ownership or project/global policy.
 - A standalone source requires a direct or inherited project connection.
 - Passing `sources` to `context_search` narrows the allowed set. It never widens
   project scope or permissions.
 - At most eight dynamic Fold sources run in one search. Automatic context is
   trimmed deterministically; an oversized explicit request fails before search.
+- Without a resolved project, project-only resources fail closed. Primary,
+  global and legacy-direct Memory plus the caller's canonical Workspace remain.
 
 Moving a chat changes its effective context. Re-run `context_search` and reload
 any task-specific project skill instead of relying on results from the old

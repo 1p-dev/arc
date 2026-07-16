@@ -1,7 +1,193 @@
 import type { DatabaseSync } from "node:sqlite";
-import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
+import {
+  DEFAULT_PROJECT_AGENT_IDS,
+  DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
+} from "../projects/types.js";
+import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 10;
+const EASY_DB_SCHEMA_VERSION = 13;
+
+function normalizeFoldEndpointUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const trimmed = value.trim();
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hash = "";
+    parsed.search = "";
+    parsed.protocol = parsed.protocol.toLowerCase();
+    parsed.hostname = parsed.hostname.toLowerCase();
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+    return parsed.toString().replace(/\/$/, "");
+  } catch {
+    return trimmed.replace(/\/+$/, "") || null;
+  }
+}
+
+function normalizeFoldProjectId(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : null;
+}
+
+function foldSourceConfig(value: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(fold_sources)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "endpoint_url")) {
+    db.exec("ALTER TABLE fold_sources ADD COLUMN endpoint_url TEXT");
+  }
+  if (!columns.some((column) => column.name === "fold_project_id")) {
+    db.exec("ALTER TABLE fold_sources ADD COLUMN fold_project_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "is_manual")) {
+    db.exec(
+      "ALTER TABLE fold_sources ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))",
+    );
+  }
+}
+
+/**
+ * Backfill first-class Fold identities and collapse legacy slug-rename duplicates.
+ * A direct project edge marks a source as manually managed. When duplicate rows
+ * point at the same endpoint/project pair, keep the manual/linked row and merge
+ * every direct edge onto it before deleting the redundant local row.
+ */
+function reconcileFoldSourceIdentities(db: DatabaseSync): void {
+  const index = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'",
+    )
+    .get();
+  if (index) return;
+
+  type SourceRow = {
+    id: string;
+    config_json: string;
+    endpoint_url: string | null;
+    fold_project_id: string | null;
+    is_manual: number;
+    updated_at: string;
+  };
+  type EdgeRow = {
+    project_id: string;
+    source_id: string;
+    priority: number;
+    created_at: string;
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      UPDATE fold_sources
+         SET is_manual = 1
+       WHERE id IN (SELECT DISTINCT source_id FROM project_fold_sources)
+    `);
+    const rows = db
+      .prepare(
+        `SELECT id, config_json, endpoint_url, fold_project_id, is_manual, updated_at
+           FROM fold_sources
+          ORDER BY id`,
+      )
+      .all() as SourceRow[];
+    const updateIdentity = db.prepare(
+      "UPDATE fold_sources SET endpoint_url = ?, fold_project_id = ? WHERE id = ?",
+    );
+    const normalizedRows = rows.map((row) => {
+      const config = foldSourceConfig(row.config_json);
+      const endpointUrl =
+        normalizeFoldEndpointUrl(row.endpoint_url) ?? normalizeFoldEndpointUrl(config.url);
+      const foldProjectId =
+        normalizeFoldProjectId(row.fold_project_id) ?? normalizeFoldProjectId(config.projectId);
+      updateIdentity.run(endpointUrl, foldProjectId, row.id);
+      return { ...row, endpoint_url: endpointUrl, fold_project_id: foldProjectId };
+    });
+
+    const edgeCounts = new Map<string, number>();
+    for (const row of db
+      .prepare("SELECT source_id, COUNT(*) AS count FROM project_fold_sources GROUP BY source_id")
+      .all() as Array<{ source_id: string; count: number }>) {
+      edgeCounts.set(row.source_id, Number(row.count));
+    }
+    const groups = new Map<string, SourceRow[]>();
+    for (const row of normalizedRows) {
+      if (!row.endpoint_url || !row.fold_project_id) continue;
+      const key = `${row.endpoint_url}\u0000${row.fold_project_id}`;
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
+    }
+
+    const listEdges = db.prepare(
+      `SELECT project_id, source_id, priority, created_at
+         FROM project_fold_sources
+        WHERE source_id = ?`,
+    );
+    const getEdge = db.prepare(
+      `SELECT project_id, source_id, priority, created_at
+         FROM project_fold_sources
+        WHERE project_id = ? AND source_id = ?`,
+    );
+    const insertEdge = db.prepare(
+      `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+       VALUES (?, ?, ?, ?)`,
+    );
+    const updateEdge = db.prepare(
+      `UPDATE project_fold_sources
+          SET priority = ?, created_at = ?
+        WHERE project_id = ? AND source_id = ?`,
+    );
+    const markManual = db.prepare("UPDATE fold_sources SET is_manual = 1 WHERE id = ?");
+    const deleteSource = db.prepare("DELETE FROM fold_sources WHERE id = ?");
+
+    for (const duplicates of groups.values()) {
+      if (duplicates.length < 2) continue;
+      duplicates.sort(
+        (left, right) =>
+          right.is_manual - left.is_manual ||
+          (edgeCounts.get(right.id) ?? 0) - (edgeCounts.get(left.id) ?? 0) ||
+          right.updated_at.localeCompare(left.updated_at) ||
+          left.id.localeCompare(right.id),
+      );
+      const survivor = duplicates[0]!;
+      if (duplicates.some((row) => row.is_manual === 1)) markManual.run(survivor.id);
+      for (const duplicate of duplicates.slice(1)) {
+        const edges = listEdges.all(duplicate.id) as EdgeRow[];
+        for (const edge of edges) {
+          const existing = getEdge.get(edge.project_id, survivor.id) as EdgeRow | undefined;
+          if (!existing) {
+            insertEdge.run(edge.project_id, survivor.id, edge.priority, edge.created_at);
+            continue;
+          }
+          updateEdge.run(
+            Math.max(existing.priority, edge.priority),
+            existing.created_at < edge.created_at ? existing.created_at : edge.created_at,
+            edge.project_id,
+            survivor.id,
+          );
+        }
+        deleteSource.run(duplicate.id);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  db.exec(`
+    CREATE UNIQUE INDEX idx_fold_sources_endpoint_project
+      ON fold_sources(endpoint_url, fold_project_id)
+      WHERE endpoint_url IS NOT NULL AND fold_project_id IS NOT NULL
+  `);
+}
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -25,6 +211,15 @@ function ensureProjectPinnedColumn(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === "is_pinned")) {
     db.exec(
       "ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1))",
+    );
+  }
+}
+
+function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "access")) {
+    db.exec(
+      "ALTER TABLE project_links ADD COLUMN access TEXT NOT NULL DEFAULT 'use' CHECK (access IN ('use', 'manage'))",
     );
   }
 }
@@ -127,6 +322,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       entity_type TEXT NOT NULL,
       entity_id   TEXT NOT NULL,
       created_at  TEXT NOT NULL,
+      access      TEXT NOT NULL DEFAULT 'use' CHECK (access IN ('use', 'manage')),
       PRIMARY KEY (project_id, entity_type, entity_id)
     );
 
@@ -134,6 +330,18 @@ export function migrateEasyDb(db: DatabaseSync): void {
       ON project_links(entity_type, entity_id);
     CREATE INDEX IF NOT EXISTS idx_project_links_project
       ON project_links(project_id, entity_type);
+
+    CREATE TABLE IF NOT EXISTS global_links (
+      entity_type TEXT NOT NULL CHECK (entity_type IN ('workspace', 'memory')),
+      entity_id   TEXT NOT NULL,
+      access      TEXT NOT NULL DEFAULT 'use' CHECK (access IN ('use', 'manage')),
+      created_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL,
+      PRIMARY KEY (entity_type, entity_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_global_links_entity_type
+      ON global_links(entity_type, created_at, entity_id);
 
     CREATE TABLE IF NOT EXISTS session_projects (
       session_key TEXT PRIMARY KEY,
@@ -144,12 +352,15 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
 
     CREATE TABLE IF NOT EXISTS fold_sources (
-      id          TEXT PRIMARY KEY,
-      name        TEXT NOT NULL,
-      description TEXT,
-      config_json TEXT NOT NULL DEFAULT '{}',
-      created_at  TEXT NOT NULL,
-      updated_at  TEXT NOT NULL
+      id              TEXT PRIMARY KEY,
+      name            TEXT NOT NULL,
+      description     TEXT,
+      config_json     TEXT NOT NULL DEFAULT '{}',
+      created_at      TEXT NOT NULL,
+      updated_at      TEXT NOT NULL,
+      endpoint_url    TEXT,
+      fold_project_id TEXT,
+      is_manual       INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))
     );
 
     CREATE TABLE IF NOT EXISTS project_fold_sources (
@@ -216,10 +427,17 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
+  ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
+  ensureFoldSourceIdentityColumns(db);
+  reconcileFoldSourceIdentities(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Global access is only meaningful for shared Memory Spaces and
+    // non-agent Workspaces. Drop stale rows written by the short-lived generic
+    // implementation; the resource-owning service enforces the finer subtype.
+    db.exec("DELETE FROM global_links WHERE entity_type NOT IN ('workspace', 'memory');");
     repairSingleProjectLinks(db);
     db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_project_links_single_project
@@ -233,6 +451,10 @@ export function migrateEasyDb(db: DatabaseSync): void {
   }
 
   const now = new Date().toISOString();
+  const schemaVersionRow = db
+    .prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'")
+    .get() as { value: string } | undefined;
+  const previousSchemaVersion = Number(schemaVersionRow?.value ?? 0);
   db.prepare(
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?)`,
@@ -243,6 +465,19 @@ export function migrateEasyDb(db: DatabaseSync): void {
     DEFAULT_PROJECT_ID,
     DEFAULT_PROJECT_NAME,
   );
+  db.prepare(
+    `INSERT OR IGNORE INTO project_links
+       (project_id, entity_type, entity_id, created_at, access)
+     VALUES (?, 'agent', ?, ?, 'use')`,
+  ).run(DEFAULT_PROJECT_ID, DEFAULT_AGENT_ID, now);
+  if (!Number.isFinite(previousSchemaVersion) || previousSchemaVersion < 13) {
+    const seedAgent = db.prepare(
+      `INSERT OR IGNORE INTO project_links
+         (project_id, entity_type, entity_id, created_at, access)
+       SELECT id, 'agent', ?, ?, 'use' FROM projects`,
+    );
+    for (const agentId of DEFAULT_PROJECT_AGENT_IDS) seedAgent.run(agentId, now);
+  }
   db.prepare(
     `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

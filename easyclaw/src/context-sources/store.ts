@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 
@@ -16,6 +17,9 @@ export type FoldSource = {
   id: string;
   name: string;
   description: string | null;
+  endpointUrl: string | null;
+  foldProjectId: string | null;
+  isManual: boolean;
   config: FoldSourceConfig | Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -26,6 +30,39 @@ export type FoldSourceUpsert = {
   name: string;
   description?: string | null;
   config: Record<string, unknown>;
+  endpointUrl?: string | null;
+  foldProjectId?: string | null;
+};
+
+export type ManualFoldSourceInput = {
+  /** Optional caller-owned local ID. Omit to generate an opaque source ID. */
+  id?: string;
+  name: string;
+  description?: string | null;
+  endpointUrl: string;
+  foldProjectId: string;
+  /** Supplemental runtime metadata such as slug, provider, rootPath and tokenVar. */
+  config?: Record<string, unknown>;
+};
+
+export type ManualFoldSourceProjectLinkInput = {
+  projectId: string;
+  /** Omit to place a new link above the project's current direct sources. */
+  priority?: number;
+};
+
+export type ManualFoldSourcePageInput = {
+  query?: string;
+  limit: number;
+  offset: number;
+  /** When set, return only sources directly linked to this Easy project. */
+  projectId?: string;
+};
+
+export type ManualFoldSourcePage = {
+  items: FoldSource[];
+  total: number;
+  projectIdsBySourceId: ReadonlyMap<string, readonly string[]>;
 };
 
 export type ProjectFoldSource = {
@@ -52,6 +89,9 @@ type FoldSourceRow = {
   name: string;
   description: string | null;
   config_json: string;
+  endpoint_url: string | null;
+  fold_project_id: string | null;
+  is_manual: number;
   created_at: string;
   updated_at: string;
 };
@@ -76,6 +116,61 @@ function serializeConfig(config: Record<string, unknown>): string {
   return serialized;
 }
 
+export function normalizeFoldEndpointUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error("fold_source_endpoint_url_required");
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hash = "";
+    parsed.search = "";
+    parsed.protocol = parsed.protocol.toLowerCase();
+    parsed.hostname = parsed.hostname.toLowerCase();
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+    return parsed.toString().replace(/\/$/, "");
+  } catch {
+    throw new Error("fold_source_endpoint_url_invalid");
+  }
+}
+
+export function normalizeFoldProjectId(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) throw new Error("fold_source_project_id_required");
+  return normalized;
+}
+
+function requireDurableFoldProjectId(value: string): string {
+  const normalized = normalizeFoldProjectId(value);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(normalized)) {
+    throw new Error("fold_source_project_id_invalid");
+  }
+  return normalized;
+}
+
+function optionalEndpointUrl(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? normalizeFoldEndpointUrl(value) : null;
+}
+
+function optionalFoldProjectId(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? normalizeFoldProjectId(value) : null;
+}
+
+function identityFromUpsert(source: FoldSourceUpsert): {
+  endpointUrl: string | null;
+  foldProjectId: string | null;
+} {
+  return {
+    endpointUrl: optionalEndpointUrl(source.endpointUrl) ?? optionalEndpointUrl(source.config.url),
+    foldProjectId:
+      optionalFoldProjectId(source.foldProjectId) ?? optionalFoldProjectId(source.config.projectId),
+  };
+}
+
+function selectFoldSourceSql(where = ""): string {
+  return `SELECT id, name, description, config_json, endpoint_url, fold_project_id,
+                 is_manual, created_at, updated_at
+            FROM fold_sources ${where}`;
+}
+
 function rowToFoldSource(row: FoldSourceRow): FoldSource {
   let config: Record<string, unknown>;
   try {
@@ -87,6 +182,9 @@ function rowToFoldSource(row: FoldSourceRow): FoldSource {
     id: row.id,
     name: row.name,
     description: row.description,
+    endpointUrl: row.endpoint_url,
+    foldProjectId: row.fold_project_id,
+    isManual: row.is_manual === 1,
     config,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -110,46 +208,393 @@ function requireProject(db: DatabaseSync, projectId: string): void {
 export function listFoldSources(): FoldSource[] {
   const rows = getEasyDb()
     .prepare(
-      `SELECT id, name, description, config_json, created_at, updated_at
-         FROM fold_sources
+      `${selectFoldSourceSql()}
         ORDER BY name COLLATE NOCASE, id`,
     )
     .all() as FoldSourceRow[];
   return rows.map(rowToFoldSource);
 }
 
-export function getFoldSource(id: string): FoldSource | null {
-  const row = getEasyDb()
+export function listManualFoldSources(): FoldSource[] {
+  const rows = getEasyDb()
     .prepare(
-      `SELECT id, name, description, config_json, created_at, updated_at
-         FROM fold_sources
-        WHERE id = ?`,
+      `${selectFoldSourceSql("WHERE is_manual = 1")}
+        ORDER BY name COLLATE NOCASE, id`,
     )
-    .get(id) as FoldSourceRow | undefined;
+    .all() as FoldSourceRow[];
+  return rows.map(rowToFoldSource);
+}
+
+/**
+ * Read one bounded, searchable page of standalone Fold sources. The project
+ * links for the returned rows are loaded in one query so callers do not need
+ * to fan out into a query per source.
+ */
+export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): ManualFoldSourcePage {
+  if (!Number.isSafeInteger(input.limit) || input.limit < 1) {
+    throw new Error("fold_source_page_limit_invalid");
+  }
+  if (!Number.isSafeInteger(input.offset) || input.offset < 0) {
+    throw new Error("fold_source_page_offset_invalid");
+  }
+  const query = input.query?.trim() ?? "";
+  const projectId = input.projectId?.trim() ?? "";
+  if (input.projectId !== undefined && !projectId) throw new Error("project_id_required");
+
+  const db = getEasyDb();
+  const join = projectId
+    ? "JOIN project_fold_sources project_link ON project_link.source_id = source.id AND project_link.project_id = ?"
+    : "";
+  const conditions = ["source.is_manual = 1"];
+  const parameters: Array<string | number> = [];
+  if (projectId) parameters.push(projectId);
+  if (query) {
+    conditions.push(`(
+      instr(lower(source.name), lower(?)) > 0 OR
+      instr(lower(COALESCE(source.description, '')), lower(?)) > 0 OR
+      instr(lower(COALESCE(source.endpoint_url, '')), lower(?)) > 0 OR
+      instr(lower(COALESCE(source.fold_project_id, '')), lower(?)) > 0 OR
+      instr(lower(source.id), lower(?)) > 0
+    )`);
+    parameters.push(query, query, query, query, query);
+  }
+  const fromAndWhere = `FROM fold_sources source ${join} WHERE ${conditions.join(" AND ")}`;
+  const totalRow = db.prepare(`SELECT COUNT(*) AS total ${fromAndWhere}`).get(...parameters) as {
+    total: number;
+  };
+  const rows = db
+    .prepare(
+      `SELECT source.id, source.name, source.description, source.config_json,
+              source.endpoint_url, source.fold_project_id, source.is_manual,
+              source.created_at, source.updated_at
+         ${fromAndWhere}
+        ORDER BY source.name COLLATE NOCASE, source.id
+        LIMIT ? OFFSET ?`,
+    )
+    .all(...parameters, input.limit, input.offset) as FoldSourceRow[];
+  const items = rows.map(rowToFoldSource);
+  const projectIdsBySourceId = new Map<string, string[]>();
+  for (const item of items) projectIdsBySourceId.set(item.id, []);
+  if (items.length > 0) {
+    const placeholders = items.map(() => "?").join(", ");
+    const links = db
+      .prepare(
+        `SELECT source_id, project_id
+           FROM project_fold_sources
+          WHERE source_id IN (${placeholders})
+          ORDER BY source_id, project_id`,
+      )
+      .all(...items.map((item) => item.id)) as Array<{ source_id: string; project_id: string }>;
+    for (const link of links) projectIdsBySourceId.get(link.source_id)?.push(link.project_id);
+  }
+  return { items, total: Number(totalRow.total), projectIdsBySourceId };
+}
+
+export function getFoldSource(id: string): FoldSource | null {
+  const row = getEasyDb().prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as
+    | FoldSourceRow
+    | undefined;
+  return row ? rowToFoldSource(row) : null;
+}
+
+export function getManualFoldSource(id: string): FoldSource | null {
+  const row = getEasyDb().prepare(selectFoldSourceSql("WHERE id = ? AND is_manual = 1")).get(id) as
+    | FoldSourceRow
+    | undefined;
+  return row ? rowToFoldSource(row) : null;
+}
+
+export function findFoldSourceByIdentity(
+  endpointUrl: string,
+  foldProjectId: string,
+): FoldSource | null {
+  const row = getEasyDb()
+    .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+    .get(normalizeFoldEndpointUrl(endpointUrl), normalizeFoldProjectId(foldProjectId)) as
+    | FoldSourceRow
+    | undefined;
   return row ? rowToFoldSource(row) : null;
 }
 
 export function upsertFoldSource(source: FoldSourceUpsert): void {
+  const id = source.id.trim();
+  const name = source.name.trim();
+  if (!id) throw new Error("fold_source_id_required");
+  if (!name) throw new Error("fold_source_name_required");
+  const identity = identityFromUpsert(source);
   const now = new Date().toISOString();
   getEasyDb()
     .prepare(
       `INSERT INTO fold_sources
-         (id, name, description, config_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+         (id, name, description, config_json, created_at, updated_at,
+          endpoint_url, fold_project_id, is_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          description = excluded.description,
          config_json = excluded.config_json,
+         endpoint_url = excluded.endpoint_url,
+         fold_project_id = excluded.fold_project_id,
          updated_at = excluded.updated_at`,
     )
     .run(
-      source.id,
-      source.name,
+      id,
+      name,
       source.description ?? null,
       serializeConfig(source.config),
       now,
       now,
+      identity.endpointUrl,
+      identity.foldProjectId,
     );
+}
+
+function requireSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
+  const row = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(sourceId) as
+    | FoldSourceRow
+    | undefined;
+  if (!row) throw new Error("fold_source_not_found");
+  return row;
+}
+
+function requireManualSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
+  const row = requireSource(db, sourceId);
+  if (row.is_manual !== 1) throw new Error("fold_source_not_manual");
+  return row;
+}
+
+function promoteSourceForDirectLink(db: DatabaseSync, sourceId: string): void {
+  requireSource(db, sourceId);
+  db.prepare(
+    "UPDATE fold_sources SET is_manual = 1, updated_at = ? WHERE id = ? AND is_manual = 0",
+  ).run(new Date().toISOString(), sourceId);
+}
+
+function manualConfig(
+  current: Record<string, unknown>,
+  input: ManualFoldSourceInput,
+  endpointUrl: string,
+  foldProjectId: string,
+): Record<string, unknown> {
+  return {
+    ...current,
+    ...(input.config ?? {}),
+    url: endpointUrl,
+    projectId: foldProjectId,
+  };
+}
+
+function sourceProjectLinkPriority(db: DatabaseSync, projectId: string): number {
+  const row = db
+    .prepare(
+      "SELECT COALESCE(MAX(priority), 0) + 1 AS priority FROM project_fold_sources WHERE project_id = ?",
+    )
+    .get(projectId) as { priority: number };
+  return Number(row.priority);
+}
+
+function linkManualSource(
+  db: DatabaseSync,
+  sourceId: string,
+  input: ManualFoldSourceProjectLinkInput,
+): void {
+  const projectId = input.projectId.trim();
+  if (!projectId) throw new Error("project_id_required");
+  requireProject(db, projectId);
+  const explicitPriority = input.priority;
+  if (explicitPriority !== undefined && !Number.isSafeInteger(explicitPriority)) {
+    throw new Error("invalid_project_fold_source_priority");
+  }
+  const existing = db
+    .prepare("SELECT 1 FROM project_fold_sources WHERE project_id = ? AND source_id = ?")
+    .get(projectId, sourceId);
+  if (existing) {
+    if (explicitPriority !== undefined) {
+      db.prepare(
+        "UPDATE project_fold_sources SET priority = ? WHERE project_id = ? AND source_id = ?",
+      ).run(explicitPriority, projectId, sourceId);
+    }
+    return;
+  }
+  db.prepare(
+    `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+     VALUES (?, ?, ?, ?)`,
+  ).run(
+    projectId,
+    sourceId,
+    explicitPriority ?? sourceProjectLinkPriority(db, projectId),
+    new Date().toISOString(),
+  );
+}
+
+/**
+ * Create a new opaque manual source or promote the row which already owns the
+ * endpoint/project identity. Supplying a project link keeps promotion and the
+ * direct edge in one easy.db transaction.
+ */
+export function createOrPromoteManualFoldSource(
+  input: ManualFoldSourceInput,
+  link?: ManualFoldSourceProjectLinkInput,
+): FoldSource {
+  const name = input.name.trim();
+  if (!name) throw new Error("fold_source_name_required");
+  const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
+  const requestedId = input.id?.trim();
+  if (input.id !== undefined && !requestedId) throw new Error("fold_source_id_required");
+  const db = getEasyDb();
+  let sourceId = "";
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const matching = db
+      .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+      .get(endpointUrl, foldProjectId) as FoldSourceRow | undefined;
+    if (matching) {
+      sourceId = matching.id;
+      const current = rowToFoldSource(matching).config as Record<string, unknown>;
+      db.prepare(
+        `UPDATE fold_sources
+            SET name = ?, description = ?, config_json = ?, endpoint_url = ?,
+                fold_project_id = ?, is_manual = 1, updated_at = ?
+          WHERE id = ?`,
+      ).run(
+        name,
+        input.description ?? null,
+        serializeConfig(manualConfig(current, input, endpointUrl, foldProjectId)),
+        endpointUrl,
+        foldProjectId,
+        new Date().toISOString(),
+        sourceId,
+      );
+    } else {
+      sourceId = requestedId || `fold-source:${randomUUID()}`;
+      if (db.prepare("SELECT 1 FROM fold_sources WHERE id = ?").get(sourceId)) {
+        throw new Error("fold_source_id_conflict");
+      }
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO fold_sources
+           (id, name, description, config_json, created_at, updated_at,
+            endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      ).run(
+        sourceId,
+        name,
+        input.description ?? null,
+        serializeConfig(manualConfig({}, input, endpointUrl, foldProjectId)),
+        now,
+        now,
+        endpointUrl,
+        foldProjectId,
+      );
+    }
+    if (link) linkManualSource(db, sourceId, link);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  return getFoldSource(sourceId)!;
+}
+
+export function createManualFoldSource(input: ManualFoldSourceInput): FoldSource {
+  return createOrPromoteManualFoldSource(input);
+}
+
+export function updateManualFoldSource(
+  sourceIdValue: string,
+  input: Omit<ManualFoldSourceInput, "id">,
+): FoldSource {
+  const sourceId = sourceIdValue.trim();
+  const name = input.name.trim();
+  if (!sourceId) throw new Error("fold_source_id_required");
+  if (!name) throw new Error("fold_source_name_required");
+  const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
+  const db = getEasyDb();
+  const currentRow = requireManualSource(db, sourceId);
+  const conflict = db
+    .prepare(
+      "SELECT id FROM fold_sources WHERE endpoint_url = ? AND fold_project_id = ? AND id <> ?",
+    )
+    .get(endpointUrl, foldProjectId, sourceId);
+  if (conflict) throw new Error("fold_source_identity_conflict");
+  const current = rowToFoldSource(currentRow).config as Record<string, unknown>;
+  db.prepare(
+    `UPDATE fold_sources
+        SET name = ?, description = ?, config_json = ?, endpoint_url = ?,
+            fold_project_id = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    name,
+    input.description ?? null,
+    serializeConfig(manualConfig(current, input, endpointUrl, foldProjectId)),
+    endpointUrl,
+    foldProjectId,
+    new Date().toISOString(),
+    sourceId,
+  );
+  return getFoldSource(sourceId)!;
+}
+
+export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
+  const sourceId = sourceIdValue.trim();
+  if (!sourceId) throw new Error("fold_source_id_required");
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT project_id, source_id, priority, created_at
+         FROM project_fold_sources
+        WHERE source_id = ?
+        ORDER BY priority DESC, project_id`,
+    )
+    .all(sourceId) as ProjectFoldSourceRow[];
+  return rows.map(rowToProjectFoldSource);
+}
+
+export function countFoldSourceProjectLinks(sourceId: string): number {
+  return listFoldSourceProjectLinks(sourceId).length;
+}
+
+/**
+ * Remove a source from the manual registry without destroying its catalogue
+ * row. This preserves any resource-derived binding which may use the same Fold
+ * identity. Direct project links must be removed explicitly first.
+ */
+export function demoteManualFoldSource(sourceIdValue: string): boolean {
+  const sourceId = sourceIdValue.trim();
+  if (!sourceId) throw new Error("fold_source_id_required");
+  const db = getEasyDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db.prepare("SELECT is_manual FROM fold_sources WHERE id = ?").get(sourceId) as
+      | { is_manual: number }
+      | undefined;
+    if (!row || row.is_manual !== 1) {
+      db.exec("COMMIT");
+      return false;
+    }
+    if (
+      db.prepare("SELECT 1 FROM project_fold_sources WHERE source_id = ? LIMIT 1").get(sourceId)
+    ) {
+      throw new Error("fold_source_in_use");
+    }
+    db.prepare("UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      sourceId,
+    );
+    db.exec("COMMIT");
+    return true;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Manual-registry delete is a safe demotion; raw catalogue deletion is internal. */
+export function deleteManualFoldSource(sourceId: string): boolean {
+  return demoteManualFoldSource(sourceId);
 }
 
 export function deleteFoldSource(id: string): void {
@@ -172,22 +617,23 @@ export function listProjectFoldSources(projectId: string): ProjectFoldSource[] {
 }
 
 /** Add or reprioritize one direct edge without disturbing the project's other sources. */
-export function addProjectFoldSource(
-  projectId: string,
-  sourceId: string,
-  priority: number,
-): void {
+export function addProjectFoldSource(projectId: string, sourceId: string, priority: number): void {
   if (!Number.isSafeInteger(priority)) throw new Error("invalid_project_fold_source_priority");
   const db = getEasyDb();
-  requireProject(db, projectId);
-  if (!db.prepare("SELECT 1 FROM fold_sources WHERE id = ?").get(sourceId)) {
-    throw new Error("fold_source_not_found");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    requireProject(db, projectId);
+    promoteSourceForDirectLink(db, sourceId);
+    db.prepare(
+      `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(project_id, source_id) DO UPDATE SET priority = excluded.priority`,
+    ).run(projectId, sourceId, priority, new Date().toISOString());
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
-  db.prepare(
-    `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(project_id, source_id) DO UPDATE SET priority = excluded.priority`,
-  ).run(projectId, sourceId, priority, new Date().toISOString());
 }
 
 export function replaceProjectFoldSources(projectId: string, sourceIds: string[]): void {
@@ -205,6 +651,7 @@ export function replaceProjectFoldSources(projectId: string, sourceIds: string[]
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
+    for (const sourceId of uniqueSourceIds) promoteSourceForDirectLink(db, sourceId);
     const existingRows = listExisting.all(projectId) as Array<{
       source_id: string;
       created_at: string;
@@ -263,40 +710,79 @@ export function importLegacyFoldSourcesOnce(
       throw new Error("fold_sources_legacy_import_destination_not_empty");
     }
 
+    const manuallyLinkedSourceIds = new Set(snapshot.projectSources.map((entry) => entry.sourceId));
     const insertSource = db.prepare(
       `INSERT INTO fold_sources
-         (id, name, description, config_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+         (id, name, description, config_json, created_at, updated_at,
+          endpoint_url, fold_project_id, is_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const importedSourceIds = new Set<string>();
-    for (const source of snapshot.sources) {
+    const importedSourceIdByLegacyId = new Map<string, string>();
+    const sourceIdByIdentity = new Map<string, string>();
+    const orderedSources = snapshot.sources
+      .map((source, index) => ({ source, index }))
+      .sort(
+        (left, right) =>
+          Number(manuallyLinkedSourceIds.has(right.source.id)) -
+            Number(manuallyLinkedSourceIds.has(left.source.id)) || left.index - right.index,
+      );
+    for (const { source } of orderedSources) {
+      const config = source.config as Record<string, unknown>;
+      const endpointUrl =
+        optionalEndpointUrl(source.endpointUrl) ?? optionalEndpointUrl(config.url);
+      const foldProjectId =
+        optionalFoldProjectId(source.foldProjectId) ?? optionalFoldProjectId(config.projectId);
+      const identity = endpointUrl && foldProjectId ? `${endpointUrl}\u0000${foldProjectId}` : null;
+      const existingSourceId = identity ? sourceIdByIdentity.get(identity) : undefined;
+      if (existingSourceId) {
+        importedSourceIdByLegacyId.set(source.id, existingSourceId);
+        if (manuallyLinkedSourceIds.has(source.id)) {
+          db.prepare("UPDATE fold_sources SET is_manual = 1 WHERE id = ?").run(existingSourceId);
+        }
+        continue;
+      }
       insertSource.run(
         source.id,
         source.name,
         source.description,
-        serializeConfig(source.config),
+        serializeConfig(config),
         source.createdAt,
         source.updatedAt,
+        endpointUrl,
+        foldProjectId,
+        manuallyLinkedSourceIds.has(source.id) ? 1 : 0,
       );
       importedSourceIds.add(source.id);
+      importedSourceIdByLegacyId.set(source.id, source.id);
+      if (identity) sourceIdByIdentity.set(identity, source.id);
     }
 
     const projectIds = new Set(
       (db.prepare("SELECT id FROM projects").all() as Array<{ id: string }>).map((row) => row.id),
     );
-    const insertProjectSource = db.prepare(
+    const upsertProjectSource = db.prepare(
       `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
-       VALUES (?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(project_id, source_id) DO UPDATE SET
+         priority = MAX(project_fold_sources.priority, excluded.priority),
+         created_at = MIN(project_fold_sources.created_at, excluded.created_at)`,
     );
+    const importedProjectSourceKeys = new Set<string>();
     let projectSourceCount = 0;
     let skippedOrphanProjectSourceCount = 0;
     for (const entry of snapshot.projectSources) {
-      if (!projectIds.has(entry.projectId) || !importedSourceIds.has(entry.sourceId)) {
+      const importedSourceId = importedSourceIdByLegacyId.get(entry.sourceId);
+      if (!projectIds.has(entry.projectId) || !importedSourceId) {
         skippedOrphanProjectSourceCount += 1;
         continue;
       }
-      insertProjectSource.run(entry.projectId, entry.sourceId, entry.priority, entry.createdAt);
-      projectSourceCount += 1;
+      upsertProjectSource.run(entry.projectId, importedSourceId, entry.priority, entry.createdAt);
+      const key = `${entry.projectId}\u0000${importedSourceId}`;
+      if (!importedProjectSourceKeys.has(key)) {
+        importedProjectSourceKeys.add(key);
+        projectSourceCount += 1;
+      }
     }
 
     const result: LegacyFoldSourcesImportResult = {

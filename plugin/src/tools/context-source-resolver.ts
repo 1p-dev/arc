@@ -23,11 +23,15 @@ export type ContextSourceMemoryBinding = {
   memoryId: string;
   /** Null means the Memory Space is outside the effective project scope. */
   projectRelation: ContextProjectRelation | null;
-  isOwner: boolean;
-  hasNamedAccess: boolean;
-  namedRead: boolean;
-  namedSearch: boolean;
-  wildcardRead: boolean;
+  global: boolean;
+  readAccess: boolean;
+  writeAccess: boolean;
+  searchAccess: boolean;
+  primaryOwner: boolean;
+  legacyNamedOverlay: boolean;
+  legacyOwnerOverlay: boolean;
+  /** Deterministic automatic fan-out order: primary, global, project, legacy. */
+  priority: number;
 };
 
 export type ContextSourceWorkspaceBinding = {
@@ -35,6 +39,11 @@ export type ContextSourceWorkspaceBinding = {
   workspaceId: string;
   /** Null means the Workspace is outside the effective project scope. */
   projectRelation: ContextProjectRelation | null;
+  global: boolean;
+  readAccess: boolean;
+  writeAccess: boolean;
+  owner: boolean;
+  priority: number;
 };
 
 export type ContextSourceSelection =
@@ -115,15 +124,22 @@ function uniqueRelations(
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {
   const connected = input.projectScope?.projectSources.map((binding) => binding.sourceId) ?? [];
   const memories = input.memoryBindings
-    .filter(
-      (binding) =>
-        binding.projectRelation !== null && (binding.isOwner || binding.namedSearch),
+    .filter((binding) => binding.searchAccess)
+    .sort((left, right) =>
+      left.priority - right.priority ||
+      left.memoryId.localeCompare(right.memoryId) ||
+      left.sourceId.localeCompare(right.sourceId),
     )
     .map((binding) => binding.sourceId);
   const workspaces = input.workspaceBindings
-    .filter((binding) => binding.projectRelation !== null)
+    .filter((binding) => binding.readAccess)
+    .sort((left, right) =>
+      left.priority - right.priority ||
+      left.workspaceId.localeCompare(right.workspaceId) ||
+      left.sourceId.localeCompare(right.sourceId),
+    )
     .map((binding) => binding.sourceId);
-  return uniqueInOrder([...connected, ...memories, ...workspaces]);
+  return uniqueInOrder([...memories, ...connected, ...workspaces]);
 }
 
 function projectSourceRelation(
@@ -203,20 +219,23 @@ export function resolveEffectiveContextSources(
         rejected.push({ sourceId, reason: "resource_source_derived", projectRelations: [] });
         continue;
       }
-      const projectBindings = memoryBindings.filter(
-        (binding) => binding.projectRelation !== null,
+      const scopedBindings = memoryBindings.filter(
+        (binding) =>
+          binding.projectRelation !== null ||
+          binding.global ||
+          binding.primaryOwner ||
+          binding.legacyNamedOverlay ||
+          binding.legacyOwnerOverlay,
       );
       const relations = uniqueRelations(
-        projectBindings.map((binding) => binding.projectRelation),
+        scopedBindings.map((binding) => binding.projectRelation),
       );
-      if (projectBindings.length === 0) {
+      if (scopedBindings.length === 0) {
         rejected.push({ sourceId, reason: "memory_not_in_project", projectRelations: [] });
         continue;
       }
-      const permitted = projectBindings.find((binding) =>
-        explicitRead
-          ? binding.isOwner || (binding.hasNamedAccess ? binding.namedRead : binding.wildcardRead)
-          : binding.isOwner || binding.namedSearch,
+      const permitted = scopedBindings.find((binding) =>
+        explicitRead ? binding.readAccess : binding.searchAccess,
       );
       if (!permitted) {
         rejected.push({
@@ -235,16 +254,21 @@ export function resolveEffectiveContextSources(
       continue;
     }
 
-    const workspaceBindings = workspacesBySource.get(sourceId);
+      const workspaceBindings = workspacesBySource.get(sourceId);
     if (workspaceBindings?.length) {
       workspaceScopedCandidateCount++;
       if (management) {
         rejected.push({ sourceId, reason: "resource_source_derived", projectRelations: [] });
         continue;
       }
-      const permitted = workspaceBindings.find(
-        (binding) => binding.projectRelation !== null,
+      const scopedBindings = workspaceBindings.filter(
+        (binding) => binding.projectRelation !== null || binding.global || binding.owner,
       );
+      if (scopedBindings.length === 0) {
+        rejected.push({ sourceId, reason: "workspace_not_in_project", projectRelations: [] });
+        continue;
+      }
+      const permitted = scopedBindings.find((binding) => binding.readAccess);
       if (!permitted) {
         rejected.push({ sourceId, reason: "workspace_not_in_project", projectRelations: [] });
         continue;

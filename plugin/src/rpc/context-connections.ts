@@ -66,7 +66,15 @@ export function registerContextConnectionsRpcs(
 
   api.registerGatewayMethod("context_connections.bulk_update", async ({ params, respond }: any) => {
     try {
-      const input = (params ?? {}) as ContextConnectionsBulkUpdateInput;
+      const raw = (params ?? {}) as Record<string, unknown>;
+      if ("accessPreset" in raw || "confirmPublicWrite" in raw) {
+        respond(false, {
+          error: "memory_acl_update_not_supported",
+          message: "Context connections manages project/global policy only. Use Memory admin for legacy ACL maintenance.",
+        });
+        return;
+      }
+      const input = raw as ContextConnectionsBulkUpdateInput;
       if (!input.allCurrentProjects && (typeof input.project !== "string" || !input.project.trim())) {
         respond(false, { error: "project_required", message: "project is required unless allCurrentProjects is true" });
         return;

@@ -3,7 +3,7 @@
  * Tags are simple strings attached to agents; tag_order controls tab display order.
  */
 
-import { getDb } from "./db.js";
+import { getDb, repairRequiredSystemAgentTagsInDb } from "./db.js";
 import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
 import {
   isRequiredSystemAgentId,
@@ -53,6 +53,12 @@ export function getSystemTaggedAgentIds(): string[] {
     "SELECT DISTINCT agentId FROM agent_tags WHERE lower(tag) = lower(?) ORDER BY agentId",
   ).all(SYSTEM_AGENT_TAG) as Array<{ agentId: string }>;
   return rows.map((row) => row.agentId);
+}
+
+/** Restore every reserved System tag before deriving project membership from it. */
+export function repairRequiredSystemAgentTags(): string[] {
+  repairRequiredSystemAgentTagsInDb(getDb());
+  return getSystemTaggedAgentIds();
 }
 
 export function syncSystemAgentProjectPolicy(): string[] {

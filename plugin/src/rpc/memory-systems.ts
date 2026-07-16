@@ -9,6 +9,7 @@ import {
   getMemorySystemDetail,
   listMemorySystems,
   listTrashedMemorySystems,
+  parseAccessJson,
   readSettings,
   registerMemorySystem,
   releaseSleep,
@@ -22,6 +23,12 @@ import {
 } from "../memory-systems.js";
 import { clearCurrentSleep, isAnyoneSleeping, runSleepFor, tickOnce } from "../memory-systems-sleep.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
+import {
+  getGlobalMemoryAccess,
+  listGlobalMemoryAccesses,
+  setGlobalMemoryAccess,
+} from "../memory-connections.js";
+import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
 
 /**
  * Register every `memory_systems.*` gateway method. Backs the Memories UI
@@ -40,7 +47,16 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
   // --- List ---
   api.registerGatewayMethod("memory_systems.list", async ({ respond }: any) => {
     try {
-      const rows = listMemorySystems();
+      const globalAccessByMemory = listGlobalMemoryAccesses();
+      const rows = listMemorySystems().map((row) => ({
+        ...row,
+        global_access: row.space_kind === "shared"
+          ? globalAccessByMemory.get(row.slug) ?? {
+              enabled: false,
+              linkPolicy: "use" as const,
+            }
+          : { enabled: false, linkPolicy: "use" as const },
+      }));
       const sleeping = isAnyoneSleeping();
       respond(true, {
         systems: rows,
@@ -95,7 +111,14 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       // doesn't touch them) — otherwise a sleep/skill change would clobber a
       // system's custom zone config.
       const current = readSettings(row.system_root);
-      const merged: MemorySystemSettings = { ...p.settings, zones: p.settings.zones ?? current.zones };
+      const merged: MemorySystemSettings = {
+        ...p.settings,
+        zones: p.settings.zones ?? current.zones,
+        // Identity is platform-owned and must survive older whole-object UI
+        // writes that know only about sleep/style/zone settings.
+        space_kind: current.space_kind,
+        owner_agent_id: current.owner_agent_id,
+      };
       writeSettings(row.system_root, merged);
       applySettingsToRow(p.slug);
       emitMemorySystemsUpdated(p.slug, { action: "settings_set" });
@@ -189,11 +212,67 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       return;
     }
     try {
-      const row = updateAccessJson(p.slug, p.access, p.actor || "ui");
+      const current = getMemorySystem(p.slug);
+      if (!current) { respond(false, { error: `memory system not found: ${p.slug}` }); return; }
+      const validated = parseAccessJson(JSON.stringify(p.access));
+      if (!validated.ok) { respond(false, { error: "invalid_access", message: validated.error }); return; }
+      const permitted = validateLegacyMemoryAccessUpdate({
+        memoryId: p.slug,
+        spaceKind: current.space_kind,
+        ownerAgentId: current.owner_agent_id,
+        current: current.access_json,
+        next: validated.value,
+      });
+      if (!permitted.ok) {
+        respond(false, { error: permitted.code, message: permitted.message });
+        return;
+      }
+      const row = updateAccessJson(p.slug, validated.value, p.actor || "ui");
       emitMemorySystemsUpdated(p.slug, { action: "update_access" });
       respond(true, { ok: true, system: row });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to update access" });
+    }
+  });
+
+  // --- Explicit global shared-Memory scope ---
+  api.registerGatewayMethod("memory_systems.global_access_get", async ({ params, respond }: any) => {
+    const slug = trimOrNull((params ?? {}).slug);
+    if (!slug) { respond(false, { error: "slug is required" }); return; }
+    try {
+      respond(true, getGlobalMemoryAccess(slug));
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to read global Memory access" });
+    }
+  });
+
+  api.registerGatewayMethod("memory_systems.global_access_set", async ({ params, respond }: any) => {
+    const p = (params ?? {}) as {
+      slug?: unknown;
+      enabled?: unknown;
+      linkPolicy?: unknown;
+      confirmGlobalWrite?: unknown;
+    };
+    const slug = trimOrNull(p.slug);
+    if (!slug || typeof p.enabled !== "boolean") {
+      respond(false, { error: "slug and enabled are required" });
+      return;
+    }
+    if (p.linkPolicy !== undefined && p.linkPolicy !== "use" && p.linkPolicy !== "manage") {
+      respond(false, { error: "linkPolicy must be use or manage" });
+      return;
+    }
+    try {
+      const result = setGlobalMemoryAccess({
+        memoryId: slug,
+        enabled: p.enabled,
+        linkPolicy: p.linkPolicy as "use" | "manage" | undefined,
+        confirmGlobalWrite: p.confirmGlobalWrite === true,
+      });
+      emitMemorySystemsUpdated(slug, { action: "global_access_set", ...result });
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to update global Memory access" });
     }
   });
 

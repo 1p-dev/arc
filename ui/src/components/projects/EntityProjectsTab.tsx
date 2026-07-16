@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderKanban, Loader2, Search } from "lucide-react";
+import { ArrowUpRight, FolderKanban, Loader2, Search } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,10 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
+import {
+  projectKnowledgeRoute,
+  type ProjectKnowledgeSection,
+} from "@/lib/project-routes";
 import { projectsMonitor } from "@/monitors/instances";
 import {
   bulkProjectLinks,
@@ -19,37 +24,64 @@ import {
   type ProjectEntityType,
 } from "@/monitors/projects";
 
+function knowledgeSectionFor(
+  entityType: ProjectEntityType,
+): ProjectKnowledgeSection | null {
+  if (entityType === "agent") return "agents";
+  if (entityType === "memory") return "memory-spaces";
+  if (entityType === "workspace") return "workspaces";
+  return null;
+}
+
 export function EntityProjectsTab({
   entityType,
   entityId,
   entityLabel,
+  ownerAgentId = null,
 }: {
   entityType: ProjectEntityType;
   entityId: string;
   entityLabel: string;
+  ownerAgentId?: string | null;
 }) {
+  const navigate = useNavigate();
   const gateway = useGateway();
-  const { enabled, projects } = useProject();
+  const {
+    enabled,
+    projects,
+    selectedProject,
+    selectedProjectId,
+  } = useProject();
   const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const fetchIdRef = useRef(0);
   const singleProject = entityType === "job" || entityType === "scheduled_task";
+  const knowledgeSection = knowledgeSectionFor(entityType);
+  const followsOwner =
+    ownerAgentId !== null &&
+    (entityType === "memory" || entityType === "workspace");
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
     const fetchId = ++fetchIdRef.current;
     try {
-      const membership = await bulkProjectLinks(gateway, entityType);
+      const membership = await bulkProjectLinks(
+        gateway,
+        followsOwner ? "agent" : entityType,
+      );
       if (fetchId !== fetchIdRef.current) return;
-      setProjectIds(membership[entityId] ?? [DEFAULT_PROJECT_ID]);
+      const membershipId = followsOwner ? ownerAgentId : entityId;
+      setProjectIds(
+        (membershipId ? membership[membershipId] : undefined) ?? [DEFAULT_PROJECT_ID],
+      );
       setError(null);
     } catch (cause) {
       if (fetchId !== fetchIdRef.current) return;
       setError(cause instanceof Error ? cause.message : "Failed to load projects.");
     }
-  }, [enabled, entityId, entityType, gateway]);
+  }, [enabled, entityId, entityType, followsOwner, gateway, ownerAgentId]);
 
   useEffect(() => {
     setProjectIds(null);
@@ -70,6 +102,14 @@ export function EntityProjectsTab({
       project.description?.toLocaleLowerCase().includes(needle),
     );
   }, [projects, query]);
+
+  const assignedProjects = useMemo(
+    () =>
+      projectIds === null
+        ? []
+        : projects.filter((project) => projectIds.includes(project.id)),
+    [projectIds, projects],
+  );
 
   const toggleProject = useCallback(async (projectId: string, checked: boolean) => {
     if (!projectIds || savingProjectId) return;
@@ -136,6 +176,110 @@ export function EntityProjectsTab({
 
   if (!enabled) {
     return <p className="py-12 text-center text-sm text-muted-foreground">Projects are not available on this gateway.</p>;
+  }
+
+  if (knowledgeSection) {
+    const selectedProjectName =
+      selectedProject?.name ??
+      projects.find((project) => project.id === selectedProjectId)?.name ??
+      "the selected project";
+    const relationshipCopy =
+      entityType === "agent"
+        ? "An agent brings its primary Memory Space and own Workspace into every project it joins."
+        : followsOwner && entityType === "memory"
+          ? "This primary Memory Space follows its agent between projects."
+          : followsOwner && entityType === "workspace"
+            ? "This agent Workspace follows its agent between projects."
+        : entityType === "memory"
+          ? "Shared Memory Spaces are linked to projects with a clear use policy."
+          : "A Workspace and its attached Fold source follow the same project link.";
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="max-w-2xl">
+            <h2 className="text-base font-semibold">Projects</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {relationshipCopy} Project Knowledge is the only place to change
+              this relationship.
+            </p>
+          </div>
+          <Button
+            type="button"
+            className="min-h-11 shrink-0"
+            onClick={() => {
+              navigate(projectKnowledgeRoute(knowledgeSection));
+            }}
+          >
+            Open {selectedProjectName} Knowledge
+            <ArrowUpRight className="h-4 w-4" />
+          </Button>
+        </div>
+
+        {projectIds === null && error === null ? (
+          <div
+            className="flex min-h-32 items-center justify-center gap-2 rounded-lg border text-sm text-muted-foreground"
+            role="status"
+          >
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading project associations…
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
+            <p className="text-destructive">{error}</p>
+            <Button
+              type="button"
+              className="mt-3 min-h-11"
+              variant="outline"
+              onClick={() => void refresh()}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : null}
+
+        {projectIds !== null && error === null ? (
+          assignedProjects.length > 0 ? (
+            <div
+              className="divide-y overflow-hidden rounded-lg border bg-card"
+              aria-label={`Projects associated with ${entityLabel}`}
+            >
+              {assignedProjects.map((project) => (
+                <div
+                  key={project.id}
+                  className="flex min-h-14 items-center gap-3 px-4 py-3"
+                >
+                  <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {project.name}
+                    </span>
+                    {project.description ? (
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {project.description}
+                      </span>
+                    ) : null}
+                  </span>
+                  <Badge variant="secondary">
+                    {followsOwner ? "Follows agent" : "Linked"}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed p-6 text-center">
+              <p className="text-sm font-medium">No project association</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Open Project Knowledge to add {entityLabel} to the selected
+                project.
+              </p>
+            </div>
+          )
+        ) : null}
+      </div>
+    );
   }
 
   return (

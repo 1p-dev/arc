@@ -15,11 +15,9 @@
  * operator's words. This tool is the commit step — file IO + registration
  * in one call, with idempotency.
  *
- * Every create auto-attaches a Fold project and then EXPLICITLY verifies the
- * intended searchers (owners + named s:true agents) actually land in
- * context_search fan-out, reporting `search_context` in the result. A memory
- * system without Fold is invisible to context_search — the result WARNS
- * loudly rather than letting a dead memory pass silently.
+ * Every create auto-attaches a Fold project and verifies initial indexing.
+ * Runtime visibility then follows canonical primary ownership or the explicit
+ * project/global connection stored by this tool.
  */
 
 import * as fs from "fs/promises";
@@ -39,7 +37,15 @@ import {
 } from "../memory-systems.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
-import { setEntityProjects } from "../projects.js";
+import {
+  deleteGlobalMemoryConnection,
+  deleteLinksForEntity,
+} from "../projects.js";
+import {
+  setGlobalMemoryAccess,
+  setProjectMemoryAccess,
+  type MemoryLinkPolicy,
+} from "../memory-connections.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 function ok(data: Record<string, unknown>) {
@@ -84,7 +90,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
     name: "memory_system_create",
     label: "Create Memory System",
     description:
-      "Commit a new memory system the operator has just agreed to. Writes README.md / READ.md / WRITE.md at the system root and system/access.json under the operator-config zone, then scaffolds memory/inbox/, memory/concepts/<cats>/, memory/library/ under the Fold-indexed zone. Registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on slug: re-calling refreshes the registered system IN PLACE (files are never overwritten, the home is never re-derived, a live Fold binding is never touched); it will not move an existing system.",
+      "Commit an agreed Memory Space. A first in-workspace agent Memory becomes that agent's canonical primary and follows only its owner. Every shared Memory Space requires an explicit project or global scope plus use/manage policy; manage is never chosen silently. The tool writes the Memory contracts, registers the space and attaches Fold. Idempotent on slug: refreshes stay in place and never overwrite existing contract files.",
     parameters: {
       type: "object",
       required: ["slug", "title", "audience", "readme", "read", "write", "categories"],
@@ -131,7 +137,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         access: {
           type: "object",
           description:
-            "Optional. Full access.json shape. If omitted, sensible defaults are written: internal → '*' has read+write, 'main' has full; public → '*' has read-only, 'main' has full. You can pass a custom shape to grant specific agents extra access.",
+            "Optional compatibility metadata. New named per-agent grants are rejected. Shared access comes from project/global scope; a primary follows its canonical owner.",
         },
         workspace_path: {
           type: "string",
@@ -167,12 +173,29 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         owner_agent: {
           type: "string",
           description:
-            "Optional. The single agent that owns this memory system — gets read + write + search-default (s:true), becomes the only entry in `owners`. ALL OTHERS (including `*` and `main`) get no access by default. **Pass this when creating a memory FOR a specific agent (the common case during agent creation).** Omit this when creating a memory the operator/main owns (e.g. a personal notebook, the operator-side knowledge base) — then the default falls back to main-owns-all + `*` fallback per audience.",
+            "Optional. Use only when creating an agent's first canonical primary Memory Space in that agent's own workspace. Shared spaces have no owning agent; connect them with connection_scope and link_policy.",
+        },
+        connection_scope: {
+          type: "string",
+          enum: ["project", "global"],
+          description:
+            "Required for shared Memory Spaces. project uses project_id or the current chat project. global makes the space available to every agent.",
+        },
+        link_policy: {
+          type: "string",
+          enum: ["use", "manage"],
+          description:
+            "Required for shared Memory Spaces. use grants read/search. manage also grants write and requires confirm_global_write for global scope.",
+        },
+        confirm_global_write: {
+          type: "boolean",
+          description:
+            "Required when connection_scope is global and link_policy is manage because every agent can contribute.",
         },
         project_id: {
           type: "string",
           description:
-            "Project id or exact name. Defaults to the current chat's project. Use project_list to choose another.",
+            "Project id or exact name for project-scoped shared Memory. Defaults to the current chat project. Not valid for global or primary Memory.",
         },
       },
     },
@@ -182,8 +205,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         if (!SLUG_RE.test(slug)) {
           return err("invalid_slug", `slug must match ${SLUG_RE} (got "${slug}")`);
         }
-        const projectIds = resolveCreationProjectIds({ projectId: params.project_id, sessionKey });
-
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";
         if (!title) {
@@ -260,44 +281,103 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           wsPath = existingRow.workspace_path;
           systemRoot = existingRow.system_root;
         }
+        const inferredAgentPrimary = Boolean(
+          ownerAgent &&
+          agentWs &&
+          path.resolve(wsPath) === path.resolve(agentWs) &&
+          path.resolve(systemRoot) === path.resolve(path.join(agentWs, "memory")),
+        );
+        const isAgentPrimary = existingRow
+          ? existingRow.space_kind === "agent"
+          : inferredAgentPrimary;
+        const primaryOwnerAgentId = existingRow?.owner_agent_id ?? (isAgentPrimary ? ownerAgent : null);
+        if (isAgentPrimary && !primaryOwnerAgentId) {
+          return err("primary_owner_required", "A canonical primary Memory Space requires its owning agent.");
+        }
+        if (
+          existingRow?.space_kind === "agent" &&
+          ownerAgent &&
+          existingRow.owner_agent_id !== ownerAgent
+        ) {
+          return err(
+            "primary_owner_immutable",
+            `Memory Space "${slug}" belongs to ${existingRow.owner_agent_id}; create cannot transfer primary ownership.`,
+          );
+        }
 
-        // Default access. Three shapes (no `p`/promote flag — retired):
-        //   1. owner_agent set — that agent owns and gets r/w (and is
-        //      auto-included in their context_search, s:true). Everyone
-        //      else, including `*` and `main`, gets nothing by default.
-        //      Operator can grant other agents read access later via
-        //      update_access; setting `s:false` lets them query
-        //      explicitly without polluting their default fan-out.
-        //   2. No owner_agent, audience=public — `*` gets read-only,
-        //      `main` gets read+write. Both auto-search.
-        //   3. No owner_agent, audience=internal — `*` and `main` both
-        //      get read+write. Both auto-search.
+        const connectionScope = typeof params.connection_scope === "string"
+          ? params.connection_scope.trim()
+          : "";
+        const linkPolicy = typeof params.link_policy === "string"
+          ? params.link_policy.trim()
+          : "";
+        let projectIds: string[] = [];
+        if (isAgentPrimary) {
+          if (connectionScope || params.link_policy !== undefined || params.project_id !== undefined) {
+            return err(
+              "primary_scope_not_allowed",
+              "A canonical primary Memory Space follows its owner and cannot have a separate project or global connection.",
+            );
+          }
+        } else {
+          if (ownerAgent) {
+            return err(
+              "shared_owner_not_allowed",
+              `Agent ${ownerAgent} already has an in-workspace primary Memory Space. Omit owner_agent and create this as an explicitly scoped shared Memory Space.`,
+            );
+          }
+          if (connectionScope !== "project" && connectionScope !== "global") {
+            return err(
+              "connection_scope_required",
+              "Shared Memory Spaces require connection_scope: project or global.",
+            );
+          }
+          if (linkPolicy !== "use" && linkPolicy !== "manage") {
+            return err(
+              "link_policy_required",
+              "Shared Memory Spaces require link_policy: use or manage.",
+            );
+          }
+          if (connectionScope === "global" && params.project_id !== undefined) {
+            return err("project_not_valid_for_global", "project_id is not valid for a global Memory Space.");
+          }
+          if (
+            connectionScope === "global" &&
+            linkPolicy === "manage" &&
+            params.confirm_global_write !== true
+          ) {
+            return err(
+              "global_write_confirmation_required",
+              "Confirm global write because every agent will be able to contribute.",
+            );
+          }
+          if (connectionScope === "project") {
+            projectIds = resolveCreationProjectIds({ projectId: params.project_id, sessionKey });
+          }
+        }
+
+        // Structural scope is canonical. access.json remains compatibility
+        // metadata: a primary records its canonical owner, while a shared
+        // space never mints named per-agent grants. The wildcard can retain
+        // public-read metadata for external surfaces, but never creates normal
+        // agent scope.
         let defaultAccess: AccessJson;
-        if (ownerAgent) {
+        if (isAgentPrimary) {
+          const canonicalOwner = primaryOwnerAgentId!;
           defaultAccess = {
             audience,
-            owners: [ownerAgent],
+            owners: [canonicalOwner],
             agents: {
               "*": { r: false, w: false, s: false },
-              [ownerAgent]: { r: true, w: true, s: true },
-            },
-          };
-        } else if (audience === "public") {
-          defaultAccess = {
-            audience: "public",
-            owners: ["main"],
-            agents: {
-              "*":    { r: true, w: false, s: false },
-              "main": { r: true, w: true,  s: true  },
+              [canonicalOwner]: { r: true, w: true, s: true },
             },
           };
         } else {
           defaultAccess = {
-            audience: "internal",
-            owners: ["main"],
+            audience,
+            owners: [],
             agents: {
-              "*":    { r: true, w: true, s: true },
-              "main": { r: true, w: true, s: true },
+              "*": { r: audience === "public", w: false, s: false },
             },
           };
         }
@@ -309,13 +389,25 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           if (access.audience !== audience) {
             return err("audience_mismatch", `access.audience (${access.audience}) does not match audience parameter (${audience})`);
           }
-          // EXPLICIT guard: a custom access blob that strips the owner's
-          // search-default would mint a memory its own agent can never recall
-          // from (fan-out honours owners and named s:true only — never `*`).
-          if (ownerAgent && !access.owners.includes(ownerAgent) && access.agents[ownerAgent]?.s !== true) {
+          const namedAgentIds = Object.keys(access.agents).filter((id) => id !== "*");
+          if (isAgentPrimary) {
+            const canonicalOwner = primaryOwnerAgentId!;
+            const ownerEntry = access.agents[canonicalOwner];
+            if (
+              access.owners.some((id) => id !== canonicalOwner) ||
+              namedAgentIds.some((id) => id !== canonicalOwner) ||
+              !access.owners.includes(canonicalOwner) ||
+              !ownerEntry?.r || !ownerEntry.w || !ownerEntry.s
+            ) {
+              return err(
+                "primary_access_invalid",
+                `Primary access may contain only canonical owner ${canonicalOwner}, with full r/w/s.`,
+              );
+            }
+          } else if (access.owners.length > 0 || namedAgentIds.length > 0) {
             return err(
-              "owner_not_searchable",
-              `access would leave owner_agent "${ownerAgent}" outside its own context_search fan-out: put it in owners[] or give it a named { s: true } row (the "*" row is ignored by fan-out).`,
+              "named_access_not_allowed",
+              "New shared Memory Spaces cannot create named or owner ACL grants. Use project/global connection policy.",
             );
           }
         }
@@ -379,6 +471,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           zones: Array.isArray((params.settings as any)?.zones)
             ? (params.settings as any).zones
             : DEFAULT_ZONES.map((z) => ({ ...z })),
+          // Ownership classification is platform-managed. Caller-supplied
+          // settings cannot turn an extra/shared space into an agent primary.
+          space_kind: isAgentPrimary ? "agent" : "shared",
+          owner_agent_id: isAgentPrimary ? primaryOwnerAgentId : null,
         };
         // Don't overwrite an existing settings.json (idempotency)
         try {
@@ -421,7 +517,27 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           ...(foldProject ? { fold_project: foldProject } : {}),
           is_legacy_engram: false,
         });
-        setEntityProjects("memory", slug, projectIds);
+        if (isAgentPrimary) {
+          // Primary scope is derived from canonical ownership only. Remove
+          // stale links left by the previous generic project-membership model.
+          deleteLinksForEntity("memory", slug);
+          deleteGlobalMemoryConnection(slug);
+        } else if (connectionScope === "global") {
+          setGlobalMemoryAccess({
+            memoryId: slug,
+            enabled: true,
+            linkPolicy: linkPolicy as MemoryLinkPolicy,
+            confirmGlobalWrite: params.confirm_global_write === true,
+          });
+        } else {
+          for (const projectId of projectIds) {
+            setProjectMemoryAccess({
+              projectId,
+              memoryId: slug,
+              linkPolicy: linkPolicy as MemoryLinkPolicy,
+            });
+          }
+        }
         // Sync settings.json values into the row (thresholds, sleep_enabled)
         applySettingsToRow(slug);
         log("create", {
@@ -476,42 +592,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         }
 
-        // EXPLICIT search-context check (operator directive 2026-07-04):
-        // verify the intended searchers will ACTUALLY get this system in
-        // their context_search fan-out — the access half (owner / named
-        // s:true) AND the Fold half (project bound + resolvable context
-        // source) — via the SAME resolver context_search uses. Creation
-        // still succeeds on a failed leg (files + registration are valid);
-        // the warning says exactly what to repair.
-        const finalRow = getMemorySystem(slug);
-        const expectedSearchers = Array.from(
-          new Set([
-            ...(finalRow?.access_json.owners ?? []),
-            ...Object.entries(finalRow?.access_json.agents ?? {})
-              .filter(([name, a]) => name !== "*" && a?.s === true)
-              .map(([name]) => name),
-          ]),
-        );
-        let searchContext: import("../context-sources.js").MemorySystemSearchSubscription[] = [];
-        if (expectedSearchers.length > 0) {
-          try {
-            const cs = await import("../context-sources.js");
-            // The attach above only SCHEDULES a source sync — sync now so the
-            // fresh Fold project is resolvable before we verify.
-            try { await cs.syncSources(); } catch { /* offline — the verify below reports it */ }
-            searchContext = cs.verifyMemorySystemSearchSubscriptions(slug, expectedSearchers);
-          } catch (e) {
-            log("search-context-verify-failed", { slug, error: e instanceof Error ? e.message : String(e) });
-          }
-        }
-        const notSubscribed = searchContext.filter((s) => !s.subscribed);
-        if (notSubscribed.length > 0) {
-          log("search-context-not-subscribed", {
-            slug,
-            agents: notSubscribed.map((s) => s.agent).join(","),
-          });
-        }
-
         // `created` must be honest: a re-call on an existing system writes no
         // files and DROPS the supplied readme/read/write/categories (seed-once
         // by design) — reporting created:true there let callers believe their
@@ -530,18 +610,17 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           skipped,
           audience,
           purpose: row.purpose,
+          connection: isAgentPrimary
+            ? { scope: "primary", ownerAgentId: primaryOwnerAgentId }
+            : connectionScope === "global"
+              ? { scope: "global", linkPolicy }
+              : { scope: "project", linkPolicy, projectIds },
           ...(foldIndexing ? { fold_indexing: foldIndexing } : {}),
           ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
-          ...(searchContext.length > 0 ? { search_context: searchContext } : {}),
           message: (createdNow
             ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
             : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`)
-            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : "")
-            + (notSubscribed.length > 0
-              ? ` WARNING: NOT auto-searchable yet for ${notSubscribed.map((s) => `${s.agent} (${s.reason})`).join("; ")}. A memory system outside context_search fan-out is effectively invisible — repair before relying on it.`
-              : searchContext.length > 0
-                ? ` Verified: auto-searchable via context_search for ${searchContext.map((s) => s.agent).join(", ")}.`
-                : ""),
+            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : ""),
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));

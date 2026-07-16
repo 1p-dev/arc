@@ -11,8 +11,9 @@
  *        no WRITE.md contents -- the LLM picks one, then calls again with
  *        target_slug.
  *    The LLM then reads WRITE.md, decides the destination path inside the
- *    system root, and writes the file itself via `write` or
- *    `workspace_write_file`. A warning surfaces in every response: not
+ *    system root, and writes the file itself via the guarded
+ *    `workspace_write_file` or `workspace_edit_file` tools. A warning
+ *    surfaces in every response: not
  *    reading WRITE.md before saving can destabilise the system.
  *
  * 2. Direct-write route (skill notes):
@@ -34,7 +35,7 @@
 import * as path from "path";
 import { clearFailures } from "../turn-failures.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { appendProjectSkillNote } from "../projects.js";
+import { appendProjectSkillNote, getSessionProjectId } from "../projects.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,
@@ -48,9 +49,87 @@ import {
   readSettings,
   type MemorySystemRow,
 } from "../memory-systems.js";
+import { resolveMemorySystemAccess } from "../memory-system-access.js";
+import {
+  memorySystemScopePolicy,
+  resolveMemorySystemScopePolicies,
+} from "../memory-system-access-store.js";
+import type { WorkspaceCallerContext } from "../workspace-access.js";
+import { workspaceFindByLocalPath } from "./workspace-manager.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+type MemoryWorkspaceTarget = {
+  workspaceId: string;
+  basePath?: string;
+  pathTemplate: string;
+};
+
+class MemoryWorkspaceTargetError extends Error {
+  constructor(
+    readonly code:
+      | "memory_workspace_not_registered"
+      | "memory_workspace_path_mismatch",
+    message: string,
+  ) {
+    super(message);
+    this.name = "MemoryWorkspaceTargetError";
+  }
+}
+
+/**
+ * Resolve a Memory Space through its stored container path. Names and slugs
+ * are deliberately not accepted here: guarded Workspace tools require the
+ * exact registered Workspace UUID, and the Memory root must remain inside it.
+ */
+async function resolveMemoryWorkspaceTarget(
+  row: MemorySystemRow,
+): Promise<MemoryWorkspaceTarget> {
+  const workspace = await workspaceFindByLocalPath(row.workspace_path);
+  if (!workspace) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_not_registered",
+      `Memory Space "${row.slug}" has no registered Workspace for its configured container path. Ask the operator to repair the Memory Space registration before saving.`,
+    );
+  }
+
+  const workspaceRoot = path.resolve(workspace.localPath);
+  const memoryRoot = path.resolve(row.system_root);
+  const relativeRoot = path.relative(workspaceRoot, memoryRoot);
+  if (
+    relativeRoot === ".." ||
+    relativeRoot.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativeRoot)
+  ) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_path_mismatch",
+      `Memory Space "${row.slug}" is outside its registered Workspace. Ask the operator to repair the Memory Space paths before saving.`,
+    );
+  }
+
+  const basePath = relativeRoot
+    ? relativeRoot.split(path.sep).join("/")
+    : undefined;
+  return {
+    workspaceId: workspace.id,
+    ...(basePath ? { basePath } : {}),
+    pathTemplate: row.is_legacy_engram
+      ? "<path-from-WRITE.md>.md"
+      : "memory/<path-from-WRITE.md>.md",
+  };
+}
+
+async function resolveMemoryWorkspaceTargets(
+  rows: MemorySystemRow[],
+): Promise<Array<{ row: MemorySystemRow; target: MemoryWorkspaceTarget }>> {
+  return Promise.all(
+    rows.map(async (row) => ({
+      row,
+      target: await resolveMemoryWorkspaceTarget(row),
+    })),
+  );
 }
 
 const MONTHS_SHORT = [
@@ -75,14 +154,18 @@ function formatFriendlyDate(d: Date): string {
   return `${MONTHS_SHORT[d.getMonth()]} ${day}${ordinal(day)} ${d.getFullYear()}`;
 }
 
-export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string, agentId?: string) {
+export function createSaveMemoryTool(
+  workspaceDir?: string,
+  context: WorkspaceCallerContext = {},
+) {
+  const { agentId, sessionKey } = context;
   return {
     name: "save_memory",
     label: "Save Memory",
     description:
       "Save a learning. Two destinations:\n" +
       "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
-      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then write the file yourself with `write` / `workspace_write_file` following WRITE.md's filing rules.\n" +
+      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then use the guarded `workspace_write_file` or `workspace_edit_file` tools following WRITE.md's filing rules.\n" +
       "- `{}` — list memory systems you can write to.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
@@ -91,7 +174,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         target_slug: {
           type: "string",
           description:
-            "Optional. Memory system slug (e.g. 'engram', 'easy-support-kb'). When set, the tool checks `r` access in the system's access.json against your agent id and returns that system's full READ.md + WRITE.md inline plus root path. You then read both and write the file yourself via `write` / `workspace_write_file`.",
+            "Optional. Memory system slug (for example 'engram' or 'easy-support-kb'). The tool requires effective primary, project, global or retained legacy write access, then returns READ.md, WRITE.md and the root path.",
         },
         skill: {
           type: "string",
@@ -119,10 +202,10 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         // save_memory is available to every agent except passthrough.
-        // Per-system access.json checks are the security boundary here,
+        // Effective primary/project/global/legacy access is the boundary here,
         // not a blanket sandbox refusal. Reality check for JAILED agents
         // though: the memory-system route only returns a WRITE guide, and
-        // the jail floor has no `write`/`workspace_write_file` to act on
+        // the jail floor has no guarded Workspace write tools to act on
         // it -- so a sandboxed agent cannot complete a memory-system save.
         // Its real channels are suggestion_record (to its owner) and READS
         // via sandbox_memory_search / sandbox_search_get_file. The skill-
@@ -133,6 +216,19 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         const kind = typeof params.kind === "string" ? params.kind : "note";
         const scopeRaw = typeof params.scope === "string" ? params.scope.trim() : "";
         const now = new Date();
+        const projectId = context.projectId?.trim() ||
+          (sessionKey ? getSessionProjectId(sessionKey) : undefined);
+        let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies> | undefined;
+        try {
+          memoryPolicies = resolveMemorySystemScopePolicies(
+            projectId,
+            context.inheritedProjectIds,
+          );
+        } catch {
+          // Primary ownership and legacy direct grants remain resolvable if
+          // project/global policy storage is temporarily unavailable.
+          memoryPolicies = undefined;
+        }
 
         // ---- Route A: skill-notes (writes) ---------------------------------
         if (skillName) {
@@ -246,7 +342,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         if (targetSlug) {
           const row = getMemorySystem(targetSlug);
           if (!row) {
-            const accessible = accessibleSystems(agentId);
+            const accessible = accessibleSystems(agentId, memoryPolicies);
             const accessibleList = accessible.length
               ? accessible.map((s) => `\`${s.slug}\``).join(", ")
               : "(none — ask the operator to grant access via the Memories UI)";
@@ -255,23 +351,19 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
               `No memory system with slug "${targetSlug}". Writable to you: ${accessibleList}.`,
             );
           }
-          // Permission model for the guide route: require READ, not write.
-          // The tool no longer performs the save — the LLM does, via
-          // `write` / `workspace_write_file` which has its own filesystem
-          // permission check. Refusing the guide on no-write makes engram
-          // (which doesn't sit in access.json for the memories it
-          // consolidates) unable to re-fetch WRITE.md mid-pass. We still
-          // surface the audience + access summary inside the rendered guide
-          // so the caller knows what their effective rights are.
-          const access = accessCheck(row, agentId);
-          if (!access.r) {
+          // This is write guidance, so read-only `use` must not reveal a path
+          // the caller is then instructed to mutate. The file boundary repeats
+          // the same Memory-aware check; this guard keeps routing honest too.
+          const access = accessCheck(row, agentId, memoryPolicies);
+          if (!access.w) {
             return err(
-              "access_denied",
-              `Agent "${agentId ?? "(unknown)"}" does not have read access to "${targetSlug}". Ask the operator to grant read via the Memories UI.`,
+              "write_access_denied",
+              `Agent "${agentId ?? "(unknown)"}" cannot write to "${targetSlug}". Use a manage project/global connection, the canonical primary owner, or a retained legacy write grant.`,
             );
           }
+          const target = await resolveMemoryWorkspaceTarget(row);
           console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`);
-          return renderSingleSystemGuide(row);
+          return renderSingleSystemGuide(row, target);
         }
 
         // ---- Route C: no target -> list writable systems (GUIDE, no write)
@@ -279,19 +371,20 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         // bare `lesson` is provided. (Bare lesson falls through to the
         // engram-core fallback below.)
         if (!lessonRaw) {
-          const accessible = accessibleSystems(agentId);
+          const accessible = accessibleSystems(agentId, memoryPolicies);
           if (accessible.length === 0) {
             return err(
               "no_writable_systems",
-              `No memory systems are writable by "${agentId ?? "(unknown)"}". Ask the operator to grant access via the Memories UI, or pass \`skill\` + \`lesson\` to save to a skill's NOTES.md instead.`,
+              `No Memory Spaces are writable by "${agentId ?? "(unknown)"}". Use a manage project/global connection, the agent's primary Memory Space, or a writable legacy direct grant.`,
             );
           }
+          const resolved = await resolveMemoryWorkspaceTargets(accessible);
           if (accessible.length === 1) {
             console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
-            return renderSingleSystemGuide(accessible[0]);
+            return renderSingleSystemGuide(resolved[0].row, resolved[0].target);
           }
           console.log(`[memory-systems] save_memory agent=${agentId} list_writable=${accessible.length}`);
-          return renderSystemList(accessible);
+          return renderSystemList(resolved);
         }
 
         // ---- Route D: bare-lesson — refused.
@@ -305,7 +398,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
         }
         console.log(`[memory-systems] save_memory agent=${agentId} bare_lesson_refused`);
-        const accessibleForLesson = accessibleSystems(agentId);
+        const accessibleForLesson = accessibleSystems(agentId, memoryPolicies);
         const refusalLines = [
           "# Bare-lesson save not supported",
           "",
@@ -318,9 +411,10 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           "",
         ];
         if (accessibleForLesson.length > 0) {
+          const resolved = await resolveMemoryWorkspaceTargets(accessibleForLesson);
           refusalLines.push("---");
           refusalLines.push("");
-          refusalLines.push(renderSystemList(accessibleForLesson));
+          refusalLines.push(renderSystemList(resolved));
         } else {
           refusalLines.push("---");
           refusalLines.push("");
@@ -328,6 +422,9 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         }
         return refusalLines.join("\n");
       } catch (error) {
+        if (error instanceof MemoryWorkspaceTargetError) {
+          return err(error.code, error.message);
+        }
         return err("save_failed", (error as Error).message);
       }
     },
@@ -340,17 +437,28 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
 
 interface AccessFlags { r: boolean; w: boolean; s: boolean; }
 
-/** Resolve r/w/s for `agentId` on `row` via access.json: named row, then `*` fallback. */
-function accessCheck(row: MemorySystemRow, agentId?: string): AccessFlags {
-  const fallback = row.access_json.agents["*"] ?? { r: false, w: false, s: false };
-  if (!agentId) return fallback;
-  const named = row.access_json.agents[agentId];
-  return named ?? fallback;
+/** Resolve the same primary/project/global/legacy rights as context_search. */
+export function accessCheck(
+  row: MemorySystemRow,
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
+): AccessFlags {
+  const access = resolveMemorySystemAccess({
+    agentId,
+    spaceKind: row.space_kind,
+    ownerAgentId: row.owner_agent_id,
+    access: row.access_json,
+    policy: memorySystemScopePolicy(policies, row.slug),
+  });
+  return { r: access.read, w: access.write, s: access.search };
 }
 
 /** Memory systems this agent has write access to. */
-function accessibleSystems(agentId?: string): MemorySystemRow[] {
-  return listMemorySystems().filter((row) => accessCheck(row, agentId).w);
+export function accessibleSystems(
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
+): MemorySystemRow[] {
+  return listMemorySystems().filter((row) => accessCheck(row, agentId, policies).w);
 }
 
 /** Read WRITE.md for a system; fallback message if missing. The fallback names
@@ -389,7 +497,29 @@ const WARNING_LINE =
 const PUBLIC_NOTE =
   "_**Public audience**: this system is readable by external users (customer-facing bots, support endpoints, etc.). Do not save credentials, internal hostnames, customer PII, unreleased product details, security info, or anything embarrassing if leaked. If unsure, pick an `internal` system instead._";
 
-function renderSingleSystemGuide(row: MemorySystemRow): string {
+function renderWorkspaceTarget(
+  target: MemoryWorkspaceTarget,
+): string[] {
+  const parameters = {
+    workspaceId: target.workspaceId,
+    ...(target.basePath ? { basePath: target.basePath } : {}),
+    path: target.pathTemplate,
+  };
+  return [
+    "- **Guarded Workspace target**:",
+    "```json",
+    JSON.stringify(parameters, null, 2),
+    "```",
+    target.basePath
+      ? "  Use this exact `workspaceId` and `basePath`. Replace only the `path` placeholder with the destination selected from WRITE.md."
+      : "  This Memory root is the Workspace root, so omit `basePath`. Replace only the `path` placeholder with the destination selected from WRITE.md.",
+  ];
+}
+
+function renderSingleSystemGuide(
+  row: MemorySystemRow,
+  target: MemoryWorkspaceTarget,
+): string {
   const lines: string[] = [];
   const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
   const settings = readSettings(row.system_root);
@@ -399,6 +529,7 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   lines.push(WARNING_LINE);
   lines.push("");
   lines.push(`- **Root**: \`${row.system_root}\``);
+  lines.push(...renderWorkspaceTarget(target));
   lines.push(`- **Audience**: ${row.audience}`);
   if (row.categories.length > 0) {
     lines.push(`- **Categories**: ${row.categories.join(", ")}`);
@@ -454,7 +585,7 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
       `2. Decide the destination path inside the system root. ${destGuidance}`,
     );
     lines.push(
-      "3. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless the skill or WRITE.md says otherwise.",
+      "3. Use the guarded `workspace_write_file` tool to create the file, or `workspace_edit_file` to update an existing file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless the skill or WRITE.md says otherwise.",
     );
     lines.push(
       "4. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit WRITE.md to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
@@ -464,7 +595,7 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
       `1. Decide the destination path inside the system root per WRITE.md. ${destGuidance}`,
     );
     lines.push(
-      "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
+      "2. Use the guarded `workspace_write_file` tool to create the file, or `workspace_edit_file` to update an existing file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
     );
     lines.push(
       "3. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit `WRITE.md` to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
@@ -477,9 +608,11 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   return lines.join("\n");
 }
 
-function renderSystemList(rows: MemorySystemRow[]): string {
+function renderSystemList(
+  entries: Array<{ row: MemorySystemRow; target: MemoryWorkspaceTarget }>,
+): string {
   const lines: string[] = [];
-  lines.push(`# Writable Memory Systems (${rows.length})`);
+  lines.push(`# Writable Memory Systems (${entries.length})`);
   lines.push("");
   lines.push(WARNING_LINE);
   lines.push("");
@@ -487,7 +620,7 @@ function renderSystemList(rows: MemorySystemRow[]): string {
     "Each system has its own WRITE.md filing rules. Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` to get its full WRITE.md.",
   );
   lines.push("");
-  rows.forEach((row, i) => {
+  entries.forEach(({ row, target }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
     lines.push(`## ${i + 1}. \`${row.slug}\``);
     if (row.purpose) {
@@ -495,6 +628,7 @@ function renderSystemList(rows: MemorySystemRow[]): string {
     }
     lines.push("");
     lines.push(`- **Root**: \`${row.system_root}\``);
+    lines.push(...renderWorkspaceTarget(target));
     lines.push(`- **Audience**: ${audienceTag}`);
     if (row.categories.length > 0) {
       lines.push(`- **Categories**: ${row.categories.join(", ")}`);
@@ -509,9 +643,9 @@ function renderSystemList(rows: MemorySystemRow[]): string {
   lines.push(
     "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's WRITE.md.",
   );
-  lines.push("3. Read WRITE.md, decide the destination path, write the file with `write` or `workspace_write_file`.");
+  lines.push("3. Read WRITE.md, decide the destination path, then use guarded `workspace_write_file` to create it or `workspace_edit_file` to update an existing file.");
   lines.push("");
-  const hasPublic = rows.some((r) => r.audience === "public");
+  const hasPublic = entries.some(({ row }) => row.audience === "public");
   if (hasPublic) {
     lines.push(PUBLIC_NOTE);
   }

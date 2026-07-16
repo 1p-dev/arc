@@ -30,6 +30,7 @@ import {
 } from "./memory-systems.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
 import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
+import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -57,14 +58,12 @@ interface CoreMemorySpec {
    *  Provisioning skips when ANY of these alternative slugs is registered,
    *  preventing duplicate memory systems on installs that already have one
    *  under the old slug. */
-  legacyAltSlugs?: string[];
+  legacyAltSlugs?: readonly string[];
 }
 
 const CORE_SPECS: CoreMemorySpec[] = [
   {
-    ownerAgent: "main",
-    slug: "main-mem",
-    legacyAltSlugs: ["engram", "main"],
+    ...CORE_PRIMARY_MEMORY_IDENTITIES.main,
     styleSkill: "memory-style-personal-notebook",
     categories: ["people", "places", "projects", "preferences", "ideas"],
     readme:
@@ -91,9 +90,7 @@ const CORE_SPECS: CoreMemorySpec[] = [
       "Local overrides for this system: _(none yet — add here if main develops a system-specific convention.)_\n",
   },
   {
-    ownerAgent: "coordinator",
-    slug: "coordinator-mem",
-    legacyAltSlugs: ["coordinator"],
+    ...CORE_PRIMARY_MEMORY_IDENTITIES.coordinator,
     styleSkill: "memory-style-agent-history",
     categories: [
       "projects",
@@ -123,9 +120,7 @@ const CORE_SPECS: CoreMemorySpec[] = [
       "Local overrides for this system: _(none yet — add here if coordinator develops a system-specific convention.)_\n",
   },
   {
-    ownerAgent: "general",
-    slug: "general-mem",
-    legacyAltSlugs: ["general"],
+    ...CORE_PRIMARY_MEMORY_IDENTITIES.general,
     styleSkill: "memory-style-agent-history",
     categories: ["tasks", "workflows", "lessons", "problems"],
     readme:
@@ -255,6 +250,8 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     sleep: { ...DEFAULT_SETTINGS.sleep },
     memory_write_skill: spec.styleSkill,
     zones: DEFAULT_ZONES.map((z) => ({ ...z })),
+    space_kind: "agent",
+    owner_agent_id: spec.ownerAgent,
   };
   const settingsPath = path.join(systemDir, "settings.json");
   if (!(await pathExists(settingsPath))) {

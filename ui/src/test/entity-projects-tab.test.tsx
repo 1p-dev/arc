@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ const state = vi.hoisted(() => ({
   link: vi.fn(),
   unlink: vi.fn(),
   refreshMonitor: vi.fn(),
+  selectedProjectId: "project-a",
 }));
 
 const projects = [
@@ -20,7 +23,15 @@ const projects = [
 ];
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: state.enabled, projects }),
+  useProject: () => ({
+    enabled: state.enabled,
+    projects,
+    selectedProjectId: state.selectedProjectId,
+    selectedProject: projects.find(
+      (project) => project.id === state.selectedProjectId,
+    ),
+    setSelectedProjectId: vi.fn(),
+  }),
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: state.refreshMonitor } }));
@@ -37,8 +48,12 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 beforeEach(() => {
   state.enabled = true;
   state.membership = ["project-a"];
+  state.selectedProjectId = "project-a";
   state.bulk.mockReset().mockImplementation(async () => ({
     "agent-1": [...state.membership],
+    "memory-1": [...state.membership],
+    "workspace-1": [...state.membership],
+    "contact-1": [...state.membership],
     "scheduled-1": [...state.membership],
   }));
   state.link.mockReset().mockImplementation(async (_gateway, projectId: string, entityType: string) => {
@@ -54,9 +69,29 @@ beforeEach(() => {
   state.gateway.on.mockClear();
 });
 
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="Current route">{location.pathname}</output>;
+}
+
+function renderTab(
+  props: ComponentProps<typeof EntityProjectsTab>,
+) {
+  return render(
+    <MemoryRouter>
+      <EntityProjectsTab {...props} />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
 describe("EntityProjectsTab", () => {
-  it("adds and removes memberships and reflects Default Project fallback", async () => {
-    render(<EntityProjectsTab entityType="agent" entityId="agent-1" entityLabel="this agent" />);
+  it("keeps operational entity memberships editable", async () => {
+    renderTab({
+      entityType: "contact_list",
+      entityId: "contact-1",
+      entityLabel: "this contact list",
+    });
     const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
     const beta = screen.getByRole("checkbox", { name: "Beta" });
     const defaultProject = screen.getByRole("checkbox", { name: "Default Project" });
@@ -65,11 +100,11 @@ describe("EntityProjectsTab", () => {
     expect(defaultProject).not.toBeChecked();
 
     fireEvent.click(beta);
-    await waitFor(() => expect(state.link).toHaveBeenCalledWith(expect.anything(), "project-b", "agent", "agent-1"));
+    await waitFor(() => expect(state.link).toHaveBeenCalledWith(expect.anything(), "project-b", "contact_list", "contact-1"));
     await waitFor(() => expect(beta).toBeChecked());
 
     fireEvent.click(alpha);
-    await waitFor(() => expect(state.unlink).toHaveBeenCalledWith(expect.anything(), "project-a", "agent", "agent-1"));
+    await waitFor(() => expect(state.unlink).toHaveBeenCalledWith(expect.anything(), "project-a", "contact_list", "contact-1"));
     await waitFor(() => expect(alpha).not.toBeChecked());
 
     fireEvent.click(beta);
@@ -79,14 +114,18 @@ describe("EntityProjectsTab", () => {
 
   it("shows the capability fallback on older gateways", () => {
     state.enabled = false;
-    render(<EntityProjectsTab entityType="workspace" entityId="workspace-1" entityLabel="this workspace" />);
+    renderTab({ entityType: "workspace", entityId: "workspace-1", entityLabel: "this workspace" });
     expect(screen.getByText("Projects are not available on this gateway.")).toBeInTheDocument();
     expect(state.bulk).not.toHaveBeenCalled();
   });
 
-  it("rolls an optimistic change back when the server rejects it", async () => {
+  it("rolls an operational membership change back when the server rejects it", async () => {
     state.link.mockRejectedValueOnce(new Error("not allowed"));
-    render(<EntityProjectsTab entityType="agent" entityId="agent-1" entityLabel="this agent" />);
+    renderTab({
+      entityType: "contact_list",
+      entityId: "contact-1",
+      entityLabel: "this contact list",
+    });
     const beta = await screen.findByRole("checkbox", { name: "Beta" });
     fireEvent.click(beta);
     await waitFor(() => expect(state.link).toHaveBeenCalledOnce());
@@ -94,8 +133,47 @@ describe("EntityProjectsTab", () => {
     expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
   });
 
+  it.each([
+    ["agent", "agent-1", "this agent", "/project/knowledge"],
+    ["memory", "memory-1", "this memory", "/project/knowledge/memory-spaces"],
+    ["workspace", "workspace-1", "this workspace", "/project/knowledge/workspaces"],
+  ] as const)(
+    "shows %s project associations as a read-only Knowledge summary",
+    async (entityType, entityId, entityLabel, route) => {
+      renderTab({ entityType, entityId, entityLabel });
+
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(state.link).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open Alpha Knowledge" }),
+      );
+      expect(screen.getByLabelText("Current route")).toHaveTextContent(route);
+    },
+  );
+
+  it.each([
+    ["memory", "primary-memory", "this memory"],
+    ["workspace", "agent-workspace", "this workspace"],
+  ] as const)(
+    "derives an agent-owned %s project summary from its owner",
+    async (entityType, entityId, entityLabel) => {
+      renderTab({
+        entityType,
+        entityId,
+        entityLabel,
+        ownerAgentId: "agent-1",
+      });
+
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(screen.getByText("Follows agent")).toBeInTheDocument();
+      expect(state.bulk).toHaveBeenCalledWith(state.gateway, "agent");
+      expect(screen.queryByText("No project association")).not.toBeInTheDocument();
+    },
+  );
+
   it("moves scheduled tasks with a single project selector", async () => {
-    render(<EntityProjectsTab entityType="scheduled_task" entityId="scheduled-1" entityLabel="this scheduled task" />);
+    renderTab({ entityType: "scheduled_task", entityId: "scheduled-1", entityLabel: "this scheduled task" });
     const alpha = await screen.findByRole("radio", { name: "Alpha" });
     const beta = screen.getByRole("radio", { name: "Beta" });
     expect(alpha).toBeChecked();

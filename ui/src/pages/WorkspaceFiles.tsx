@@ -434,7 +434,12 @@ export default function WorkspaceFiles() {
         )}
 
         {tab === "projects" && workspaceId && (
-          <EntityProjectsTab entityType="workspace" entityId={workspaceId} entityLabel="this workspace" />
+          <EntityProjectsTab
+            entityType="workspace"
+            entityId={workspaceId}
+            entityLabel="this workspace"
+            ownerAgentId={detail.workspace.agentId ?? null}
+          />
         )}
 
         {workspaceId && (

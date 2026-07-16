@@ -1,170 +1,299 @@
-import { useContext, useEffect, useMemo, useState } from "react";
-import { Brain, Lock } from "lucide-react";
-import { GatewayContext } from "@/gateway/store";
-import { useMemorySystemList } from "@/monitors/hooks";
+import { useMemo, type ReactNode } from "react";
+import { ArrowUpRight, Brain, FolderKanban, Lock } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useProject } from "@/contexts/ProjectContext";
 import {
-  updateMemorySystemAccess,
-  type AccessAgentEntry,
-  type AccessJson,
-  type MemorySystemRow,
+  type ContextConnectionMemoryItem,
+  type ContextConnectionLinkPolicy,
+  useContextConnectionsInspect,
+} from "@/gateway/contextConnectionsApi";
+import { projectKnowledgeRoute } from "@/lib/project-routes";
+import { useMemorySystemList } from "@/monitors/hooks";
+import type {
+  AccessAgentEntry,
+  MemorySystemRow,
 } from "@/monitors/memory-systems";
-import { Switch } from "@/components/ui/switch";
-import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 
-/** An agent's effective access: its named row, else the `*` fallback. Used to
- *  preserve r/w when writing a named override. */
-function effectiveEntry(access: AccessJson, agentId: string): AccessAgentEntry {
-  const star = access.agents["*"] ?? { r: false, w: false, s: false };
-  const base = access.agents[agentId] ?? star;
-  return { r: !!base.r, w: !!base.w, s: base.s ?? !!base.r };
+function policyLabel(policy: ContextConnectionLinkPolicy | undefined): string {
+  return policy === "manage" ? "Use and update" : "Use as knowledge";
 }
 
-/** Does this agent auto-search the system? Owner, or an explicit named
- *  `s:true` — never via the `*` fallback (mirrors the server resolver
- *  getAgentMemorySystemSourceIds, so one agent's memory doesn't bleed into
- *  every other agent's fan-out). */
-function agentSearchesSystem(access: AccessJson, agentId: string): boolean {
-  if (access.owners.includes(agentId)) return true;
-  return access.agents[agentId]?.s === true;
-}
-
-/**
- * Per-agent "search context" panel for the Agent → Advanced → Memory sub-tab.
- * Lists every memory system with a toggle that controls whether this agent
- * auto-searches it (the `s` flag in the system's access.json). Writes through
- * `memory_systems.update_access` — the same RPC the Memories access editor
- * uses — so both surfaces edit one source of truth on disk.
- */
-export function AgentMemoryAccess({ agentId }: { agentId: string }) {
-  const gw = useContext(GatewayContext);
-  const systems = useMemorySystemList();
-  // Optimistic overrides keyed by slug. The switch reflects the click
-  // instantly; the override is dropped once the monitor's data catches up
-  // (so there's no flick-back while update_access + the refresh round-trip).
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
-
-  const rows = useMemo(
-    () => [...systems].sort((a, b) => (a.title ?? a.slug).localeCompare(b.title ?? b.slug)),
-    [systems],
-  );
-
-  // Reconcile: drop an optimistic override once server data matches it.
-  useEffect(() => {
-    setOptimistic((prev) => {
-      if (Object.keys(prev).length === 0) return prev;
-      let changed = false;
-      const next = { ...prev };
-      for (const sys of systems) {
-        if (sys.slug in next && agentSearchesSystem(sys.access_json, agentId) === next[sys.slug]) {
-          delete next[sys.slug];
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [systems, agentId]);
-
-  async function toggle(sys: MemorySystemRow, next: boolean) {
-    if (!gw) return;
-    const cur = effectiveEntry(sys.access_json, agentId);
-    // Always write a NAMED override for this agent — never edit the `*` row
-    // (that would change every unnamed agent). Turning ON also grants read:
-    // you can't fan-out search a system you can't read.
-    const nextEntry: AccessAgentEntry = next
-      ? { r: true, w: cur.w, s: true }
-      : { r: cur.r, w: cur.w, s: false };
-    const nextAccess: AccessJson = {
-      ...sys.access_json,
-      agents: { ...sys.access_json.agents, [agentId]: nextEntry },
-    };
-    setOptimistic((o) => ({ ...o, [sys.slug]: next })); // instant UI, no flick-back
-    try {
-      await updateMemorySystemAccess(gw, sys.slug, nextAccess);
-    } catch (err) {
-      setOptimistic((o) => {
-        const n = { ...o };
-        delete n[sys.slug]; // revert to server state on failure
-        return n;
-      });
-      toast.error(`Failed to update memory access: ${err instanceof Error ? err.message : String(err)}`);
+function flattenProjectMemories(
+  pages: Array<{ items: Array<{ entityType: string }> }> | undefined,
+): ContextConnectionMemoryItem[] {
+  const memories = new Map<string, ContextConnectionMemoryItem>();
+  for (const page of pages ?? []) {
+    for (const item of page.items) {
+      if (item.entityType !== "memory") continue;
+      const memory = item as ContextConnectionMemoryItem;
+      if (memory.global) continue;
+      memories.set(memory.id, memory);
     }
   }
+  return [...memories.values()];
+}
 
-  if (rows.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-border bg-card/40 px-6 py-10 text-center">
-        <p className="text-sm font-medium">No memory systems yet</p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Create one from the Memories page, then wire it to this agent here.
-        </p>
-      </div>
-    );
-  }
+function accessSummary(entry: AccessAgentEntry | undefined): string[] {
+  if (!entry) return [];
+  return [
+    ...(entry.r ? ["Read"] : []),
+    ...(entry.w ? ["Write"] : []),
+    ...(entry.s ? ["Search"] : []),
+  ];
+}
+
+export function AgentMemoryAccess({ agentId }: { agentId: string }) {
+  const navigate = useNavigate();
+  const systems = useMemorySystemList();
+  const { enabled, selectedProject, selectedProjectId } = useProject();
+  const projectQuery = useContextConnectionsInspect(
+    {
+      project: selectedProjectId,
+      kind: "memory_spaces",
+      membership: "linked",
+      limit: 50,
+    },
+    { enabled },
+  );
+
+  const primary = useMemo(
+    () =>
+      systems.find(
+        (system) =>
+          system.space_kind === "agent" &&
+          system.owner_agent_id === agentId,
+      ) ?? null,
+    [agentId, systems],
+  );
+  const projectMemories = useMemo(
+    () => flattenProjectMemories(projectQuery.data?.pages),
+    [projectQuery.data],
+  );
+  const globalMemories = useMemo(
+    () => systems.filter((system) => system.global_access?.enabled === true),
+    [systems],
+  );
+  const legacyDirect = useMemo(
+    () =>
+      systems.flatMap((system) => {
+        if (system.slug === primary?.slug) return [];
+        const entry = system.access_json.agents[agentId];
+        const owner = system.access_json.owners.includes(agentId);
+        if (!entry && !owner) return [];
+        return [{ system, entry, owner }];
+      }),
+    [agentId, primary?.slug, systems],
+  );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
-          <Brain className="w-4 h-4 text-brand-icon" strokeWidth={2} />
-        </div>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent">
+          <Brain className="h-5 w-5 text-brand-icon" />
+        </span>
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold">Search context</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Which memory systems this agent searches automatically (its{" "}
-            <code>context_search</code> fan-out). Turning one on also grants read access.
+          <h3 className="text-base font-semibold">Effective memory scope</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Memory follows the agent and the selected project. Direct links
+            below are kept only for compatibility with older setups.
           </p>
         </div>
       </div>
 
-      <div className="rounded-xl border border-border divide-y divide-border/60 overflow-hidden">
-        {rows.map((sys) => {
-          const isOwner = sys.access_json.owners.includes(agentId);
-          const checked = sys.slug in optimistic
-            ? optimistic[sys.slug]
-            : agentSearchesSystem(sys.access_json, agentId);
-          return (
-            <div key={sys.slug} className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium truncate">{sys.title ?? sys.slug}</span>
-                  <AudiencePill audience={sys.audience} />
-                  {isOwner && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      <Lock className="w-3 h-3" /> owner
-                    </span>
-                  )}
-                </div>
-                {sys.summary && (
-                  <p className="text-xs text-muted-foreground truncate mt-0.5">{sys.summary}</p>
-                )}
+      <ScopeCard
+        title="Primary Memory Space"
+        badge="Follows agent"
+        description="This space follows the agent into every project. It is not managed separately."
+      >
+        {primary ? (
+          <MemoryName system={primary} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No primary Memory Space is registered for this agent.
+          </p>
+        )}
+      </ScopeCard>
+
+      <ScopeCard
+        title="Global Memory"
+        badge="All agents"
+        description="Global Memory Spaces apply regardless of project and are managed from each Memory Space's Access tab."
+      >
+        {globalMemories.length > 0 ? (
+          <div className="space-y-2">
+            {globalMemories.map((memory) => (
+              <div
+                key={memory.slug}
+                className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+              >
+                <Brain className="h-4 w-4 shrink-0 text-brand-icon" />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {memory.title ?? memory.slug}
+                </span>
+                <Badge variant="secondary">
+                  {policyLabel(memory.global_access?.linkPolicy)}
+                </Badge>
               </div>
-              <Switch
-                checked={checked}
-                disabled={isOwner}
-                onCheckedChange={(v) => void toggle(sys, v)}
-                aria-label={`Include ${sys.title ?? sys.slug} in ${agentId} search context`}
-              />
-            </div>
-          );
-        })}
-      </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No Global Memory Spaces are enabled.
+          </p>
+        )}
+      </ScopeCard>
+
+      <ScopeCard
+        title="Project knowledge"
+        badge={selectedProject?.name ?? "Selected project"}
+        description="Shared Memory Spaces come from the selected project's Knowledge settings."
+        action={
+          enabled ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => navigate(projectKnowledgeRoute("memory-spaces"))}
+            >
+              Open Project Knowledge
+              <ArrowUpRight className="h-4 w-4" />
+            </Button>
+          ) : null
+        }
+      >
+        {!enabled ? (
+          <p className="text-sm text-muted-foreground">
+            Projects are not available on this gateway.
+          </p>
+        ) : projectQuery.isPending ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Loading project knowledge…
+          </p>
+        ) : projectQuery.isError ? (
+          <p className="text-sm text-destructive">
+            Project knowledge could not be loaded.
+          </p>
+        ) : projectMemories.length > 0 ? (
+          <div className="space-y-2">
+            {projectMemories.map((memory) => (
+              <div
+                key={memory.id}
+                className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+              >
+                <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {memory.name}
+                </span>
+                <Badge variant="secondary">
+                  {policyLabel(memory.linkPolicy)}
+                </Badge>
+              </div>
+            ))}
+            {projectQuery.hasNextPage ? (
+              <p className="text-xs text-muted-foreground">
+                Open Project Knowledge for the full list.
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No shared Memory Spaces are linked to this project.
+          </p>
+        )}
+      </ScopeCard>
+
+      <ScopeCard
+        title="Legacy direct links"
+        badge="Compatibility only"
+        description="Existing named access rows are preserved for older integrations. New memory scope is managed through Project Knowledge or Global Memory."
+      >
+        {legacyDirect.length > 0 ? (
+          <div className="divide-y overflow-hidden rounded-lg border">
+            {legacyDirect.map(({ system, entry, owner }) => {
+              const permissions = accessSummary(entry);
+              return (
+                <div
+                  key={system.slug}
+                  className="flex min-h-14 flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      {system.title ?? system.slug}
+                      {owner ? <Lock className="h-3.5 w-3.5" /> : null}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {owner ? "Legacy owner metadata" : "Legacy named access"}
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap gap-1">
+                    {(permissions.length > 0 ? permissions : ["No access"]).map(
+                      (permission) => (
+                        <Badge key={permission} variant="outline">
+                          {permission}
+                        </Badge>
+                      ),
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No legacy direct links are stored for this agent.
+          </p>
+        )}
+      </ScopeCard>
     </div>
   );
 }
 
-function AudiencePill({ audience }: { audience: "internal" | "public" }) {
-  const isPublic = audience === "public";
+function ScopeCard({
+  title,
+  badge,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  badge: string;
+  description: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border",
-        isPublic
-          ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-          : "bg-muted text-muted-foreground border-border",
-      )}
-    >
-      {audience}
-    </span>
+    <Card className="p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="text-sm font-semibold">{title}</h4>
+            <Badge variant="secondary">{badge}</Badge>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+        </div>
+        {action}
+      </div>
+      <div className="mt-4">{children}</div>
+    </Card>
+  );
+}
+
+function MemoryName({ system }: { system: MemorySystemRow }) {
+  return (
+    <div className="flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2">
+      <Brain className="h-4 w-4 shrink-0 text-brand-icon" />
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">
+          {system.title ?? system.slug}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {system.slug}
+        </span>
+      </span>
+    </div>
   );
 }

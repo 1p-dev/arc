@@ -51,6 +51,10 @@ import {
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../subagentRuntimeFallback.js";
+import {
+  requireWorkspaceBasePathAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -833,7 +837,7 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
-export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string }) {
+export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
   const ownerSessionKey = ctx?.sessionKey;
   const ownerAgentId = ctx?.agentId;
   return {
@@ -864,20 +868,20 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             const workspaceId = (params.workspaceId as string | undefined)?.trim();
             if (!workspaceId) return fail("missing_params", "workspaceId is required for mount");
 
-            const ws = await workspaceGet(workspaceId);
-            if (!ws) return fail("workspace_not_found", `No workspace with id/slug: ${workspaceId}`);
-            if (!ws.localPath) {
-              return fail("workspace_no_path", `Workspace ${workspaceId} has no localPath`);
-            }
-
-            // Normalise dirPath: strip leading slash, collapse traversal, reject escapes.
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
-            const stripped = rawDir.replace(/^\/+/, "").replace(/\\/g, "/");
-            const normDir = path.posix.normalize(stripped || ".");
-            if (normDir === ".." || normDir.startsWith("../") || normDir.includes("/../")) {
-              return fail("bad_dir_path", "dirPath must stay inside the workspace");
+            let workspaceAccess;
+            try {
+              workspaceAccess = await requireWorkspaceBasePathAccess(
+                workspaceId,
+                rawDir || undefined,
+                ctx,
+                "manage",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
             }
-            const dirPath = normDir === "." ? "" : normDir;
+            const ws = workspaceAccess.workspace;
+            const dirPath = workspaceAccess.basePath ?? "";
 
             const absDir = path.resolve(ws.localPath, dirPath);
             const root = path.resolve(ws.localPath);
@@ -971,6 +975,16 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
                 pruned = true;
                 continue;
               }
+              try {
+                await requireWorkspaceBasePathAccess(
+                  mount.workspaceId,
+                  mount.dirPath || undefined,
+                  ctx,
+                  "use",
+                );
+              } catch {
+                continue;
+              }
               const isApp = mount.kind === "app";
               const rt = isApp ? appRuntime(id) : undefined;
               items.push({
@@ -1023,17 +1037,20 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             const workspaceId = (params.workspaceId as string | undefined)?.trim();
             if (!workspaceId) return fail("missing_params", "workspaceId is required for host-app");
 
-            const ws = await workspaceGet(workspaceId);
-            if (!ws) return fail("workspace_not_found", `No workspace with id/slug: ${workspaceId}`);
-            if (!ws.localPath) return fail("workspace_no_path", `Workspace ${workspaceId} has no localPath`);
-
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
-            const stripped = rawDir.replace(/^\/+/, "").replace(/\\/g, "/");
-            const normDir = path.posix.normalize(stripped || ".");
-            if (normDir === ".." || normDir.startsWith("../") || normDir.includes("/../")) {
-              return fail("bad_dir_path", "dirPath must stay inside the workspace");
+            let workspaceAccess;
+            try {
+              workspaceAccess = await requireWorkspaceBasePathAccess(
+                workspaceId,
+                rawDir || undefined,
+                ctx,
+                "manage",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
             }
-            const dirPath = normDir === "." ? "" : normDir;
+            const ws = workspaceAccess.workspace;
+            const dirPath = workspaceAccess.basePath ?? "";
 
             let argv: string[] = Array.isArray(params.argv)
               ? (params.argv as unknown[]).filter((x): x is string => typeof x === "string")
@@ -1121,6 +1138,16 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             const map = await loadMounts();
             const m = map.get(id);
             if (!m) return fail("not_found", `No mount with id: ${id}`);
+            try {
+              await requireWorkspaceBasePathAccess(
+                m.workspaceId,
+                m.dirPath || undefined,
+                ctx,
+                "manage",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
+            }
             m.permanent = true;
             if (m.kind === undefined) m.kind = "static";
             delete m.expiresAt;
@@ -1139,6 +1166,19 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
           case "stop": {
             const id = (params.id as string | undefined)?.trim();
             if (!id) return fail("missing_params", "id is required for stop");
+            const map = await loadMounts();
+            const m = map.get(id);
+            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            try {
+              await requireWorkspaceBasePathAccess(
+                m.workspaceId,
+                m.dirPath || undefined,
+                ctx,
+                "manage",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
+            }
             await stopApp(id, supervisorDeps());
             return ok({ id, stopped: true });
           }
@@ -1149,6 +1189,16 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             const map = await loadMounts();
             const m = map.get(id);
             if (!m || m.kind !== "app") return fail("not_app", `Mount ${id} is not a managed app`);
+            try {
+              await requireWorkspaceBasePathAccess(
+                m.workspaceId,
+                m.dirPath || undefined,
+                ctx,
+                "manage",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
+            }
             const res = await restartApp(m, supervisorDeps());
             return ok({
               id,
@@ -1160,6 +1210,19 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
           case "logs": {
             const id = (params.id as string | undefined)?.trim();
             if (!id) return fail("missing_params", "id is required for logs");
+            const map = await loadMounts();
+            const m = map.get(id);
+            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            try {
+              await requireWorkspaceBasePathAccess(
+                m.workspaceId,
+                m.dirPath || undefined,
+                ctx,
+                "use",
+              );
+            } catch (error) {
+              return fail("workspace_access_denied", (error as Error).message);
+            }
             const lines = typeof params.lines === "number" ? params.lines : 100;
             return ok({ id, logs: appLogs(id, lines) });
           }
@@ -1174,6 +1237,18 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             if (!id) return fail("missing_params", "id is required for unmount");
             const map = await loadMounts();
             const existing = map.get(id);
+            if (existing) {
+              try {
+                await requireWorkspaceBasePathAccess(
+                  existing.workspaceId,
+                  existing.dirPath || undefined,
+                  ctx,
+                  "manage",
+                );
+              } catch (error) {
+                return fail("workspace_access_denied", (error as Error).message);
+              }
+            }
             // Kill the managed process and drop its sidecar URL binding before
             // removing the entry (both best-effort).
             if (existing?.kind === "app") {

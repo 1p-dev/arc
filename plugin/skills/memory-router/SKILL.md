@@ -1,6 +1,6 @@
 ---
 name: memory-router
-description: Router for everything memory — recall, save, which memories you search (and how to add one yourself), creating/filling a memory system, the Memories UI, and Fold. Load when a request is about remembering, recalling, or managing memory spaces; it names the detail skill for each lane.
+description: Router for memory recall, saving, project/global Memory connections, creating/filling a Memory Space, the Memories UI, and Fold. Load when a request is about remembering, recalling, or managing Memory Spaces; it names the detail skill for each lane.
 metadata:
   openclaw:
     emoji: "🧠"
@@ -20,11 +20,11 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 ## Save — record a learning
 - **`agent-memory`** — when a save trigger fires, decides what to save (a memory entry vs a skill / AGENTS.md edit) and calls `save_memory`, which routes to the right system.
 
-## Which memories YOU search — and adding one
-You auto-search your **own** memory plus any system explicitly granted to you. Every other agent has its own memory systems too.
+## Which memories you search
+You auto-search your canonical primary Memory, shared Memories connected to the current project or globally, and existing legacy direct grants. Every other agent's primary remains private to its owner.
 - `memory_system_list` — see **every registered** system (slug, purpose, audience, categories, inbox count, sleep state, Fold binding — `memory_system_get` for title/owners), **including ones you can't read**. This is the real "what exists" — judge it from here, NOT from your `context_search` sources (those list only what you can already search). If a memory isn't in `memory_system_list`, it genuinely doesn't exist yet; if it IS there but you can't read it, it exists and belongs to someone else.
-- `memory_system_search_access({ slug, include: true })` — subscribe yourself. Read-gated: only **internal** systems you can already read; `include: false` removes one.
-- **A system that shows in the list but you can't read is owned by another agent.** You can't see its contents or add it to your search until the operator grants you read access (their `memory_system_update_access`, or the Memories UI). Same for a **public** system or granting **another** agent. Don't tell the operator a memory "doesn't exist" when it's really "I don't have read access yet" — say that instead.
+- `context_connections` inspects or changes shared Memory `use`/`manage` policy for a project or globally. Project Knowledge is the operator-facing editor.
+- **A system that shows in the list but you can't read still exists.** It may be another agent's primary or a shared space outside your project. Report the access mismatch rather than saying it is missing.
 
 ## Create / fill / consolidate a memory system
 - **`memory-system`** — create a new system via a plain-English interview (operator-facing).
@@ -33,7 +33,7 @@ You auto-search your **own** memory plus any system explicitly granted to you. E
 - **`memory-style-*`** — the shapes a system can take (agent-history, support-kb, wiki, personal-notebook, document-archive, entity-profile, coding-agent); the create flow picks one.
 
 ## The Memories UI
-- **`ui-memories`** — the `/manage/memories` page: the operator browses systems and entries, edits/deletes them, and manages per-agent access (the search toggles).
+- **`ui-memories`** — the `/manage/memories` page: the operator browses Memory Spaces and entries, edits/deletes them, and sees global status. Project Knowledge manages shared project/global connections.
 
 ## Keep the registry honest (operator/main)
 - `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title/summary/categories from its README (same sweep as the UI Rescan button) and registers on-disk systems that have no row yet. Bindings and files untouched; cheap, idempotent.

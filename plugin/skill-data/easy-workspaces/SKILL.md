@@ -17,6 +17,24 @@ Whenever an agent handles files — writing a letter, building a site, storing d
 - **Agent workspaces** — each agent has its own. Seeded on creation with bootstrap files (AGENTS.md, ROLE.md, ENGRAM.md, etc.) and an `engram/` memory folder.
 - **Named workspaces** — operator-created from the UI. Use these for long-running projects the user wants to come back to.
 
+## Project and Global access
+
+An agent's canonical Workspace follows that owner through every project and also
+works when no project is attached to the chat. It is not shared merely because
+the agent belongs to a project.
+
+A shared named Workspace needs an effective connection:
+
+- project `use` permits listing, reading, searching and previewing it;
+- project `manage` also permits writing and editing it;
+- an explicit Global `use` or `manage` applies the same policy across projects.
+
+Workspace tools enforce this policy and filter unrelated Workspace IDs. With no
+project, only the caller's canonical Workspace and explicit Global Workspaces
+resolve. Use Project Knowledge or `context_connections` to change a shared
+connection. A Workspace created by an agent receives `manage` in its target
+project.
+
 Jobs run inside a job subdirectory of the default workspace (or a named workspace). Agents delegated to a job only see the workspaces the job makes available to them.
 
 ## Working with files

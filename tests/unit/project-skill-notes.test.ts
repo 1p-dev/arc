@@ -66,7 +66,10 @@ describe("project skill notes", () => {
     });
     setSessionProjectId(sessionKey, project.id);
 
-    const result = await createSaveMemoryTool(undefined, sessionKey, "main").execute("save", {
+    const result = await createSaveMemoryTool(undefined, {
+      sessionKey,
+      agentId: "main",
+    }).execute("save", {
       skill: ref.name,
       lesson: "Use the project-specific approval sequence.",
     });
@@ -81,7 +84,10 @@ describe("project skill notes", () => {
       .toContain("Use the project-specific approval sequence.");
     expect(existsSync(join(sharedSkillNotesDir(ref.name), "NOTES.md"))).toBe(false);
 
-    expect(await createSaveMemoryTool(undefined, sessionKey, "main").execute("save-shared", {
+    expect(await createSaveMemoryTool(undefined, {
+      sessionKey,
+      agentId: "main",
+    }).execute("save-shared", {
       skill: ref.name,
       lesson: "Do not leak this into a same-named shared skill.",
       scope: "shared",

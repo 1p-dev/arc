@@ -17,11 +17,15 @@
 
 import * as path from "path";
 import { writeWorkspaceFileFromBuffer } from "../workspace.js";
-import { ensureDefaultWorkspace, workspaceGet, getAgentWorkspaceIdSync } from "./workspace-manager.js";
+import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "./workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "../voice-credentials.js";
 import { getAgentVoiceConfig } from "../voice-config.js";
 import type { WorkspaceRef } from "../types.js";
+import {
+  requireWorkspaceAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
@@ -172,7 +176,7 @@ async function synthesizeOpenAI(input: {
   }
 }
 
-export function createAudioSayTool(callerAgentId: string = "") {
+export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "audio_say",
     label: "Speak Inline",
@@ -184,7 +188,27 @@ export function createAudioSayTool(callerAgentId: string = "") {
       if (!text) return fail("missing_text", "text is required.");
       if (text.length > 4000) return fail("text_too_long", "Keep text under 4000 chars for inline audio.");
 
-      const agentId = (typeof params.agentId === "string" && params.agentId.trim()) || callerAgentId || "main";
+      const agentId = context.agentId?.trim() || "main";
+
+      // Resolve and authorise the write target before making a billable TTS
+      // request. An explicit unrelated Workspace must fail without generating
+      // audio first.
+      const explicitWsId = typeof params.workspaceId === "string" && params.workspaceId.trim()
+        ? params.workspaceId.trim()
+        : undefined;
+      let workspaceId = explicitWsId ?? getAgentWorkspaceIdSync(agentId) ?? undefined;
+      if (!workspaceId) {
+        const defaultWs = await ensureDefaultWorkspace();
+        workspaceId = defaultWs.id;
+      }
+      let ref: WorkspaceRef;
+      try {
+        const { workspace } = await requireWorkspaceAccess(workspaceId, context, "manage");
+        workspaceId = workspace.id;
+        ref = { provider: "local", uri: workspace.localPath };
+      } catch (error) {
+        return fail("workspace_access_denied", (error as Error).message);
+      }
 
       // Enumerate available credentials. Empty list -> no provider configured.
       const credentials = listVoiceCredentials();
@@ -255,19 +279,6 @@ export function createAudioSayTool(callerAgentId: string = "") {
       } catch (error) {
         return fail("tts_failed", (error as Error).message, { provider, voiceId });
       }
-
-      // Resolve target workspace.
-      const explicitWsId = typeof params.workspaceId === "string" && params.workspaceId.trim()
-        ? params.workspaceId.trim()
-        : undefined;
-      let workspaceId = explicitWsId ?? getAgentWorkspaceIdSync(agentId) ?? undefined;
-      if (!workspaceId) {
-        const defaultWs = await ensureDefaultWorkspace();
-        workspaceId = defaultWs.id;
-      }
-      const ws = await workspaceGet(workspaceId);
-      if (!ws) return fail("workspace_not_found", `Workspace '${workspaceId}' not found.`);
-      const ref: WorkspaceRef = { provider: "local", uri: ws.localPath };
 
       // File path: audio/<yyyymmdd>-<hhmmss>-<slug>.mp3 to keep clips browsable.
       const explicitFilename = typeof params.filename === "string" && params.filename.trim()

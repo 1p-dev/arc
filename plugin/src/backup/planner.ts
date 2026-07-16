@@ -1,7 +1,9 @@
+import { isManifestGlobalLinkEntityType } from "./manifest.js";
 import type {
   EntityType,
   ManifestEntity,
   ManifestFoldSourceConnection,
+  ManifestGlobalLink,
   ManifestMembership,
   ManifestProject,
   MasterManifestV2,
@@ -10,6 +12,7 @@ import type {
 import {
   parseProjectSkillEntityId,
   projectSkillEntityId,
+  type ResourceAccessPolicy,
 } from "openclaw/plugin-sdk/projects";
 
 export type ProjectMappingProposal = {
@@ -45,6 +48,11 @@ export type PlannedMembership = {
   sourceEntityId: string;
   targetEntityId: string;
   mode: "add" | "set";
+  access: ResourceAccessPolicy;
+};
+
+export type PlannedGlobalLink = ManifestGlobalLink & {
+  targetEntityId: string;
 };
 
 export type TargetFoldSource = {
@@ -81,6 +89,7 @@ export type ImportPlan = {
   entityIdMap: Record<string, string>;
   entities: PlannedEntity[];
   memberships: PlannedMembership[];
+  globalLinks: PlannedGlobalLink[];
   foldSourceConnections: PlannedFoldSourceConnection[];
   warnings: ImportWarning[];
 };
@@ -148,7 +157,9 @@ function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
 
-function membershipEntityKey(membership: ManifestMembership): string {
+function membershipEntityKey(
+  membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">,
+): string {
   const typeByProjectType: Record<ProjectEntityType, EntityType> = {
     agent: "agent",
     workspace: "workspace",
@@ -322,7 +333,27 @@ export function buildImportPlan(input: {
       sourceEntityId: membership.sourceEntityId,
       targetEntityId: planned.targetId,
       mode: planned.operation === "create" ? "set" : "add",
+      access: membership.access ?? "use",
     });
+  }
+
+  const plannedGlobalByTarget = new Map<string, PlannedGlobalLink>();
+  for (const link of input.manifest.globalLinks ?? []) {
+    // Actual imports reject malformed V5 manifests before planning. Keep this
+    // pure planner fail-closed as well because it is also used directly by
+    // previews and tests.
+    if (!isManifestGlobalLinkEntityType(link.entityType)) continue;
+    const key = membershipEntityKey(link);
+    const planned = plannedByKey.get(key);
+    if (!planned || planned.operation === "skip") continue;
+    const resolution = input.resolutions?.[key];
+    const linkToProjects = resolution?.linkToProjects ?? planned.operation === "create";
+    if (!linkToProjects) continue;
+    const targetKey = `${link.entityType}:${planned.targetId}`;
+    const current = plannedGlobalByTarget.get(targetKey);
+    if (!current || link.access === "manage") {
+      plannedGlobalByTarget.set(targetKey, { ...link, targetEntityId: planned.targetId });
+    }
   }
 
   const targetSourcesByFoldProjectId = new Map<string, TargetFoldSource[]>();
@@ -389,6 +420,7 @@ export function buildImportPlan(input: {
     entityIdMap,
     entities,
     memberships,
+    globalLinks: [...plannedGlobalByTarget.values()],
     foldSourceConnections: [...plannedFoldSourceByTarget.values()],
     warnings,
   };

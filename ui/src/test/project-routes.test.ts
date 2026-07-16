@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldOpenProjectDashboardAfterSwitch } from "@/lib/project-routes";
+import {
+  projectKnowledgeRoute,
+  projectManageRoute,
+  shouldOpenProjectDashboardAfterSwitch,
+} from "@/lib/project-routes";
+
+describe("Project Knowledge routes", () => {
+  it.each([
+    ["agents", "/project/knowledge"],
+    ["memory-spaces", "/project/knowledge/memory-spaces"],
+    ["workspaces", "/project/knowledge/workspaces"],
+    ["fold-sources", "/project/knowledge/fold-sources"],
+  ] as const)("maps %s to %s", (section, route) => {
+    expect(projectKnowledgeRoute(section)).toBe(route);
+  });
+});
+
+describe("Project Manage routes", () => {
+  it("uses Jobs as the default operational resource", () => {
+    expect(projectManageRoute("job")).toBe("/project/manage");
+    expect(projectManageRoute("flow")).toBe("/project/manage/flow");
+  });
+});
 
 describe("project switch navigation", () => {
   it.each([

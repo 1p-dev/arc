@@ -57,7 +57,7 @@ Three kinds of loop:
 **A — Gap-driven question.** You spotted a thin category. Ask one targeted question:
 > "I don't see anything about refunds. What's our refund policy?"
 
-Once at the start of the session, call `save_memory({ target_slug: "<slug>" })` to fetch the system's READ.md + WRITE.md. After that, write each capture yourself with `write` / `workspace_write_file` into the path WRITE.md directs (usually `inbox/<YYYY-MM-DD>-<slug>.md`) — you don't re-call save_memory per entry.
+Once at the start of the session, call `save_memory({ target_slug: "<slug>" })` to fetch the system's READ.md + WRITE.md. After that, save each capture through the guarded `workspace_write_file` or `workspace_edit_file` tool into the path WRITE.md directs (usually `inbox/<YYYY-MM-DD>-<slug>.md`) — you don't re-call `save_memory` per entry.
 
 If the system is `public` (the guide's audience field says so), re-read the operator's words for credentials/PII/internal hostnames before writing.
 
@@ -84,7 +84,7 @@ When the operator says "stop", "that's enough for now", or activity slows natura
 
 - `save_memory({})` / `save_memory({ target_slug })` — Phase 1: discover the target and fetch its READ.md + WRITE.md once.
 - `context_search` — gap analysis in Phase 1 + dedup hints in Phase 2 (search before writing each entry).
-- `write` / `workspace_write_file` — the actual capture writes, into the path WRITE.md directs.
+- `workspace_write_file` / `workspace_edit_file` — guarded Memory writes, into the path WRITE.md directs.
 - `workspace_read_file` — for reading attachments the operator linked before filing them.
 
 ## Voice

@@ -17,19 +17,12 @@ export const CONTEXT_CONNECTION_MEMBERSHIP_FILTERS = [
   "all",
 ] as const;
 
-export const CONTEXT_CONNECTION_ACCESS_PRESETS = [
-  "use_for_context",
-  "use_for_work",
-  "read_only",
-  "remove_access",
-] as const;
-
 export type ContextConnectionKind = (typeof CONTEXT_CONNECTION_KINDS)[number];
 export type ContextConnectionMembershipFilter =
   (typeof CONTEXT_CONNECTION_MEMBERSHIP_FILTERS)[number];
-export type ContextConnectionAccessPreset =
-  (typeof CONTEXT_CONNECTION_ACCESS_PRESETS)[number];
 export type ContextConnectionMembershipAction = "ensure" | "remove";
+export type ContextConnectionLinkPolicy = "use" | "manage";
+export type ContextConnectionScope = "project" | "global";
 
 export type ContextConnectionProject = {
   id: string;
@@ -51,7 +44,7 @@ export type ContextConnectionAgentItem = {
 export type ContextConnectionMemoryAccess = {
   agentId: string;
   owner: boolean;
-  via: "owner" | "named" | "wildcard";
+  via: "owner" | "named" | "legacy_owner" | "project" | "global" | "none";
   read: boolean;
   write: boolean;
   search: boolean;
@@ -67,6 +60,9 @@ export type ContextConnectionMemoryItem = {
   linked: boolean;
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
+  linkPolicy: ContextConnectionLinkPolicy;
+  globalLinkPolicy: ContextConnectionLinkPolicy | null;
+  global: boolean;
   sourceId: string | null;
   binding: "bound" | "missing";
   access?: ContextConnectionMemoryAccess;
@@ -82,6 +78,9 @@ export type ContextConnectionWorkspaceItem = {
   linked: boolean;
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
+  linkPolicy: ContextConnectionLinkPolicy;
+  globalLinkPolicy: ContextConnectionLinkPolicy | null;
+  global: boolean;
   sourceId: string | null;
   binding: "bound" | "missing";
 };
@@ -218,19 +217,24 @@ export type ContextConnectionsBulkUpdateInput = {
   workspaceIds?: string[];
   sourceIds?: string[];
   membershipAction?: ContextConnectionMembershipAction;
-  accessPreset?: ContextConnectionAccessPreset;
-  confirmPublicWrite?: boolean;
+  /** Required when ensuring Memory Space or Workspace membership. */
+  linkPolicy?: ContextConnectionLinkPolicy;
+  /** Global is supported for shared Memory Spaces and shared Workspaces. */
+  connectionScope?: ContextConnectionScope;
   confirmSandboxTargets?: boolean;
+  confirmGlobalWrite?: boolean;
 };
 
 export type ContextConnectionBulkResult = {
-  type: "project_membership" | "project_source" | "memory_access";
+  type: "project_membership" | "project_source";
   entityType: "agent" | "memory" | "workspace" | "source";
   entityId: string;
   status: "updated" | "unchanged" | "failed";
   projectIds: string[];
   agentIds?: string[];
   changedAgentIds?: string[];
+  linkPolicy?: ContextConnectionLinkPolicy;
+  global?: boolean;
   code?: string;
   message?: string;
 };

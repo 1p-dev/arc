@@ -4,10 +4,14 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
-import type { ProjectAvatar } from "../projects.js";
+import type {
+  GlobalLinkEntityType,
+  ProjectAvatar,
+  ResourceAccessPolicy,
+} from "../projects.js";
 
-export const BACKUP_SCHEMA_VERSION = 4;
-export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, BACKUP_SCHEMA_VERSION] as const;
+export const BACKUP_SCHEMA_VERSION = 5;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, BACKUP_SCHEMA_VERSION] as const;
 
 export type ExportScope =
   | { kind: "project"; projectId: string }
@@ -151,10 +155,35 @@ export type ProjectEntityType =
   | "scheduled_task"
   | "contact_list";
 
+export const MANIFEST_GLOBAL_LINK_ENTITY_TYPES = ["workspace", "memory"] as const satisfies
+  readonly GlobalLinkEntityType[];
+export type ManifestGlobalLinkEntityType = GlobalLinkEntityType;
+
+export function isManifestGlobalLinkEntityType(
+  value: unknown,
+): value is ManifestGlobalLinkEntityType {
+  return (
+    typeof value === "string" &&
+    MANIFEST_GLOBAL_LINK_ENTITY_TYPES.includes(value as ManifestGlobalLinkEntityType)
+  );
+}
+
 export type ManifestMembership = {
   sourceProjectId: string;
   entityType: ProjectEntityType;
   sourceEntityId: string;
+  /** Added in V5. Older archives default to `use` during planning. */
+  access?: ResourceAccessPolicy;
+};
+
+export type ManifestMembershipV5 = Omit<ManifestMembership, "access"> & {
+  access: ResourceAccessPolicy;
+};
+
+export type ManifestGlobalLink = {
+  entityType: ManifestGlobalLinkEntityType;
+  sourceEntityId: string;
+  access: ResourceAccessPolicy;
 };
 
 /** Portable intent only. Local source ids and connection configuration never travel. */
@@ -190,15 +219,17 @@ export interface MasterManifest {
   scope?: ExportScope;
   projects?: ManifestProject[];
   memberships?: ManifestMembership[];
-  /** Required on V4 archives; absent on V1-V3. */
+  /** Required on V4 and later archives; absent on V1-V3. */
   foldSourceConnections?: ManifestFoldSourceConnection[];
+  /** Required on V5 archives; absent on V1-V4. */
+  globalLinks?: ManifestGlobalLink[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
 }
 
 export interface MasterManifestV2 extends MasterManifest {
-  /** Project-aware schemas. V3 adds project skills; V4 adds Fold connection intent. */
-  schemaVersion: 2 | 3 | 4;
+  /** Project-aware schemas. V3 adds project skills; V4 Fold intent; V5 link policy. */
+  schemaVersion: 2 | 3 | 4 | 5;
   scope: ExportScope;
   projects: ManifestProject[];
   memberships: ManifestMembership[];
@@ -207,6 +238,13 @@ export interface MasterManifestV2 extends MasterManifest {
 export interface MasterManifestV4 extends MasterManifestV2 {
   schemaVersion: 4;
   foldSourceConnections: ManifestFoldSourceConnection[];
+}
+
+export interface MasterManifestV5 extends MasterManifestV2 {
+  schemaVersion: 5;
+  memberships: ManifestMembershipV5[];
+  foldSourceConnections: ManifestFoldSourceConnection[];
+  globalLinks: ManifestGlobalLink[];
 }
 
 export interface PartManifest {
@@ -239,7 +277,7 @@ export function isFoldProjectUuid(value: unknown): value is string {
 
 export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
   return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3 ||
-      manifest.schemaVersion === 4) &&
+      manifest.schemaVersion === 4 || manifest.schemaVersion === 5) &&
     manifest.scope !== undefined &&
     Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
 }
@@ -247,6 +285,17 @@ export function isMasterManifestV2(manifest: MasterManifest): manifest is Master
 export function isMasterManifestV4(manifest: MasterManifest): manifest is MasterManifestV4 {
   return manifest.schemaVersion === 4 && isMasterManifestV2(manifest) &&
     Array.isArray(manifest.foldSourceConnections);
+}
+
+export function isMasterManifestV5(manifest: MasterManifest): manifest is MasterManifestV5 {
+  return manifest.schemaVersion === 5 && isMasterManifestV2(manifest) &&
+    Array.isArray(manifest.foldSourceConnections) && Array.isArray(manifest.globalLinks) &&
+    manifest.globalLinks.every((link) =>
+      link !== null && typeof link === "object" &&
+      isManifestGlobalLinkEntityType(link.entityType) &&
+      typeof link.sourceEntityId === "string" && link.sourceEntityId.trim() !== "" &&
+      (link.access === "use" || link.access === "manage")
+    );
 }
 
 /** Compose a dep id (`agent:xyz`). */

@@ -59,7 +59,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, Memory Spaces, Workspaces and standalone Fold sources apply to a project. preview shows the exact effective context for an agent. bulk_update keeps project membership separate from Memory access and supports use_for_context, use_for_work, read_only and remove_access. The current chat project is used unless project or all_current_projects is supplied.",
+      "Inspect and manage which agents, shared Memory Spaces, Workspaces and standalone Fold sources apply to a project. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
     parameters: {
       type: "object",
       properties: {
@@ -70,7 +70,7 @@ export function createContextConnectionsTool(
         query: { type: "string" },
         cursor: { type: "string", description: "Opaque cursor returned by inspect." },
         limit: { type: "integer", minimum: 1, maximum: 100 },
-        agent_id: { type: "string", description: "Agent to preview or project into Memory Space access rows. preview defaults to the caller." },
+        agent_id: { type: "string", description: "Agent whose effective project knowledge should be previewed. preview defaults to the caller." },
         all_current_projects: { type: "boolean", description: "Expand this update to every project that exists now. Cannot be combined with project." },
         agent_ids: { type: "array", items: { type: "string" } },
         memory_ids: { type: "array", items: { type: "string" } },
@@ -79,14 +79,22 @@ export function createContextConnectionsTool(
         membership_action: {
           type: "string",
           enum: ["ensure", "remove"],
-          description: "Add or remove the selected entities from projects. This never changes Memory access.",
+          description: "Add or remove selected entities from projects. Shared Memory Spaces become readable/searchable through that scope; write policy is managed on the project edge.",
         },
-        access_preset: {
+        link_policy: {
           type: "string",
-          enum: ["use_for_context", "use_for_work", "read_only", "remove_access"],
-          description: "Apply shared Agent-to-Memory access for every selected pair. This ACL is shared across projects, not scoped to project; current-project membership is a separate membership_action. remove_access never removes project membership.",
+          enum: ["use", "manage"],
+          description: "Required when connecting a Memory Space or Workspace. use grants read/search; manage also grants write/edit.",
         },
-        confirm_public_write: { type: "boolean" },
+        connection_scope: {
+          type: "string",
+          enum: ["project", "global"],
+          description: "Defaults to project. Global scope is available for shared Memory Spaces and shared Workspaces.",
+        },
+        confirm_global_write: {
+          type: "boolean",
+          description: "Required when enabling global manage access because every agent can contribute.",
+        },
         confirm_sandbox_targets: { type: "boolean" },
       },
       required: ["action"],
@@ -146,13 +154,9 @@ export function createContextConnectionsTool(
             workspaceIds: raw.workspace_ids as string[] | undefined,
             sourceIds: raw.source_ids as string[] | undefined,
             membershipAction: raw.membership_action as "ensure" | "remove" | undefined,
-            accessPreset: raw.access_preset as
-              | "use_for_context"
-              | "use_for_work"
-              | "read_only"
-              | "remove_access"
-              | undefined,
-            confirmPublicWrite: raw.confirm_public_write === true,
+            linkPolicy: raw.link_policy as "use" | "manage" | undefined,
+            connectionScope: raw.connection_scope as "project" | "global" | undefined,
+            confirmGlobalWrite: raw.confirm_global_write === true,
             confirmSandboxTargets: raw.confirm_sandbox_targets === true,
           }, context));
         }

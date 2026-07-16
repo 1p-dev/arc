@@ -36,6 +36,7 @@ import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { sessionIndexReassignProject } from "./src/session-index.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
+import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
@@ -321,7 +322,19 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFlowDescribeToolV4());
     // flow_step — the llm-stepped shape: walk a flow step by step inline, the
     // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
-    api.registerTool((ctx: any) => createFlowStepTool(ctx.workspaceDir, ctx.agentId));
+    api.registerTool((ctx: any) => createFlowStepTool(
+      ctx.workspaceDir,
+      ctx.agentId,
+      ctx.sessionKey,
+      {
+        agentId: ctx?.agentId,
+        sessionKey: ctx?.sessionKey,
+        projectId: ctx?.projectId,
+        inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
+          ? ctx.inheritedProjectIds
+          : undefined,
+      },
+    ));
     // flow_response — Layer-0 common: report a result back into a run of any
     // shape, authenticated with the run key + quoting the run code (run
     // identity). v6 Slice 5.
@@ -584,6 +597,7 @@ const teamOrchestration = {
     // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
     registerMemorySystemsRpcs(api);
     registerContextConnectionsRpcs(api);
+    registerFoldSourcesRpcs(api);
 
     // chat.* gateway methods (appendMessage / fork / deleteMessage / rewind)
     // moved to src/rpc/chat.ts.

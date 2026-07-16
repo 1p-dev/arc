@@ -17,6 +17,7 @@ import {
   getContextSourceResourceBindings,
   getContextSourceResourceSnapshot,
   getProjectSourceIds,
+  type ContextSourceProjectResourceScope,
   type ContextSourceResourceSnapshot,
   type MemoryProvenance,
   getSource,
@@ -56,10 +57,18 @@ import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
 import {
   flowProjectEntityId,
   getSessionProjectId,
+  listGlobalLinks,
   listProjectSkills,
   projectMembershipSet,
   readProjectSkillsConfig,
+  resolveEntityLinks,
+  resolveMemoryConnections,
+  type ResolvedEntityLink,
 } from "../projects.js";
+import {
+  memorySystemScopePoliciesFromConnections,
+  resolveMemorySystemScopePolicies,
+} from "../memory-system-access-store.js";
 import { sessionIndexProjectMembershipSet } from "../session-index.js";
 import {
   filterSearchHitsForProject,
@@ -206,32 +215,149 @@ export type ProjectContextSearchScope = ProjectSearchMembership & {
   flows: Set<string>;
   memories: Set<string>;
   foldSourceIds: string[];
+  memoryRelations: Map<string, ContextProjectRelation>;
+  memoryPolicies: ReturnType<typeof memorySystemScopePoliciesFromConnections>;
+  workspaceRelations: Map<string, ContextProjectRelation>;
+  workspaceConnections: NonNullable<ContextSourceProjectResourceScope["workspaceConnections"]>;
+  ownedWorkspaceIds: Set<string>;
 };
 
-/** Resolve the current chat's project once, then reuse the same membership
- * snapshot across every entity-backed provider in a context_search call. */
-export function buildProjectContextSearchScope(projectId: string): ProjectContextSearchScope {
+/** Resource scope is always available, even when a session has no project.
+ * Project-only edges then fail closed, whilst global resources and the
+ * caller's canonical primary Memory/Workspace remain resolvable. */
+export function buildContextSearchResourceScope(
+  projectId?: string,
+  agentId?: string,
+  inheritedProjectIds: readonly string[] = [],
+): ContextSourceProjectResourceScope {
+  const inheritedIds = [...new Set(
+    inheritedProjectIds
+      .map((candidate) => candidate.trim())
+      .filter((candidate) => candidate && candidate !== projectId),
+  )];
+  const inheritedSet = new Set(inheritedIds);
+  const relationFor = (connectionProjectIds: readonly string[]): ContextProjectRelation | null => {
+    if (projectId && connectionProjectIds.includes(projectId)) return "direct";
+    return connectionProjectIds.some((candidate) => inheritedSet.has(candidate))
+      ? "inherited"
+      : null;
+  };
+  const memoryRelations = new Map<string, ContextProjectRelation>();
+  let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies>;
+  try {
+    if (projectId) {
+      const connections = resolveMemoryConnections({
+        projectId,
+        inheritedProjectIds: inheritedIds,
+      });
+      memoryPolicies = memorySystemScopePoliciesFromConnections(connections);
+      for (const connection of connections) {
+        const relation = relationFor(connection.projectIds);
+        if (relation) memoryRelations.set(connection.memoryId, relation);
+      }
+    } else {
+      memoryPolicies = resolveMemorySystemScopePolicies();
+    }
+  } catch {
+    memoryPolicies = new Map();
+  }
+
+  const workspaceRelations = new Map<string, ContextProjectRelation>();
+  let workspaceConnectionList: ResolvedEntityLink[] = [];
+  try {
+    if (projectId) {
+      workspaceConnectionList = resolveEntityLinks({
+        projectId,
+        inheritedProjectIds: inheritedIds,
+        entityType: "workspace",
+      });
+    } else {
+      workspaceConnectionList = listGlobalLinks("workspace").map((link) => ({
+        entityType: "workspace",
+        entityId: link.entityId,
+        access: link.access,
+        projectAccess: null,
+        globalAccess: link.access,
+        projectIds: [],
+        global: true,
+      }));
+    }
+    for (const connection of workspaceConnectionList) {
+      const relation = relationFor(connection.projectIds);
+      if (relation) workspaceRelations.set(connection.entityId, relation);
+    }
+  } catch {
+    workspaceConnectionList = [];
+  }
+
+  const ownedWorkspaceIds = new Set<string>();
+  if (agentId) {
+    try {
+      const ownWorkspaceId = getAgentWorkspaceIdSync(agentId);
+      if (ownWorkspaceId) ownedWorkspaceIds.add(ownWorkspaceId);
+    } catch {
+      // Missing workspace state does not widen access to any other Workspace.
+    }
+  }
+
   return {
-    projectId,
-    agents: projectMembershipSet(projectId, "agent"),
-    workspaces: projectMembershipSet(projectId, "workspace"),
-    jobs: projectMembershipSet(projectId, "job"),
-    sessions: sessionIndexProjectMembershipSet(projectId),
-    flows: projectMembershipSet(projectId, "flow"),
-    memories: projectMembershipSet(projectId, "memory"),
-    foldSourceIds: getProjectSourceIds(projectId),
+    memoryRelations,
+    memoryPolicies,
+    workspaceRelations,
+    workspaceConnections: new Map(
+      workspaceConnectionList.map((connection) => [connection.entityId, connection]),
+    ),
+    ownedWorkspaceIds,
   };
 }
 
-function directRelationMap(ids: ReadonlySet<string>): Map<string, ContextProjectRelation> {
-  return new Map([...ids].map((id) => [id, "direct"] as const));
+/** Resolve the current chat's project once, then reuse the same membership
+ * snapshot across every entity-backed provider in a context_search call. */
+export function buildProjectContextSearchScope(
+  projectId: string,
+  agentId?: string,
+  inheritedProjectIds: readonly string[] = [],
+): ProjectContextSearchScope {
+  const agents = projectMembershipSet(projectId, "agent");
+  const resourceScope = buildContextSearchResourceScope(projectId, agentId, inheritedProjectIds);
+  const memories = new Set(resourceScope.memoryPolicies?.keys() ?? []);
+  const workspaces = new Set(resourceScope.workspaceConnections?.keys() ?? []);
+  for (const workspaceId of resourceScope.ownedWorkspaceIds ?? []) workspaces.add(workspaceId);
+
+  return {
+    projectId,
+    agents,
+    workspaces,
+    jobs: projectMembershipSet(projectId, "job"),
+    sessions: sessionIndexProjectMembershipSet(projectId),
+    flows: projectMembershipSet(projectId, "flow"),
+    memories,
+    foldSourceIds: getProjectSourceIds(projectId),
+    memoryRelations: new Map(resourceScope.memoryRelations),
+    memoryPolicies: new Map(resourceScope.memoryPolicies ?? []),
+    workspaceRelations: new Map(resourceScope.workspaceRelations),
+    workspaceConnections: new Map(resourceScope.workspaceConnections ?? []),
+    ownedWorkspaceIds: new Set(resourceScope.ownedWorkspaceIds ?? []),
+  };
+}
+
+function contextSourceResourceScope(
+  projectScope: ProjectContextSearchScope,
+): ContextSourceProjectResourceScope {
+  return {
+    memoryRelations: projectScope.memoryRelations,
+    memoryPolicies: projectScope.memoryPolicies,
+    workspaceRelations: projectScope.workspaceRelations,
+    workspaceConnections: projectScope.workspaceConnections,
+    ownedWorkspaceIds: projectScope.ownedWorkspaceIds,
+  };
 }
 
 /**
  * Build one source-policy snapshot from central project APIs, then resolve it
- * with the pure policy. Project hierarchy can later replace the direct relation
- * maps here with effective/inherited maps without changing the resolver or
- * persisting inherited edges.
+ * with the pure policy. Callers which already know effective ancestor project
+ * IDs can pass them to buildProjectContextSearchScope; no inherited edge is
+ * persisted.
  */
 export function resolveContextSearchSources(
   agentId: string,
@@ -243,11 +369,8 @@ export function resolveContextSearchSources(
   const resourceBindings = resourceSnapshot ?? getContextSourceResourceBindings(
     agentId,
     projectScope
-      ? {
-          memoryRelations: directRelationMap(projectScope.memories),
-          workspaceRelations: directRelationMap(projectScope.workspaces),
-        }
-      : undefined,
+      ? contextSourceResourceScope(projectScope)
+      : buildContextSearchResourceScope(undefined, agentId),
     [...sources],
   );
   const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
@@ -308,7 +431,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow source matching, Flowdown runtime matching (registered event providers + trigger subscriptions), and Forge gallery templates. Entity-backed results are limited to the current chat's project. One call, all sources, parallel execution.",
+      "Unified search across Fold, local indexed content, skills, tools, Flowdown and Forge templates. Dynamic sources follow the current project, explicit global connections, legacy direct Memory grants, and the caller's canonical primary Memory and Workspace. Project-only sources fail closed when the chat has no project.",
     parameters: {
       type: "object",
       properties: {
@@ -477,15 +600,13 @@ export function createContextSearchTool(
 // "doesn't exist" (observed with rhea hunting for an operator KB she couldn't read).
 const MEMORY_SYSTEMS_HINT =
   "\nMemory systems are SEPARATE from these Fold sources. Looking for a memory space / " +
-  "knowledge base (an operator KB, another agent's memory)? `memory_system_list` lists EVERY " +
-  "memory system (title, purpose, owner) — including ones you can't read — then " +
-  "`memory_system_search_access({ slug, include: true })` adds one you can read to your search. " +
-  "A memory that's in that list but you can't read EXISTS and belongs to another agent: ask the " +
-    "operator for read access; don't report it as missing.";
+  "knowledge base? `memory_system_list` lists every registered Memory Space. Shared Memory Spaces " +
+  "follow project or explicit global scope, while an agent's primary Memory Space follows its owner. " +
+  "Use `context_connections` to inspect or change project knowledge; do not create per-agent search subscriptions.";
 
 function buildProjectSourceManagementSnapshot(agentId: string, projectId: string) {
   const sources = listSources();
-  const projectScope = buildProjectContextSearchScope(projectId);
+  const projectScope = buildProjectContextSearchScope(projectId, agentId);
   const visible = resolveContextSearchSources(agentId, sources, projectScope, {
     kind: "management-visible",
   });
@@ -677,7 +798,7 @@ async function validateProjectSourceIds(
   const resolution = resolveContextSearchSources(
     agentId,
     sources,
-    buildProjectContextSearchScope(projectId),
+    buildProjectContextSearchScope(projectId, agentId),
     { kind: "management-selection", sourceIds },
   );
   return resolution.rejected.length > 0
@@ -755,15 +876,13 @@ export async function handleSearch(
     );
   }
   const registeredSources = listSources();
-  const projectScope = projectId ? buildProjectContextSearchScope(projectId) : undefined;
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
+  const resourceScope = projectScope
+    ? contextSourceResourceScope(projectScope)
+    : buildContextSearchResourceScope(undefined, agentId);
   const resourceSnapshot = getContextSourceResourceSnapshot(
     agentId,
-    projectScope
-      ? {
-          memoryRelations: directRelationMap(projectScope.memories),
-          workspaceRelations: directRelationMap(projectScope.workspaces),
-        }
-      : undefined,
+    resourceScope,
     registeredSources,
   );
 
@@ -805,8 +924,8 @@ export async function handleSearch(
   // Resolve FTS5 types
   const types = params.types ?? ALL_FTS5_TYPES;
 
-  // Dynamic context is project-owned. Explicit `sources` only narrows the
-  // project-available set; it never bypasses resource membership or Memory ACLs.
+  // Explicit `sources` only narrows the structurally available set. It never
+  // bypasses project/global policy, primary ownership or legacy direct grants.
   let dynamicSourceIds: string[];
   if (callerPolicy.kind === "operator_memory") {
     const pinned = params.sources ?? [];
@@ -1461,9 +1580,14 @@ async function searchFoldSource(
   before?: string,
   gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
-  const client = getClientForSource(source);
+  const client = await getClientForSource(source);
   if (!client) return [];
-  const slug = (source.config as { slug?: string }).slug ?? "";
+  const config = source.config as { slug?: string; projectId?: string };
+  const slug = config.slug ?? source.name;
+  // Durable UUID wins so a Fold-side rename cannot silently break recall.
+  // Legacy discovered rows may still have only the slug.
+  const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
+  if (!foldProject) return [];
 
   // Fetch generously, then band-trim
   const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
@@ -1475,7 +1599,7 @@ async function searchFoldSource(
   if (foldAfter) searchParams.after = foldAfter;
   if (foldBefore) searchParams.before = foldBefore;
 
-  const { results } = await client.search(slug, searchParams, gateOpts);
+  const { results } = await client.search(foldProject, searchParams, gateOpts);
   const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
     const filePath = (r.metadata?.file_path as string) ?? "";
     const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ?? "";

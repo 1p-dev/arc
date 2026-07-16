@@ -48,6 +48,7 @@ describe("legacy context source import", () => {
         name TEXT NOT NULL,
         description TEXT,
         config TEXT NOT NULL,
+        foldProjectId TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
       );
@@ -99,12 +100,13 @@ describe("legacy context source import", () => {
     ).run("agent-a", "other:legacy");
     db.prepare(
       `INSERT INTO context_sources
-         (id, type, name, description, config, createdAt, updatedAt)
-       VALUES (?, 'fold', ?, NULL, ?, ?, ?)`,
+         (id, type, name, description, config, foldProjectId, createdAt, updatedAt)
+       VALUES (?, 'fold', ?, NULL, ?, ?, ?, ?)`,
     ).run(
       "fold:resource",
       "Resource",
-      JSON.stringify({ slug: "resource", projectId: "fold-resource" }),
+      JSON.stringify({ slug: "resource" }),
+      "fold-resource",
       "2026-01-01T00:00:00.000Z",
       "2026-01-02T00:00:00.000Z",
     );

@@ -21,6 +21,8 @@ export type ContextConnectionMembershipFilter =
   | "available"
   | "all";
 
+export type ContextConnectionLinkPolicy = "use" | "manage";
+
 export type ContextConnectionAgentItem = {
   entityType: "agent";
   id: string;
@@ -44,6 +46,9 @@ export type ContextConnectionMemoryItem = {
   membershipMutable: boolean;
   sourceId: string | null;
   binding: "bound" | "missing";
+  linkPolicy?: ContextConnectionLinkPolicy;
+  globalLinkPolicy?: ContextConnectionLinkPolicy | null;
+  global?: boolean;
   access?: {
     agentId: string;
     owner: boolean;
@@ -66,6 +71,9 @@ export type ContextConnectionWorkspaceItem = {
   membershipMutable: boolean;
   sourceId: string | null;
   binding: "bound" | "missing";
+  linkPolicy?: ContextConnectionLinkPolicy;
+  globalLinkPolicy?: ContextConnectionLinkPolicy | null;
+  global?: boolean;
 };
 
 export type ContextConnectionSourceItem = {
@@ -180,12 +188,6 @@ export type ContextConnectionsPreviewResponse = {
   }>;
 };
 
-export type ContextConnectionAccessPreset =
-  | "use_for_context"
-  | "use_for_work"
-  | "read_only"
-  | "remove_access";
-
 export type ContextConnectionsBulkUpdateRequest = {
   project?: string;
   allCurrentProjects?: boolean;
@@ -194,7 +196,7 @@ export type ContextConnectionsBulkUpdateRequest = {
   workspaceIds?: string[];
   sourceIds?: string[];
   membershipAction?: "ensure" | "remove";
-  accessPreset?: ContextConnectionAccessPreset;
+  linkPolicy?: ContextConnectionLinkPolicy;
   confirmPublicWrite?: boolean;
   confirmSandboxTargets?: boolean;
 };

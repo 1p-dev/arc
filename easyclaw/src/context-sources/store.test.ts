@@ -7,13 +7,23 @@ import { createProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   addProjectFoldSource,
+  countFoldSourceProjectLinks,
+  createManualFoldSource,
+  createOrPromoteManualFoldSource,
+  deleteManualFoldSource,
   deleteFoldSource,
+  findFoldSourceByIdentity,
   getFoldSource,
+  getManualFoldSource,
   importLegacyFoldSourcesOnce,
   listFoldSources,
+  listFoldSourceProjectLinks,
+  listManualFoldSources,
+  listManualFoldSourcesPage,
   listProjectFoldSources,
   replaceProjectFoldSources,
   resolveProjectFoldSourceIds,
+  updateManualFoldSource,
   upsertFoldSource,
   type FoldSource,
 } from "./store.js";
@@ -32,11 +42,15 @@ afterEach(() => {
 });
 
 function legacySource(id: string, name: string): FoldSource {
+  const foldProjectId = `${id}-uuid`;
   return {
     id,
     name,
     description: `${name} description`,
-    config: { slug: id.slice("fold:".length), projectId: `${id}-uuid`, nested: { ok: true } },
+    endpointUrl: null,
+    foldProjectId,
+    isManual: false,
+    config: { slug: id.slice("fold:".length), projectId: foldProjectId, nested: { ok: true } },
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-02-01T00:00:00.000Z",
   };
@@ -57,11 +71,15 @@ describe("easy.db Fold-source store", () => {
     });
 
     expect(listFoldSources().map((source) => source.id)).toEqual(["fold:alpha", "fold:zeta"]);
+    expect(listManualFoldSources()).toEqual([]);
     const original = getFoldSource("fold:zeta");
     expect(original).toEqual(
       expect.objectContaining({
         id: "fold:zeta",
         description: null,
+        endpointUrl: null,
+        foldProjectId: "zeta-id",
+        isManual: false,
         config: { slug: "zeta", projectId: "zeta-id", flags: ["one", "two"] },
       }),
     );
@@ -88,10 +106,114 @@ describe("easy.db Fold-source store", () => {
     expect(getFoldSource("fold:missing")).toBeNull();
   });
 
+  it("promotes discovered identities, supports opaque manual IDs, and refuses linked deletion", () => {
+    const project = createProject({ name: "Manual knowledge" });
+    upsertFoldSource({
+      id: "fold:discovered",
+      name: "Discovered",
+      config: {
+        slug: "discovered",
+        projectId: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+        url: "https://FOLD.example.test/",
+        tokenVar: "FOLD_TOKEN",
+      },
+    });
+    expect(
+      findFoldSourceByIdentity("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    ).toMatchObject({ id: "fold:discovered", isManual: false });
+
+    const promoted = createOrPromoteManualFoldSource(
+      {
+        id: "caller-id-is-not-used-for-an-existing-identity",
+        name: "Product handbook",
+        description: "Customer-facing product knowledge",
+        endpointUrl: "https://fold.example.test/",
+        foldProjectId: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+        config: { slug: "product-handbook", tokenVar: "FOLD_TOKEN" },
+      },
+      { projectId: project.id, priority: 7 },
+    );
+
+    expect(promoted).toMatchObject({
+      id: "fold:discovered",
+      name: "Product handbook",
+      endpointUrl: "https://fold.example.test",
+      foldProjectId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      isManual: true,
+    });
+    expect(getManualFoldSource(promoted.id)).toEqual(promoted);
+    expect(listManualFoldSources().map((source) => source.id)).toEqual([promoted.id]);
+    expect(listFoldSourceProjectLinks(promoted.id)).toEqual([
+      expect.objectContaining({ projectId: project.id, sourceId: promoted.id, priority: 7 }),
+    ]);
+    expect(countFoldSourceProjectLinks(promoted.id)).toBe(1);
+    expect(() => deleteManualFoldSource(promoted.id)).toThrow("fold_source_in_use");
+
+    const opaque = createManualFoldSource({
+      name: "Opaque source",
+      endpointUrl: "https://other-fold.example.test",
+      foldProjectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      config: { slug: "opaque", tokenVar: "OTHER_FOLD_TOKEN" },
+    });
+    expect(opaque.id).toMatch(/^fold-source:[0-9a-f-]{36}$/);
+    expect(opaque.isManual).toBe(true);
+    expect(() =>
+      updateManualFoldSource(opaque.id, {
+        name: "Collision",
+        endpointUrl: promoted.endpointUrl!,
+        foldProjectId: promoted.foldProjectId!,
+      }),
+    ).toThrow("fold_source_identity_conflict");
+    expect(
+      updateManualFoldSource(opaque.id, {
+        name: "Opaque source renamed",
+        endpointUrl: "https://other-fold.example.test/",
+        foldProjectId: "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",
+        config: { slug: "opaque-renamed" },
+      }),
+    ).toMatchObject({
+      id: opaque.id,
+      name: "Opaque source renamed",
+      foldProjectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      isManual: true,
+    });
+
+    replaceProjectFoldSources(project.id, []);
+    expect(deleteManualFoldSource(promoted.id)).toBe(true);
+    expect(getManualFoldSource(promoted.id)).toBeNull();
+    expect(getFoldSource(promoted.id)).toMatchObject({ isManual: false });
+
+    expect(() =>
+      createOrPromoteManualFoldSource(
+        {
+          name: "Rolled back",
+          endpointUrl: "https://rollback.example.test",
+          foldProjectId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        },
+        { projectId: "missing-project" },
+      ),
+    ).toThrow("project_not_found");
+    expect(
+      findFoldSourceByIdentity(
+        "https://rollback.example.test",
+        "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      ),
+    ).toBeNull();
+  });
+
   it("manages direct project edges atomically and keeps effective resolution behind one seam", () => {
     const project = createProject({ name: "Search context" });
-    for (const id of ["fold:one", "fold:two"]) {
-      upsertFoldSource({ id, name: id, config: { slug: id } });
+    for (const [id, foldProjectId] of [
+      ["fold:one", "11111111-1111-4111-8111-111111111111"],
+      ["fold:two", "22222222-2222-4222-8222-222222222222"],
+    ] as const) {
+      createManualFoldSource({
+        id,
+        name: id,
+        endpointUrl: "https://fold.example.test",
+        foldProjectId,
+        config: { slug: id },
+      });
     }
 
     replaceProjectFoldSources(project.id, ["fold:one", "fold:two"]);
@@ -117,7 +239,7 @@ describe("easy.db Fold-source store", () => {
     );
 
     expect(() => replaceProjectFoldSources(project.id, ["fold:two", "fold:missing"])).toThrow(
-      /FOREIGN KEY constraint failed/,
+      "fold_source_not_found",
     );
     expect(resolveProjectFoldSourceIds(project.id)).toEqual(["fold:two", "fold:one"]);
 
@@ -130,6 +252,38 @@ describe("easy.db Fold-source store", () => {
     expect(resolveProjectFoldSourceIds(project.id)).toEqual([]);
     expect(() => listProjectFoldSources("missing-project")).toThrow("project_not_found");
     expect(() => replaceProjectFoldSources("missing-project", [])).toThrow("project_not_found");
+  });
+
+  it("searches and pages manual sources in SQLite with bulk project-link metadata", () => {
+    const project = createProject({ name: "Large source catalogue" });
+    for (let index = 1; index <= 6; index += 1) {
+      const source = createManualFoldSource({
+        id: `manual:${index}`,
+        name: index <= 5 ? `Handbook ${index}` : "Release notes",
+        description: index === 5 ? "Finance reference" : null,
+        endpointUrl: `https://fold-${index}.example.test`,
+        foldProjectId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      });
+      if (index % 2 === 0) addProjectFoldSource(project.id, source.id, index);
+    }
+
+    const first = listManualFoldSourcesPage({ query: "HANDBOOK", limit: 2, offset: 0 });
+    expect(first.items.map((item) => item.id)).toEqual(["manual:1", "manual:2"]);
+    expect(first.total).toBe(5);
+    expect(first.projectIdsBySourceId.get("manual:1")).toEqual([]);
+    expect(first.projectIdsBySourceId.get("manual:2")).toEqual([project.id]);
+    const second = listManualFoldSourcesPage({ query: "handbook", limit: 2, offset: 2 });
+    expect(second.items.map((item) => item.id)).toEqual(["manual:3", "manual:4"]);
+
+    const linked = listManualFoldSourcesPage({
+      query: "fold-",
+      limit: 10,
+      offset: 0,
+      projectId: project.id,
+    });
+    expect(linked.items.map((item) => item.id)).toEqual(["manual:2", "manual:4", "manual:6"]);
+    expect(linked.total).toBe(3);
+    expect(linked.projectIdsBySourceId.get("manual:6")).toEqual([project.id]);
   });
 
   it("imports one resolved legacy snapshot, skips orphan links, and never resurrects it", () => {
@@ -163,7 +317,10 @@ describe("easy.db Fold-source store", () => {
       projectSourceCount: 1,
       skippedOrphanProjectSourceCount: 2,
     });
-    expect(getFoldSource("fold:legacy")).toEqual(legacySource("fold:legacy", "Legacy"));
+    expect(getFoldSource("fold:legacy")).toEqual({
+      ...legacySource("fold:legacy", "Legacy"),
+      isManual: true,
+    });
     expect(listProjectFoldSources(DEFAULT_PROJECT_ID)).toEqual([
       {
         projectId: DEFAULT_PROJECT_ID,
@@ -183,6 +340,70 @@ describe("easy.db Fold-source store", () => {
     });
     expect(listFoldSources()).toEqual([]);
     expect(resolveProjectFoldSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+  });
+
+  it("deduplicates legacy sources by durable endpoint/project identity during import", () => {
+    const foldProjectId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const old = {
+      ...legacySource("fold:old-slug", "Old slug"),
+      endpointUrl: "https://fold.example.test",
+      foldProjectId,
+      config: {
+        slug: "old-slug",
+        projectId: foldProjectId,
+        url: "https://fold.example.test/",
+      },
+    };
+    const renamed = {
+      ...legacySource("fold:new-slug", "New slug"),
+      endpointUrl: "https://FOLD.example.test/",
+      foldProjectId: foldProjectId.toUpperCase(),
+      config: {
+        slug: "new-slug",
+        projectId: foldProjectId.toUpperCase(),
+        url: "https://FOLD.example.test",
+      },
+    };
+
+    expect(
+      importLegacyFoldSourcesOnce({
+        sources: [old, renamed],
+        projectSources: [
+          {
+            projectId: DEFAULT_PROJECT_ID,
+            sourceId: old.id,
+            priority: 2,
+            createdAt: "2026-03-02T00:00:00.000Z",
+          },
+          {
+            projectId: DEFAULT_PROJECT_ID,
+            sourceId: renamed.id,
+            priority: 5,
+            createdAt: "2026-03-01T00:00:00.000Z",
+          },
+        ],
+      }),
+    ).toEqual({
+      imported: true,
+      sourceCount: 1,
+      projectSourceCount: 1,
+      skippedOrphanProjectSourceCount: 0,
+    });
+    expect(listFoldSources()).toEqual([
+      expect.objectContaining({
+        id: old.id,
+        endpointUrl: "https://fold.example.test",
+        foldProjectId,
+        isManual: true,
+      }),
+    ]);
+    expect(listProjectFoldSources(DEFAULT_PROJECT_ID)).toEqual([
+      expect.objectContaining({
+        sourceId: old.id,
+        priority: 5,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      }),
+    ]);
   });
 
   it("rejects an unmarked populated destination without recording the marker", () => {

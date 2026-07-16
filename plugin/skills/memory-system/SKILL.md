@@ -49,7 +49,7 @@ Ask only what materially changes the shape. Common follow-ups, in plain English:
 - **"Will customers or bots read this directly, or is it just for you?"** → tells you internal vs public.
 - **"Are you going to be dropping a lot of files in here — exports, PDFs, a whole folder now and then?"** → the important one. If yes, give them their own space that gets **tidied once when files land, then left alone** (so nothing they dropped gets reshuffled under them) — scaffold/emphasize the `user/` zone and point dropped files there in WRITE.md. A folder they *connect* and never want touched (a Drive, say) is an `untouched` area instead. A one-off pile to import right now → note it and offer to fill it together after.
 - **"Will you add things quickly as they come up, or write each entry carefully?"** → only ask if not obvious (support articles = careful; daily journal = quick).
-- **"Which of your agents should be able to search this?"** → only when it's a *shared* memory. Sets who gets read + auto-search (`s`). A memory that belongs to one agent is just theirs by default; name extra agents only if several genuinely need it. (More can be granted anytime later.)
+- **"Should this be available in this project or everywhere, and should people only use it or also add to it?"** → only for shared memory. This selects project/global scope and `use`/`manage` policy. An agent's first primary Memory is just theirs and follows them across projects.
 
 Stop asking once you have enough. Don't push for completeness.
 
@@ -69,14 +69,14 @@ Based on what you've heard, identify the closest 1-2 styles from the catalogue b
 
 ### Turn 4: They approve
 
-When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the required `title`, the chosen categories, the audience, and optional extras. The tool handles file IO + registration, attaches the Fold search index, and verifies who can actually search it.
+When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the required `title`, the chosen categories, the audience, and optional extras. For a shared Memory, pass the agreed `connection_scope` and `link_policy`; global `manage` also needs explicit confirmation. The tool handles file IO, registration and the Fold search index.
 
-The new memory system inherits this chat's project. If the operator names another project, call `project_list` and pass its id or exact name as `project_id`.
+A shared project Memory defaults to this chat's project. If the operator names another project, call `project_list` and pass its id or exact name as `project_id`. A global shared Memory has no project target. A primary follows its owning agent.
 
 A few things the bodies and call should carry:
 
 - **The README's first heading is the name the UI shows** (e.g. `# Acme Support KB`), and a one-line **`## Summary`** near the top (e.g. "Public answers for the support bot.") is what appears beside this memory in other agents' search results — keep it to one short line.
-- **Owner / searchers.** For a memory that belongs to one agent, pass `owner_agent` (they get read + write + auto-search). For a *shared* memory, after it's created grant each agent the operator named search access so they auto-search it — `memory_system_update_access`, or point the operator at the Memories page.
+- **Owner and scope.** Pass `owner_agent` only for that agent's first canonical primary Memory. A shared Memory has no owning agent and must use project/global connection policy. `use` grants read/search; `manage` also grants write.
 - **Style skill.** If you picked a catalogue style in Turn 3, pass `style_skill: "memory-style-<x>"` — the skill then IS the canonical writer protocol, and WRITE.md carries LOCAL DELTAS ONLY (system-specific overrides like "here we sub-shard `people/` by team", extra don't-saves). Only draft a full bespoke WRITE.md when you invented a shape and pass no `style_skill`.
 - **Project resolution.** `style_skill` is a skill name, not a path. In a project chat, `skills_load` may resolve that name to the project's version, so the memory writer follows the same project-specific protocol as the agents working there.
 - **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the per-zone behaviour itself is the `engram` skill's.
@@ -84,7 +84,6 @@ A few things the bodies and call should carry:
 **Check the result before declaring victory.** A memory system without a working Fold index is 99% useless — `context_search` cannot see it, so nothing saved there ever comes back (see "Fold — the search index" below). The create result tells you both halves:
 
 - `fold_indexing` — must reach `verified` / `indexed`. A `WARNING: Fold indexing could not be verified` means recall is dead: run `memory_system_attach_fold` with the slug, and if that fails too, tell the operator plainly that the memory won't be searchable until it's fixed (don't bury it).
-- `search_context` — the explicit subscription check: every intended searcher should show `subscribed: true`. A `NOT auto-searchable` warning names the agent and the exact reason (missing access flag vs missing Fold source) — repair it (`memory_system_update_access` / `memory_system_attach_fold`) before moving on.
 
 Only after both are clean, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
 
@@ -158,7 +157,7 @@ and whose access contract enables the caller — **no project link or Fold proje
 means the system is invisible to fan-out**, whatever access.json says, and a
 memory nothing can recall from is ~99% useless.
 
-You rarely have to do anything: `memory_system_create` auto-attaches a Fold project to every new system and verifies indexing — the result carries `fold_indexing` and `search_context` (see Turn 4 for what to check). If search finds nothing later, or a memory shows as unattached, the repair tool is `memory_system_attach_fold`: it attaches when no project exists AND verifies/heals broken, stale, or half bindings when one does — safe to run any time, never duplicates a healthy binding.
+You rarely have to do anything: `memory_system_create` auto-attaches a Fold project to every new system and verifies indexing through `fold_indexing`. If search finds nothing later, or a memory shows as unattached, use `memory_system_attach_fold`. It safely attaches a missing project or verifies and heals a stale or half binding without duplicating a healthy one.
 
 The full architecture — fan-out rules, access flags, how recall actually resolves — lives in `easy-memory-search`; read that for the whole picture.
 
@@ -238,14 +237,13 @@ Everything you need is already wrapped — never `exec` your way around the regi
 
 | Tool | When to use |
 |---|---|
-| `memory_system_create` | New memory system in the current chat's project. Pass slug + **required `title`** (the display name — becomes the README's `# ` heading) + audience + full README/READ/WRITE bodies + categories + optional settings. Pass `project_id` only to target another project, `owner_agent` when the memory belongs to one agent (read + write + auto-search), and `style_skill: "memory-style-<x>"` when a catalogue style is the writer protocol (WRITE.md then carries only local deltas). Writes the four contract files, scaffolds folders, registers, attaches Fold. |
+| `memory_system_create` | New Memory Space. Pass slug, required `title`, audience, full README/READ/WRITE bodies, categories and optional settings. Use `owner_agent` only for an agent's first canonical primary. Shared Memory requires `connection_scope` (`project` or `global`) and `link_policy` (`use` or `manage`); a project target defaults to this chat. Global manage requires explicit confirmation. |
 | `memory_system_list` | "What memory systems do I have?" Returns every registered system with slug, audience, purpose, inbox count, sleep state, categories. |
 | `memory_system_get` | Detail on one system — full README/READ/WRITE bodies + access.json + settings + inbox count + current sleep state. Read this before changes. |
 | `memory_system_delete` | Operator explicitly asked to remove a system. Default mode unregisters only; `trash: true` also moves files to `.trash/`. Never hard-deletes. Always confirm first. |
 | `memory_system_settings_get` | Read sleep settings (`threshold_files`, `threshold_minutes`, `enabled`). |
 | `memory_system_settings_set` | Change sleep settings. Partial updates supported — omitted fields keep their current value. |
-| `memory_system_update_access` | Change access.json — grant or revoke r/w/s flags per agent (s = search-default: include in that agent's context_search), change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
-| `memory_system_search_access` | Agent self-serve: add or remove a system from YOUR OWN context_search (flips your named `s` flag). Read-gated — only internal systems the agent can already read; can't grant read, touch public systems, or edit other agents' rows. |
+| `memory_system_update_access` | Legacy ACL maintenance for existing named rows, owners, audience and wildcard metadata. New normal sharing uses Project Knowledge or `context_connections`; do not add new named grants. |
 | `memory_system_register` | Bring an existing on-disk folder (e.g. a legacy engram you just wrote contract files into) into the registry. Pass `is_legacy_engram: true` for engram folders keeping the legacy root-level inbox/concepts layout. Requires the four contract files to already exist on disk. |
 | `memory_system_rescan` | Reconcile the registry from disk — re-derive title/summary/categories/audience from the contract files (one slug, or all); without a slug it also discovers and registers unregistered systems across workspaces. Cheap, idempotent, touches no files. |
 | `memory_system_attach_fold` | Attach a Fold project to a system that has none, OR verify/heal a broken/stale/half binding on one that does. The "search finds nothing" / "shows unattached" repair tool. Safe to run any time. |

@@ -978,6 +978,8 @@ type MemorySystemBundle = {
   workspaceId: string;
   rootRelativeToWorkspace: string;
   isLegacyEngram: boolean;
+  spaceKind: "agent" | "shared";
+  ownerAgentId: string | null;
   foldBinding: { existed: boolean; projectName: string | null; disconnected: true };
 };
 
@@ -1052,6 +1054,8 @@ export const memorySystemPacker: EntityPacker = {
       workspaceId: workspace.id,
       rootRelativeToWorkspace: workspace.rootRelativeToWorkspace,
       isLegacyEngram: row.is_legacy_engram,
+      spaceKind: row.space_kind,
+      ownerAgentId: row.owner_agent_id,
       foldBinding: {
         existed: Boolean(row.fold_project || row.fold_project_id || row.fold_endpoint_url),
         projectName: row.fold_project,

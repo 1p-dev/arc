@@ -28,7 +28,7 @@ The grid of every agent on the instance -- the default team and any the operator
 
 ## Memory
 
-Which memory systems an agent recalls from is set on its detail page: **Advanced -> Memory** lists every system with a toggle that controls whether it feeds that agent's `context_search` fan-out. Each toggle writes a named search grant for that agent (an `s: true` row via the `memory_systems.update_access` RPC -- the `*` fallback row never counts for fan-out), and switching one on also grants read.
+**Advanced -> Memory** shows the agent's canonical primary Memory, global shared Memories and the current structural model. Shared project connections are managed in Project Knowledge; global status is managed from Memories. Existing named ACL rows are legacy maintenance rather than the normal sharing path.
 
 ## Deep material
 

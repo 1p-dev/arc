@@ -15,11 +15,12 @@ disable-model-invocation: true
 
 In one call:
 
-- **Memory systems** — registered Memory Spaces linked to the current project
-  which you own or hold a named `s` flag on, searched through their attached
-  Fold projects.
-- **Project Workspaces** — Workspaces linked to the current project which have a
-  durable Fold binding.
+- **Memory systems** — your private primary Memory, explicit Global Memory,
+  shared Memory Spaces linked to the effective project, and retained legacy
+  grants, searched through their attached Fold projects.
+- **Workspaces** — your canonical agent Workspace plus shared Workspaces linked
+  to the effective project or explicitly Global, when they have a durable Fold
+  binding.
 - **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
 - **Skill catalogue** — live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.
@@ -51,8 +52,9 @@ Other knobs the agent rarely needs, but useful for tuning:
 - `types` — narrow the full-text layer to specific document types (e.g. `sessions`, `workspace_file`).
 - `after` / `before` — ISO dates for time-range filtering. Disables skill search (skills have no timestamps).
 - `providers` — per-provider limits, or 0 to skip a source.
-- `sources` — specific Fold source IDs to include. This narrows the current
-  project's available sources; it never widens project or Memory Space access.
+- `sources` — specific Fold source IDs to include. This narrows your eligible
+  primary, Global, project or legacy sources; it never widens access. Eligible
+  sources remain selectable even when automatic fan-out has trimmed them.
 
 ## One call per turn — the backends are gated
 
@@ -98,21 +100,22 @@ the previous project.
 ## Project Knowledge
 
 The selected project's connection workbench is [Project Knowledge](/project/knowledge).
-It shows which agents and resources belong to the project and the exact dynamic
-context one agent receives. Its server-side preview uses the same resolver and
-eight-source runtime ordering as `context_search`; it also names missing or
-denied bindings, trimmed sources, project skills, and the built-in providers.
+Its routed tabs manage Agents, shared Memory Spaces, shared Workspaces and
+manually added standalone Fold Sources for the selected project.
 
 Agents manage the same graph with `context_connections`:
 
 - `inspect` returns searchable, cursor-paged agents, Memory Spaces, Workspaces,
   or standalone Fold sources for one project.
-- `preview` explains one agent's effective context.
-- `bulk_update` changes project membership and applies one of the four Memory
-  access presets described by `context-sources`.
+- `preview` explains one agent's effective sources and resolver reasons without
+  adding a separate preview page to Project Knowledge.
+- `bulk_update` changes project membership and sets shared resources to `use`
+  or `manage`.
+- Global actions manage shared Memory or Workspace access across projects;
+  Global `manage` requires strong confirmation.
 
-Memory access is shared across projects. Project membership and access removal
-are separate operations, so remove only the relationship the operator named.
+Project access belongs to the selected project. Global access is a separate,
+explicit connection, so remove only the relationship the operator named.
 
 ## Creative compositions
 

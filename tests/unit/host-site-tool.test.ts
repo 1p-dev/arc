@@ -22,6 +22,19 @@ let wsDir = "";
 vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
 }));
+vi.mock("../../plugin/src/workspace-access.js", () => ({
+  requireWorkspaceBasePathAccess: async (
+    id: string,
+    basePath: string | undefined,
+  ) => {
+    if (id !== "ws1") throw new Error("workspace_not_found_or_inaccessible");
+    return {
+      workspace: { id: "ws1", localPath: wsDir },
+      basePath,
+      access: { use: true, manage: true, scope: "owner" },
+    };
+  },
+}));
 vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),

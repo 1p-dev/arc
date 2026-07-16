@@ -14,7 +14,6 @@ import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace
 import { getDb } from "../db.js";
 import {
   ensureDefaultWorkspace,
-  workspaceGet,
   workspaceMountAdd,
   workspaceMountList,
   workspaceMountRemove,
@@ -40,6 +39,11 @@ import {
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
 } from "../tool-schemas.js";
+import {
+  requireWorkspaceAccess,
+  type WorkspaceAccessRequirement,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)
@@ -54,13 +58,16 @@ function err(code: string, message: string) {
 }
 
 /** Resolve a workspace by id or slug; omitted means the default workspace. */
-async function resolveWorkspace(idOrSlug?: string): Promise<Workspace> {
+async function resolveWorkspace(
+  idOrSlug: string | undefined,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<Workspace> {
   if (idOrSlug && idOrSlug.trim()) {
-    const ws = await workspaceGet(idOrSlug.trim());
-    if (!ws) throw new Error(`Workspace '${idOrSlug}' not found. Use workspace_list for valid ids/slugs.`);
-    return ws;
+    return (await requireWorkspaceAccess(idOrSlug.trim(), context, requirement)).workspace;
   }
-  return ensureDefaultWorkspace();
+  const workspace = await ensureDefaultWorkspace();
+  return (await requireWorkspaceAccess(workspace.id, context, requirement)).workspace;
 }
 
 async function findRemote(remoteId: string): Promise<WorkspaceRemote> {
@@ -84,7 +91,7 @@ function friendlySyncStatus(status: string, rawError?: string): string | undefin
 // workspace_cloud_status — THE entry point: providers, accounts, mounts, health
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudStatusTool() {
+export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_status",
     label: "Cloud Sync Status",
@@ -97,7 +104,7 @@ export function createWorkspaceCloudStatusTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace } = params as { workspace?: string };
       try {
-        const ws = await resolveWorkspace(workspace);
+        const ws = await resolveWorkspace(workspace, context, "use");
         const [providers, remotes, rclone, mounts] = await Promise.all([
           workspaceProvidersList(),
           workspaceRemotesList({}),
@@ -263,7 +270,7 @@ export function createWorkspaceCloudBrowseTool() {
 // workspace_cloud_attach — attach a cloud folder to a workspace sub-folder
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudAttachTool() {
+export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_attach",
     label: "Attach Cloud Folder",
@@ -283,7 +290,7 @@ export function createWorkspaceCloudAttachTool() {
         direction?: SyncDirection;
       };
       try {
-        const ws = await resolveWorkspace(workspace);
+        const ws = await resolveWorkspace(workspace, context, "manage");
         const remote = await findRemote(remoteId);
         const cloudPath = remotePath ?? "";
         const effectiveLocal = localSubPath && localSubPath.trim()
@@ -317,7 +324,7 @@ export function createWorkspaceCloudAttachTool() {
 // workspace_cloud_detach — remove a mount; local + cloud files are kept
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudDetachTool() {
+export function createWorkspaceCloudDetachTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_detach",
     label: "Detach Cloud Folder",
@@ -328,7 +335,7 @@ export function createWorkspaceCloudDetachTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace, mountId } = params as { workspace?: string; mountId: string };
       try {
-        const ws = await resolveWorkspace(workspace);
+        const ws = await resolveWorkspace(workspace, context, "manage");
         const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
         if (!mount) {
           return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
@@ -350,7 +357,7 @@ export function createWorkspaceCloudDetachTool() {
 // workspace_cloud_sync — trigger a sync now (or a background full re-baseline)
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudSyncTool() {
+export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_sync",
     label: "Sync Cloud Folders",
@@ -364,7 +371,7 @@ export function createWorkspaceCloudSyncTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace, mountId, fullResync } = params as { workspace?: string; mountId?: string; fullResync?: boolean };
       try {
-        const ws = await resolveWorkspace(workspace);
+        const ws = await resolveWorkspace(workspace, context, "manage");
         if (mountId) {
           const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
           if (!mount) {
@@ -408,7 +415,7 @@ export function createWorkspaceCloudSyncTool() {
 // workspace_cloud_history — recent sync runs for one mount
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudHistoryTool() {
+export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_history",
     label: "Cloud Sync History",
@@ -420,7 +427,7 @@ export function createWorkspaceCloudHistoryTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace, mountId, limit } = params as { workspace?: string; mountId: string; limit?: number };
       try {
-        const ws = await resolveWorkspace(workspace);
+        const ws = await resolveWorkspace(workspace, context, "use");
         const db = getDb();
         // Ownership check + query shape mirror the workspace.mount.history RPC
         // (plugin/src/rpc/workspace-mount-actions.ts) -- duplicated rather than

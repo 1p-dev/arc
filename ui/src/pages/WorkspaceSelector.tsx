@@ -43,7 +43,8 @@ import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
-import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { useProjectLinks } from "@/hooks/useProjectLinks";
+import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -387,6 +388,7 @@ export default function WorkspaceSelector() {
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const projectLinks = useProjectLinks("workspace");
+  const agentProjectLinks = useProjectLinks("agent");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
@@ -471,7 +473,14 @@ export default function WorkspaceSelector() {
 
   const filteredWorkspaces = useMemo(() => {
     let result = projectsEnabled
-      ? workspaces.filter((workspace) => isEntityInProject(projectLinks, workspace.id, selectedProjectId))
+      ? workspaces.filter((workspace) => projectResourceMatchesProject({
+          resourceId: workspace.id,
+          resourceMembership: projectLinks,
+          ownerAgentId: workspace.kind === "agent" ? workspace.agentId : null,
+          agentMembership: agentProjectLinks,
+          projectId: selectedProjectId,
+          global: Boolean(workspace.globalAccess),
+        }))
       : workspaces;
 
     // Type filter
@@ -494,7 +503,7 @@ export default function WorkspaceSelector() {
     }
 
     return result;
-  }, [projectLinks, projectsEnabled, search, selectedProjectId, typeFilter, workspaces]);
+  }, [agentProjectLinks, projectLinks, projectsEnabled, search, selectedProjectId, typeFilter, workspaces]);
 
   const hasFilters = !!(search || typeFilter !== "all");
 

@@ -79,7 +79,7 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 ## Agent memory
 
-**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. If the operator wants the agent stateless, they can say "skip memory" — but the default is to set one up immediately. Stale advice that says "agents ship without memory" is from an earlier opt-in-only iteration that was reverted; ignore it. After the create, check `fold_indexing` and `search_context` in the result — a "NOT auto-searchable" warning means recall is dead until repaired (`memory_system_attach_fold`).
+**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. This first in-workspace Memory becomes canonical and follows only that owner across projects, without a materialised project link. If the operator wants the agent stateless, they can say "skip memory". Check `fold_indexing`; a failed verification means recall needs `memory_system_attach_fold` repair.
 
 Default styles by agent kind (used by the Forge directive's auto-pick):
 
@@ -92,7 +92,7 @@ An agent's primary memory system lives **inside the agent's own workspace** at `
 
 ### Where to find an agent's memory
 
-- **Memories page in the UI** (`/manage/memories`) — list every registered memory system with its audience, purpose, sleep state, and inbox depth. Click into one to read its README / READ / WRITE files, edit access (r/w/s per agent — read / write / search-default), trigger sleep, or tune sleep thresholds.
+- **Memories page in the UI** (`/manage/memories`) — list every registered Memory Space with audience, purpose, sleep state, inbox depth and global status. Project Knowledge manages shared project connections; the legacy Access editor maintains existing ACL rows.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
 - **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), plus two zones: `<root>/system/` (operator config — `access.json` per-agent r/w/s ACL, settings.json, changelog; never indexed) and `<root>/memory/` (all Fold-indexed, including `memory/inbox/` — pending entries are recallable as soon as Fold syncs).

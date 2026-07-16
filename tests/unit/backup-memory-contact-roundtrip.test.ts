@@ -11,8 +11,10 @@ import {
   createImportRecord,
   importStagingDir,
   onPartUploaded,
+  planImport,
   previewImport,
 } from "../../plugin/src/backup/import.js";
+import type { MasterManifest } from "../../plugin/src/backup/manifest.js";
 import {
   getMemorySystem,
   registerMemorySystem,
@@ -29,7 +31,11 @@ import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
   deleteLinksForEntity,
+  getGlobalLink,
+  getProjectLink,
   linkEntity,
+  setGlobalLink,
+  setProjectLink,
 } from "../../plugin/src/projects.js";
 import {
   configureScheduledTaskAdapter,
@@ -121,6 +127,13 @@ beforeEach(() => {
     fold_endpoint_url: "https://fold.invalid",
     fold_token_var: "FOLD_TOKEN",
   });
+  setProjectLink({
+    projectId: DEFAULT_PROJECT_ID,
+    entityType: "memory",
+    entityId: "research",
+    access: "manage",
+  });
+  setGlobalLink({ entityType: "memory", entityId: "research", access: "manage" });
 
   createContactList({ id: "list-research", name: "Research contacts" });
   createContact({
@@ -190,6 +203,28 @@ async function stageExport(record: ExportRecord): Promise<{
   return { importId: importRecord.id, staging };
 }
 
+function installStagedManifest(
+  record: ExportRecord,
+  staging: string,
+  transform: (manifest: MasterManifest) => void,
+): void {
+  const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
+  const sidecar = nodeFs.readdirSync(exportDir).find((name) =>
+    name.endsWith(".master-manifest.json")
+  );
+  if (!sidecar) throw new Error("export master manifest not found");
+  const manifest = JSON.parse(
+    nodeFs.readFileSync(nodePath.join(exportDir, sidecar), "utf-8"),
+  ) as MasterManifest;
+  transform(manifest);
+  // A staged sidecar is authoritative. This models an older producer while
+  // retaining the real exported ZIP payload and checksums.
+  nodeFs.writeFileSync(
+    nodePath.join(staging, sidecar),
+    JSON.stringify(manifest, null, 2),
+  );
+}
+
 describe("Memory Space and contact-list backup", () => {
   it("round-trips portable content, disconnects Fold, and restores project links", async () => {
     await installProjectAvatarImage(DEFAULT_PROJECT_ID, PROJECT_WEBP);
@@ -224,7 +259,7 @@ describe("Memory Space and contact-list backup", () => {
       .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
 
     const diff = await previewImport(importId);
-    expect(diff.schemaVersion).toBe(4);
+    expect(diff.schemaVersion).toBe(5);
     expect(diff.projectMappings).toEqual([
       expect.objectContaining({
         sourceProjectId: DEFAULT_PROJECT_ID,
@@ -244,6 +279,8 @@ describe("Memory Space and contact-list backup", () => {
         avatar?: { kind: string };
         avatarAsset?: { path: string; bytes: number; sha256: string };
       }>;
+      memberships: Array<{ entityType: string; sourceEntityId: string; access?: string }>;
+      globalLinks: Array<{ entityType: string; sourceEntityId: string; access: string }>;
     };
     const exportedProject = manifest.projects.find(
       (candidate) => candidate.sourceId === DEFAULT_PROJECT_ID,
@@ -252,6 +289,12 @@ describe("Memory Space and contact-list backup", () => {
       avatar: { kind: "image" },
       avatarAsset: { bytes: PROJECT_WEBP.length },
     });
+    expect(manifest.memberships).toContainEqual(
+      expect.objectContaining({ entityType: "memory", sourceEntityId: "research", access: "manage" }),
+    );
+    expect(manifest.globalLinks).toEqual([
+      { entityType: "memory", sourceEntityId: "research", access: "manage" },
+    ]);
     expect(nodeFs.readFileSync(
       nodePath.join(staging, exportedProject!.avatarAsset!.path),
     )).toEqual(PROJECT_WEBP);
@@ -290,6 +333,8 @@ describe("Memory Space and contact-list backup", () => {
     expect(listAllContacts({ listId: "list-research" })[0]?.channels[0]?.id)
       .not.toBe("channel-alice-email");
     expect(bulkMembership("memory").research).toEqual([DEFAULT_PROJECT_ID]);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", "research")?.access).toBe("manage");
+    expect(getGlobalLink("memory", "research")?.access).toBe("manage");
     expect(bulkMembership("contact_list")["list-research"]).toEqual([DEFAULT_PROJECT_ID]);
     expect(scheduledTasks.get("task-research")).toMatchObject({
       enabled: false,
@@ -298,6 +343,119 @@ describe("Memory Space and contact-list backup", () => {
     });
     expect(JSON.stringify(scheduledTasks.get("task-research"))).not.toContain("source-account");
     expect(bulkMembership("scheduled_task")["task-research"]).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("rejects a V5 archive which grants Global access to an unsupported resource type", async () => {
+    const record = await runExport();
+    const { importId, staging } = await stageExport(record);
+    installStagedManifest(record, staging, (manifest) => {
+      manifest.globalLinks = [
+        {
+          entityType: "scheduled_task" as never,
+          sourceEntityId: "task-research",
+          access: "use",
+        },
+      ];
+    });
+
+    await expect(previewImport(importId)).rejects.toThrow(
+      "invalid V5 project link policy section",
+    );
+  });
+
+  it("rejects a V5 Global link when Memory metadata identifies a primary agent space", async () => {
+    const record = await runExport();
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const metadataPath = nodePath.join(
+      staging,
+      "memorySystems",
+      flowArchiveSegment("research"),
+      "metadata.json",
+    );
+    const metadata = JSON.parse(nodeFs.readFileSync(metadataPath, "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    metadata.spaceKind = "agent";
+    metadata.ownerAgentId = "main";
+    nodeFs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
+
+    await expect(
+      applyImport(importId, { perEntity: {}, missingDeps: "abort" }),
+    ).rejects.toThrow(
+      "invalid global link target: research",
+    );
+  });
+
+  it("imports a staged V4 archive and defaults legacy project links to use", async () => {
+    const record = await runExport();
+    const { importId, staging } = await stageExport(record);
+    installStagedManifest(record, staging, (manifest) => {
+      manifest.schemaVersion = 4;
+      for (const membership of manifest.memberships ?? []) delete membership.access;
+      delete manifest.globalLinks;
+    });
+
+    getDb().prepare("DELETE FROM memory_systems WHERE slug = ?").run("research");
+    deleteLinksForEntity("memory", "research");
+
+    const diff = await previewImport(importId);
+    expect(diff).toMatchObject({
+      schemaVersion: 4,
+      schemaVersionOk: true,
+      requiresTargetProject: false,
+    });
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(importId, resolution);
+    expect(plan).not.toBeNull();
+    expect(plan!.memberships).toContainEqual(expect.objectContaining({
+      sourceProjectId: DEFAULT_PROJECT_ID,
+      targetProjectId: DEFAULT_PROJECT_ID,
+      entityType: "memory",
+      sourceEntityId: "research",
+      targetEntityId: "research",
+      access: "use",
+    }));
+
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    expect(getMemorySystem("research")).not.toBeNull();
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", "research")?.access).toBe("use");
+    expect(getGlobalLink("memory", "research")).toBeNull();
+  });
+
+  it("imports a staged V1 archive into an explicit project with use access", async () => {
+    const record = await runExport();
+    const { importId, staging } = await stageExport(record);
+    installStagedManifest(record, staging, (manifest) => {
+      manifest.schemaVersion = 1;
+      delete manifest.scope;
+      delete manifest.projects;
+      delete manifest.memberships;
+      delete manifest.foldSourceConnections;
+      delete manifest.globalLinks;
+    });
+    deleteLinksForEntity("workspace", "workspace-research");
+
+    const diff = await previewImport(importId);
+    expect(diff).toMatchObject({
+      schemaVersion: 1,
+      schemaVersionOk: true,
+      requiresTargetProject: true,
+      projectMappings: [],
+    });
+    const resolution = {
+      perEntity: {},
+      missingDeps: "abort" as const,
+      targetProjectId: DEFAULT_PROJECT_ID,
+    };
+    expect(planImport(importId, resolution)).toBeNull();
+
+    await applyImport(importId, resolution);
+
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "workspace-research")?.access)
+      .toBe("use");
   });
 
   it("rewrites scheduled-task identity, agent and persistent session targets", async () => {

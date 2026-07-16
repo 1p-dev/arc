@@ -2,10 +2,12 @@ import { describe, it, expect } from "vitest";
 import {
   depId,
   isFoldProjectUuid,
+  isManifestGlobalLinkEntityType,
   parseDepId,
   isMasterManifest,
   isMasterManifestV2,
   isMasterManifestV4,
+  isMasterManifestV5,
   isSupportedBackupSchemaVersion,
   SELECTION_KEY_BY_TYPE,
   type EntityType,
@@ -41,9 +43,42 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifest(part1NoEntities as unknown as MasterManifest)).toBe(false);
   });
 
-  it("keeps v1-v3 readable after adding schema v4", () => {
-    expect([1, 2, 3, 4].every(isSupportedBackupSchemaVersion)).toBe(true);
-    expect(isSupportedBackupSchemaVersion(5)).toBe(false);
+  it("keeps v1-v4 readable after adding schema v5", () => {
+    expect([1, 2, 3, 4, 5].every(isSupportedBackupSchemaVersion)).toBe(true);
+    expect(isSupportedBackupSchemaVersion(6)).toBe(false);
+  });
+
+  it("recognises v5 only with Fold intent and global link policy sections", () => {
+    const manifest = {
+      schemaVersion: 5,
+      scope: { kind: "project", projectId: "source-project" },
+      projects: [],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [],
+    } as unknown as MasterManifest;
+    expect(isMasterManifestV2(manifest)).toBe(true);
+    expect(isMasterManifestV5(manifest)).toBe(true);
+
+    delete manifest.globalLinks;
+    expect(isMasterManifestV5(manifest)).toBe(false);
+  });
+
+  it("limits V5 Global links to Memory Spaces and Workspaces", () => {
+    expect(isManifestGlobalLinkEntityType("memory")).toBe(true);
+    expect(isManifestGlobalLinkEntityType("workspace")).toBe(true);
+    expect(isManifestGlobalLinkEntityType("agent")).toBe(false);
+    expect(isManifestGlobalLinkEntityType("job")).toBe(false);
+
+    const manifest = {
+      schemaVersion: 5,
+      scope: { kind: "allProjects" },
+      projects: [],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [{ entityType: "job", sourceEntityId: "job-one", access: "use" }],
+    } as unknown as MasterManifest;
+    expect(isMasterManifestV5(manifest)).toBe(false);
   });
 
   it("recognises v4 only when its credential-free Fold connection section is present", () => {

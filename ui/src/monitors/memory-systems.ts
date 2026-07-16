@@ -48,6 +48,11 @@ export interface MemorySystemRow {
   threshold_files: number;
   threshold_minutes: number;
   sleep_enabled: boolean;
+  /** Canonical scope metadata. Older gateways may omit these fields. */
+  space_kind?: "agent" | "shared";
+  owner_agent_id?: string | null;
+  /** First-class global scope, supplied in list snapshots when supported. */
+  global_access?: GlobalMemoryAccess | null;
   last_sleep_at: string | null;
 }
 
@@ -188,6 +193,46 @@ export async function updateMemorySystemAccess(
     throw new Error(res.error?.message ?? "memory_systems.update_access failed");
   }
   return (res.payload as { system: MemorySystemRow }).system;
+}
+
+export type GlobalMemoryLinkPolicy = "use" | "manage";
+
+export interface GlobalMemoryAccess {
+  enabled: boolean;
+  linkPolicy: GlobalMemoryLinkPolicy;
+}
+
+export async function getGlobalMemoryAccess(
+  gw: GatewayClient,
+  slug: string,
+): Promise<GlobalMemoryAccess> {
+  const res = await gw.request("memory_systems.global_access_get", { slug });
+  if (!res.ok || !res.payload) {
+    throw new Error(
+      res.error?.message ?? "memory_systems.global_access_get failed",
+    );
+  }
+  return res.payload as GlobalMemoryAccess;
+}
+
+export async function setGlobalMemoryAccess(
+  gw: GatewayClient,
+  slug: string,
+  access: GlobalMemoryAccess,
+  confirmGlobalWrite = false,
+): Promise<GlobalMemoryAccess> {
+  const res = await gw.request("memory_systems.global_access_set", {
+    slug,
+    enabled: access.enabled,
+    linkPolicy: access.linkPolicy,
+    ...(confirmGlobalWrite ? { confirmGlobalWrite: true } : {}),
+  });
+  if (!res.ok || !res.payload) {
+    throw new Error(
+      res.error?.message ?? "memory_systems.global_access_set failed",
+    );
+  }
+  return res.payload as GlobalMemoryAccess;
 }
 
 export async function setMemorySystemTitle(

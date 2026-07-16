@@ -1,6 +1,8 @@
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 export const DEFAULT_PROJECT_NAME = "Default Project";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
+/** Ordinary agents seeded into a project once, while remaining removable. */
+export const DEFAULT_PROJECT_AGENT_IDS = ["general"] as const;
 
 export const PROJECT_LOCAL_ICON_NAMES = [
   "folder-kanban",
@@ -51,6 +53,17 @@ export const PROJECT_ENTITY_TYPES = [
 export type ProjectEntityType = (typeof PROJECT_ENTITY_TYPES)[number];
 export type ProjectLinkCounts = Record<ProjectEntityType, number>;
 
+/**
+ * Resource categories which may be connected to every project explicitly.
+ * The owning service additionally enforces that Memory Spaces are shared and
+ * Workspaces are not agent-owned before it creates one of these links.
+ */
+export const GLOBAL_LINK_ENTITY_TYPES = ["workspace", "memory"] as const;
+export type GlobalLinkEntityType = (typeof GLOBAL_LINK_ENTITY_TYPES)[number];
+
+export const RESOURCE_ACCESS_POLICIES = ["use", "manage"] as const;
+export type ResourceAccessPolicy = (typeof RESOURCE_ACCESS_POLICIES)[number];
+
 export type Project = {
   id: string;
   name: string;
@@ -65,8 +78,57 @@ export type ProjectLink = {
   projectId: string;
   entityType: ProjectEntityType;
   entityId: string;
+  access: ResourceAccessPolicy;
   createdAt: string;
   mutable?: boolean;
+};
+
+export type GlobalLink = {
+  entityType: GlobalLinkEntityType;
+  entityId: string;
+  access: ResourceAccessPolicy;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SetProjectLinkInput = {
+  projectId: string;
+  entityType: ProjectEntityType;
+  entityId: string;
+  access?: ResourceAccessPolicy;
+};
+
+export type SetGlobalLinkInput = {
+  entityType: GlobalLinkEntityType;
+  entityId: string;
+  access?: ResourceAccessPolicy;
+};
+
+export type ResolveEntityLinksInput = {
+  projectId: string;
+  inheritedProjectIds?: string[];
+  entityType: ProjectEntityType;
+};
+
+export type ResolvedEntityLink = {
+  entityType: ProjectEntityType;
+  entityId: string;
+  access: ResourceAccessPolicy;
+  projectAccess: ResourceAccessPolicy | null;
+  globalAccess: ResourceAccessPolicy | null;
+  projectIds: string[];
+  global: boolean;
+};
+
+export type RequiredAgentProjectReconcileInput = {
+  primaryAgentId?: string;
+  systemAgentIds?: string[];
+};
+
+export type RequiredAgentProjectReconcileResult = {
+  primaryAgentId: string;
+  primaryLinksAdded: number;
+  systemAgentIds: string[];
 };
 
 export type ProjectsChangedEvent = {
@@ -80,9 +142,7 @@ export type ProjectsChangedEvent = {
   skillLibrary?: "skills" | "skill-data";
 };
 
-export type ProjectGraphScope =
-  | { kind: "project"; projectId: string }
-  | { kind: "allProjects" };
+export type ProjectGraphScope = { kind: "project"; projectId: string } | { kind: "allProjects" };
 
 export type ProjectGraphProject = {
   sourceId: string;
@@ -96,11 +156,19 @@ export type ProjectGraphMembership = {
   sourceProjectId: string;
   entityType: ProjectEntityType;
   sourceEntityId: string;
+  access: ResourceAccessPolicy;
+};
+
+export type ProjectGraphGlobalLink = {
+  entityType: GlobalLinkEntityType;
+  sourceEntityId: string;
+  access: ResourceAccessPolicy;
 };
 
 export type ProjectGraphSnapshot = {
   projects: ProjectGraphProject[];
   memberships: ProjectGraphMembership[];
+  globalLinks: ProjectGraphGlobalLink[];
 };
 
 export type ProjectGraphApplyProject = {
@@ -116,11 +184,17 @@ export type ProjectGraphApplyMembership = {
   entityType: ProjectEntityType;
   targetEntityId: string;
   mode: "add" | "set";
+  access?: ResourceAccessPolicy;
 };
 
 export type ProjectGraphApplyInput = {
   projects: ProjectGraphApplyProject[];
   memberships: ProjectGraphApplyMembership[];
+  globalLinks?: Array<{
+    entityType: GlobalLinkEntityType;
+    targetEntityId: string;
+    access?: ResourceAccessPolicy;
+  }>;
 };
 
 export type ProjectsBackupState = {
@@ -154,4 +228,6 @@ export type ProjectsBackupState = {
     priority: number;
     createdAt: string;
   }>;
+  /** Optional for snapshots created before global resource links existed. */
+  globalLinks?: GlobalLink[];
 };

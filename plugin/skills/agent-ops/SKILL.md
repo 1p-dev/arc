@@ -67,7 +67,7 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — load `agent-memory` and follow it. Don't guess a path or a slug.
 
-`save_memory` is a guide tool for memory systems: it returns the target's READ.md (layout) + WRITE.md (filing rules), and you write the file yourself with `write` / `workspace_write_file`.
+`save_memory` is a guide tool for memory systems: it returns the target's READ.md (layout) + WRITE.md (filing rules), then you save through guarded `workspace_write_file` or `workspace_edit_file`. Those tools enforce the Memory's effective access policy.
 
 ```
 save_memory({})                                  # discover: returns the memory systems writable by you

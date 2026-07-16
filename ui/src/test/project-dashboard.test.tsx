@@ -52,8 +52,28 @@ vi.mock("@/pages/projects/ProjectSkillsPanel", () => ({
   default: () => <div>Project skills</div>,
 }));
 vi.mock("@/pages/projects/ProjectContextPanel", () => ({
-  default: ({ project }: { project: { name: string } }) => (
-    <div>Knowledge for {project.name}</div>
+  default: ({
+    project,
+    section,
+    onSectionChange,
+  }: {
+    project: { name: string };
+    section: "agents" | "memory-spaces" | "workspaces" | "fold-sources";
+    onSectionChange: (
+      section: "agents" | "memory-spaces" | "workspaces" | "fold-sources",
+    ) => void;
+  }) => (
+    <div>
+      <div>
+        Knowledge for {project.name}: {section}
+      </div>
+      <button type="button" onClick={() => onSectionChange("memory-spaces")}>
+        Open knowledge memories
+      </button>
+      <button type="button" onClick={() => onSectionChange("workspaces")}>
+        Open knowledge workspaces
+      </button>
+    </div>
   ),
 }));
 vi.mock("@/hooks/useCronJobs", () => ({
@@ -205,6 +225,21 @@ describe("ProjectDashboard", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["Agents", "/project/knowledge"],
+    ["Memory Spaces", "/project/knowledge/memory-spaces"],
+    ["Workspaces", "/project/knowledge/workspaces"],
+  ])("opens the %s relationship in Project Knowledge", async (label, route) => {
+    renderDashboard();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        route,
+      ),
+    );
+  });
+
   it("gives dashboard and membership tabs canonical routes", async () => {
     renderDashboard();
     fireEvent.click(screen.getByRole("button", { name: "Manage" }));
@@ -220,9 +255,18 @@ describe("ProjectDashboard", () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/manage/job",
+        "/project/manage",
       ),
     );
+    expect(
+      screen.getAllByRole("tab").map((tab) => tab.textContent),
+    ).toEqual([
+      expect.stringContaining("Jobs"),
+      expect.stringContaining("Flows"),
+      expect.stringContaining("Scheduled tasks"),
+      expect.stringContaining("Contact lists"),
+      expect.stringContaining("Skills"),
+    ]);
 
     const knowledgeTab = screen.getByRole("button", { name: "Knowledge" });
     expect(knowledgeTab).toHaveClass("min-h-11");
@@ -232,12 +276,45 @@ describe("ProjectDashboard", () => {
         "/project/knowledge",
       ),
     );
-    expect(screen.getByText("Knowledge for Client Launch")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Knowledge for Client Launch: agents"),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
         "/project",
+      ),
+    );
+  });
+
+  it.each([
+    ["/project/knowledge/memory-spaces", "memory-spaces"],
+    ["/project/knowledge/workspaces", "workspaces"],
+    ["/project/knowledge/fold-sources", "fold-sources"],
+  ])("keeps the Knowledge sub-route %s", async (route, section) => {
+    renderDashboard(route);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        route,
+      ),
+    );
+    expect(
+      screen.getByText(`Knowledge for Client Launch: ${section}`),
+    ).toBeInTheDocument();
+  });
+
+  it("updates the URL when the Knowledge panel changes section", async () => {
+    renderDashboard("/project/knowledge");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open knowledge memories" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/knowledge/memory-spaces",
       ),
     );
   });
@@ -263,7 +340,7 @@ describe("ProjectDashboard", () => {
 
   it.each([
     ["/project/edit", "/project"],
-    ["/project/edit/job", "/project/manage/job"],
+    ["/project/edit/job", "/project/manage"],
     ["/project/edit/advanced", "/project/advanced"],
   ])("redirects the legacy route %s to %s", async (legacy, canonical) => {
     renderDashboard(legacy);
@@ -347,7 +424,14 @@ describe("ProjectDashboard", () => {
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
   });
 
-  it.each(["/project", "/project/knowledge", "/project/advanced"])(
+  it.each([
+    "/project",
+    "/project/knowledge",
+    "/project/knowledge/memory-spaces",
+    "/project/knowledge/workspaces",
+    "/project/knowledge/fold-sources",
+    "/project/advanced",
+  ])(
     "keeps project editing controls off %s",
     (route) => {
       renderDashboard(route);
@@ -363,6 +447,21 @@ describe("ProjectDashboard", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    "/project/knowledge",
+    "/project/knowledge/memory-spaces",
+    "/project/knowledge/workspaces",
+    "/project/knowledge/fold-sources",
+    "/project/advanced",
+  ])("hides the Manage Project identity block on %s", (route) => {
+    renderDashboard(route);
+
+    expect(
+      screen.queryByLabelText(`Project avatar for ${project.name}`),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Manage Project")).not.toBeInTheDocument();
+  });
 
   it("keeps the Default Project name immutable while allowing description editing", () => {
     renderDashboard("/project/manage", defaultProject);

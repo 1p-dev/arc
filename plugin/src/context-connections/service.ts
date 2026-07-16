@@ -1,14 +1,15 @@
 import { Buffer } from "node:buffer";
 
+import { resolveMemorySystemAccess } from "../memory-system-access.js";
+
 import {
-  CONTEXT_CONNECTION_ACCESS_PRESETS,
   CONTEXT_CONNECTION_KINDS,
   CONTEXT_CONNECTION_MEMBERSHIP_FILTERS,
   ContextConnectionsError,
-  type ContextConnectionAccessPreset,
   type ContextConnectionBulkResult,
   type ContextConnectionBulkSummary,
   type ContextConnectionInspectItem,
+  type ContextConnectionLinkPolicy,
   type ContextConnectionMembershipFilter,
   type ContextConnectionProject,
   type ContextConnectionsBulkUpdateInput,
@@ -37,8 +38,12 @@ export type ConnectionAccessJson = {
 export type ConnectionProjectRecord = ContextConnectionProject;
 export type ConnectionProjectLink = {
   entityId: string;
+  access: ContextConnectionLinkPolicy;
+  projectAccess?: ContextConnectionLinkPolicy | null;
+  globalAccess?: ContextConnectionLinkPolicy | null;
   mutable?: boolean;
   relation?: "direct" | "inherited";
+  global?: boolean;
 };
 export type ConnectionProjectSourceLink = {
   sourceId: string;
@@ -54,6 +59,8 @@ export type ConnectionMemoryRecord = {
   id: string;
   name: string;
   description: string | null;
+  spaceKind: "agent" | "shared";
+  ownerAgentId: string | null;
   audience: "internal" | "public";
   access: ConnectionAccessJson;
   sourceId: string | null;
@@ -101,15 +108,34 @@ export type ContextConnectionsServiceDependencies = {
     entityId: string,
     projectIds: string[],
   ): Awaitable<void>;
+  setProjectResourceLink(
+    entityType: "memory" | "workspace",
+    entityId: string,
+    projectId: string,
+    linkPolicy: ContextConnectionLinkPolicy,
+  ): Awaitable<void>;
+  deleteProjectResourceLink(
+    entityType: "memory" | "workspace",
+    entityId: string,
+    projectId: string,
+  ): Awaitable<boolean>;
+  setGlobalResourceLink(
+    entityType: "memory" | "workspace",
+    entityId: string,
+    enabled: boolean,
+    linkPolicy: ContextConnectionLinkPolicy,
+    confirmGlobalWrite: boolean,
+  ): Awaitable<void>;
+  getGlobalResourceLink(
+    entityType: "memory" | "workspace",
+    entityId: string,
+  ): Awaitable<{
+    enabled: boolean;
+    linkPolicy: ContextConnectionLinkPolicy;
+  }>;
   listAgents(): Awaitable<ConnectionAgentRecord[]>;
   isAgentSandboxed(agentId: string): Awaitable<boolean>;
   listMemories(): Awaitable<ConnectionMemoryRecord[]>;
-  getMemory(memoryId: string): Awaitable<ConnectionMemoryRecord | null>;
-  updateMemoryAccess(
-    memoryId: string,
-    access: ConnectionAccessJson,
-    actor: string,
-  ): Awaitable<void>;
   listWorkspaces(): Awaitable<ConnectionWorkspaceRecord[]>;
   listSources(): Awaitable<ConnectionSourceRecord[]>;
   listProjectSkills(projectId: string): Awaitable<ConnectionProjectSkillRecord[]>;
@@ -146,7 +172,6 @@ export type ContextConnectionsService = {
 const DEFAULT_PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
 const MAX_SELECTED_ENTITIES = 500;
-const MAX_ACCESS_RELATIONSHIPS = 10_000;
 
 function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -233,17 +258,46 @@ function membershipMatches(
   return filter === "all" || (filter === "linked" ? linked : !linked);
 }
 
-function linkMembership(link: { mutable?: boolean; relation?: "direct" | "inherited" } | undefined): {
+function linkMembership(link: {
+  mutable?: boolean;
+  relation?: "direct" | "inherited";
+  access?: ContextConnectionLinkPolicy;
+  projectAccess?: ContextConnectionLinkPolicy | null;
+  globalAccess?: ContextConnectionLinkPolicy | null;
+  global?: boolean;
+} | undefined): {
   linked: boolean;
   membership: "direct" | "inherited" | "available";
   mutable: boolean;
+  linkPolicy: ContextConnectionLinkPolicy;
+  projectLinkPolicy: ContextConnectionLinkPolicy | null;
+  globalLinkPolicy: ContextConnectionLinkPolicy | null;
+  global: boolean;
 } {
-  if (!link) return { linked: false, membership: "available", mutable: true };
+  if (!link) {
+    return {
+      linked: false,
+      membership: "available",
+      mutable: true,
+      linkPolicy: "use",
+      projectLinkPolicy: null,
+      globalLinkPolicy: null,
+      global: false,
+    };
+  }
   const membership = link.relation ?? (link.mutable === false ? "inherited" : "direct");
+  const projectLinkPolicy = link.projectAccess ??
+    (membership === "direct" ? link.access ?? "use" : null);
+  const globalLinkPolicy = link.globalAccess ??
+    (link.global === true ? link.access ?? "use" : null);
   return {
     linked: true,
     membership,
     mutable: link.mutable !== false && membership !== "inherited",
+    linkPolicy: projectLinkPolicy ?? globalLinkPolicy ?? link.access ?? "use",
+    projectLinkPolicy,
+    globalLinkPolicy,
+    global: link.global === true,
   };
 }
 
@@ -300,61 +354,46 @@ function decodeCursor(cursor: string | undefined, signature: string): number {
 function effectiveAccess(
   memory: ConnectionMemoryRecord,
   agentId: string,
+  state: ReturnType<typeof linkMembership>,
 ): {
   agentId: string;
   owner: boolean;
-  via: "owner" | "named" | "wildcard";
+  via: "owner" | "named" | "legacy_owner" | "project" | "global" | "none";
   read: boolean;
   write: boolean;
   search: boolean;
 } {
-  if (memory.access.owners.includes(agentId)) {
-    return { agentId, owner: true, via: "owner", read: true, write: true, search: true };
-  }
-  const named = memory.access.agents[agentId];
-  const fallback = memory.access.agents["*"] ?? { r: false, w: false, s: false };
-  const entry = named ?? fallback;
+  const access = resolveMemorySystemAccess({
+    agentId,
+    spaceKind: memory.spaceKind,
+    ownerAgentId: memory.ownerAgentId,
+    access: memory.access,
+    policy: {
+      projectLinked: state.projectLinkPolicy !== null,
+      projectWrite: state.projectLinkPolicy === "manage",
+      global: state.globalLinkPolicy !== null,
+      globalWrite: state.globalLinkPolicy === "manage",
+    },
+  });
+  const via = access.primaryOwner
+    ? "owner"
+    : access.legacyNamedOverlay
+      ? "named"
+      : access.legacyOwnerOverlay
+        ? "legacy_owner"
+        : state.projectLinkPolicy !== null
+            ? "project"
+            : state.globalLinkPolicy !== null
+              ? "global"
+              : "none";
   return {
     agentId,
-    owner: false,
-    via: named ? "named" : "wildcard",
-    read: entry.r,
-    write: entry.w,
-    search: entry.s,
+    owner: access.primaryOwner,
+    via,
+    read: access.read,
+    write: access.write,
+    search: access.search,
   };
-}
-
-function accessEqual(a: ConnectionAccessJson, b: ConnectionAccessJson): boolean {
-  if (a.audience !== b.audience) return false;
-  if (a.owners.length !== b.owners.length || a.owners.some((id, index) => id !== b.owners[index])) {
-    return false;
-  }
-  const aKeys = Object.keys(a.agents).sort();
-  const bKeys = Object.keys(b.agents).sort();
-  if (aKeys.length !== bKeys.length || aKeys.some((key, index) => key !== bKeys[index])) {
-    return false;
-  }
-  return aKeys.every((key) => {
-    const left = a.agents[key]!;
-    const right = b.agents[key]!;
-    return left.r === right.r && left.w === right.w && left.s === right.s;
-  });
-}
-
-function presetEntry(
-  preset: ContextConnectionAccessPreset,
-  current: ConnectionAccessEntry,
-): ConnectionAccessEntry {
-  switch (preset) {
-    case "use_for_context":
-      return { r: true, w: current.w, s: true };
-    case "use_for_work":
-      return { r: true, w: true, s: true };
-    case "read_only":
-      return { r: true, w: false, s: false };
-    case "remove_access":
-      return { r: false, w: false, s: false };
-  }
 }
 
 function sameIdSet(left: readonly string[], right: readonly string[]): boolean {
@@ -368,31 +407,6 @@ function summarize(results: readonly ContextConnectionBulkResult[]): ContextConn
     unchanged: results.filter((result) => result.status === "unchanged").length,
     failed: results.filter((result) => result.status === "failed").length,
   };
-}
-
-type LockState = Map<string, Promise<void>>;
-const LOCKS_KEY = Symbol.for("easy.context-connections.memory-locks");
-
-function memoryLocks(): LockState {
-  const root = globalThis as typeof globalThis & { [LOCKS_KEY]?: LockState };
-  root[LOCKS_KEY] ??= new Map<string, Promise<void>>();
-  return root[LOCKS_KEY];
-}
-
-async function withMemoryLock<T>(memoryId: string, fn: () => Promise<T>): Promise<T> {
-  const locks = memoryLocks();
-  const previous = locks.get(memoryId) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const current = previous.catch(() => undefined).then(() => gate);
-  locks.set(memoryId, current);
-  await previous.catch(() => undefined);
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (locks.get(memoryId) === current) locks.delete(memoryId);
-  }
 }
 
 export function createContextConnectionsService(
@@ -518,7 +532,7 @@ export function createContextConnectionsService(
         throw new ContextConnectionsError("agent_not_found", `Agent ${agentId} was not found.`);
       }
       const linksById = new Map(links.map((link) => [link.entityId, link]));
-      items = memories.map((memory) => {
+      items = memories.filter((memory) => memory.spaceKind === "shared").map((memory) => {
         const link = linksById.get(memory.id);
         const state = linkMembership(link);
         return {
@@ -531,9 +545,12 @@ export function createContextConnectionsService(
           linked: state.linked,
           membership: state.membership,
           membershipMutable: state.mutable,
+          linkPolicy: state.linkPolicy,
+          globalLinkPolicy: state.globalLinkPolicy,
+          global: state.global,
           sourceId: memory.sourceId,
           binding: memory.sourceId ? "bound" as const : "missing" as const,
-          ...(agentId ? { access: effectiveAccess(memory, agentId) } : {}),
+          ...(agentId ? { access: effectiveAccess(memory, agentId, state) } : {}),
         };
       });
     } else if (input.kind === "workspaces") {
@@ -542,7 +559,9 @@ export function createContextConnectionsService(
         deps.listProjectLinks(project.id, "workspace"),
       ]);
       const linksById = new Map(links.map((link) => [link.entityId, link]));
-      items = workspaces.map((workspace) => {
+      items = workspaces
+        .filter((workspace) => workspace.kind !== "agent" || linksById.has(workspace.id))
+        .map((workspace) => {
         const link = linksById.get(workspace.id);
         const state = linkMembership(link);
         return {
@@ -555,6 +574,9 @@ export function createContextConnectionsService(
           linked: state.linked,
           membership: state.membership,
           membershipMutable: state.mutable,
+          linkPolicy: state.linkPolicy,
+          globalLinkPolicy: state.globalLinkPolicy,
+          global: state.global,
           sourceId: workspace.sourceId,
           binding: workspace.sourceId ? "bound" as const : "missing" as const,
         };
@@ -634,7 +656,20 @@ export function createContextConnectionsService(
       throw new ContextConnectionsError("agent_not_found", `Agent ${agentId || "(missing)"} was not found.`);
     }
     const linkedMemoryIds = new Set(memoryLinks.map((link) => link.entityId));
+    for (const memory of memories) {
+      if (
+        memory.spaceKind === "agent" &&
+        memory.ownerAgentId === agentId
+      ) {
+        linkedMemoryIds.add(memory.id);
+      }
+    }
     const linkedWorkspaceIds = new Set(workspaceLinks.map((link) => link.entityId));
+    for (const workspace of workspaces) {
+      if (workspace.kind === "agent" && workspace.agentId === agentId) {
+        linkedWorkspaceIds.add(workspace.id);
+      }
+    }
     const previewCandidateIds = uniqueStrings([
       ...projectSourceLinks.map((link) => link.sourceId),
       ...memories
@@ -826,15 +861,19 @@ export function createContextConnectionsService(
     const workspaceIds = normalizeIds(input.workspaceIds, "workspaceIds", issues);
     const sourceIds = normalizeIds(input.sourceIds, "sourceIds", issues);
     const membershipAction = input.membershipAction;
-    const accessPreset = input.accessPreset;
+    const linkPolicy = input.linkPolicy;
+    const connectionScope = input.connectionScope ?? "project";
     if (membershipAction !== undefined && membershipAction !== "ensure" && membershipAction !== "remove") {
       issues.push({ code: "invalid_membership_action", message: "Unknown membership action." });
     }
-    if (accessPreset !== undefined && !(CONTEXT_CONNECTION_ACCESS_PRESETS as readonly string[]).includes(accessPreset)) {
-      issues.push({ code: "invalid_access_preset", message: "Unknown access preset." });
+    if (linkPolicy !== undefined && linkPolicy !== "use" && linkPolicy !== "manage") {
+      issues.push({ code: "invalid_link_policy", message: "linkPolicy must be use or manage." });
     }
-    if (!membershipAction && !accessPreset) {
-      issues.push({ code: "operation_required", message: "Choose a membership action or access preset." });
+    if (connectionScope !== "project" && connectionScope !== "global") {
+      issues.push({ code: "invalid_connection_scope", message: "connectionScope must be project or global." });
+    }
+    if (!membershipAction) {
+      issues.push({ code: "operation_required", message: "Choose a membership action." });
     }
     const selectionCount = agentIds.length + memoryIds.length + workspaceIds.length + sourceIds.length;
     if (selectionCount > MAX_SELECTED_ENTITIES) {
@@ -846,17 +885,37 @@ export function createContextConnectionsService(
     if (membershipAction && selectionCount === 0) {
       issues.push({ code: "selection_required", message: "Select at least one entity." });
     }
-    if (accessPreset && (agentIds.length === 0 || memoryIds.length === 0)) {
+    if (
+      membershipAction === "ensure" &&
+      (memoryIds.length > 0 || workspaceIds.length > 0) &&
+      linkPolicy === undefined
+    ) {
       issues.push({
-        code: "access_targets_required",
-        message: "An access preset requires at least one agent and one Memory Space.",
+        code: "link_policy_required",
+        message: "Choose use or manage when connecting a Memory Space or Workspace.",
       });
     }
-    if (accessPreset && agentIds.length * memoryIds.length > MAX_ACCESS_RELATIONSHIPS) {
-      issues.push({
-        code: "relationship_batch_too_large",
-        message: `Update at most ${MAX_ACCESS_RELATIONSHIPS} agent-to-memory relationships at once.`,
-      });
+    if (connectionScope === "global") {
+      if (
+        agentIds.length > 0 || sourceIds.length > 0 ||
+        memoryIds.length + workspaceIds.length === 0 || !membershipAction
+      ) {
+        issues.push({
+          code: "global_shared_resources_only",
+          message: "Global scope can only ensure or remove shared Memory Spaces and Workspaces.",
+        });
+      }
+      if (
+        membershipAction === "ensure" &&
+        linkPolicy === "manage" &&
+        input.confirmGlobalWrite !== true
+      ) {
+        issues.push({
+          code: "global_write_confirmation_required",
+          message: "Confirm global write because every agent will be able to contribute.",
+          entityType: memoryIds.length > 0 ? "memory" : "workspace",
+        });
+      }
     }
 
     const targetProjects = await resolveBulkProjects(input, context, issues);
@@ -889,13 +948,32 @@ export function createContextConnectionsService(
       }
     }
     for (const memoryId of memoryIds) {
-      if (!memoryById.has(memoryId)) {
+      const memory = memoryById.get(memoryId);
+      if (!memory) {
         issues.push({ code: "memory_not_found", message: `Memory Space ${memoryId} was not found.`, entityType: "memory", entityId: memoryId, memoryId });
+      } else if (memory.spaceKind === "agent") {
+        issues.push({
+          code: "agent_memory_follows_agent",
+          message: `Memory Space ${memoryId} follows its agent and cannot be managed separately.`,
+          entityType: "memory",
+          entityId: memoryId,
+          memoryId,
+          ...(memory.ownerAgentId ? { agentId: memory.ownerAgentId } : {}),
+        });
       }
     }
     for (const workspaceId of workspaceIds) {
-      if (!workspaceById.has(workspaceId)) {
+      const workspace = workspaceById.get(workspaceId);
+      if (!workspace) {
         issues.push({ code: "workspace_not_found", message: `Workspace ${workspaceId} was not found.`, entityType: "workspace", entityId: workspaceId });
+      } else if (workspace.kind === "agent") {
+        issues.push({
+          code: "agent_workspace_follows_agent",
+          message: `Workspace ${workspaceId} follows its agent and cannot be managed separately.`,
+          entityType: "workspace",
+          entityId: workspaceId,
+          ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
+        });
       }
     }
     for (const sourceId of sourceIds) {
@@ -930,7 +1008,7 @@ export function createContextConnectionsService(
       }));
     }
 
-    if (membershipAction === "remove") {
+    if (membershipAction === "remove" && connectionScope === "project") {
       const selections = [
         ["agent", agentIds],
         ["memory", memoryIds],
@@ -999,50 +1077,6 @@ export function createContextConnectionsService(
       }
     }
 
-    if (accessPreset) {
-      for (const agentId of agentIds) {
-        if (!agentById.has(agentId) || agentId === deps.passthroughAgentId) continue;
-        const sandboxed = await deps.isAgentSandboxed(agentId);
-        let changesNonOwnerAccess = false;
-        for (const memoryId of memoryIds) {
-          const memory = memoryById.get(memoryId);
-          if (!memory) continue;
-          const owner = memory.access.owners.includes(agentId);
-          if (owner && (accessPreset === "read_only" || accessPreset === "remove_access")) {
-            issues.push({
-              code: "owner_access_immutable",
-              message: `${agentId} owns ${memoryId}; owner access cannot be reduced or removed.`,
-              entityType: "memory",
-              entityId: memoryId,
-              agentId,
-              memoryId,
-            });
-          }
-          if (!owner) {
-            changesNonOwnerAccess = true;
-            if (memory.audience === "public" && accessPreset === "use_for_work" && !input.confirmPublicWrite) {
-              issues.push({
-                code: "public_write_confirmation_required",
-                message: `Confirm write access for public Memory Space ${memoryId}.`,
-                entityType: "memory",
-                entityId: memoryId,
-                agentId,
-                memoryId,
-              });
-            }
-          }
-        }
-        if (
-          sandboxed &&
-          changesNonOwnerAccess &&
-          accessPreset !== "remove_access" &&
-          !input.confirmSandboxTargets
-        ) {
-          sandboxConfirmationAgents.add(agentId);
-        }
-      }
-    }
-
     for (const agentId of sandboxConfirmationAgents) {
       issues.push({
         code: "sandbox_target_confirmation_required",
@@ -1070,6 +1104,47 @@ export function createContextConnectionsService(
       entityId: string,
     ): Promise<void> {
       if (!membershipAction) return;
+      if (connectionScope === "global") {
+        if (entityType === "agent") return;
+        try {
+          const current = await deps.getGlobalResourceLink(entityType, entityId);
+          const desiredEnabled = membershipAction === "ensure";
+          const desiredPolicy = linkPolicy ?? "use";
+          const changed = current.enabled !== desiredEnabled ||
+            (desiredEnabled && current.linkPolicy !== desiredPolicy);
+          if (changed) {
+            await deps.setGlobalResourceLink(
+              entityType,
+              entityId,
+              desiredEnabled,
+              desiredPolicy,
+              input.confirmGlobalWrite === true,
+            );
+          }
+          results.push({
+            type: "project_membership",
+            entityType,
+            entityId,
+            status: changed ? "updated" : "unchanged",
+            projectIds,
+            linkPolicy: desiredEnabled ? desiredPolicy : current.linkPolicy,
+            global: true,
+          });
+        } catch (error) {
+          results.push({
+            type: "project_membership",
+            entityType,
+            entityId,
+            status: "failed",
+            projectIds,
+            linkPolicy: linkPolicy ?? "use",
+            global: true,
+            code: "global_resource_update_failed",
+            message: errorMessage(error),
+          });
+        }
+        return;
+      }
       if (entityType === "agent" && immutableAgents.has(entityId)) {
         results.push({
           type: "project_membership",
@@ -1083,6 +1158,32 @@ export function createContextConnectionsService(
         return;
       }
       try {
+        if (entityType !== "agent") {
+          const desiredPolicy = linkPolicy ?? "use";
+          let changed = false;
+          for (const projectId of projectIds) {
+            const link = linksByProject.get(projectId)?.get(entityType)
+              ?.find((candidate) => candidate.entityId === entityId);
+            const state = linkMembership(link);
+            if (membershipAction === "ensure") {
+              if (state.linked && (!state.mutable || state.linkPolicy === desiredPolicy)) continue;
+              await deps.setProjectResourceLink(entityType, entityId, projectId, desiredPolicy);
+              changed = true;
+            } else if (state.linked && state.mutable) {
+              changed = await deps.deleteProjectResourceLink(entityType, entityId, projectId) || changed;
+            }
+          }
+          results.push({
+            type: "project_membership",
+            entityType,
+            entityId,
+            status: changed ? "updated" : "unchanged",
+            projectIds,
+            linkPolicy: desiredPolicy,
+            global: false,
+          });
+          return;
+        }
         const current = (await deps.listProjectsForEntity(entityType, entityId)).map((project) => project.id);
         const next = membershipAction === "ensure"
           ? uniqueStrings([...current, ...projectIds])
@@ -1151,83 +1252,6 @@ export function createContextConnectionsService(
               message: errorMessage(error),
             });
           }
-        }
-      }
-    }
-
-    if (accessPreset) {
-      for (const memoryId of memoryIds) {
-        try {
-          const accessResult = await withMemoryLock(memoryId, async () => {
-            const memory = await deps.getMemory(memoryId);
-            if (!memory) throw new ContextConnectionsError("memory_not_found", `Memory Space ${memoryId} was not found.`);
-            const next: ConnectionAccessJson = {
-              audience: memory.access.audience,
-              owners: [...memory.access.owners],
-              agents: Object.fromEntries(
-                Object.entries(memory.access.agents).map(([id, entry]) => [id, { ...entry }]),
-              ),
-            };
-            const changedAgentIds: string[] = [];
-            for (const agentId of agentIds) {
-              const owner = next.owners.includes(agentId);
-              if (owner) {
-                if (accessPreset === "read_only" || accessPreset === "remove_access") {
-                  throw new ContextConnectionsError(
-                    "owner_access_immutable",
-                    `${agentId} owns ${memoryId}; owner access cannot be reduced or removed.`,
-                  );
-                }
-                continue;
-              }
-              if (next.audience === "public" && accessPreset === "use_for_work" && !input.confirmPublicWrite) {
-                throw new ContextConnectionsError(
-                  "public_write_confirmation_required",
-                  `Confirm write access for public Memory Space ${memoryId}.`,
-                );
-              }
-              if (
-                accessPreset !== "remove_access" &&
-                await deps.isAgentSandboxed(agentId) &&
-                !input.confirmSandboxTargets
-              ) {
-                throw new ContextConnectionsError(
-                  "sandbox_target_confirmation_required",
-                  `Confirm granting Memory Space access to sandboxed agent ${agentId}.`,
-                );
-              }
-              const current = next.agents[agentId] ?? next.agents["*"] ?? { r: false, w: false, s: false };
-              const entry = presetEntry(accessPreset, current);
-              const named = next.agents[agentId];
-              if (!named || named.r !== entry.r || named.w !== entry.w || named.s !== entry.s) {
-                next.agents[agentId] = entry;
-                changedAgentIds.push(agentId);
-              }
-            }
-            if (accessEqual(memory.access, next)) return [];
-            await deps.updateMemoryAccess(memoryId, next, context.actor || "context_connections");
-            return changedAgentIds;
-          });
-          results.push({
-            type: "memory_access",
-            entityType: "memory",
-            entityId: memoryId,
-            status: accessResult.length > 0 ? "updated" : "unchanged",
-            projectIds,
-            agentIds,
-            changedAgentIds: accessResult,
-          });
-        } catch (error) {
-          results.push({
-            type: "memory_access",
-            entityType: "memory",
-            entityId: memoryId,
-            status: "failed",
-            projectIds,
-            agentIds,
-            code: error instanceof ContextConnectionsError ? error.code : "memory_access_update_failed",
-            message: errorMessage(error),
-          });
         }
       }
     }

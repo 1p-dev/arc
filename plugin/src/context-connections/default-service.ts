@@ -1,17 +1,11 @@
 import {
   createContextConnectionsService,
-  type ConnectionAccessJson,
-  type ConnectionMemoryRecord,
+  type ConnectionProjectLink,
   type ConnectionSourceRecord,
   type ContextConnectionsService,
 } from "./service.js";
 
 let singleton: Promise<ContextConnectionsService> | undefined;
-
-function sourceProjectId(source: { config: Record<string, unknown> }): string | null {
-  const value = source.config.projectId;
-  return typeof value === "string" && value ? value : null;
-}
 
 async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
   const { listSources } = await import("../context-sources.js");
@@ -21,23 +15,6 @@ async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
     name: source.name,
     description: source.description,
   }));
-}
-
-async function memoryRecord(memoryId: string): Promise<ConnectionMemoryRecord | null> {
-  const [{ getMemorySystem }, { listSources, resolveMemorySystemFoldSourceId }] = await Promise.all([
-    import("../memory-systems.js"),
-    import("../context-sources.js"),
-  ]);
-  const memory = getMemorySystem(memoryId);
-  if (!memory) return null;
-  return {
-    id: memory.slug,
-    name: memory.title ?? memory.slug,
-    description: memory.summary ?? memory.purpose,
-    audience: memory.audience,
-    access: memory.access_json,
-    sourceId: resolveMemorySystemFoldSourceId(memory, listSources()),
-  };
 }
 
 async function buildDefaultService(): Promise<ContextConnectionsService> {
@@ -66,15 +43,89 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listProjectLinks(projectId, entityType) {
-      const { listLinksForProject } = await import("../projects.js");
-      return listLinksForProject(projectId, entityType).map((link) => {
+      if (entityType === "memory") {
+        const { listGlobalMemoryConnections, listProjectMemoryConnections } =
+          await import("../projects.js");
+        const links = new Map<string, {
+          entityId: string;
+          access: "use" | "manage";
+          projectAccess: "use" | "manage" | null;
+          globalAccess: "use" | "manage" | null;
+          mutable: boolean;
+          relation: "direct" | "inherited";
+          global: boolean;
+        }>();
+        for (const link of listProjectMemoryConnections(projectId)) {
+          links.set(link.memoryId, {
+            entityId: link.memoryId,
+            access: link.access === "knowledge_write" ? "manage" : "use",
+            projectAccess: link.access === "knowledge_write" ? "manage" : "use",
+            globalAccess: null,
+            mutable: true,
+            relation: "direct",
+            global: false,
+          });
+        }
+        for (const link of listGlobalMemoryConnections()) {
+          const current = links.get(link.memoryId);
+          const globalAccess = link.access === "knowledge_write" ? "manage" : "use";
+          links.set(link.memoryId, current
+            ? {
+                ...current,
+                access: current.access === "manage" || globalAccess === "manage" ? "manage" : "use",
+                globalAccess,
+                global: true,
+              }
+            : {
+                entityId: link.memoryId,
+                access: globalAccess,
+                projectAccess: null,
+                globalAccess,
+                mutable: false,
+                relation: "inherited",
+                global: true,
+              });
+        }
+        return [...links.values()];
+      }
+
+      const { listGlobalLinks, listLinksForProject } = await import("../projects.js");
+      const direct: ConnectionProjectLink[] = listLinksForProject(projectId, entityType).map((link) => {
         const mutable = (link as typeof link & { mutable?: boolean }).mutable !== false;
         return {
           entityId: link.entityId,
+          access: link.access,
+          projectAccess: link.access,
+          globalAccess: null as "use" | "manage" | null,
           mutable,
           relation: mutable ? "direct" as const : "inherited" as const,
+          global: false,
         };
       });
+      if (entityType === "agent") return direct;
+      const links = new Map<string, ConnectionProjectLink>(
+        direct.map((link) => [link.entityId, link]),
+      );
+      for (const link of listGlobalLinks(entityType)) {
+        const current = links.get(link.entityId);
+        links.set(link.entityId, current
+          ? {
+              ...current,
+              access: current.access === "manage" || link.access === "manage" ? "manage" : "use",
+              globalAccess: link.access,
+              global: true,
+            }
+          : {
+              entityId: link.entityId,
+              access: link.access,
+              projectAccess: null,
+              globalAccess: link.access,
+              mutable: false,
+              relation: "inherited",
+              global: true,
+            });
+      }
+      return [...links.values()];
     },
 
     async listProjectsForEntity(entityType, entityId) {
@@ -89,6 +140,57 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     async setEntityProjects(entityType, entityId, projectIds) {
       const { setEntityProjects } = await import("../projects.js");
       setEntityProjects(entityType, entityId, projectIds);
+    },
+
+    async setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
+      if (entityType === "memory") {
+        const { setProjectMemoryAccess } = await import("../memory-connections.js");
+        setProjectMemoryAccess({ projectId, memoryId: entityId, linkPolicy });
+        return;
+      }
+      const { setProjectLink } = await import("../projects.js");
+      setProjectLink({ projectId, entityType, entityId, access: linkPolicy });
+    },
+
+    async deleteProjectResourceLink(entityType, entityId, projectId) {
+      if (entityType === "memory") {
+        const { removeProjectMemoryAccess } = await import("../memory-connections.js");
+        return removeProjectMemoryAccess(projectId, entityId);
+      }
+      const { deleteProjectLink } = await import("../projects.js");
+      return deleteProjectLink(projectId, entityType, entityId);
+    },
+
+    async getGlobalResourceLink(entityType, entityId) {
+      if (entityType === "memory") {
+        const { getGlobalMemoryAccess } = await import("../memory-connections.js");
+        return getGlobalMemoryAccess(entityId);
+      }
+      const { getGlobalLink } = await import("../projects.js");
+      const link = getGlobalLink("workspace", entityId);
+      return { enabled: link !== null, linkPolicy: link?.access ?? "use" };
+    },
+
+    async setGlobalResourceLink(entityType, entityId, enabled, linkPolicy, confirmGlobalWrite) {
+      if (entityType === "memory") {
+        const { setGlobalMemoryAccess } = await import("../memory-connections.js");
+        setGlobalMemoryAccess({
+          memoryId: entityId,
+          enabled,
+          linkPolicy,
+          confirmGlobalWrite,
+        });
+        return;
+      }
+      const { deleteGlobalLink, setGlobalLink } = await import("../projects.js");
+      if (!enabled) {
+        deleteGlobalLink("workspace", entityId);
+        return;
+      }
+      if (linkPolicy === "manage" && !confirmGlobalWrite) {
+        throw new Error("global Workspace manage requires explicit confirmation");
+      }
+      setGlobalLink({ entityType: "workspace", entityId, access: linkPolicy });
     },
 
     async listAgents() {
@@ -115,27 +217,22 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         id: memory.slug,
         name: memory.title ?? memory.slug,
         description: memory.summary ?? memory.purpose,
+        spaceKind: memory.space_kind,
+        ownerAgentId: memory.owner_agent_id,
         audience: memory.audience,
         access: memory.access_json,
         sourceId: resolveMemorySystemFoldSourceId(memory, sources),
       }));
     },
 
-    getMemory: memoryRecord,
-
-    async updateMemoryAccess(memoryId, access, actor) {
-      const { updateAccessJson } = await import("../memory-systems.js");
-      updateAccessJson(memoryId, access as ConnectionAccessJson, actor);
-    },
-
     async listWorkspaces() {
-      const [{ workspaceList }, { listSources }] = await Promise.all([
+      const [{ workspaceList }, { listSources, sourceFoldProjectId }] = await Promise.all([
         import("../tools/workspace-manager.js"),
         import("../context-sources.js"),
       ]);
       const sourceIdByFoldProjectId = new Map<string, string>();
       for (const source of listSources()) {
-        const projectId = sourceProjectId({ config: source.config });
+        const projectId = sourceFoldProjectId(source);
         if (projectId && !sourceIdByFoldProjectId.has(projectId)) {
           sourceIdByFoldProjectId.set(projectId, source.id);
         }
@@ -194,7 +291,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       return resolveContextSearchSources(
         agentId,
         listSources().filter((source) => requestedIds.has(source.id)),
-        buildProjectContextSearchScope(projectId),
+        buildProjectContextSearchScope(projectId, agentId),
         selection,
       );
     },

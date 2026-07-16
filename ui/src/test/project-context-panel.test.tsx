@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,9 +15,10 @@ const state = vi.hoisted(() => ({
   },
   eventHandlers: new Map<string, (payload: unknown) => void>(),
   orchestrationHandler: null as null | ((event: Record<string, unknown>) => void),
-  requireWorkConfirmation: false,
+  requireSandboxConfirmation: false,
   manySkills: false,
   partialFailure: false,
+  intersectionCallback: null as IntersectionObserverCallback | null,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -121,6 +123,7 @@ const research = {
   membershipMutable: true,
   sourceId: "fold:research",
   binding: "bound",
+  linkPolicy: "manage",
 };
 
 const publicNotes = {
@@ -137,13 +140,30 @@ const publicNotes = {
   binding: "bound",
 };
 
+const globalHandbook = {
+  entityType: "memory",
+  id: "global-handbook",
+  name: "Global handbook",
+  description: "Available to every agent",
+  audience: "internal",
+  owners: [],
+  linked: true,
+  membership: "inherited",
+  membershipMutable: false,
+  sourceId: "fold:global-handbook",
+  binding: "bound",
+  linkPolicy: "use",
+  global: true,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   state.eventHandlers.clear();
   state.orchestrationHandler = null;
-  state.requireWorkConfirmation = false;
+  state.requireSandboxConfirmation = false;
   state.manySkills = false;
   state.partialFailure = false;
+  state.intersectionCallback = null;
   state.gateway.on.mockImplementation(
     (event: string, callback: (payload: unknown) => void) => {
       state.eventHandlers.set(event, callback);
@@ -153,6 +173,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
+      constructor(callback: IntersectionObserverCallback) {
+        state.intersectionCallback = callback;
+      }
       observe() {}
       unobserve() {}
       disconnect() {}
@@ -164,6 +187,10 @@ beforeEach(() => {
       thresholds = [0];
     },
   );
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
 
   state.gateway.request.mockImplementation(
     async (method: string, params: Record<string, unknown>) => {
@@ -188,7 +215,11 @@ beforeEach(() => {
           });
         }
         if (params.kind === "memory_spaces") {
-          return inspectPayload("memory_spaces", [research, publicNotes]);
+          return inspectPayload("memory_spaces", [
+            research,
+            publicNotes,
+            globalHandbook,
+          ]);
         }
         if (params.kind === "workspaces") {
           return inspectPayload("workspaces", [
@@ -202,6 +233,20 @@ beforeEach(() => {
               membership: "available",
               membershipMutable: true,
               sourceId: "fold:launch-files",
+              binding: "bound",
+            },
+            {
+              entityType: "workspace",
+              id: "global-reference",
+              name: "Global reference",
+              description: "Available across projects",
+              workspaceKind: "named",
+              linked: true,
+              membership: "inherited",
+              membershipMutable: false,
+              linkPolicy: "use",
+              global: true,
+              sourceId: "fold:global-reference",
               binding: "bound",
             },
           ]);
@@ -281,9 +326,9 @@ beforeEach(() => {
 
       if (method === "context_connections.bulk_update") {
         if (
-          state.requireWorkConfirmation &&
-          params.accessPreset === "use_for_work" &&
-          params.confirmPublicWrite !== true
+          state.requireSandboxConfirmation &&
+          params.membershipAction === "ensure" &&
+          params.confirmSandboxTargets !== true
         ) {
           return {
             type: "res",
@@ -294,10 +339,10 @@ beforeEach(() => {
               message: "Confirmation is required.",
               issues: [
                 {
-                  code: "public_write_confirmation_required",
-                  message: "Public notes will become writable.",
-                  entityType: "memory",
-                  entityId: "public-notes",
+                  code: "sandbox_target_confirmation_required",
+                  message: "Confirm connecting the sandboxed Writer agent.",
+                  entityType: "agent",
+                  entityId: "writer",
                 },
               ],
             },
@@ -333,7 +378,7 @@ beforeEach(() => {
           projectIds: [project.id],
           results: [
             {
-              type: params.accessPreset ? "memory_access" : "project_membership",
+              type: "project_membership",
               entityType: params.memoryIds ? "memory" : "workspace",
               entityId: "updated-item",
               status: "updated",
@@ -344,12 +389,48 @@ beforeEach(() => {
         });
       }
 
+      if (method === "fold_sources.list") {
+        return response({
+          project: { id: project.id, name: project.name },
+          items: [],
+          total: 0,
+          nextCursor: null,
+        });
+      }
+
       throw new Error(`Unexpected method: ${method}`);
     },
   );
 });
 
-function renderPanel() {
+function PanelHarness({
+  currentProject,
+  initialSection = "agents",
+}: {
+  currentProject: typeof project;
+  initialSection?:
+    | "agents"
+    | "memory-spaces"
+    | "workspaces"
+    | "fold-sources";
+}) {
+  const [section, setSection] = useState(initialSection);
+  return (
+    <ProjectContextPanel
+      project={currentProject}
+      section={section}
+      onSectionChange={setSection}
+    />
+  );
+}
+
+function renderPanel(
+  initialSection:
+    | "agents"
+    | "memory-spaces"
+    | "workspaces"
+    | "fold-sources" = "agents",
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -359,7 +440,10 @@ function renderPanel() {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ProjectContextPanel project={project} />
+        <PanelHarness
+          currentProject={project}
+          initialSection={initialSection}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -369,7 +453,10 @@ function renderPanel() {
       view.rerender(
         <QueryClientProvider client={queryClient}>
           <MemoryRouter>
-            <ProjectContextPanel project={nextProject} />
+            <PanelHarness
+              currentProject={nextProject}
+              initialSection={initialSection}
+            />
           </MemoryRouter>
         </QueryClientProvider>,
       );
@@ -381,11 +468,6 @@ function bulkCalls() {
   return state.gateway.request.mock.calls.filter(
     ([method]) => method === "context_connections.bulk_update",
   );
-}
-
-async function selectPrimaryPair(memoryName = "Research") {
-  fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(memoryName) }));
 }
 
 describe("Project Knowledge context connections", () => {
@@ -407,57 +489,70 @@ describe("Project Knowledge context connections", () => {
     expect(preview.project).toEqual(inspect.project);
   });
 
-  it("applies presets and keeps access removal separate from project removal", async () => {
+  it("updates only the current project and does not expose global access controls", async () => {
     renderPanel();
-    await selectPrimaryPair();
-
-    expect(screen.getByTestId("primary-connection-pickers")).toHaveClass(
-      "grid-cols-1",
-      "lg:grid-cols-2",
-    );
-    expect(
-      screen.getByText(/1 agent and 1 Memory Space selected, affecting 1 relationship/),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
     expect(
       screen.getByRole("checkbox", { name: /System observer/ }),
     ).toBeDisabled();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Agents",
+      "Memory Spaces",
+      "Workspaces",
+      "Fold Sources",
+    ]);
 
-    const contextPreset = screen.getByRole("button", {
-      name: /^Use for context/,
-    });
-    expect(contextPreset).toHaveClass("min-h-14");
-    fireEvent.click(contextPreset);
+    const actions = screen.getByTestId("project-selection-actions");
+    expect(actions.parentElement).toHaveClass("sticky");
+    expect(screen.queryByRole("button", { name: /Remove access/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
     await waitFor(() => expect(bulkCalls()).toHaveLength(1));
     expect(bulkCalls()[0]?.[1]).toMatchObject({
       project: project.id,
       agentIds: ["writer"],
-      memoryIds: ["research"],
       membershipAction: "ensure",
-      accessPreset: "use_for_context",
     });
-
-    fireEvent.click(screen.getByRole("button", { name: /^Remove access/ }));
-    expect(
-      await screen.findByText("Remove access from every project?"),
-    ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove access from all projects" }),
-    );
-    await waitFor(() => expect(bulkCalls()).toHaveLength(2));
-    expect(bulkCalls()[1]?.[1]).toMatchObject({
-      accessPreset: "remove_access",
-    });
-    expect(bulkCalls()[1]?.[1]).not.toHaveProperty("membershipAction");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove selected from project" }),
-    );
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove selected" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Remove from project" }),
     );
+    await waitFor(() => expect(bulkCalls()).toHaveLength(2));
+    expect(bulkCalls()[1]?.[1]).toMatchObject({ membershipAction: "remove" });
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Memory Spaces" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      await screen.findByRole("combobox", {
+        name: "How agents use Research",
+      }),
+    ).toHaveTextContent("Use and update");
+    expect(
+      screen.getByRole("checkbox", { name: /Global handbook/ }),
+    ).toBeDisabled();
+    expect(screen.getByText("Inherited")).toBeInTheDocument();
+    expect(screen.getByText("Global")).toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Public notes/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    expect(
+      await screen.findByText("How should agents in this project use it?"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: /Use as knowledge/ }),
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
     await waitFor(() => expect(bulkCalls()).toHaveLength(3));
-    expect(bulkCalls()[2]?.[1]).toMatchObject({ membershipAction: "remove" });
-    expect(bulkCalls()[2]?.[1]).not.toHaveProperty("accessPreset");
+    expect(bulkCalls()[2]?.[1]).toMatchObject({
+      project: project.id,
+      memoryIds: ["public-notes"],
+      membershipAction: "ensure",
+      linkPolicy: "use",
+    });
   });
 
   it("loads opaque cursor pages and preserves selections across search changes", async () => {
@@ -465,14 +560,13 @@ describe("Project Knowledge context connections", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
 
     const list = screen.getByTestId("agents-connection-list");
-    expect(list).toHaveClass("overflow-y-scroll");
-    expect(list).not.toHaveClass("scrollbar-none");
-    Object.defineProperties(list, {
-      scrollHeight: { configurable: true, value: 800 },
-      scrollTop: { configurable: true, value: 600 },
-      clientHeight: { configurable: true, value: 200 },
+    expect(list).not.toHaveClass("overflow-y-scroll");
+    act(() => {
+      state.intersectionCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
     });
-    fireEvent.scroll(list);
     fireEvent.click(await screen.findByRole("checkbox", { name: /Analyst/ }));
 
     fireEvent.change(screen.getByRole("textbox", { name: "Search agents" }), {
@@ -480,7 +574,7 @@ describe("Project Knowledge context connections", () => {
     });
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
     expect(
-      screen.getByText(/2 agents and 0 Memory Spaces selected/),
+      screen.getByText(/2 agents selected/),
     ).toBeInTheDocument();
     expect(
       state.gateway.request.mock.calls.some(
@@ -492,37 +586,27 @@ describe("Project Knowledge context connections", () => {
     ).toBe(true);
   });
 
-  it("renders the server-produced preview including built-ins, skills and runtime trimming", async () => {
-    renderPanel();
-    await screen.findByText("Writer");
+  it("changes the stored use policy for an existing Memory Space", async () => {
+    renderPanel("memory-spaces");
+
+    const policy = await screen.findByRole("combobox", {
+      name: "How agents use Research",
+    });
+    fireEvent.click(policy);
     fireEvent.click(
-      screen.getByRole("button", { name: /Preview.*Writer/ }),
+      await screen.findByRole("option", { name: "Use as knowledge" }),
     );
 
-    expect(await screen.findByText("Full-text search")).toBeInTheDocument();
-    expect(screen.getByText("Skill search")).toBeInTheDocument();
-    expect(screen.getByText(/Research helper.*Hint/)).toBeInTheDocument();
-    expect(screen.getByText("Project docs")).toBeInTheDocument();
-    expect(screen.getByText("Trimmed by source limit")).toBeInTheDocument();
-    expect(screen.getByText("Runtime source limit: 8")).toBeInTheDocument();
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    expect(bulkCalls()[0]?.[1]).toMatchObject({
+      project: project.id,
+      memoryIds: ["research"],
+      membershipAction: "ensure",
+      linkPolicy: "use",
+    });
   });
 
-  it("caps large project-skill previews and links to the Skills section", async () => {
-    state.manySkills = true;
-    renderPanel();
-    await screen.findByText("Writer");
-    fireEvent.click(
-      screen.getByRole("button", { name: /Preview.*Writer/ }),
-    );
-
-    expect(await screen.findByText(/Project skill 8.*Hint/)).toBeInTheDocument();
-    expect(screen.queryByText(/Project skill 9.*Hint/)).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "+4 more in Skills" }),
-    ).toHaveAttribute("href", "/project/manage/skills");
-  });
-
-  it("loads secondary Workspace controls only after progressive disclosure", async () => {
+  it("loads Workspace controls only on their own tab", async () => {
     renderPanel();
     await screen.findByText("Writer");
     expect(
@@ -532,20 +616,29 @@ describe("Project Knowledge context connections", () => {
       ),
     ).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Workspaces/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Workspaces" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      await screen.findByRole("checkbox", { name: /Global reference/ }),
+    ).toBeDisabled();
+    expect(screen.getByText("Global")).toBeInTheDocument();
     fireEvent.click(
       await screen.findByRole("checkbox", { name: /Launch files/ }),
     );
-    const addButtons = screen.getAllByRole("button", {
-      name: "Add selected to project",
-    });
-    fireEvent.click(addButtons.at(-1)!);
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /Use and update/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
 
     await waitFor(() => expect(bulkCalls()).toHaveLength(1));
     expect(bulkCalls()[0]?.[1]).toMatchObject({
       project: project.id,
       workspaceIds: ["launch-files"],
       membershipAction: "ensure",
+      linkPolicy: "manage",
     });
     expect(
       state.gateway.request.mock.calls.some(
@@ -555,31 +648,56 @@ describe("Project Knowledge context connections", () => {
     ).toBe(false);
   });
 
-  it("confirms server-identified public writes and resends the identical operation", async () => {
-    state.requireWorkConfirmation = true;
+  it("loads standalone Fold controls only on their own tab", async () => {
     renderPanel();
-    await selectPrimaryPair("Public notes");
+    await screen.findByText("Writer");
+    expect(
+      state.gateway.request.mock.calls.some(
+        ([method, params]) =>
+          method === "context_connections.inspect" && params.kind === "sources",
+      ),
+    ).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Use for work/ }));
-    expect(await screen.findByText("Public notes will become writable.")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Fold Sources" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      await screen.findByText("No standalone Fold sources"),
+    ).toBeInTheDocument();
+    expect(
+      state.gateway.request.mock.calls.some(
+        ([method]) => method === "fold_sources.list",
+      ),
+    ).toBe(true);
+    expect(bulkCalls()).toHaveLength(0);
+  });
+
+  it("confirms a server-identified sandbox target before adding it to the project", async () => {
+    state.requireSandboxConfirmation = true;
+    renderPanel();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    expect(
+      await screen.findByText("Confirm connecting the sandboxed Writer agent."),
+    ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm access change" }),
+      screen.getByRole("button", { name: "Confirm project change" }),
     );
 
     await waitFor(() => expect(bulkCalls()).toHaveLength(2));
     expect(bulkCalls()[1]?.[1]).toEqual({
       ...bulkCalls()[0]?.[1],
-      confirmPublicWrite: true,
+      confirmSandboxTargets: true,
     });
   });
 
   it("shows authoritative partial failures without hiding successful updates", async () => {
     state.partialFailure = true;
     renderPanel();
-    await selectPrimaryPair();
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Use for context/ }),
-    );
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
 
     expect(await screen.findByText("1 updated, 0 unchanged, 1 failed")).toBeInTheDocument();
     expect(screen.getByText("Owner access cannot be removed.")).toBeInTheDocument();
@@ -682,13 +800,9 @@ describe("Project Knowledge context connections", () => {
 
   it("clears action state during render when the global project changes", async () => {
     const view = renderPanel();
-    await selectPrimaryPair();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Preview.*Writer/ }),
-    );
-    await screen.findByText("Project docs");
-    fireEvent.click(screen.getByRole("button", { name: /^Remove access/ }));
-    await screen.findByText("Remove access from every project?");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove selected" }));
+    await screen.findByText("Remove selected agents from this project?");
 
     view.rerenderProject({
       ...project,
@@ -696,10 +810,12 @@ describe("Project Knowledge context connections", () => {
       name: "Second Project",
     });
 
-    expect(screen.getByText(/Connect agents to Memory Spaces for Second Project/)).toBeInTheDocument();
-    expect(screen.queryByText("Remove access from every project?")).not.toBeInTheDocument();
-    expect(screen.getByText(/0 agents and 0 Memory Spaces selected/)).toBeInTheDocument();
-    expect(screen.getByText("Choose an agent to preview")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Use for context/ })).toBeDisabled();
+    expect(screen.queryByText("Project Knowledge")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Each tab controls one part/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Remove selected agents from this project?")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("project-selection-actions")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Select one or more agents to update this project."),
+    ).toBeInTheDocument();
   });
 });

@@ -84,6 +84,7 @@ import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
 import { createContextConnectionsTool } from "./tools/context-connections.js";
+import { createFoldSourcesTool } from "./tools/fold-sources.js";
 import { createProjectSessionsTool } from "./tools/project-sessions.js";
 import { createProjectGetTool } from "./tools/project-get.js";
 import { createProjectCurrentTool } from "./tools/project-current.js";
@@ -100,7 +101,6 @@ import {
   createMemorySystemSleepCompleteTool,
   createMemorySystemSleepTriggerTool,
   createMemorySystemUpdateAccessTool,
-  createMemorySystemSearchAccessTool,
   createMemorySystemRegisterTool,
   createMemorySystemRescanTool,
   createMemorySystemAttachFoldTool,
@@ -140,6 +140,8 @@ import {
 } from "./tools/tool-create.js";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
+import { ensureAgentWorkspaces } from "./tools/workspace-manager.js";
+import { provisionCoreAgentMemory } from "./core-agent-memory.js";
 import {
   createWorkspaceListTool,
   createWorkspaceGetTool,
@@ -172,6 +174,18 @@ import {
 } from "./tools/search-index.js";
 import { createContextSearchTool } from "./tools/context-search.js";
 import { createFilesSearchTool } from "./tools/files-search.js";
+import type { WorkspaceCallerContext } from "./workspace-access.js";
+
+function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
+  return {
+    agentId: typeof ctx?.agentId === "string" ? ctx.agentId : undefined,
+    sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+    projectId: typeof ctx?.projectId === "string" ? ctx.projectId : undefined,
+    inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
+      ? ctx.inheritedProjectIds.filter((value: unknown): value is string => typeof value === "string")
+      : undefined,
+  };
+}
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each
@@ -335,12 +349,12 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   }
 
   api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
-  api.registerTool((ctx: any) => createAudioSayTool(ctx.agentId));
+  api.registerTool((ctx: any) => createAudioSayTool(workspaceCallerContext(ctx)));
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
   api.registerTool((ctx: any) => createSiteAdminTool(typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined));
   api.registerTool((_ctx: any) => createServeFileTool());
-  api.registerTool((ctx: any) => createHostSiteTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
+  api.registerTool((ctx: any) => createHostSiteTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---
@@ -348,39 +362,85 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createProjectListTool());
   api.registerTool((ctx: any) => createProjectGetTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createProjectCurrentTool(ctx.sessionKey));
-  api.registerTool(() => createProjectAdminTool());
+  api.registerTool(() => createProjectAdminTool({
+    repairRequiredAgentResources: async (requiredAgentIds) => {
+      const required = new Set(requiredAgentIds);
+      const configured = (((api as any).config?.agents?.list ?? []) as Array<{
+        id?: string;
+        name?: string;
+        workspace?: string;
+        agentDir?: string;
+      }>).filter(
+        (agent): agent is {
+          id: string;
+          name?: string;
+          workspace: string;
+          agentDir?: string;
+        } =>
+          typeof agent.id === "string" &&
+          required.has(agent.id) &&
+          typeof agent.workspace === "string" &&
+          agent.workspace.length > 0,
+      );
+      const workspaces = await ensureAgentWorkspaces(
+        configured.map((agent) => ({
+          id: agent.id,
+          name: agent.name || agent.id,
+          workspace: agent.workspace,
+          agentDir: agent.agentDir,
+        })),
+      );
+      const { ensureFoldAttachedForAgentWorkspaces } = await import(
+        "./tools/fold-manager.js"
+      );
+      const fold = await ensureFoldAttachedForAgentWorkspaces(api.logger, {
+        agentIds: requiredAgentIds,
+      });
+      await provisionCoreAgentMemory(api.logger);
+      const configuredIds = new Set(configured.map((agent) => agent.id));
+      return {
+        ok: true,
+        workspaces,
+        workspaceFold: fold,
+        primaryMemoriesChecked: true,
+        missingConfiguredAgents: requiredAgentIds.filter(
+          (agentId) => !configuredIds.has(agentId),
+        ),
+      };
+    },
+  }));
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
   api.registerTool((ctx: any) => createProjectSkillsTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createProjectSkillsAdminTool(ctx.sessionKey));
-  api.registerTool((_ctx: any) => createWorkspaceListTool());
-  api.registerTool((_ctx: any) => createWorkspaceGetTool());
-  api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
-  api.registerTool((_ctx: any) => createWorkspaceListFilesTool());
-  api.registerTool((_ctx: any) => createWorkspaceReadFileTool());
-  api.registerTool((ctx: any) => createWorkspaceWriteFileTool(ctx.agentId));
-  api.registerTool((ctx: any) => createWorkspaceEditFileTool(ctx.agentId));
-  api.registerTool((_ctx: any) => createWorkspaceSearchTool());
-  api.registerTool((_ctx: any) => createWorkspaceShowTool());
-  api.registerTool((_ctx: any) => createWorkspacePreviewTool());
+  api.registerTool((ctx: any) => createWorkspaceListTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceGetTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceDeleteTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceListFilesTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceReadFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceWriteFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceEditFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceSearchTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceShowTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspacePreviewTool(workspaceCallerContext(ctx)));
   api.registerTool((_ctx: any) => createPreviewUrlTool());
-  api.registerTool((_ctx: any) => createPanelCommandTool());
-  api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
+  api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceUpdateTool(workspaceCallerContext(ctx)));
 
   // --- Workspace cloud sync (agent tools) ---
   // Thin wrappers over workspace-sync.ts / workspace-manager.ts; see
   // plugin/src/tools/workspace-cloud-tools.ts. Mutating tools are
   // operator-grade: they must NOT enter SANDBOX_BUILTINS or any
   // sandbox-reachable group (status is the only candidate for jailed agents).
-  api.registerTool((_ctx: any) => createWorkspaceCloudStatusTool());
+  api.registerTool((ctx: any) => createWorkspaceCloudStatusTool(workspaceCallerContext(ctx)));
   api.registerTool((_ctx: any) => createWorkspaceCloudConnectTool());
   api.registerTool((_ctx: any) => createWorkspaceCloudConnectStatusTool());
   api.registerTool((_ctx: any) => createWorkspaceCloudBrowseTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudAttachTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudDetachTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudSyncTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudHistoryTool());
+  api.registerTool((ctx: any) => createWorkspaceCloudAttachTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceCloudDetachTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceCloudSyncTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceCloudHistoryTool(workspaceCallerContext(ctx)));
 
   // --- Unified context search (non-sandboxed agents only) ---
   api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey));
@@ -448,7 +508,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
 
   // --- Save memory (step 3 low-friction save) ---
-  api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSaveMemoryTool(ctx.workspaceDir, workspaceCallerContext(ctx)),
+  );
+  api.registerTool((ctx: any) => createFoldSourcesTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir, ctx.sessionKey));
   api.registerTool(() => createMemorySystemListTool());
   api.registerTool(() => createMemorySystemGetTool());
@@ -461,17 +524,22 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemSleepCandidatesTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());
-  // Self-serve search subscription — read-gated, keyed to the authenticated
-  // caller. Available to every active agent (granted via TOOLS_ANY_ACTIVE).
-  api.registerTool((ctx: any) => createMemorySystemSearchAccessTool(ctx.agentId));
   api.registerTool(() => createMemorySystemRegisterTool());
   api.registerTool(() => createMemorySystemRescanTool());
   api.registerTool(() => createMemorySystemAttachFoldTool());
   api.registerTool(() => createFoldRelocateTool());
 
   // --- Flowdown linting ---
-  api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
+  api.registerTool((ctx: any) => createFlowdownLintTool(
+    ctx.workspaceDir,
+    ctx.agentId,
+    ctx.sessionKey,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
   // --- Flowdown trigger management (the `flow-triggers` toolset) ---
@@ -479,18 +547,33 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // fireCompiledTrigger(api, ...). This is module-level state, but the
   // plugin instance is a singleton so it's fine.
   bindFlowTriggersFireApi(api);
-  api.registerTool((ctx: any) => createFlowTriggersListTool(ctx.workspaceDir));
-  api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(ctx.workspaceDir));
-  api.registerTool((ctx: any) => createFlowTriggersSetStateTool(ctx.workspaceDir));
-  api.registerTool((ctx: any) => createFlowTriggersTestFireTool(ctx.workspaceDir));
+  api.registerTool((ctx: any) => createFlowTriggersListTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowTriggersSetStateTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowTriggersTestFireTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
 
   // --- Flowdown compilation notes (structured writer) ---
-  api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));
+  api.registerTool((ctx: any) => createFlowCompilationNotesTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
 
   // --- Flowdown v2 runtime ---
   // The old interpreter is intentionally not registered. FLOW.md runs only
   // after an LLM compiler produces an executable artifact.
-  api.registerTool((_ctx: any) => createListFlowsTool());
+  api.registerTool((ctx: any) => createListFlowsTool(workspaceCallerContext(ctx)));
 
   // --- User prompt (interactive UI input) ---
   api.registerTool((_ctx: any) => createUserPromptTool());

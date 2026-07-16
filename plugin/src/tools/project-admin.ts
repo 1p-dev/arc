@@ -2,10 +2,12 @@ import {
   createProject,
   deleteProject,
   listProjects,
+  reconcileRequiredAgentProjectLinks,
   resolveProjectIdByIdOrName,
   updateProject,
   type ProjectAvatar,
 } from "../projects.js";
+import { repairRequiredSystemAgentTags } from "../agent-tags.js";
 
 function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);
@@ -22,16 +24,22 @@ function avatarInput(raw: Record<string, unknown>): ProjectAvatar | undefined {
   throw new Error("invalid_project_avatar_kind");
 }
 
-export function createProjectAdminTool() {
+export type ProjectAdminResourceRepair = (
+  requiredAgentIds: string[],
+) => Promise<Record<string, unknown>>;
+
+export function createProjectAdminTool(options: {
+  repairRequiredAgentResources?: ProjectAdminResourceRepair;
+} = {}) {
   return {
     name: "project_admin",
     label: "Manage Projects",
     description:
-      "Create, rename, describe, set an avatar for, or delete projects. Operator-only. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
+      "Create, rename, describe, set an avatar for, delete, or repair required defaults for projects. Operator-only. Creation automatically includes main, protected System agents and the removable general agent. When inspection finds drift, main may run the idempotent repair_defaults action; it restores required tags and membership, then checks required agent Workspace and primary Memory setup without changing ordinary project or shared-resource links. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["create", "update", "delete"] },
+        action: { type: "string", enum: ["create", "update", "delete", "repair_defaults"] },
         project: { type: "string", description: "Project id or exact name for update/delete." },
         name: { type: "string", description: "Name for create, or replacement name for update." },
         description: { type: "string", description: "Description for create/update. Blank clears it." },
@@ -50,6 +58,35 @@ export function createProjectAdminTool() {
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
         const action = required(raw.action, "project_action_required");
+        if (action === "repair_defaults") {
+          const repair = reconcileRequiredAgentProjectLinks({
+            systemAgentIds: repairRequiredSystemAgentTags(),
+          });
+          const requiredAgentIds = ["main", ...repair.systemAgentIds];
+          let resources: Record<string, unknown> | null = null;
+          if (options.repairRequiredAgentResources) {
+            try {
+              resources = await options.repairRequiredAgentResources(requiredAgentIds);
+            } catch (error) {
+              resources = {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              };
+            }
+          }
+          return {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: true,
+                repaired: true,
+                mainLinksRestored: repair.primaryLinksAdded,
+                systemAgents: repair.systemAgentIds,
+                resources,
+              }, null, 2),
+            }],
+          };
+        }
         if (action === "create") {
           const avatar = avatarInput(raw);
           const project = createProject({

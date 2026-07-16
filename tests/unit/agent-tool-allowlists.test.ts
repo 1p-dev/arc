@@ -100,7 +100,7 @@ describe("agent tool allowlists", () => {
       expect(SUPPORT_TOOLS).not.toContain("project_membership");
       expect(SUPPORT_TOOLS).not.toContain("project_sessions");
       expect(getToolset("project-set")?.tools).toEqual([
-        "project_list", "project_get", "project_current",
+        "project_list", "project_get", "project_current", "project_skills",
       ]);
       expect(getToolset("project-admin-set")?.tools).toEqual(expect.arrayContaining([
         "project_list", "project_get", "project_current", "project_admin", "project_membership", "project_sessions",

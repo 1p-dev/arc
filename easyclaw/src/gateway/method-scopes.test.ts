@@ -84,6 +84,22 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
+  it.each([
+    ["fold_sources.list", ["operator.read"]],
+    ["fold_sources.create", ["operator.write"]],
+    ["fold_sources.update", ["operator.write"]],
+    ["fold_sources.delete", ["operator.write"]],
+  ])("classifies Fold Source method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
+  it.each([
+    ["memory_systems.global_access_get", ["operator.read"]],
+    ["memory_systems.global_access_set", ["operator.write"]],
+  ])("classifies Memory global-access method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
   it.each(WEBHOOK_WRITE_METHODS)("classifies webhook method %s as operator.write", (method) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.write"]);
   });

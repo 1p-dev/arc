@@ -13,10 +13,16 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
     mutate: vi.fn(async () => undefined),
   },
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  closeEasyDb,
+  getEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { getAgentTags } from "../../plugin/src/agent-tags.js";
 import {
   DEFAULT_PROJECT_ID,
+  bulkMembership,
   createProject,
   setSessionProjectId,
   setSystemAgentIds,
@@ -124,8 +130,10 @@ describe("project inspection, navigation, and administration tools", () => {
     const getResult = await createProjectGetTool(sessionKey).execute("get", { project: "Navigate" });
     expect(body(getResult)).toMatchObject({
       project: { id: project.id },
-      members: [{ entityType: "workspace", entityId: "workspace-a" }],
     });
+    expect(body(getResult).members).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entityType: "workspace", entityId: "workspace-a" }),
+    ]));
 
     const current = createProjectCurrentTool(sessionKey);
     const switched = await current.execute("set", { project: "Navigate" });
@@ -164,6 +172,57 @@ describe("project inspection, navigation, and administration tools", () => {
     expect(body(await admin.execute("delete", {
       action: "delete", project: "Renamed",
     }))).toMatchObject({ deleted: created.project.id });
+  });
+
+  it("repairs missing reserved tags before restoring main and System agent membership", async () => {
+    const repairResources = vi.fn().mockResolvedValue({
+      workspacesRegistered: 2,
+      primaryMemoriesChecked: true,
+    });
+    const admin = createProjectAdminTool({
+      repairRequiredAgentResources: repairResources,
+    });
+    const created = body(await admin.execute("create", {
+      action: "create",
+      name: "Needs repair",
+    })) as { project: { id: string } };
+
+    getDb().prepare(
+      "DELETE FROM agent_tags WHERE agentId = 'coordinator' AND lower(tag) = lower('System')",
+    ).run();
+    setSystemAgentIds([]);
+    getEasyDb().prepare(
+      "DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'",
+    ).run(created.project.id);
+    expect(bulkMembership("agent").main).not.toContain(created.project.id);
+    expect(getAgentTags("coordinator")).not.toContain("System");
+
+    expect(body(await admin.execute("repair", { action: "repair_defaults" }))).toMatchObject({
+      ok: true,
+      repaired: true,
+      mainLinksRestored: 1,
+      resources: {
+        workspacesRegistered: 2,
+        primaryMemoriesChecked: true,
+      },
+    });
+    expect(repairResources).toHaveBeenCalledWith(
+      expect.arrayContaining(["main", "coordinator", "flowdown-compiler"]),
+    );
+
+    const memberships = bulkMembership("agent");
+    expect(getAgentTags("coordinator")).toContain("System");
+    expect(memberships.main).toContain(created.project.id);
+    expect(memberships.coordinator).toContain(created.project.id);
+    expect(memberships["flowdown-compiler"]).toContain(created.project.id);
+    expect(memberships.passthrough).toEqual([DEFAULT_PROJECT_ID]);
+
+    const beforeSecondRepair = bulkMembership("agent");
+    expect(body(await admin.execute("repair-again", { action: "repair_defaults" }))).toMatchObject({
+      ok: true,
+      mainLinksRestored: 0,
+    });
+    expect(bulkMembership("agent")).toEqual(beforeSecondRepair);
   });
 });
 

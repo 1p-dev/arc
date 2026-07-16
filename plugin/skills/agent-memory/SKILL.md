@@ -18,7 +18,7 @@ This is the **save** side of memory. The **recall** side is `context_search` —
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file. Never guess a memory-system slug either.** Always call `save_memory({})` first to see what's writable for you, unless the operator named the system explicitly (e.g. "save this to easy-support-kb"). `engram` is main's slug; other agents have their own — assuming `engram` from a different workspace wastes turns.
 
-For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your read access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
+For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and use the guarded `workspace_write_file` or `workspace_edit_file` tool. These tools enforce effective Memory `manage` access. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
 
 For the **skill-notes** route, `save_memory` writes immediately and returns a confirmation. That's the only route with side effects.
 
@@ -56,7 +56,7 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 
 `save_memory` has **two response modes**:
 
-- **Guide mode** (memory systems): returns markdown with the system's READ.md + WRITE.md inline. No file is written. You then write the file yourself with `write` or `workspace_write_file`.
+- **Guide mode** (memory systems): returns markdown with the system's READ.md + WRITE.md inline. No file is written. You then use guarded `workspace_write_file` to create a file or `workspace_edit_file` to update one.
 - **Direct-write mode** (skill notes only): writes the NOTES.md file immediately and returns a confirmation.
 
 ### Memory-system route — saving to a shared knowledge base
@@ -82,7 +82,7 @@ If access is denied: the tool returns `access_denied`. Tell the operator; don't 
 
 **Step 2 — read both READ.md and WRITE.md.** READ.md tells you the layout (which categories exist, where events live, what shape concept files take). WRITE.md tells you the filing rules (where new entries go, naming conventions, voice, dedup behaviour, whether to update an existing file vs. create a new one). You need both: READ.md so you know what's *there*; WRITE.md so you know how to *add to it*.
 
-**Step 3 — write the file yourself** with `write` or `workspace_write_file` at the destination WRITE.md tells you to use, against the layout READ.md describes. The system root is in the save_memory response; everything else (inbox path, concepts path, events path) comes from READ.md.
+**Step 3 — save through the guarded Workspace tools** at the destination WRITE.md gives you, against the layout READ.md describes. Use `workspace_write_file` to create a file and `workspace_edit_file` to update an existing file. The system root is in the `save_memory` response; everything else (inbox path, concepts path, events path) comes from READ.md. Do not use an unscoped raw file tool for Memory content.
 
 **Step 4 — if WRITE.md doesn't cover your case** (no clean category fit, two rules conflict, the voice doesn't match): note the issue in the file body you just wrote, AND edit `WRITE.md` itself to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` when you change a contract file. Memory systems are designed to evolve — see "Memory systems are mutable" below.
 

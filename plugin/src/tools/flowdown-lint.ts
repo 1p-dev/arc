@@ -14,6 +14,11 @@ import {
   type SkillResolutionContext,
 } from "../skill-resolution.js";
 import { listTools as listRegisteredTools } from "../tool-registry.js";
+import {
+  isPathWithinWorkspace,
+  requireWorkspacePathAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 /**
  * Known channel kinds the runtime resolves at the channel-plugin layer.
@@ -178,6 +183,10 @@ export const FlowdownLintInput = {
       description:
         "Path to a FLOW.md file (V2 layout: `flows/<name>/FLOW.md`), a flow directory, or the parent `flows/` directory to lint every flow. Relative to the workspace root unless absolute.",
     },
+    workspaceId: {
+      type: "string",
+      description: "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
+    },
     structuralOnly: {
       type: "boolean",
       description:
@@ -190,6 +199,39 @@ export const FlowdownLintInput = {
     },
   },
 };
+
+export async function resolveAgentFlowPath(input: {
+  rawPath: string;
+  workspaceId?: string;
+  workspaceDir: string;
+  context: WorkspaceCallerContext;
+}): Promise<{ resolved: string; workspaceRoot: string }> {
+  const explicitWorkspaceId = input.workspaceId?.trim();
+  if (explicitWorkspaceId) {
+    const workspace = await workspaceGet(explicitWorkspaceId);
+    if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+    const resolved = nodePath.isAbsolute(input.rawPath)
+      ? nodePath.resolve(input.rawPath)
+      : nodePath.resolve(workspace.localPath, input.rawPath);
+    if (!isPathWithinWorkspace(workspace.localPath, resolved)) {
+      throw new Error("invalid_workspace_path");
+    }
+    const access = await requireWorkspacePathAccess(resolved, input.context, "use");
+    if (access.workspace.id !== workspace.id) {
+      throw new Error("workspace_not_found_or_inaccessible");
+    }
+    return { resolved, workspaceRoot: workspace.localPath };
+  }
+
+  const resolved = nodePath.isAbsolute(input.rawPath)
+    ? nodePath.resolve(input.rawPath)
+    : nodePath.resolve(input.workspaceDir, input.rawPath);
+  if (isPathWithinWorkspace(input.workspaceDir, resolved)) {
+    return { resolved, workspaceRoot: input.workspaceDir };
+  }
+  const access = await requireWorkspacePathAccess(resolved, input.context, "use");
+  return { resolved, workspaceRoot: access.workspace.localPath };
+}
 
 function findFlowFiles(target: string): string[] {
   // V2 layout only: flows live at `flows/<name>/FLOW.md`. Accept:
@@ -277,6 +319,10 @@ export function createFlowdownLintTool(
   workspaceDir: string,
   agentId?: string,
   registrationSessionKey?: string,
+  callerContext: WorkspaceCallerContext = {
+    agentId,
+    sessionKey: registrationSessionKey,
+  },
 ) {
   return {
     name: "flowdown_lint",
@@ -292,12 +338,32 @@ export function createFlowdownLintTool(
         return { content: [{ type: "text", text: JSON.stringify({ error: "missing_path", message: "path parameter is required" }) }] };
       }
 
-      const resolved = nodePath.isAbsolute(rawPath) ? rawPath : nodePath.join(workspaceDir, rawPath);
-      const flowsDir = params.flowsDir
-        ? nodePath.isAbsolute(params.flowsDir as string)
-          ? (params.flowsDir as string)
-          : nodePath.join(workspaceDir, params.flowsDir as string)
-        : undefined;
+      let resolved: string;
+      let skillWorkspaceDir = workspaceDir;
+      let flowsDir: string | undefined;
+      try {
+        const target = await resolveAgentFlowPath({
+          rawPath,
+          workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+          workspaceDir,
+          context: callerContext,
+        });
+        resolved = target.resolved;
+        skillWorkspaceDir = target.workspaceRoot;
+        if (typeof params.flowsDir === "string" && params.flowsDir.trim()) {
+          flowsDir = (await resolveAgentFlowPath({
+            rawPath: params.flowsDir,
+            workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+            workspaceDir,
+            context: callerContext,
+          })).resolved;
+        }
+      } catch (error) {
+        return { content: [{ type: "text", text: JSON.stringify({
+          error: "workspace_access_failed",
+          message: (error as Error).message,
+        }) }] };
+      }
 
       const files = findFlowFiles(resolved);
       if (files.length === 0) {
@@ -315,9 +381,9 @@ export function createFlowdownLintTool(
       const sessionKey = typeof ctx?.sessionKey === "string"
         ? ctx.sessionKey
         : registrationSessionKey;
-      const availableSkillIds = await listInstalledSkillNames(workspaceDir, {
+      const availableSkillIds = await listInstalledSkillNames(skillWorkspaceDir, {
         sessionKey,
-        workspaceDir,
+        workspaceDir: skillWorkspaceDir,
         agentId,
         sandbox: agentId ? isAgentSandboxed(agentId) : false,
       });

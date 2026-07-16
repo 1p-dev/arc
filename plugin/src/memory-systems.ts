@@ -19,10 +19,11 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, appendFileSync } from "fs";
-import { join, basename, dirname } from "path";
+import { join, basename, dirname, resolve } from "path";
 import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
 import { getDb, sqlParams } from "./db.js";
-import { deleteLinksForEntity, ensureEntityLinked } from "./projects.js";
+import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
+import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +84,10 @@ export interface MemorySystemRow {
   threshold_minutes: number;
   sleep_enabled: boolean;
   last_sleep_at: string | null;
+  /** Canonical ownership classification cached from system/settings.json. */
+  space_kind: "agent" | "shared";
+  /** Owning agent for an agent-primary Memory Space; null for shared spaces. */
+  owner_agent_id: string | null;
 }
 
 /** What an agent may do to a zone's structure inside memory/.
@@ -119,12 +124,18 @@ export interface MemorySystemSettings {
    *  Governs who reorganizes each sub-area; everything under memory/ is still
    *  Fold-indexed and searchable regardless of policy. */
   zones: MemoryZone[] | null;
+  /** Agent-primary spaces follow their owning agent into project context. */
+  space_kind: "agent" | "shared";
+  /** Exactly one primary Memory Space may name a given agent. */
+  owner_agent_id: string | null;
 }
 
 export const DEFAULT_SETTINGS: MemorySystemSettings = {
   sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
   memory_write_skill: null,
   zones: null,
+  space_kind: "shared",
+  owner_agent_id: null,
 };
 
 /** Default zone set: scaffolded on new systems, and the effective zones when
@@ -396,6 +407,10 @@ export function summaryFromReadme(readme: string | null): string | null {
 // ---------------------------------------------------------------------------
 
 function rowFromDb(row: any): MemorySystemRow {
+  const ownerAgentId = typeof row.owner_agent_id === "string" && row.owner_agent_id.trim()
+    ? row.owner_agent_id.trim()
+    : null;
+  const spaceKind = row.space_kind === "agent" && ownerAgentId ? "agent" : "shared";
   return {
     slug: String(row.slug),
     workspace_path: String(row.workspace_path),
@@ -418,6 +433,8 @@ function rowFromDb(row: any): MemorySystemRow {
     threshold_minutes: typeof row.threshold_minutes === "number" ? row.threshold_minutes : 60,
     sleep_enabled: row.sleep_enabled === undefined ? true : !!row.sleep_enabled,
     last_sleep_at: row.last_sleep_at ?? null,
+    space_kind: spaceKind,
+    owner_agent_id: spaceKind === "agent" ? ownerAgentId : null,
   };
 }
 
@@ -430,6 +447,28 @@ export function listMemorySystems(): MemorySystemRow[] {
   const db = getDb();
   const rows = db.prepare("SELECT * FROM memory_systems ORDER BY slug ASC").all();
   return rows.map(rowFromDb);
+}
+
+/** List the canonical one-per-agent primary Memory Spaces. Shared and malformed
+ * rows are excluded so callers can safely derive agent-owned relationships. */
+export function listPrimaryAgentMemorySystems(): MemorySystemRow[] {
+  return listMemorySystems().filter(
+    (row) => row.space_kind === "agent" && row.owner_agent_id !== null,
+  );
+}
+
+/** Resolve one agent's primary Memory Space. The partial unique index makes
+ * this a zero-or-one relationship. */
+export function getPrimaryAgentMemorySystem(agentId: string): MemorySystemRow | null {
+  const cleanAgentId = agentId.trim();
+  if (!cleanAgentId) return null;
+  const db = getDb();
+  const row = db.prepare(
+    `SELECT * FROM memory_systems
+      WHERE space_kind = 'agent' AND owner_agent_id = ?
+      LIMIT 1`,
+  ).get(...sqlParams(cleanAgentId));
+  return row ? rowFromDb(row) : null;
 }
 
 export function getMemorySystem(slug: string): MemorySystemRow | null {
@@ -473,6 +512,7 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   const title = titleFromReadme(files.readme_md);
   const summary = summaryFromReadme(files.readme_md);
   const categories = listCategoryDirs(system_root);
+  const settings = readSettings(system_root);
   const db = getDb();
   const existing = db
     .prepare("SELECT created_at, fold_project, fold_project_id, fold_endpoint_url, fold_token_var, is_legacy_engram FROM memory_systems WHERE slug = ?")
@@ -492,8 +532,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     INSERT INTO memory_systems
       (slug, workspace_path, system_root, audience, purpose, title, summary, categories,
        access_json, fold_project, fold_project_id, fold_endpoint_url, fold_token_var,
-       is_legacy_engram, created_at, updated_at, last_indexed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       is_legacy_engram, created_at, updated_at, last_indexed,
+       threshold_files, threshold_minutes, sleep_enabled, space_kind, owner_agent_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(slug) DO UPDATE SET
       workspace_path = excluded.workspace_path,
       system_root = excluded.system_root,
@@ -508,6 +549,11 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
       fold_endpoint_url = excluded.fold_endpoint_url,
       fold_token_var = excluded.fold_token_var,
       is_legacy_engram = excluded.is_legacy_engram,
+      threshold_files = excluded.threshold_files,
+      threshold_minutes = excluded.threshold_minutes,
+      sleep_enabled = excluded.sleep_enabled,
+      space_kind = excluded.space_kind,
+      owner_agent_id = excluded.owner_agent_id,
       updated_at = excluded.updated_at,
       last_indexed = excluded.last_indexed
   `).run(...sqlParams(
@@ -528,9 +574,12 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     created_at,
     now,
     now,
+    settings.sleep.threshold_files,
+    settings.sleep.threshold_minutes,
+    settings.sleep.enabled ? 1 : 0,
+    settings.space_kind,
+    settings.owner_agent_id,
   ));
-  ensureEntityLinked("memory", slug);
-
   return getMemorySystem(slug)!;
 }
 
@@ -687,12 +736,27 @@ function parseZones(raw: unknown): MemoryZone[] | null {
   return out.length > 0 ? out : null;
 }
 
+function parseSpaceIdentity(raw: unknown): Pick<MemorySystemSettings, "space_kind" | "owner_agent_id"> {
+  if (!raw || typeof raw !== "object") {
+    return { space_kind: "shared", owner_agent_id: null };
+  }
+  const value = raw as Record<string, unknown>;
+  const ownerAgentId = typeof value.owner_agent_id === "string"
+    ? value.owner_agent_id.trim()
+    : "";
+  if (value.space_kind === "agent" && ownerAgentId) {
+    return { space_kind: "agent", owner_agent_id: ownerAgentId };
+  }
+  return { space_kind: "shared", owner_agent_id: null };
+}
+
 export function readSettings(systemRoot: string): MemorySystemSettings {
   const p = settingsPath(systemRoot);
   if (!existsSync(p)) return DEFAULT_SETTINGS;
   try {
     const raw = readFileSync(p, "utf8");
     const parsed = JSON.parse(raw);
+    const identity = parseSpaceIdentity(parsed);
     return {
       sleep: {
         threshold_files: typeof parsed?.sleep?.threshold_files === "number" ? parsed.sleep.threshold_files : DEFAULT_SETTINGS.sleep.threshold_files,
@@ -704,6 +768,7 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
           ? parsed.memory_write_skill.trim()
           : null,
       zones: parseZones(parsed?.zones),
+      ...identity,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -713,7 +778,11 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
 export function writeSettings(systemRoot: string, settings: MemorySystemSettings): void {
   const dir = join(systemRoot, "system");
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(settingsPath(systemRoot), JSON.stringify(settings, null, 2) + "\n", "utf8");
+  const canonical = {
+    ...settings,
+    ...parseSpaceIdentity(settings),
+  };
+  writeFileSync(settingsPath(systemRoot), JSON.stringify(canonical, null, 2) + "\n", "utf8");
 }
 
 /** Apply settings from disk into the registry row (best-effort). Called by
@@ -725,14 +794,141 @@ export function applySettingsToRow(slug: string): void {
   const db = getDb();
   db.prepare(`
     UPDATE memory_systems
-       SET threshold_files = ?, threshold_minutes = ?, sleep_enabled = ?
+       SET threshold_files = ?, threshold_minutes = ?, sleep_enabled = ?,
+           space_kind = ?, owner_agent_id = ?
      WHERE slug = ?
   `).run(...sqlParams(
     s.sleep.threshold_files,
     s.sleep.threshold_minutes,
     s.sleep.enabled ? 1 : 0,
+    s.space_kind,
+    s.owner_agent_id,
     slug,
   ));
+}
+
+export type PrimaryAgentMemoryBackfillResult = {
+  slug: string;
+  owner_agent_id: string;
+  matched_by: "agent-workspace-root" | "core-alias";
+};
+
+type PrimaryAgentMemoryCandidate = PrimaryAgentMemoryBackfillResult & {
+  row: MemorySystemRow;
+};
+
+function comparablePath(value: string): string {
+  const absolute = resolve(value).replace(/[\\/]+$/, "");
+  return process.platform === "win32" ? absolute.toLocaleLowerCase() : absolute;
+}
+
+/**
+ * Add canonical primary-agent metadata to legacy rows only when ownership is
+ * unambiguous. Exact `<registered-agent-workspace>/memory` roots win. Known
+ * core slugs are a fallback when exactly one owner-consistent alias exists.
+ * Competing candidates and ordinary owner-only shared spaces remain shared.
+ */
+export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfillResult[] {
+  const db = getDb();
+  const rows = listMemorySystems();
+  const agentWorkspaces = db.prepare(
+    `SELECT agentId, localPath FROM workspaces
+      WHERE kind = 'agent' AND agentId IS NOT NULL AND agentId != ''
+        AND localPath IS NOT NULL AND localPath != ''`,
+  ).all() as Array<{ agentId: string; localPath: string }>;
+
+  const alreadyAssigned = new Set(
+    rows
+      .filter((row) => row.space_kind === "agent" && row.owner_agent_id)
+      .map((row) => row.owner_agent_id as string),
+  );
+  for (const row of rows) {
+    if (row.space_kind !== "agent") continue;
+    deleteLinksForEntity("memory", row.slug);
+    deleteGlobalMemoryConnection(row.slug);
+  }
+  const candidatesByAgent = new Map<string, PrimaryAgentMemoryCandidate[]>();
+
+  for (const row of rows) {
+    if (row.space_kind !== "shared") continue;
+
+    const exactAgents = agentWorkspaces
+      .filter((workspace) =>
+        comparablePath(row.workspace_path) === comparablePath(workspace.localPath) &&
+        comparablePath(row.system_root) === comparablePath(join(workspace.localPath, "memory")),
+      )
+      .map((workspace) => workspace.agentId);
+    const uniqueExactAgents = [...new Set(exactAgents)];
+    const coreAgent = corePrimaryAgentForMemorySlug(row.slug);
+
+    let candidate: PrimaryAgentMemoryCandidate | null = null;
+    if (
+      uniqueExactAgents.length === 1 &&
+      (!coreAgent || coreAgent === uniqueExactAgents[0]) &&
+      row.access_json.owners.includes(uniqueExactAgents[0])
+    ) {
+      candidate = {
+        row,
+        slug: row.slug,
+        owner_agent_id: uniqueExactAgents[0],
+        matched_by: "agent-workspace-root",
+      };
+    } else if (
+      uniqueExactAgents.length === 0 &&
+      coreAgent &&
+      row.access_json.owners.includes(coreAgent)
+    ) {
+      candidate = {
+        row,
+        slug: row.slug,
+        owner_agent_id: coreAgent,
+        matched_by: "core-alias",
+      };
+    }
+
+    if (!candidate || alreadyAssigned.has(candidate.owner_agent_id)) continue;
+    const entries = candidatesByAgent.get(candidate.owner_agent_id) ?? [];
+    entries.push(candidate);
+    candidatesByAgent.set(candidate.owner_agent_id, entries);
+  }
+
+  const selected: PrimaryAgentMemoryCandidate[] = [];
+  for (const entries of candidatesByAgent.values()) {
+    const exact = entries.filter((entry) => entry.matched_by === "agent-workspace-root");
+    if (exact.length === 1) {
+      selected.push(exact[0]);
+      continue;
+    }
+    if (exact.length > 1) continue;
+    const aliases = entries.filter((entry) => entry.matched_by === "core-alias");
+    if (aliases.length === 1) selected.push(aliases[0]);
+  }
+
+  const updated: PrimaryAgentMemoryBackfillResult[] = [];
+  for (const candidate of selected) {
+    const previous = readSettings(candidate.row.system_root);
+    const next: MemorySystemSettings = {
+      ...previous,
+      space_kind: "agent",
+      owner_agent_id: candidate.owner_agent_id,
+    };
+    writeSettings(candidate.row.system_root, next);
+    try {
+      applySettingsToRow(candidate.slug);
+      deleteLinksForEntity("memory", candidate.slug);
+      deleteGlobalMemoryConnection(candidate.slug);
+    } catch (error) {
+      writeSettings(candidate.row.system_root, previous);
+      applySettingsToRow(candidate.slug);
+      throw error;
+    }
+    updated.push({
+      slug: candidate.slug,
+      owner_agent_id: candidate.owner_agent_id,
+      matched_by: candidate.matched_by,
+    });
+  }
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

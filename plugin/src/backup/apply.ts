@@ -33,6 +33,7 @@ import { resolveWorkspaceBase } from "../workspace.js";
 import {
   applySettingsToRow,
   getMemorySystem,
+  readSettings,
   registerMemorySystem,
 } from "../memory-systems.js";
 import { getContactList } from "../runtime/contacts.js";
@@ -924,6 +925,9 @@ type MemorySystemBundle = {
   workspaceId: string;
   rootRelativeToWorkspace: string;
   isLegacyEngram: boolean;
+  /** Added in V5 so Global-link validation cannot mistake primary Memory for shared Memory. */
+  spaceKind?: "agent" | "shared";
+  ownerAgentId?: string | null;
   foldBinding?: { existed?: boolean; projectName?: string | null; disconnected?: true };
 };
 
@@ -954,6 +958,14 @@ export const memorySystemApplier: EntityApplier = {
     }
     const stagedFiles = join(ctx.stagingDir, "memorySystems", segment, "files");
     mergeDirWithUndo(ctx, targetRoot, stagedFiles);
+    const settings = readSettings(targetRoot);
+    if (
+      bundle.spaceKind !== undefined &&
+      (bundle.spaceKind !== settings.space_kind ||
+        (bundle.ownerAgentId ?? null) !== settings.owner_agent_id)
+    ) {
+      throw new Error(`memory space identity mismatch: ${entity.id}`);
+    }
     for (const relPath of ["access.json", "system/access.json"]) {
       const accessPath = assertUnder(targetRoot, relPath);
       if (!existsSync(accessPath)) continue;

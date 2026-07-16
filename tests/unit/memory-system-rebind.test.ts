@@ -85,6 +85,8 @@ function seedContractFiles(systemRoot: string): void {
 
 const CREATE_BODY = {
   audience: "internal",
+  connection_scope: "project",
+  link_policy: "use",
   title: "Test system",
   readme: "# Test system\n\nPurpose line.",
   read: "read rules",
@@ -195,9 +197,7 @@ describe("memory_system_create re-create semantics", () => {
     expect(again.status).toBe("ok");
     expect(getMemorySystem("kb-net")?.fold_project).toBe("kb-net");
     expect(getMemorySystem("kb-net")?.fold_project_id).toBe("22222222-aaaa-bbbb-cccc-333333333333");
-    // The explicit search-context check must be LOUD about the unresolved
-    // source rather than silently passing.
-    expect(String(again.message)).toContain("NOT auto-searchable");
+    expect(String(again.message)).toContain("Fold indexing could not be verified");
   });
 
   it("refuses a re-create that points at a different explicit home (a move)", async () => {

@@ -51,7 +51,20 @@ type Harness = {
   state: {
     setMembershipCalls: Array<{ entityType: string; entityId: string; projectIds: string[] }>;
     sourceWrites: Array<{ projectId: string; sourceIds: string[] }>;
-    accessWrites: Array<{ memoryId: string; access: ConnectionAccessJson; actor: string }>;
+    resourceWrites: Array<{
+      action: "set" | "delete";
+      entityType: "memory" | "workspace";
+      entityId: string;
+      projectId: string;
+      linkPolicy?: "use" | "manage";
+    }>;
+    globalWrites: Array<{
+      entityType: "memory" | "workspace";
+      entityId: string;
+      enabled: boolean;
+      linkPolicy: "use" | "manage";
+      confirmGlobalWrite: boolean;
+    }>;
     events: Array<{ projectIds: string[]; payload: Record<string, unknown> }>;
     memberships: Map<string, string[]>;
     memories: Map<string, ConnectionMemoryRecord>;
@@ -75,6 +88,8 @@ function makeHarness(options: {
       id: "mem",
       name: "Shared memory",
       description: "A shared space",
+      spaceKind: "shared",
+      ownerAgentId: null,
       audience: "internal",
       access: access(),
       sourceId: "mem-source",
@@ -83,6 +98,8 @@ function makeHarness(options: {
       id: "public",
       name: "Public memory",
       description: null,
+      spaceKind: "shared",
+      ownerAgentId: null,
       audience: "public",
       access: access("public"),
       sourceId: "mem-public",
@@ -91,6 +108,8 @@ function makeHarness(options: {
       id: "owned",
       name: "Owned memory",
       description: null,
+      spaceKind: "shared",
+      ownerAgentId: null,
       audience: "internal",
       access: access("internal", ["main"]),
       sourceId: "mem-owned",
@@ -99,8 +118,20 @@ function makeHarness(options: {
       id: "unbound",
       name: "Unbound memory",
       description: null,
+      spaceKind: "shared",
+      ownerAgentId: null,
       audience: "internal",
       access: access(),
+      sourceId: null,
+    }],
+    ["primary", {
+      id: "primary",
+      name: "Main primary memory",
+      description: null,
+      spaceKind: "agent",
+      ownerAgentId: "main",
+      audience: "internal",
+      access: access("internal", ["main"]),
       sourceId: null,
     }],
   ]);
@@ -113,7 +144,10 @@ function makeHarness(options: {
   ];
   const workspaces = [
     { id: "ws", name: "Workspace", description: null, kind: "workspace" as const, sourceId: "ws-source" },
+    { id: "ws-global", name: "Global workspace", description: null, kind: "workspace" as const, sourceId: null },
     { id: "ws-unbound", name: "Unbound workspace", description: null, kind: "workspace" as const, sourceId: null },
+    { id: "ws-agent", name: "Agent workspace", description: null, kind: "agent" as const, agentId: "a", sourceId: null },
+    { id: "ws-main", name: "Main workspace", description: null, kind: "agent" as const, agentId: "main", sourceId: null },
   ];
   const sources = [
     { id: "source-1", type: "fold" as const, name: "Source 1", description: null },
@@ -137,10 +171,13 @@ function makeHarness(options: {
   ]);
   const setMembershipCalls: Harness["state"]["setMembershipCalls"] = [];
   const sourceWrites: Harness["state"]["sourceWrites"] = [];
-  const accessWrites: Harness["state"]["accessWrites"] = [];
+  const resourceWrites: Harness["state"]["resourceWrites"] = [];
+  const globalWrites: Harness["state"]["globalWrites"] = [];
   const events: Harness["state"]["events"] = [];
   const projectSourceIds = [...(options.projectSourceIds ?? ["source-1"])];
   const sandboxed = new Set(options.sandboxed ?? []);
+  const linkPolicies = new Map<string, "use" | "manage">();
+  const globalResourceAccess = new Map<string, "use" | "manage">();
 
   const deps: ContextConnectionsServiceDependencies = {
     defaultProjectId: "default",
@@ -157,26 +194,77 @@ function makeHarness(options: {
         .filter((agent) => entityType === "agent" && memberships.get(`agent:${agent.id}`)?.includes(projectId))
         .map((agent) => ({
           entityId: agent.id,
+          access: "use" as const,
           mutable: agent.id !== "system",
           relation: agent.id === "system" ? "inherited" as const : "direct" as const,
-        }));
+      }));
       if (entityType === "memory") {
-        return [...memories.values()]
+        const direct = [...memories.values()]
           .filter((memory) => memberships.get(`memory:${memory.id}`)?.includes(projectId))
           .map((memory) => ({
             entityId: memory.id,
+            access: linkPolicies.get(`memory:${memory.id}:${projectId}`) ?? "use",
+            projectAccess: linkPolicies.get(`memory:${memory.id}:${projectId}`) ?? "use",
+            globalAccess: null as "use" | "manage" | null,
             mutable: memory.id !== "unbound",
             relation: memory.id === "unbound" ? "inherited" as const : "direct" as const,
+            global: false,
           }));
+        for (const [key, access] of globalResourceAccess) {
+          if (!key.startsWith("memory:")) continue;
+          const entityId = key.slice("memory:".length);
+          const existing = direct.find((link) => link.entityId === entityId);
+          if (existing) {
+            existing.access = existing.access === "manage" || access === "manage" ? "manage" : "use";
+            existing.globalAccess = access;
+            existing.global = true;
+          } else {
+            direct.push({
+              entityId,
+              access,
+              projectAccess: null,
+              globalAccess: access,
+              mutable: false,
+              relation: "inherited",
+              global: true,
+            });
+          }
+        }
+        return direct;
       }
       if (entityType === "workspace") {
-        return workspaces
+        const direct = workspaces
           .filter((workspace) => memberships.get(`workspace:${workspace.id}`)?.includes(projectId))
           .map((workspace) => ({
             entityId: workspace.id,
+            access: linkPolicies.get(`workspace:${workspace.id}:${projectId}`) ?? "use",
+            projectAccess: linkPolicies.get(`workspace:${workspace.id}:${projectId}`) ?? "use",
+            globalAccess: null as "use" | "manage" | null,
             mutable: workspace.id !== "ws-unbound",
             relation: workspace.id === "ws-unbound" ? "inherited" as const : "direct" as const,
+            global: false,
           }));
+        for (const [key, access] of globalResourceAccess) {
+          if (!key.startsWith("workspace:")) continue;
+          const entityId = key.slice("workspace:".length);
+          const existing = direct.find((link) => link.entityId === entityId);
+          if (existing) {
+            existing.access = existing.access === "manage" || access === "manage" ? "manage" : "use";
+            existing.globalAccess = access;
+            existing.global = true;
+          } else {
+            direct.push({
+              entityId,
+              access,
+              projectAccess: null,
+              globalAccess: access,
+              mutable: false,
+              relation: "inherited",
+              global: true,
+            });
+          }
+        }
+        return direct;
       }
       return rows;
     },
@@ -189,21 +277,37 @@ function makeHarness(options: {
       setMembershipCalls.push({ entityType, entityId, projectIds: [...ids] });
       memberships.set(`${entityType}:${entityId}`, [...ids]);
     },
+    setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
+      resourceWrites.push({ action: "set", entityType, entityId, projectId, linkPolicy });
+      const key = `${entityType}:${entityId}`;
+      memberships.set(key, [...new Set([...(memberships.get(key) ?? []), projectId])]);
+      linkPolicies.set(`${key}:${projectId}`, linkPolicy);
+    },
+    deleteProjectResourceLink(entityType, entityId, projectId) {
+      resourceWrites.push({ action: "delete", entityType, entityId, projectId });
+      const key = `${entityType}:${entityId}`;
+      const current = memberships.get(key) ?? [];
+      const next = current.filter((id) => id !== projectId);
+      memberships.set(key, next);
+      linkPolicies.delete(`${key}:${projectId}`);
+      return next.length !== current.length;
+    },
+    getGlobalResourceLink(entityType, entityId) {
+      const policy = globalResourceAccess.get(`${entityType}:${entityId}`);
+      return { enabled: policy !== undefined, linkPolicy: policy ?? "use" };
+    },
+    setGlobalResourceLink(entityType, entityId, enabled, linkPolicy, confirmGlobalWrite) {
+      globalWrites.push({ entityType, entityId, enabled, linkPolicy, confirmGlobalWrite });
+      const key = `${entityType}:${entityId}`;
+      if (enabled) globalResourceAccess.set(key, linkPolicy);
+      else globalResourceAccess.delete(key);
+    },
     listAgents: () => agents.map((agent) => ({ ...agent })),
     isAgentSandboxed: (agentId) => sandboxed.has(agentId),
     listMemories: () => [...memories.values()].map((memory) => ({
       ...memory,
       access: structuredClone(memory.access),
     })),
-    getMemory: (memoryId) => {
-      const memory = memories.get(memoryId);
-      return memory ? { ...memory, access: structuredClone(memory.access) } : null;
-    },
-    updateMemoryAccess(memoryId, next, actor) {
-      accessWrites.push({ memoryId, access: structuredClone(next), actor });
-      const memory = memories.get(memoryId)!;
-      memories.set(memoryId, { ...memory, access: structuredClone(next) });
-    },
     listWorkspaces: () => workspaces.map((workspace) => ({ ...workspace })),
     listSources: () => sources.map((source) => ({ ...source })),
     listProjectSkills: () => [{ name: "project-skill", library: "skills", visibility: "search" }],
@@ -226,7 +330,15 @@ function makeHarness(options: {
   return {
     deps,
     service: createContextConnectionsService(deps),
-    state: { setMembershipCalls, sourceWrites, accessWrites, events, memberships, memories },
+    state: {
+      setMembershipCalls,
+      sourceWrites,
+      resourceWrites,
+      globalWrites,
+      events,
+      memberships,
+      memories,
+    },
   };
 }
 
@@ -290,107 +402,53 @@ describe("context connections service", () => {
       reason: "missing_fold_binding",
       projectRelations: ["inherited"],
     }));
+    expect(preview.unavailable).toContainEqual(expect.objectContaining({
+      resources: [{ entityType: "memory", entityId: "primary" }],
+      reason: "missing_fold_binding",
+      projectRelations: [],
+    }));
+    expect(preview.unavailable).toContainEqual(expect.objectContaining({
+      resources: [{ entityType: "workspace", entityId: "ws-main" }],
+      reason: "missing_fold_binding",
+      projectRelations: [],
+    }));
     expect(preview.projectSkills).toEqual([{ name: "project-skill", library: "skills", visibility: "search" }]);
     expect(preview.alwaysAvailable.map((item) => item.provider)).toContain("fts5");
     expect(explicitSelections[0]).not.toContain("unrelated");
   });
 
-  it.each([
-    ["use_for_context", { r: true, w: true, s: true }],
-    ["use_for_work", { r: true, w: true, s: true }],
-    ["read_only", { r: true, w: false, s: false }],
-    ["remove_access", { r: false, w: false, s: false }],
-  ] as const)("applies the %s access preset with one grouped memory write", async (preset, expected) => {
+  it("fully prevalidates inherited rows and derived sources before writing", async () => {
     const { service, state } = makeHarness();
-    const result = await service.bulkUpdate({
-      project: "p1",
-      agentIds: ["a", "b"],
-      memoryIds: ["mem"],
-      accessPreset: preset,
-    }, { actor: "tester" });
-
-    expect(result.ok).toBe(true);
-    expect(state.accessWrites).toHaveLength(1);
-    expect(state.accessWrites[0]!.access.agents.a).toEqual(expected);
-    expect(state.accessWrites[0]!.access.agents.b).toEqual(expected);
-    expect(state.setMembershipCalls).toHaveLength(0);
-  });
-
-  it("serialises concurrent updates to one Memory Space so named rows are not lost", async () => {
-    const harness = makeHarness();
-    harness.deps.getMemory = async (memoryId) => {
-      const memory = harness.state.memories.get(memoryId);
-      const snapshot = memory ? { ...memory, access: structuredClone(memory.access) } : null;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      return snapshot;
-    };
-    harness.deps.updateMemoryAccess = async (memoryId, next, actor) => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      harness.state.accessWrites.push({ memoryId, access: structuredClone(next), actor });
-      const memory = harness.state.memories.get(memoryId)!;
-      harness.state.memories.set(memoryId, { ...memory, access: structuredClone(next) });
-    };
-
-    await Promise.all([
-      harness.service.bulkUpdate({
-        project: "p1",
-        agentIds: ["a"],
-        memoryIds: ["mem"],
-        accessPreset: "use_for_work",
-      }, { actor: "first" }),
-      harness.service.bulkUpdate({
-        project: "p1",
-        agentIds: ["b"],
-        memoryIds: ["mem"],
-        accessPreset: "use_for_work",
-      }, { actor: "second" }),
-    ]);
-
-    expect(harness.state.memories.get("mem")!.access.agents).toMatchObject({
-      a: { r: true, w: true, s: true },
-      b: { r: true, w: true, s: true },
-    });
-    expect(harness.state.accessWrites).toHaveLength(2);
-  });
-
-  it("fully prevalidates confirmations, owners, inherited rows and derived sources before writing", async () => {
-    const { service, state } = makeHarness({ sandboxed: ["a"] });
     await expect(service.bulkUpdate({
       project: "p1",
-      agentIds: ["a", "main", "system"],
-      memoryIds: ["public", "owned"],
+      agentIds: ["system"],
+      memoryIds: ["unbound"],
       sourceIds: ["mem-source"],
       membershipAction: "remove",
-      accessPreset: "remove_access",
     }, { actor: "ui" })).rejects.toMatchObject({
       code: "validation_failed",
       issues: expect.arrayContaining([
         expect.objectContaining({ code: "resource_source_derived" }),
         expect.objectContaining({ code: "system_agent_membership_immutable" }),
-        expect.objectContaining({ code: "owner_access_immutable" }),
+        expect.objectContaining({ code: "inherited_membership_immutable" }),
       ]),
     });
     expect(state.setMembershipCalls).toHaveLength(0);
     expect(state.sourceWrites).toHaveLength(0);
-    expect(state.accessWrites).toHaveLength(0);
   });
 
-  it("requires explicit sandbox and public-write confirmation without reproducing policy client-side", async () => {
+  it("requires explicit sandbox confirmation for agent membership", async () => {
     const { service, state } = makeHarness({ sandboxed: ["a"] });
     await expect(service.bulkUpdate({
       project: "p1",
       agentIds: ["a"],
-      memoryIds: ["public"],
       membershipAction: "ensure",
-      accessPreset: "use_for_work",
     }, { actor: "ui" })).rejects.toMatchObject({
       issues: expect.arrayContaining([
         expect.objectContaining({ code: "sandbox_target_confirmation_required" }),
-        expect.objectContaining({ code: "public_write_confirmation_required" }),
       ]),
     });
     expect(state.setMembershipCalls).toHaveLength(0);
-    expect(state.accessWrites).toHaveLength(0);
   });
 
   it("enforces the source cap during prevalidation", async () => {
@@ -419,8 +477,261 @@ describe("context connections service", () => {
       expect.objectContaining({ entityId: "b", status: "failed" }),
     ]));
     expect(result.ok).toBe(false);
-    expect(state.accessWrites).toHaveLength(0);
     expect(state.events).toHaveLength(1);
+  });
+
+  it("stores use/manage policy on project Memory and Workspace connections", async () => {
+    const { service, state } = makeHarness();
+    const result = await service.bulkUpdate({
+      project: "p2",
+      memoryIds: ["mem"],
+      workspaceIds: ["ws"],
+      membershipAction: "ensure",
+      linkPolicy: "manage",
+    }, { actor: "ui" });
+
+    expect(result.ok).toBe(true);
+    expect(state.resourceWrites).toEqual([
+      {
+        action: "set",
+        entityType: "memory",
+        entityId: "mem",
+        projectId: "p2",
+        linkPolicy: "manage",
+      },
+      {
+        action: "set",
+        entityType: "workspace",
+        entityId: "ws",
+        projectId: "p2",
+        linkPolicy: "manage",
+      },
+    ]);
+    expect(result.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entityId: "mem", linkPolicy: "manage", global: false }),
+      expect.objectContaining({ entityId: "ws", linkPolicy: "manage", global: false }),
+    ]));
+  });
+
+  it("requires confirmation for global manage and never scopes primary Memory separately", async () => {
+    const { service, state } = makeHarness();
+    await expect(service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "global_write_confirmation_required" }),
+      ]),
+    });
+
+    const result = await service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+      confirmGlobalWrite: true,
+    }, { actor: "ui" });
+    expect(result.results).toContainEqual(expect.objectContaining({
+      entityId: "mem",
+      status: "updated",
+      global: true,
+      linkPolicy: "manage",
+    }));
+    expect(state.globalWrites).toEqual([{
+      entityType: "memory",
+      entityId: "mem",
+      enabled: true,
+      linkPolicy: "manage",
+      confirmGlobalWrite: true,
+    }]);
+
+    await expect(service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["primary"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "use",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "agent_memory_follows_agent" }),
+      ]),
+    });
+  });
+
+  it("supports global shared Workspaces but never scopes canonical agent Workspaces", async () => {
+    const { service, state } = makeHarness();
+    const result = await service.bulkUpdate({
+      project: "p1",
+      workspaceIds: ["ws-global"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "use",
+    }, { actor: "ui" });
+    expect(result.results).toContainEqual(expect.objectContaining({
+      entityType: "workspace",
+      entityId: "ws-global",
+      global: true,
+      linkPolicy: "use",
+      status: "updated",
+    }));
+    expect(state.globalWrites).toEqual([{
+      entityType: "workspace",
+      entityId: "ws-global",
+      enabled: true,
+      linkPolicy: "use",
+      confirmGlobalWrite: false,
+    }]);
+    const inspected = await service.inspect({
+      project: "p1",
+      kind: "workspaces",
+      membership: "linked",
+    }, { actor: "ui" });
+    expect(inspected.items).toContainEqual(expect.objectContaining({
+      id: "ws-global",
+      linked: true,
+      membership: "inherited",
+      membershipMutable: false,
+      global: true,
+      linkPolicy: "use",
+    }));
+
+    await expect(service.bulkUpdate({
+      project: "p1",
+      workspaceIds: ["ws-agent"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "use",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "agent_workspace_follows_agent" }),
+      ]),
+    });
+  });
+
+  it("keeps direct project Memory and Workspace edges mutable beside global policy", async () => {
+    const { service, state } = makeHarness();
+    await service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+      confirmGlobalWrite: true,
+    }, { actor: "ui" });
+    await service.bulkUpdate({
+      project: "p1",
+      workspaceIds: ["ws"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "use",
+    }, { actor: "ui" });
+
+    const memoryBefore = await service.inspect({
+      project: "p1",
+      kind: "memory_spaces",
+      membership: "linked",
+      agentId: "main",
+    }, { actor: "ui" });
+    expect(memoryBefore.items).toContainEqual(expect.objectContaining({
+      id: "mem",
+      membership: "direct",
+      membershipMutable: true,
+      linkPolicy: "use",
+      globalLinkPolicy: "manage",
+      global: true,
+      access: expect.objectContaining({
+        via: "project",
+        read: true,
+        write: true,
+        search: true,
+      }),
+    }));
+    const workspaceBefore = await service.inspect({
+      project: "p1",
+      kind: "workspaces",
+      membership: "linked",
+    }, { actor: "ui" });
+    expect(workspaceBefore.items).toContainEqual(expect.objectContaining({
+      id: "ws",
+      membership: "direct",
+      membershipMutable: true,
+      linkPolicy: "use",
+      globalLinkPolicy: "use",
+      global: true,
+    }));
+
+    await service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      workspaceIds: ["ws"],
+      membershipAction: "ensure",
+      linkPolicy: "manage",
+    }, { actor: "ui" });
+    await service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "use",
+    }, { actor: "ui" });
+    expect(state.resourceWrites).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entityType: "memory", entityId: "mem", linkPolicy: "manage" }),
+      expect.objectContaining({ entityType: "workspace", entityId: "ws", linkPolicy: "manage" }),
+    ]));
+
+    const asymmetric = await service.inspect({
+      project: "p1",
+      kind: "memory_spaces",
+      membership: "linked",
+      agentId: "main",
+    }, { actor: "ui" });
+    expect(asymmetric.items).toContainEqual(expect.objectContaining({
+      id: "mem",
+      linkPolicy: "manage",
+      globalLinkPolicy: "use",
+      access: expect.objectContaining({ via: "project", write: true }),
+    }));
+    const preview = await service.preview({ project: "p1", agentId: "main" }, { actor: "ui" });
+    expect(preview.automatic).toContainEqual(expect.objectContaining({
+      sourceId: "mem-source",
+      via: "memory",
+      projectRelation: "direct",
+    }));
+
+    await service.bulkUpdate({
+      project: "p1",
+      memoryIds: ["mem"],
+      workspaceIds: ["ws"],
+      membershipAction: "remove",
+    }, { actor: "ui" });
+    const memoryAfter = await service.inspect({
+      project: "p1",
+      kind: "memory_spaces",
+      membership: "linked",
+    }, { actor: "ui" });
+    expect(memoryAfter.items).toContainEqual(expect.objectContaining({
+      id: "mem",
+      membership: "inherited",
+      membershipMutable: false,
+      linkPolicy: "use",
+      global: true,
+    }));
+    const workspaceAfter = await service.inspect({
+      project: "p1",
+      kind: "workspaces",
+      membership: "linked",
+    }, { actor: "ui" });
+    expect(workspaceAfter.items).toContainEqual(expect.objectContaining({
+      id: "ws",
+      membership: "inherited",
+      membershipMutable: false,
+      linkPolicy: "use",
+      global: true,
+    }));
   });
 
   it("rejects projects outside an agent caller's scope", async () => {
@@ -469,9 +780,21 @@ describe("context connections adapters", () => {
         issues: [{ code: "confirm", message: "Confirm" }],
       },
     });
+    response = undefined;
+    await handlers.get("context_connections.bulk_update")!({
+      params: { project: "p1", accessPreset: "use_for_work" },
+      respond(ok: boolean, payload: any) { response = { ok, payload }; },
+    });
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "memory_acl_update_not_supported",
+        message: "Context connections manages project/global policy only. Use Memory admin for legacy ACL maintenance.",
+      },
+    });
   });
 
-  it("defaults the tool to the current project and maps snake_case bulk fields", async () => {
+  it("defaults the tool to the current project and maps connection policy fields", async () => {
     const calls: any[] = [];
     const service = {
       inspect: async () => ({}),
@@ -487,6 +810,10 @@ describe("context connections adapters", () => {
       agent_ids: ["a"],
       memory_ids: ["mem"],
       membership_action: "ensure",
+      link_policy: "manage",
+      connection_scope: "project",
+      // Retired compatibility input is ignored rather than creating a new
+      // arbitrary agent-to-memory relationship.
       access_preset: "use_for_context",
     });
 
@@ -496,7 +823,9 @@ describe("context connections adapters", () => {
         agentIds: ["a"],
         memoryIds: ["mem"],
         membershipAction: "ensure",
-        accessPreset: "use_for_context",
+        linkPolicy: "manage",
+        connectionScope: "project",
+        confirmGlobalWrite: false,
       },
       context: {
         currentProjectId: "p1",

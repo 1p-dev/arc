@@ -8,9 +8,11 @@ import {
 } from "../../plugin/src/tools/context-source-resolver.js";
 
 const sources = [
-  { id: "fold:memory-a", type: "fold" },
-  { id: "fold:memory-b", type: "fold" },
-  { id: "fold:workspace-a", type: "fold" },
+  { id: "fold:primary", type: "fold" },
+  { id: "fold:global", type: "fold" },
+  { id: "fold:project", type: "fold" },
+  { id: "fold:legacy", type: "fold" },
+  { id: "fold:workspace", type: "fold" },
   { id: "fold:ordinary", type: "fold" },
   { id: "fold:unconnected", type: "fold" },
 ];
@@ -30,11 +32,14 @@ function memory(
     sourceId,
     memoryId: `${sourceId}-memory`,
     projectRelation: "direct",
-    isOwner: false,
-    hasNamedAccess: false,
-    namedRead: false,
-    namedSearch: false,
-    wildcardRead: false,
+    global: false,
+    readAccess: true,
+    writeAccess: false,
+    searchAccess: true,
+    primaryOwner: false,
+    legacyNamedOverlay: false,
+    legacyOwnerOverlay: false,
+    priority: 2,
     ...overrides,
   };
 }
@@ -47,33 +52,118 @@ function workspace(
     sourceId,
     workspaceId: `${sourceId}-workspace`,
     projectRelation: "direct",
+    global: false,
+    readAccess: true,
+    writeAccess: false,
+    owner: false,
+    priority: 2,
     ...overrides,
   };
 }
 
 describe("effective context source resolver", () => {
-  it("automatically combines project connections, accessible memories, and project workspaces", () => {
+  it("orders automatic Memory sources before ordinary and Workspace sources", () => {
     const result = resolveEffectiveContextSources({
       sources,
       projectScope: scope("fold:ordinary"),
-      memoryBindings: [memory("fold:memory-a", { namedSearch: true })],
-      workspaceBindings: [workspace("fold:workspace-a")],
+      memoryBindings: [
+        memory("fold:project"),
+        memory("fold:global", { projectRelation: null, global: true, priority: 1 }),
+        memory("fold:primary", { projectRelation: null, primaryOwner: true, priority: 0 }),
+      ],
+      workspaceBindings: [workspace("fold:workspace")],
       selection: { kind: "automatic" },
     });
 
     expect(result.allowedSourceIds).toEqual([
+      "fold:primary",
+      "fold:global",
+      "fold:project",
       "fold:ordinary",
-      "fold:memory-a",
-      "fold:workspace-a",
+      "fold:workspace",
     ]);
-    expect(result.provenance).toEqual({
-      "fold:ordinary": { via: "project_connection", projectRelation: "direct" },
-      "fold:memory-a": { via: "memory", projectRelation: "direct" },
-      "fold:workspace-a": { via: "workspace", projectRelation: "direct" },
-    });
   });
 
-  it("does not make an ordinary source global merely because it is registered", () => {
+  it("keeps primary, global, legacy direct and canonical Workspace scope without a project", () => {
+    const result = resolveEffectiveContextSources({
+      sources,
+      memoryBindings: [
+        memory("fold:primary", { projectRelation: null, primaryOwner: true, priority: 0 }),
+        memory("fold:global", { projectRelation: null, global: true, priority: 1 }),
+        memory("fold:legacy", {
+          projectRelation: null,
+          legacyOwnerOverlay: true,
+          priority: 3,
+        }),
+        memory("fold:project", {
+          projectRelation: null,
+          readAccess: false,
+          searchAccess: false,
+        }),
+      ],
+      workspaceBindings: [
+        workspace("fold:workspace", {
+          projectRelation: null,
+          owner: true,
+          readAccess: true,
+          writeAccess: true,
+          priority: 0,
+        }),
+      ],
+      selection: { kind: "automatic" },
+    });
+
+    expect(result.allowedSourceIds).toEqual([
+      "fold:primary",
+      "fold:global",
+      "fold:legacy",
+      "fold:workspace",
+    ]);
+    expect(result.allowedSourceIds).not.toContain("fold:project");
+    expect(result.allowedSourceIds).not.toContain("fold:ordinary");
+  });
+
+  it("fails closed for project-only and ordinary sources without matching scope", () => {
+    const result = resolveEffectiveContextSources({
+      sources,
+      memoryBindings: [memory("fold:project", {
+        projectRelation: null,
+        readAccess: false,
+        searchAccess: false,
+      })],
+      workspaceBindings: [],
+      selection: {
+        kind: "explicit",
+        sourceIds: ["fold:project", "fold:ordinary"],
+      },
+    });
+    expect(result.rejected.map((entry) => entry.reason)).toEqual([
+      "memory_not_in_project",
+      "source_not_connected_to_project",
+    ]);
+  });
+
+  it("requires read for explicit Memory selection and search for automatic selection", () => {
+    const explicit = resolveEffectiveContextSources({
+      sources,
+      projectScope: scope(),
+      memoryBindings: [memory("fold:project", { readAccess: true, searchAccess: false })],
+      workspaceBindings: [],
+      selection: { kind: "explicit", sourceIds: ["fold:project"] },
+    });
+    expect(explicit.allowedSourceIds).toEqual(["fold:project"]);
+
+    const automatic = resolveEffectiveContextSources({
+      sources,
+      projectScope: scope(),
+      memoryBindings: [memory("fold:project", { readAccess: true, searchAccess: false })],
+      workspaceBindings: [],
+      selection: { kind: "automatic" },
+    });
+    expect(automatic.allowedSourceIds).toEqual([]);
+  });
+
+  it("does not make a registered ordinary source global", () => {
     const result = resolveEffectiveContextSources({
       sources,
       projectScope: scope(),
@@ -81,196 +171,31 @@ describe("effective context source resolver", () => {
       workspaceBindings: [],
       selection: { kind: "explicit", sourceIds: ["fold:ordinary"] },
     });
-    expect(result.rejected).toEqual([
-      {
-        sourceId: "fold:ordinary",
-        reason: "source_not_connected_to_project",
-        projectRelations: [],
-      },
-    ]);
+    expect(result.rejected[0]?.reason).toBe("source_not_connected_to_project");
   });
 
-  it("rejects a selected source when its backing Memory Space belongs only to another project", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope("fold:memory-a"),
-      memoryBindings: [
-        memory("fold:memory-a", { projectRelation: null, isOwner: true }),
-      ],
-      workspaceBindings: [],
-      selection: { kind: "automatic" },
-    });
-    expect(result.rejected).toEqual([
-      {
-        sourceId: "fold:memory-a",
-        reason: "memory_not_in_project",
-        projectRelations: [],
-      },
-    ]);
-  });
-
-  it("requires project membership and automatic ACL on the same Memory Space binding", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope("fold:memory-a"),
-      memoryBindings: [
-        memory("fold:memory-a", { projectRelation: "direct" }),
-        memory("fold:memory-a", { projectRelation: null, namedSearch: true }),
-      ],
-      workspaceBindings: [],
-      selection: { kind: "automatic" },
-    });
-    expect(result.rejected).toEqual([
-      {
-        sourceId: "fold:memory-a",
-        reason: "memory_auto_access_denied",
-        projectRelations: ["direct"],
-      },
-    ]);
-  });
-
-  it("allows explicit memory selection through owner, named r:true, or wildcard r:true", () => {
-    for (const grant of [
-      { isOwner: true },
-      { hasNamedAccess: true, namedRead: true },
-      { wildcardRead: true },
-    ]) {
-      const result = resolveEffectiveContextSources({
-        sources,
-        projectScope: scope(),
-        memoryBindings: [memory("fold:memory-a", grant)],
-        workspaceBindings: [],
-        selection: { kind: "explicit", sourceIds: ["fold:memory-a"] },
-      });
-      expect(result.allowedSourceIds).toEqual(["fold:memory-a"]);
-    }
-  });
-
-  it("lets a named ACL row override wildcard read access", () => {
+  it("hides resource-backed sources from standalone source management", () => {
     const result = resolveEffectiveContextSources({
       sources,
       projectScope: scope(),
-      memoryBindings: [
-        memory("fold:memory-a", {
-          hasNamedAccess: true,
-          namedRead: false,
-          wildcardRead: true,
-        }),
-      ],
-      workspaceBindings: [],
-      selection: { kind: "explicit", sourceIds: ["fold:memory-a"] },
-    });
-    expect(result.rejected[0]?.reason).toBe("memory_read_access_denied");
-  });
-
-  it("fails a mixed explicit selection with stable reasons", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope("fold:ordinary"),
-      memoryBindings: [
-        memory("fold:memory-a", { hasNamedAccess: true, namedRead: true }),
-        memory("fold:memory-b", {
-          projectRelation: null,
-          hasNamedAccess: true,
-          namedRead: true,
-        }),
-      ],
-      workspaceBindings: [],
-      selection: {
-        kind: "explicit",
-        sourceIds: ["fold:ordinary", "fold:memory-a", "fold:memory-b", "fold:missing"],
-      },
-    });
-
-    expect(result.allowedSourceIds).toEqual(["fold:ordinary", "fold:memory-a"]);
-    expect(result.rejected).toEqual([
-      {
-        sourceId: "fold:memory-b",
-        reason: "memory_not_in_project",
-        projectRelations: [],
-      },
-      { sourceId: "fold:missing", reason: "unknown_source", projectRelations: [] },
-    ]);
-  });
-
-  it("requires a Workspace binding in the effective project scope", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope("fold:workspace-a"),
-      memoryBindings: [],
-      workspaceBindings: [workspace("fold:workspace-a", { projectRelation: null })],
-      selection: { kind: "explicit", sourceIds: ["fold:workspace-a"] },
-    });
-    expect(result.rejected[0]?.reason).toBe("workspace_not_in_project");
-  });
-
-  it("allows management to discover ordinary catalogue sources but hides unavailable resources", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope(),
-      memoryBindings: [
-        memory("fold:memory-a", { hasNamedAccess: true, namedRead: true }),
-        memory("fold:memory-b", {
-          projectRelation: null,
-          hasNamedAccess: true,
-          namedRead: true,
-        }),
-      ],
-      workspaceBindings: [workspace("fold:workspace-a", { projectRelation: null })],
+      memoryBindings: [memory("fold:project")],
+      workspaceBindings: [workspace("fold:workspace")],
       selection: { kind: "management-visible" },
     });
-
-    expect(result.allowedSourceIds).toEqual(["fold:ordinary", "fold:unconnected"]);
-    expect(result.rejected.map((entry) => entry.reason)).toEqual([
-      "resource_source_derived",
-      "resource_source_derived",
-      "resource_source_derived",
+    expect(result.allowedSourceIds).toEqual([
+      "fold:primary",
+      "fold:global",
+      "fold:legacy",
+      "fold:ordinary",
+      "fold:unconnected",
     ]);
-  });
-
-  it("rejects resource-derived sources from direct project Fold management", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      projectScope: scope(),
-      memoryBindings: [
-        memory("fold:memory-a", { hasNamedAccess: true, namedRead: true }),
-      ],
-      workspaceBindings: [workspace("fold:workspace-a")],
-      selection: {
-        kind: "management-selection",
-        sourceIds: ["fold:memory-a", "fold:workspace-a"],
-      },
-    });
     expect(result.rejected.map((entry) => entry.reason)).toEqual([
       "resource_source_derived",
       "resource_source_derived",
     ]);
   });
 
-  it("returns no dynamic source without an effective project scope", () => {
-    const result = resolveEffectiveContextSources({
-      sources,
-      memoryBindings: [
-        memory("fold:memory-a", {
-          projectRelation: null,
-          hasNamedAccess: true,
-          namedRead: true,
-        }),
-      ],
-      workspaceBindings: [],
-      selection: {
-        kind: "explicit",
-        sourceIds: ["fold:memory-a", "fold:ordinary"],
-      },
-    });
-    expect(result.allowedSourceIds).toEqual([]);
-    expect(result.rejected.map((entry) => entry.reason)).toEqual([
-      "memory_not_in_project",
-      "source_not_connected_to_project",
-    ]);
-  });
-
-  it("preserves inherited provenance supplied by a future central scope resolver", () => {
+  it("preserves inherited provenance from the central scope resolver", () => {
     const result = resolveEffectiveContextSources({
       sources,
       projectScope: {

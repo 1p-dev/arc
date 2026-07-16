@@ -61,11 +61,11 @@ describe("System agent policy", () => {
     syncSystemAgentProjectPolicy();
 
     const membership = bulkMembership("agent");
-    for (const agentId of ["coordinator", "flowdown-compiler", "engram"]) {
+    for (const agentId of ["main", "coordinator", "flowdown-compiler", "engram"]) {
       expect(membership[agentId]).toEqual([DEFAULT_PROJECT_ID, project.id]);
     }
     expect(membership.passthrough).toEqual([DEFAULT_PROJECT_ID]);
-    expect(getProject(project.id)?.counts.agent).toBe(3);
-    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(3);
+    expect(getProject(project.id)?.counts.agent).toBe(5);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(5);
   });
 });

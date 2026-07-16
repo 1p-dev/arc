@@ -712,26 +712,37 @@ export async function relocateFoldForMemorySystem(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Idempotent auto-attach for all `kind === 'agent'` workspaces.
-// Called at plugin startup. Skips silently when Fold is not configured, when
-// a workspace is already attached, or when attach fails (best effort -- never
-// blocks startup). Uses `subdir: "fold"` so the indexed corpus is the
-// `fold/` subdirectory the bootstrap creates.
+// Idempotent auto-attach for `kind === 'agent'` workspaces. Startup checks all
+// agents; targeted repairs may pass agent IDs. Skips silently when Fold is not
+// configured or a workspace is already attached, and treats attach failures as
+// best effort. Uses `subdir: "fold"`, the corpus created by bootstrap.
 // ---------------------------------------------------------------------------
 
 export async function ensureFoldAttachedForAgentWorkspaces(
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+  options: { agentIds?: Iterable<string> } = {},
 ): Promise<{ attached: number; skipped: number; failed: number }> {
   if (!isFoldConfigured()) return { attached: 0, skipped: 0, failed: 0 };
 
   const db = getDb();
   const rows = db
-    .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')")
-    .all() as Array<{ id: string; name: string; foldProjectId: string | null }>;
+    .prepare("SELECT id, name, agentId, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')")
+    .all() as Array<{
+      id: string;
+      name: string;
+      agentId: string | null;
+      foldProjectId: string | null;
+    }>;
+  const allowedAgentIds = options.agentIds
+    ? new Set(options.agentIds)
+    : null;
+  const eligibleRows = allowedAgentIds
+    ? rows.filter((row) => row.agentId !== null && allowedAgentIds.has(row.agentId))
+    : rows;
 
   let attached = 0;
   let failed = 0;
-  for (const row of rows) {
+  for (const row of eligibleRows) {
     try {
       await foldAttach({ workspaceId: row.id, subdir: "fold" });
       attached++;
@@ -742,7 +753,7 @@ export async function ensureFoldAttachedForAgentWorkspaces(
     }
   }
 
-  return { attached, skipped: 0, failed };
+  return { attached, skipped: rows.length - eligibleRows.length, failed };
 }
 
 // ---------------------------------------------------------------------------

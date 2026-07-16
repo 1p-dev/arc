@@ -21,7 +21,7 @@ If in a conversation as a personal assistant, especially if a personal discussio
 
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
-**Managing memory systems (advanced).** Multiple memory systems exist — your own plus shared ones. You can add one to your own searches yourself (`memory_system_search_access`) or the operator grants access (the Memories UI). To manage, assign, create, or fill memory systems — anything beyond a normal save/recall — load **`memory-router`**.
+**Managing memory systems (advanced).** Multiple Memory Spaces exist: your canonical primary plus project/global shared spaces. To inspect connections, create, assign or fill Memory Spaces, load **`memory-router`**.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, no exceptions.
 
@@ -48,7 +48,7 @@ Operator reports something is broken / unexpected fault / you need to diagnose a
 
 **Is this work in the right place -- you, a specialist, or a helper?** You are a generalist; specialists do their domain better because they accumulate its memories. When a slice (or the bulk) of the work fits a specialist, put it where it belongs:
 
-- **Delegate / spawn**: keep the conversation and send a background helper to do the part that fits a specialist (or is heavy, slow, or off to one side). Load `delegate` for the whole sub-agent surface: spawn one (`oc_sessions_spawn`, but first check for a fitting specialist via `oc_agents_list` / the `[fts5:agent]` search hits and spawn as that agent) and fold in its result, reuse or message a helper through `oc_agent_chat`, glance (`oc_sessions_history`), or steer/kill (`oc_subagents`). The operator stays here and gets a clickable card with the helper's transcript inline. The *mid-thread* reflex is to offshoot work the moment you realise "I also need X done", rather than letting it bloat this thread. Detecting specialists up front lives in `nano-delegate`. (Coordinators spawn workers via tasks instead, not this.)
+- **Delegate / spawn**: keep the conversation and send a background helper to do the part that fits a specialist (or is heavy, slow, or off to one side). Load `delegate` for the whole sub-agent surface: spawn one (`oc_sessions_spawn`, but first check for a fitting specialist via `oc_agents_list` / the `[fts5:agent]` search hits and spawn as that agent) and fold in its result, reuse or message a helper through `oc_agent_chat`, glance (`oc_sessions_history`), or steer/kill (`oc_subagents`). The operator stays here and gets a clickable card with the helper's transcript inline. The *mid-thread* reflex is to offshoot work the moment you realise "I also need X done", rather than letting it bloat this thread. Detecting specialists up front lives in `nano-delegate`. (Coordinators spawn workers via tasks instead, not this.). Don't use 'main' agent for tasks when there's no specific candidate, use 'General' agent instead (if available).
 
 Do the work yourself only when delegating isn't the better call.
 

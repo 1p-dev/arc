@@ -5,10 +5,12 @@ import {
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
+  isManifestGlobalLinkEntityType,
   type EntityType,
   type ExportScope,
   type ManifestFoldSourceConnection,
-  type ManifestMembership,
+  type ManifestGlobalLink,
+  type ManifestMembershipV5,
   type ManifestProject,
   type ProjectEntityType,
   type Selection,
@@ -22,6 +24,20 @@ import {
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
+export function durableFoldProjectId(
+  source: Pick<FoldSource, "foldProjectId" | "config">,
+): string {
+  const stored = typeof source.foldProjectId === "string"
+    ? source.foldProjectId.trim()
+    : "";
+  if (isFoldProjectUuid(stored)) return stored;
+  const config = source.config && typeof source.config === "object"
+    ? source.config as Record<string, unknown>
+    : {};
+  const legacy = typeof config.projectId === "string" ? config.projectId.trim() : "";
+  return isFoldProjectUuid(legacy) ? legacy : "";
+}
+
 export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEntityType>> = {
   agent: "agent",
   workspace: "workspace",
@@ -34,7 +50,8 @@ export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEnti
 
 export type ExportProjectGraph = {
   projects: ManifestProject[];
-  memberships: ManifestMembership[];
+  memberships: ManifestMembershipV5[];
+  globalLinks: ManifestGlobalLink[];
   foldSourceConnections: ManifestFoldSourceConnection[];
 };
 
@@ -68,7 +85,7 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
 
 export function captureExportProjectGraph(scope: ExportScope): ExportProjectGraph {
   if (scope.kind === "global") {
-    return { projects: [], memberships: [], foldSourceConnections: [] };
+    return { projects: [], memberships: [], globalLinks: [], foldSourceConnections: [] };
   }
   const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(scope);
   const sourceById = new Map(listFoldSources().map((source) => [source.id, source]));
@@ -82,6 +99,7 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   return {
     projects: snapshot.projects,
     memberships: snapshot.memberships,
+    globalLinks: snapshot.globalLinks,
     foldSourceConnections,
   };
 }
@@ -94,7 +112,7 @@ function portableFoldSourceConnection(
   const config = source.config && typeof source.config === "object"
     ? source.config as Record<string, unknown>
     : {};
-  const foldProjectId = typeof config.projectId === "string" ? config.projectId.trim() : "";
+  const foldProjectId = durableFoldProjectId(source);
   const foldProjectSlug = typeof config.slug === "string" ? config.slug.trim() : "";
   const sourceName = source.name.trim();
   if (!isFoldProjectUuid(foldProjectId)) {
@@ -123,6 +141,12 @@ export function eligibleIdsByEntityType(
     const type = entityTypeByProjectType.get(membership.entityType);
     if (!type) continue;
     (result[type] ??= new Set()).add(membership.sourceEntityId);
+  }
+  for (const link of graph.globalLinks) {
+    if (!isManifestGlobalLinkEntityType(link.entityType)) continue;
+    const type = entityTypeByProjectType.get(link.entityType);
+    if (!type) continue;
+    (result[type] ??= new Set()).add(link.sourceEntityId);
   }
   return result;
 }
@@ -174,6 +198,11 @@ export function filterGraphToExportedEntities(
   return {
     projects: graph.projects,
     foldSourceConnections: graph.foldSourceConnections,
+    globalLinks: graph.globalLinks.filter((link) => {
+      if (!isManifestGlobalLinkEntityType(link.entityType)) return false;
+      const type = entityTypeByProjectType.get(link.entityType);
+      return type ? exportedKeys.has(`${type}:${link.sourceEntityId}`) : false;
+    }),
     memberships: graph.memberships.filter((membership) => {
       const type = entityTypeByProjectType.get(membership.entityType);
       return type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false;

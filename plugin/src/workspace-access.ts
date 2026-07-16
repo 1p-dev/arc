@@ -1,0 +1,428 @@
+import type { Workspace } from "./types.js";
+import path from "node:path";
+import {
+  getGlobalLink,
+  getSessionProjectId,
+  listGlobalLinks,
+  resolveEntityLinks,
+  type ResolvedEntityLink,
+} from "./projects.js";
+import {
+  resolveProjectResourceAccess,
+  type EffectiveProjectResourceAccess,
+} from "./project-resource-access.js";
+import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
+import { getDb } from "./db.js";
+import { listMemorySystems } from "./memory-systems.js";
+import { resolveMemorySystemAccess } from "./memory-system-access.js";
+import {
+  memorySystemScopePolicy,
+  resolveMemorySystemScopePolicies,
+} from "./memory-system-access-store.js";
+
+export type WorkspaceAccessRequirement = "use" | "manage";
+
+/**
+ * Caller context for agent-facing Workspace tools. `inheritedProjectIds` is
+ * deliberately part of the boundary so a future project hierarchy can feed
+ * effective ancestors into the existing project-link resolver.
+ */
+export type WorkspaceCallerContext = {
+  agentId?: string;
+  sessionKey?: string;
+  projectId?: string;
+  inheritedProjectIds?: readonly string[];
+};
+
+export type AccessibleWorkspace = {
+  workspace: Workspace;
+  access: EffectiveProjectResourceAccess;
+  basePath?: string;
+  entitlement?: "workspace" | "job" | "memory" | "memory_sleep";
+};
+
+function clean(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
+
+function currentProjectId(context: WorkspaceCallerContext): string | null {
+  const explicit = clean(context.projectId);
+  if (explicit) return explicit;
+  const sessionKey = clean(context.sessionKey);
+  return sessionKey ? getSessionProjectId(sessionKey) : null;
+}
+
+function inheritedProjectIds(context: WorkspaceCallerContext): string[] {
+  return [...new Set(
+    (context.inheritedProjectIds ?? [])
+      .map((projectId) => projectId.trim())
+      .filter(Boolean),
+  )];
+}
+
+function engramSleepTargetSlug(context: WorkspaceCallerContext): string | null {
+  if (clean(context.agentId) !== "engram") return null;
+  const sessionKey = clean(context.sessionKey);
+  const prefix = "agent:engram:sleep:";
+  if (!sessionKey?.startsWith(prefix)) return null;
+  const targetAndTimestamp = sessionKey.slice(prefix.length);
+  const separator = targetAndTimestamp.lastIndexOf(":");
+  if (separator <= 0 || !/^\d+$/.test(targetAndTimestamp.slice(separator + 1))) {
+    return null;
+  }
+  return targetAndTimestamp.slice(0, separator).trim() || null;
+}
+
+function normaliseBasePath(value: string | undefined): string | undefined {
+  if (value === undefined || !value.trim()) return undefined;
+  const slashPath = value.trim().replaceAll("\\", "/").replace(/^\/+/, "");
+  if (slashPath.includes("\0") || /^[A-Za-z]:\//.test(slashPath)) {
+    throw new Error("invalid_workspace_base_path");
+  }
+  const normalised = path.posix.normalize(slashPath);
+  if (
+    normalised === "." ||
+    normalised === ".." ||
+    normalised.startsWith("../") ||
+    path.posix.isAbsolute(normalised)
+  ) {
+    throw new Error("invalid_workspace_base_path");
+  }
+  return normalised;
+}
+
+function pathIsWithin(rootValue: string, targetValue: string): boolean {
+  const root = path.resolve(rootValue);
+  const target = path.resolve(targetValue);
+  return target === root || target.startsWith(`${root}${path.sep}`);
+}
+
+function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, ResolvedEntityLink> {
+  const projectId = currentProjectId(context);
+  if (projectId) {
+    return new Map(
+      resolveEntityLinks({
+        entityType: "workspace",
+        projectId,
+        inheritedProjectIds: inheritedProjectIds(context),
+      }).map((connection) => [connection.entityId, connection]),
+    );
+  }
+
+  // With no current project, project-only Workspaces fail closed. Explicitly
+  // global Workspaces remain available, as does the caller's own Workspace.
+  return new Map(
+    listGlobalLinks("workspace").map((link) => [
+      link.entityId,
+      {
+        entityType: "workspace" as const,
+        entityId: link.entityId,
+        access: link.access,
+        projectAccess: null,
+        globalAccess: link.access,
+        projectIds: [],
+        global: true,
+      },
+    ]),
+  );
+}
+
+function isCanonicalOwner(workspace: Workspace, context: WorkspaceCallerContext): boolean {
+  const agentId = clean(context.agentId);
+  return Boolean(
+    agentId &&
+      workspace.kind === "agent" &&
+      workspace.agentId === agentId,
+  );
+}
+
+export function resolveWorkspaceCallerAccess(input: {
+  workspace: Workspace;
+  context: WorkspaceCallerContext;
+  connection?: ResolvedEntityLink | null;
+}): EffectiveProjectResourceAccess {
+  return resolveProjectResourceAccess({
+    owner: isCanonicalOwner(input.workspace, input.context),
+    connection: input.connection,
+  });
+}
+
+export async function listAccessibleWorkspaces(
+  context: WorkspaceCallerContext,
+): Promise<AccessibleWorkspace[]> {
+  const workspaces = await workspaceList();
+  const connections = workspaceConnectionMap(context);
+  return workspaces.flatMap((workspace) => {
+    const access = resolveWorkspaceCallerAccess({
+      workspace,
+      context,
+      connection: connections.get(workspace.id),
+    });
+    return access.use ? [{ workspace, access }] : [];
+  });
+}
+
+export async function requireWorkspaceAccess(
+  workspaceIdOrSlug: string,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<AccessibleWorkspace> {
+  const workspace = await workspaceGet(workspaceIdOrSlug.trim());
+  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+
+  // The canonical agent Workspace follows its owner across projects and also
+  // works in project-less execution contexts. Avoid consulting project state
+  // before applying that invariant.
+  if (isCanonicalOwner(workspace, context)) {
+    return {
+      workspace,
+      access: resolveWorkspaceCallerAccess({ workspace, context }),
+    };
+  }
+
+  const projectId = currentProjectId(context);
+  const connection = projectId
+    ? resolveEntityLinks({
+        entityType: "workspace",
+        projectId,
+        inheritedProjectIds: inheritedProjectIds(context),
+      }).find((candidate) => candidate.entityId === workspace.id)
+    : (() => {
+        const globalLink = getGlobalLink("workspace", workspace.id);
+        return globalLink
+          ? {
+              entityType: "workspace" as const,
+              entityId: workspace.id,
+              access: globalLink.access,
+              projectAccess: null,
+              globalAccess: globalLink.access,
+              projectIds: [],
+              global: true,
+            }
+          : null;
+      })();
+  const access = resolveWorkspaceCallerAccess({ workspace, context, connection });
+  if (!access.use) throw new Error("workspace_not_found_or_inaccessible");
+  if (requirement === "manage" && !access.manage) {
+    throw new Error("workspace_manage_access_required");
+  }
+  return { workspace, access };
+}
+
+function jobBasePathConnection(input: {
+  workspace: Workspace;
+  basePath: string;
+  context: WorkspaceCallerContext;
+}): ResolvedEntityLink | null {
+  const projectId = currentProjectId(input.context);
+  if (!projectId) return null;
+  const connections = resolveEntityLinks({
+    entityType: "job",
+    projectId,
+    inheritedProjectIds: inheritedProjectIds(input.context),
+  }).filter((connection) => connection.projectIds.length > 0);
+  if (connections.length === 0) return null;
+  const getJob = getDb().prepare("SELECT id, workspaces FROM jobs WHERE id = ?");
+  const workspaceRoot = path.resolve(input.workspace.localPath);
+
+  for (const connection of connections) {
+    const row = getJob.get(connection.entityId) as { id: string; workspaces: string } | undefined;
+    if (!row) continue;
+    let refs: Array<{ workspaceId?: string; uri?: string; path?: string }>;
+    try {
+      const parsed = JSON.parse(row.workspaces) as unknown;
+      if (!Array.isArray(parsed)) continue;
+      refs = parsed as Array<{
+        workspaceId?: string;
+        uri?: string;
+        path?: string;
+      }>;
+    } catch {
+      continue;
+    }
+    for (const ref of refs) {
+      let jobBasePath: string | undefined;
+      try {
+        jobBasePath = normaliseBasePath(ref.path);
+      } catch {
+        continue;
+      }
+      if (!jobBasePath) continue;
+      const sameWorkspace = ref.workspaceId
+        ? ref.workspaceId === input.workspace.id
+        : typeof ref.uri === "string" && path.resolve(ref.uri) === workspaceRoot;
+      if (!sameWorkspace) continue;
+      if (
+        input.basePath === jobBasePath ||
+        input.basePath.startsWith(`${jobBasePath}/`)
+      ) {
+        return connection;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve Workspace access for a scoped subdirectory. A project job grants
+ * read/write access only to its own recorded `workspaceId + basePath` subtree;
+ * it never grants access to the shared Workspace root or sibling job folders.
+ */
+export async function requireWorkspaceBasePathAccess(
+  workspaceIdOrSlug: string,
+  basePathValue: string | undefined,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<AccessibleWorkspace> {
+  const basePath = normaliseBasePath(basePathValue);
+  try {
+    const workspaceAccess = await requireWorkspaceAccess(
+      workspaceIdOrSlug,
+      context,
+      requirement,
+    );
+    return { ...workspaceAccess, basePath, entitlement: "workspace" };
+  } catch (workspaceError) {
+    if (!basePath) throw workspaceError;
+    const workspace = await workspaceGet(workspaceIdOrSlug.trim());
+    if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+    const jobConnection = jobBasePathConnection({ workspace, basePath, context });
+    if (!jobConnection) throw workspaceError;
+    return {
+      workspace,
+      basePath,
+      entitlement: "job",
+      access: resolveProjectResourceAccess({
+        owner: false,
+        connection: {
+          access: "manage",
+          projectIds: jobConnection.projectIds,
+          global: false,
+        },
+      }),
+    };
+  }
+}
+
+/** Resolve an absolute path to its most specific registered Workspace. */
+export async function requireWorkspacePathAccess(
+  targetPath: string,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<AccessibleWorkspace> {
+  const target = path.resolve(targetPath);
+  const workspace = (await workspaceList())
+    .filter((candidate) => pathIsWithin(candidate.localPath, target))
+    .sort((left, right) => right.localPath.length - left.localPath.length)[0];
+  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  const relative = path.relative(workspace.localPath, target).replaceAll("\\", "/");
+  return requireWorkspaceFileAccess(
+    workspace.id,
+    undefined,
+    relative || ".",
+    context,
+    requirement,
+  );
+}
+
+function memoryAccessForPath(
+  targetPath: string,
+  context: WorkspaceCallerContext,
+): {
+  matched: boolean;
+  read: boolean;
+  write: boolean;
+  sleepTarget?: boolean;
+  scope?: EffectiveProjectResourceAccess["scope"];
+} {
+  const target = path.resolve(targetPath);
+  const memory = listMemorySystems()
+    .filter((candidate) => pathIsWithin(candidate.system_root, target))
+    .sort((left, right) => right.system_root.length - left.system_root.length)[0];
+  if (!memory) return { matched: false, read: false, write: false };
+  if (engramSleepTargetSlug(context) === memory.slug) {
+    return {
+      matched: true,
+      read: true,
+      write: true,
+      sleepTarget: true,
+      scope: "owner",
+    };
+  }
+  const policies = resolveMemorySystemScopePolicies(
+    currentProjectId(context) ?? undefined,
+    inheritedProjectIds(context),
+  );
+  const access = resolveMemorySystemAccess({
+    agentId: clean(context.agentId),
+    spaceKind: memory.space_kind,
+    ownerAgentId: memory.owner_agent_id,
+    access: memory.access_json,
+    policy: memorySystemScopePolicy(policies, memory.slug),
+  });
+  return {
+    matched: true,
+    read: access.read,
+    write: access.write,
+    scope: access.scope === "primary"
+      ? "owner"
+      : access.scope === "global"
+        ? "global"
+        : "project",
+  };
+}
+
+/**
+ * File-level authority. A registered Memory root is a stricter resource
+ * boundary than its containing Workspace: effective Memory read/write decides
+ * both denial and allowance before generic Workspace policy is considered.
+ */
+export async function requireWorkspaceFileAccess(
+  workspaceIdOrSlug: string,
+  basePathValue: string | undefined,
+  relativePathValue: string | undefined,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<AccessibleWorkspace> {
+  const workspace = await workspaceGet(workspaceIdOrSlug.trim());
+  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  const basePath = normaliseBasePath(basePathValue);
+  const root = basePath
+    ? path.resolve(workspace.localPath, basePath)
+    : path.resolve(workspace.localPath);
+  const target = relativePathValue
+    ? path.resolve(root, relativePathValue)
+    : root;
+  if (!pathIsWithin(root, target)) throw new Error("invalid_workspace_path");
+
+  const memoryAccess = memoryAccessForPath(target, context);
+  if (memoryAccess.matched) {
+    if (requirement === "use" && !memoryAccess.read) {
+      throw new Error("memory_read_access_required");
+    }
+    if (requirement === "manage" && !memoryAccess.write) {
+      throw new Error("memory_write_access_required");
+    }
+    return {
+      workspace,
+      basePath,
+      entitlement: memoryAccess.sleepTarget ? "memory_sleep" : "memory",
+      access: {
+        use: memoryAccess.read || memoryAccess.write,
+        manage: memoryAccess.write,
+        scope: memoryAccess.scope ?? "project",
+      },
+    };
+  }
+  return requireWorkspaceBasePathAccess(
+    workspace.id,
+    basePath,
+    context,
+    requirement,
+  );
+}
+
+export function isPathWithinWorkspace(root: string, target: string): boolean {
+  return pathIsWithin(root, target);
+}

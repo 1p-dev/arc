@@ -118,7 +118,7 @@ async function stageExport(record: ExportRecord): Promise<string> {
   return importRecord.id;
 }
 
-describe("project skill backup schema v4", () => {
+describe("project skill backup schema v5", () => {
   it("includes each selected project's Memory Space writer override as a dependency", async () => {
     const first = createProject({ name: "First project" });
     const second = createProject({ name: "Second project" });
@@ -221,7 +221,7 @@ describe("project skill backup schema v4", () => {
     const exported = await runExport(project.id);
     const importId = await stageExport(exported);
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(4);
+    expect(preview.schemaVersion).toBe(5);
     expect(preview.entities).toContainEqual(expect.objectContaining({
       type: "projectSkill",
       id: projectSkillEntityId(ref),
@@ -260,8 +260,8 @@ describe("project skill backup schema v4", () => {
     upsertFoldSource({
       id: "origin-local-source-id",
       name: "Portable knowledge",
+      foldProjectId,
       config: {
-        projectId: foldProjectId,
         slug: "portable-knowledge",
         url: "https://origin.fold.invalid",
         rootPath: "C:/private/origin",
@@ -272,7 +272,7 @@ describe("project skill backup schema v4", () => {
 
     const importId = await stageExport(await runExport(sourceProject.id));
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(4);
+    expect(preview.schemaVersion).toBe(5);
     const manifestText = readFileSync(
       join(importStagingDir(importId), "manifest.json"),
       "utf8",
@@ -308,8 +308,8 @@ describe("project skill backup schema v4", () => {
     upsertFoldSource({
       id: "target-local-match",
       name: "Locally discovered match",
+      foldProjectId,
       config: {
-        projectId: foldProjectId,
         slug: "renamed-on-target",
         url: "https://target.fold.invalid",
         tokenVar: "TARGET_FOLD_TOKEN",

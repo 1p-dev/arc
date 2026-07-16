@@ -18,6 +18,10 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceGet } from "./workspace-manager.js";
+import {
+  requireWorkspaceAccess,
+  type WorkspaceCallerContext,
+} from "../workspace-access.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -125,7 +129,10 @@ function renderNotes(input: NotesInput, name: string, isProvider: boolean): stri
   ].join("\n");
 }
 
-export function createFlowCompilationNotesTool(workspaceDir?: string) {
+export function createFlowCompilationNotesTool(
+  workspaceDir?: string,
+  callerContext: WorkspaceCallerContext = {},
+) {
   return {
     name: "flow_compilation_notes",
     label: "Save Compilation Notes",
@@ -228,6 +235,9 @@ export function createFlowCompilationNotesTool(workspaceDir?: string) {
           ? "provider"
           : "flow";
         const name = kind === "provider" ? providerName : flowName;
+        if (name === "." || name === ".." || /[\\/\0]/.test(name)) {
+          return err("invalid_input", `${kind} name must be a single directory name`);
+        }
         const subdir = kind === "provider" ? "trigger-providers" : "flows";
         const filename = kind === "provider" ? "provider-notes.md" : "compilation-notes.md";
 
@@ -236,7 +246,18 @@ export function createFlowCompilationNotesTool(workspaceDir?: string) {
         let workspaceRoot: string | null = null;
         if (typeof input.workspaceId === "string" && input.workspaceId.trim()) {
           const ws = await workspaceGet(input.workspaceId.trim());
-          if (ws?.localPath) workspaceRoot = ws.localPath;
+          if (!ws?.localPath) {
+            return err("workspace_not_found", "workspace_not_found_or_inaccessible");
+          }
+          try {
+            workspaceRoot = (await requireWorkspaceAccess(
+              ws.id,
+              callerContext,
+              "manage",
+            )).workspace.localPath;
+          } catch (error) {
+            return err("workspace_access_denied", (error as Error).message);
+          }
         }
         if (!workspaceRoot) workspaceRoot = workspaceDir ?? null;
         if (!workspaceRoot) {

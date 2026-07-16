@@ -1,5 +1,6 @@
 import { workspaceCreate } from "./workspace-manager.js";
 import { resolveCreationProjectIds } from "./project-context.js";
+import { setProjectLink } from "../projects.js";
 
 export function createWorkspaceCreateTool(sessionKey?: string) {
   return {
@@ -30,6 +31,14 @@ export function createWorkspaceCreateTool(sessionKey?: string) {
       try {
         const projectIds = resolveCreationProjectIds({ projectId: project_id, sessionKey });
         const ws = await workspaceCreate({ name, description, isManual: false, projectIds });
+        for (const projectId of projectIds) {
+          setProjectLink({
+            projectId,
+            entityType: "workspace",
+            entityId: ws.id,
+            access: "manage",
+          });
+        }
         return {
           content: [{
             type: "text",
