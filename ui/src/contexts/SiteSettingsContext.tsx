@@ -229,7 +229,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const initials = getInitials(settings.userName);
 
   // Auto-derived Gravatar URL keyed off settings.userName. Treating the
-  // username as an email seed is the cheapest path (no sidecar schema
+  // username as an email seed is the cheapest path (the Easy auth schema
   // change) — when it's a real email the operator's Gravatar serves;
   // when it isn't (e.g. "admin"), `isEmailLike` short-circuits so we
   // don't waste a network request on a guaranteed 404.

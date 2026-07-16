@@ -29,7 +29,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
 - "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Use the `job-debugger` skill and the `job-debug` and `coordinator-control` toolsets; inspect `job_status` and `worker_list` before proposing a fix.
-- "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the host_site registry, the autostart/respawn supervisor, the local port, the sidecar URL binding); recover with the host_site tool.
+- "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the host_site registry, the autostart/respawn supervisor, the local port and the gateway URL binding); recover with the host_site tool.
 - "The reply just stopped mid-sentence and never finished / the chat shows a 'gateway restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
 - "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 

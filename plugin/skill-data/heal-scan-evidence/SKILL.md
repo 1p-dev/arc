@@ -1,6 +1,6 @@
 ---
 name: heal-scan-evidence
-description: "Evidence-gathering reference for an in-container heal/debug agent. Inventories the debug surfaces available without source-code access: process logs (gateway, fold, sidecar), built-in debug tools (debug_session_*, debug_job_trace, logs_query, debug.eventloop, debug.profile.*), on-disk state (JSONL transcripts, sessions.json, auth-profiles.json, workspaces, openclaw.json), SQLite indexes (orchestration.db), and localhost HTTP endpoints (sidecar /health, fold admin). Read this when the operator reports something broken and you need to know WHERE to look. Read-only — names sources, does not mutate."
+description: "Evidence-gathering reference for an in-container heal/debug agent. Inventories the debug surfaces available without source access: gateway and Fold logs, built-in debug tools, on-disk state, SQLite indexes, and localhost health endpoints. Read this when the operator reports something broken and you need to know where to look. Read-only."
 color: slate
 emoji: "🔎"
 vibe: You're inside the container. No source code, plenty of state. Know which surface answers which question before you start grepping.
@@ -28,7 +28,7 @@ You're an agent running inside the gateway container. You do not have the source
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
-| `localhost:8080` (sidecar) | Sidecar `/health`, `/api/auth/*` |
+| `localhost:8080` (gateway compatibility listener) | Gateway warm-up `/health` and Easy `/api/auth/*` |
 | Plugin tools registered in your agent | `debug_session_list`, `debug_session_read`, `debug_job_trace`, `logs_query` |
 
 What you do NOT have: the running source, the Helm chart, the deploy manifest, anything outside the container.
@@ -37,7 +37,7 @@ What you do NOT have: the running source, the Helm chart, the deploy manifest, a
 
 ### 1 — Process logs
 
-Where the gateway, fold, and sidecar write their own running commentary. Best for: timeline questions ("what happened at HH:MM"), repeated error patterns, blocked-event-loop detection.
+Where the gateway and Fold write their running commentary. Best for: timeline questions ("what happened at HH:MM"), repeated error patterns and blocked-event-loop detection.
 
 **Plugin log query (preferred — structured, fielded):**
 
@@ -51,7 +51,7 @@ logs_query(component: "orch", level: "warn", since: "6h")
 
 **Raw process logs (when `logs_query` is not available):**
 
-The exact command depends on how this instance is deployed — find the gateway/fold/sidecar process logs through whatever mechanism the runtime exposes (journald unit, docker stdout, k8s container, log file under `/var/log`). What to grep for:
+The exact command depends on how this instance is deployed. Find the gateway and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
 
 - `[event-loop] blocked for Nms` — event loop stalls. No `[event-loop]` lines at all = fully blocked.
 - `[ws]` / `closed before connect` — WebSocket failures, 1006 closures.
@@ -125,7 +125,7 @@ OAuth tokens (Anthropic, Google, etc), client IDs, expiry timestamps. Stale `exp
 <stateDir>/openclaw.json
 ```
 
-The actual path is in the "System paths" block of your prompt — on k8s tenants the state dir is `OPENCLAW_STATE_DIR=/data/state`, on bare-metal it's `~/.openclaw`. Channels, providers, schedules, plugin entries. Invalid keys here are the #1 cause of "gateway listener dead, sidecar /health still green" after a SIGUSR1 reload. Check the gateway logs for the rejected key.
+The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `OPENCLAW_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the gateway logs for the rejected key.
 
 **Never `cat` or print the contents of this file or any `auth-profiles.json` — they contain OAuth tokens and other secrets. Inspect with structural checks only (file presence, size, top-level keys, expiry timestamps).**
 
@@ -171,15 +171,15 @@ sqlite3 -header "$HOME/.openclaw/jobs/orchestration.db" \
 
 ### 5 — Localhost HTTP endpoints
 
-Co-deployed sidecars exposed only inside the container. Useful when a subsystem's own admin API is the fastest answer.
+Co-deployed HTTP surfaces exposed only inside the container. Use them when a subsystem's own health API is the fastest answer.
 
-**Sidecar (ASP.NET, port 8080):**
+**Gateway warm-up compatibility listener (port 8080):**
 
 ```
 curl -s http://localhost:8080/health        -- pod-level readiness signal
 ```
 
-`/health` returning 200 while the gateway listener is dead on 18789 is the "kubelet won't restart, every UI call returns 502" trap.
+`/health` and the primary gateway listener now run in the same Node process. Compare it with `http://localhost:18789/healthz` to distinguish warm-up readiness from shallow liveness.
 
 **Fold admin API (port 3030):**
 
@@ -282,7 +282,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Chat URL loads to empty / spinner" | sessions.json + session_index (group 3 + 4) — see `heal-chat-history` |
 | "History gone after a reset" | session_index `createdAt`, JSONL `.reset.<ts>` archives (group 3 + 4) |
 | "Messages appear then vanish on refresh" | sessions.json `sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`) — no gateway restart needed. See `heal-chat-history`. |
-| "Gateway alive, every request 502 / WS 1006" | Process logs for invalid-config / draining / OOM (group 1); sidecar /health vs gateway 18789 (group 5) |
+| "Gateway alive, every request 502 / WS 1006" | Process logs for invalid config, draining or OOM (group 1); compare `/health` warm-up with `/healthz` liveness (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
 | "Agent silently not answering / no LLM reply" | `auth-profiles.json` expiry (group 3); provider-key env vars; `usage` log lines (group 1). If the token on disk is valid but calls still 401, the runtime auth snapshot might be stale — flush, don't restart. See `heal-models-providers`. |
@@ -295,7 +295,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
 | "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel gateways require an explicit `delivery.channel`. See `cron-scheduling`. |
 
-If the symptom doesn't match anything here, look at logs (group 1) for the last 5 minutes and the running process state (group 5 sidecar /health, group 2 `debug.eventloop`) before guessing.
+If the symptom doesn't match anything here, look at logs (group 1) for the last 5 minutes and the running process state (group 5 `/health` and `/healthz`, group 2 `debug.eventloop`) before guessing.
 
 ## Output
 

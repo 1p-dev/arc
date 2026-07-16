@@ -1,15 +1,15 @@
 ---
 name: heal-hosting
-description: "How a permanently-hosted site is kept alive on this platform: the host_site registry (site-mounts.json), the in-process supervisor that autostarts and respawns it, the local port it binds, and the sidecar URL binding. Load when the operator reports a site they hosted is down or unreachable, its public link 404s or changed after a restart, or it keeps crashing / won't stay up. Work out which of the four surfaces disagrees, then recover with the host_site tool (restart / re-register / prune)."
+description: "How a permanently-hosted site is kept alive on this platform: the host_site registry (site-mounts.json), the in-process supervisor that autostarts and respawns it, the local port it binds, and its gateway-managed public URL binding. Load when a hosted site is down, unreachable, changing URL after a restart, or repeatedly crashing."
 color: indigo
 emoji: "🌐"
-vibe: A permanent site is four surfaces -- a registry entry, a live process, a listening port, a sidecar URL binding. When one disagrees, the operator sees a dead link. Make them agree.
+vibe: A permanent site is four surfaces: a registry entry, a live process, a listening port and a public URL binding. When one disagrees, the operator sees a dead link. Make them agree.
 metadata:
   openclaw:
     emoji: "🌐"
     always: false
 tier: core
-tags: [heal, hosting, host_site, autostart, supervisor, sidecar, recovery, knowledge]
+tags: [heal, hosting, host_site, autostart, supervisor, gateway, recovery, knowledge]
 disable-model-invocation: true
 ---
 
@@ -41,10 +41,10 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    owner. A `failed` app is **not** autostarted on the next boot.
 3. **The local port** -- the app binds `app.port` on the gateway host. The URL
    only works if the process is actually listening there.
-4. **The sidecar URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
-   The domain is persisted; on boot the reconcile re-points the sidecar binding
+4. **The gateway URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
+   The domain is persisted; on boot the reconcile re-points the Easy Admin binding
    to the current port so the link survives the restart. This needs
-   `SIDECAR_URL` + `SIDECAR_INTERNAL_SECRET` in the env. Re-binding a
+   `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN` in the environment. Re-binding a
    previously-*allocated* subdomain is an unverified admin-API path: if it is
    rejected the reconcile falls back to a fresh URL (the domain changes) and logs
    it. A **custom** operator domain never falls back.
@@ -61,7 +61,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 3. **Port**: is anything listening on `app.port` on the gateway host? (Use the
    localhost-HTTP / process checks from `heal-scan-evidence`.) Process up but not
    bound = the app's own port/config is wrong, not the platform.
-4. **Sidecar binding**: is `SIDECAR_URL` set? Is there an active binding for
+4. **Gateway binding**: is the Easy Admin client configured? Is there an active binding for
    `app.urlBinding.domain` pointing at `app.port`? A `host_site restart` re-runs
    the reconcile that re-points it.
 
@@ -77,7 +77,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
   back to a fresh domain. If a never-changing URL matters, the operator should
   add a **custom domain** (it binds as `kind: "custom"` and never falls back).
 - **Dead / orphaned entry** -> `host_site unmount { id }` (kills the process and
-  drops the sidecar binding, then removes the entry).
+  drops the public binding, then removes the entry).
 - **Pre-existing sites not surviving restart** -> `host_site list` returns
   `migration.needed`. Guide the operator through making the ones they want
   permanent (`host_site promote` for a static site, `host_site host-app` for a
@@ -87,7 +87,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 
 - `status: "running"` means the supervisor has a live pid AND the process is
   listening on `app.port`.
-- The sidecar binding for `app.urlBinding.domain` is active and points at `app.port`.
+- The public binding for `app.urlBinding.domain` is active and points at `app.port`.
 - `failed` = the cap was hit; it stays down until an explicit restart clears it.
 - `stopped` = operator intent; treat relaunch as needing the operator's say-so.
 

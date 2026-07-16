@@ -1,0 +1,609 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import type { EasyAuthService, EasyAuthUser } from "./easy-auth-service.js";
+
+export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
+export const DEFAULT_EASY_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
+export const DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER = "X-Internal-Secret";
+
+export type EasyAuthReadinessReader = (path: string) => unknown | Promise<unknown>;
+export type EasyAuthGatewayProbe = () => boolean | Promise<boolean>;
+export type EasyAuthHttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
+
+export type EasyAuthHttpHandlerOptions = {
+  service: EasyAuthService;
+  allowInternal?: boolean;
+  internalSecret?: string;
+  internalSecretHeaderName?: string;
+  maxJsonBodyBytes?: number;
+  gatewayProbe?: EasyAuthGatewayProbe;
+  readinessFilePath?: string;
+  readinessReader?: EasyAuthReadinessReader;
+  now?: () => Date;
+};
+
+type JsonObject = Record<string, unknown>;
+
+type EasyAuthRoute =
+  | { kind: "health" }
+  | { kind: "login" }
+  | { kind: "refresh" }
+  | { kind: "logout" }
+  | { kind: "me" }
+  | { kind: "gateway-status" }
+  | { kind: "device-revoke"; id: string }
+  | { kind: "users" }
+  | { kind: "user"; id: string }
+  | { kind: "internal-validate-token"; internal: true }
+  | { kind: "internal-user"; internal: true; id: string }
+  | { kind: "internal-health"; internal: true };
+
+type GatewayWarmupState = {
+  status: string;
+  elapsedMs: number | null;
+  error: string | null;
+};
+
+const PUBLIC_METHODS: Record<Exclude<EasyAuthRoute["kind"], `internal-${string}`>, string> = {
+  health: "GET",
+  login: "POST",
+  refresh: "POST",
+  logout: "POST",
+  me: "GET",
+  "gateway-status": "GET",
+  "device-revoke": "POST",
+  users: "GET, POST",
+  user: "GET, PUT, DELETE",
+};
+
+const INTERNAL_METHODS: Record<Extract<EasyAuthRoute["kind"], `internal-${string}`>, string> = {
+  "internal-validate-token": "POST",
+  "internal-user": "GET",
+  "internal-health": "GET",
+};
+
+const READ_JSON_FAILED = Symbol("read-json-failed");
+
+function getSingleHeader(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+  res.statusCode = statusCode;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(body));
+}
+
+function sendEmpty(res: ServerResponse, statusCode: number): void {
+  res.statusCode = statusCode;
+  res.end();
+}
+
+function sendMethodNotAllowed(res: ServerResponse, allow: string): void {
+  res.setHeader("Allow", allow);
+  sendEmpty(res, 405);
+}
+
+function applyCors(req: IncomingMessage, res: ServerResponse): void {
+  if (!getSingleHeader(req, "origin")) {
+    return;
+  }
+  res.setHeader("Access-Control-Allow-Origin", "*");
+}
+
+function sendCorsPreflight(req: IncomingMessage, res: ServerResponse, allow: string): void {
+  const requestedMethod = getSingleHeader(req, "access-control-request-method");
+  const requestedHeaders = getSingleHeader(req, "access-control-request-headers");
+  res.setHeader("Access-Control-Allow-Methods", requestedMethod || allow);
+  if (requestedHeaders) {
+    res.setHeader("Access-Control-Allow-Headers", requestedHeaders);
+  }
+  sendEmpty(res, 204);
+}
+
+function parsePath(req: IncomingMessage): string | null {
+  try {
+    return new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return null;
+  }
+}
+
+function decodeRouteId(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+function matchRoute(pathname: string): EasyAuthRoute | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  switch (path.toLowerCase()) {
+    case "/health":
+      return { kind: "health" };
+    case "/api/auth/login":
+      return { kind: "login" };
+    case "/api/auth/refresh":
+      return { kind: "refresh" };
+    case "/api/auth/logout":
+      return { kind: "logout" };
+    case "/api/auth/me":
+      return { kind: "me" };
+    case "/api/auth/gateway-status":
+      return { kind: "gateway-status" };
+    case "/api/users":
+      return { kind: "users" };
+    case "/internal/validate-token":
+      return { kind: "internal-validate-token", internal: true };
+    case "/internal/health":
+      return { kind: "internal-health", internal: true };
+  }
+
+  const deviceMatch = /^\/api\/devices\/([^/]+)\/revoke$/i.exec(path);
+  if (deviceMatch) {
+    const id = decodeRouteId(deviceMatch[1]);
+    return id === null ? null : { kind: "device-revoke", id };
+  }
+  const userMatch = /^\/api\/users\/([^/]+)$/i.exec(path);
+  if (userMatch) {
+    const id = decodeRouteId(userMatch[1]);
+    return id === null ? null : { kind: "user", id };
+  }
+  const internalUserMatch = /^\/internal\/user\/([^/]+)$/i.exec(path);
+  if (internalUserMatch) {
+    const id = decodeRouteId(internalUserMatch[1]);
+    return id === null ? null : { kind: "internal-user", internal: true, id };
+  }
+  return null;
+}
+
+function routeAllows(route: EasyAuthRoute): string {
+  return route.kind.startsWith("internal-")
+    ? INTERNAL_METHODS[route.kind as keyof typeof INTERNAL_METHODS]
+    : PUBLIC_METHODS[route.kind as keyof typeof PUBLIC_METHODS];
+}
+
+function methodAllowed(method: string, allow: string): boolean {
+  return allow.split(", ").includes(method);
+}
+
+function isInternalRoute(route: EasyAuthRoute): boolean {
+  return "internal" in route && route.internal;
+}
+
+function constantTimeStringEqual(actual: string, expected: string): boolean {
+  const actualHash = createHash("sha256").update(actual).digest();
+  const expectedHash = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(actualHash, expectedHash);
+}
+
+function internalRequestAuthorized(
+  req: IncomingMessage,
+  secret: string,
+  headerName: string,
+): boolean {
+  if (secret.length === 0) {
+    return false;
+  }
+  const provided = getSingleHeader(req, headerName);
+  return typeof provided === "string" && constantTimeStringEqual(provided, secret);
+}
+
+function getBearerToken(req: IncomingMessage): string | null {
+  const authorization = getSingleHeader(req, "authorization");
+  return authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : null;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getJsonValue(body: JsonObject, name: string): unknown {
+  if (Object.hasOwn(body, name)) {
+    return body[name];
+  }
+  const matchingKey = Object.keys(body).find((key) => key.toLowerCase() === name.toLowerCase());
+  return matchingKey ? body[matchingKey] : undefined;
+}
+
+async function readJsonObject(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBytes: number,
+): Promise<JsonObject | typeof READ_JSON_FAILED> {
+  const result = await readJsonBodyWithLimit(req, { maxBytes, emptyObjectOnEmpty: true });
+  if (!result.ok) {
+    if (result.code === "PAYLOAD_TOO_LARGE") {
+      sendJson(res, 413, { error: "Payload too large" });
+    } else if (result.code === "REQUEST_BODY_TIMEOUT") {
+      sendJson(res, 408, { error: "Request body timeout" });
+    } else {
+      sendJson(res, 400, { error: "Invalid request" });
+    }
+    return READ_JSON_FAILED;
+  }
+  if (!isJsonObject(result.value)) {
+    sendJson(res, 400, { error: "Invalid request" });
+    return READ_JSON_FAILED;
+  }
+  return result.value;
+}
+
+function basicUser(user: EasyAuthUser): Pick<EasyAuthUser, "id" | "username" | "role"> {
+  return { id: user.id, username: user.username, role: user.role };
+}
+
+function adminUser(req: IncomingMessage, service: EasyAuthService): EasyAuthUser | null {
+  const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+  const user = token ? service.validateToken(token) : null;
+  return user?.role === "admin" ? user : null;
+}
+
+async function defaultReadinessReader(path: string): Promise<unknown> {
+  const raw = await readFile(path, "utf8");
+  return raw.trim().length > 0 ? (JSON.parse(raw) as unknown) : null;
+}
+
+function getCaseInsensitiveProperty(body: JsonObject, name: string): unknown {
+  const matchingKey = Object.keys(body).find((key) => key.toLowerCase() === name.toLowerCase());
+  return matchingKey ? body[matchingKey] : undefined;
+}
+
+function parseWarmupState(value: unknown): GatewayWarmupState | null {
+  if (!isJsonObject(value)) {
+    return null;
+  }
+  const statusValue = getCaseInsensitiveProperty(value, "status");
+  const elapsedValue = getCaseInsensitiveProperty(value, "elapsedMs");
+  const errorValue = getCaseInsensitiveProperty(value, "error");
+  return {
+    status: typeof statusValue === "string" ? statusValue : "idle",
+    elapsedMs:
+      typeof elapsedValue === "number" && Number.isInteger(elapsedValue) ? elapsedValue : null,
+    error: typeof errorValue === "string" ? errorValue : null,
+  };
+}
+
+async function readWarmupState(
+  reader: EasyAuthReadinessReader,
+  path: string,
+): Promise<GatewayWarmupState | null> {
+  try {
+    return parseWarmupState(await reader(path));
+  } catch {
+    return null;
+  }
+}
+
+async function handleHealth(params: {
+  res: ServerResponse;
+  reader: EasyAuthReadinessReader;
+  path: string;
+  now: () => Date;
+}): Promise<void> {
+  const warmup = await readWarmupState(params.reader, params.path);
+  const normalizedStatus = warmup?.status.toLowerCase();
+  const timestamp = params.now().toISOString();
+  if (warmup && normalizedStatus === "ready") {
+    sendJson(params.res, 200, {
+      ready: true,
+      status: "healthy",
+      gateway: "ready",
+      warmup: warmup.status,
+      elapsedMs: warmup.elapsedMs,
+      timestamp,
+    });
+    return;
+  }
+  if (warmup && normalizedStatus === "failed") {
+    sendJson(params.res, 503, {
+      ready: false,
+      status: "unhealthy",
+      gateway: "warm-up failed",
+      warmup: warmup.status,
+      error: warmup.error,
+      elapsedMs: warmup.elapsedMs,
+      timestamp,
+    });
+    return;
+  }
+  sendJson(params.res, 503, {
+    ready: false,
+    status: "starting",
+    gateway: "warming up",
+    warmup: warmup?.status ?? "starting",
+    elapsedMs: warmup?.elapsedMs ?? null,
+    timestamp,
+  });
+}
+
+async function handleAuthRoute(params: {
+  route: EasyAuthRoute;
+  req: IncomingMessage;
+  res: ServerResponse;
+  service: EasyAuthService;
+  maxJsonBodyBytes: number;
+  gatewayProbe: EasyAuthGatewayProbe;
+}): Promise<void> {
+  const { route, req, res, service } = params;
+  if (route.kind === "login") {
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) return;
+    const username = getJsonValue(body, "username");
+    const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
+    const deviceId = getJsonValue(body, "deviceId");
+    if (typeof username !== "string" || typeof password !== "string") {
+      sendEmpty(res, 401);
+      return;
+    }
+    if (deviceId !== undefined && deviceId !== null && typeof deviceId !== "string") {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const session = await service.login(username, password, deviceId as string | null | undefined);
+    if (!session) {
+      sendEmpty(res, 401);
+      return;
+    }
+    sendJson(res, 200, {
+      token: session.token, // secret-scan-ok: generated runtime session token
+      bootstrapToken: await service.issueBootstrapToken(),
+      gatewayUrl: service.gatewayUrl,
+      user: basicUser(session.user),
+    });
+    return;
+  }
+
+  if (route.kind === "refresh") {
+    const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const session = token ? service.refreshToken(token) : null;
+    if (!session) {
+      sendEmpty(res, 401);
+      return;
+    }
+    sendJson(res, 200, {
+      token: session.token, // secret-scan-ok: generated runtime session token
+      bootstrapToken: await service.issueBootstrapToken(),
+      gatewayUrl: service.gatewayUrl,
+      user: basicUser(session.user),
+    });
+    return;
+  }
+
+  if (route.kind === "logout") {
+    const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+    if (token) service.revokeToken(token);
+    sendJson(res, 200, { message: "Logged out" });
+    return;
+  }
+
+  if (route.kind === "me") {
+    const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = token ? service.validateToken(token) : null;
+    if (!user) {
+      sendEmpty(res, 401);
+      return;
+    }
+    sendJson(res, 200, basicUser(user));
+    return;
+  }
+
+  if (route.kind === "gateway-status") {
+    let gatewayReachable = false;
+    try {
+      gatewayReachable = await params.gatewayProbe();
+    } catch {
+      gatewayReachable = false;
+    }
+    sendJson(res, 200, { gatewayReachable });
+    return;
+  }
+
+  if (route.kind === "device-revoke") {
+    if (!adminUser(req, service)) {
+      sendEmpty(res, 401);
+      return;
+    }
+    service.revokeDevice(route.id);
+    sendJson(res, 200, { revoked: true });
+  }
+}
+
+async function handleUsersRoute(params: {
+  route: Extract<EasyAuthRoute, { kind: "users" | "user" }>;
+  req: IncomingMessage;
+  res: ServerResponse;
+  service: EasyAuthService;
+  maxJsonBodyBytes: number;
+}): Promise<void> {
+  const { route, req, res, service } = params;
+  if (!adminUser(req, service)) {
+    sendEmpty(res, 403);
+    return;
+  }
+  if (route.kind === "users" && req.method === "GET") {
+    sendJson(res, 200, service.listUsers());
+    return;
+  }
+  if (route.kind === "users") {
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) return;
+    const username = getJsonValue(body, "username");
+    const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
+    const roleValue = getJsonValue(body, "role");
+    if (
+      typeof username !== "string" ||
+      typeof password !== "string" ||
+      (roleValue !== undefined && typeof roleValue !== "string")
+    ) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const user = await service.createUser(username, password, roleValue ?? "user");
+    if (!user) {
+      sendJson(res, 409, { error: "Username exists" });
+      return;
+    }
+    res.setHeader("Location", `/users/${user.id}`);
+    sendJson(res, 201, basicUser(user));
+    return;
+  }
+
+  if (req.method === "GET") {
+    const user = service.getUser(route.id);
+    if (!user) {
+      sendEmpty(res, 404);
+      return;
+    }
+    sendJson(res, 200, user);
+    return;
+  }
+  if (req.method === "PUT") {
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) return;
+    const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
+    const role = getJsonValue(body, "role");
+    if (
+      (password !== undefined && password !== null && typeof password !== "string") ||
+      (role !== undefined && role !== null && typeof role !== "string")
+    ) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const user = await service.updateUser(route.id, {
+      password: password as string | null | undefined, // secret-scan-ok: authenticated request input
+      role: role as string | null | undefined,
+    });
+    if (!user) {
+      sendEmpty(res, 404);
+      return;
+    }
+    sendJson(res, 200, basicUser(user));
+    return;
+  }
+  if (!service.deleteUser(route.id)) {
+    sendJson(res, 400, { error: "Cannot delete" });
+    return;
+  }
+  sendEmpty(res, 204);
+}
+
+async function handleInternalRoute(params: {
+  route: Extract<EasyAuthRoute, { internal: true }>;
+  req: IncomingMessage;
+  res: ServerResponse;
+  service: EasyAuthService;
+  maxJsonBodyBytes: number;
+  now: () => Date;
+}): Promise<void> {
+  const { route, req, res, service } = params;
+  if (route.kind === "internal-validate-token") {
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) return;
+    const token = getJsonValue(body, "token"); // secret-scan-ok: authenticated request input
+    const user = typeof token === "string" ? service.validateToken(token) : null;
+    if (!user) {
+      sendJson(res, 200, { valid: false });
+      return;
+    }
+    sendJson(res, 200, {
+      valid: true,
+      userId: user.id,
+      username: user.username,
+      role: user.role,
+    });
+    return;
+  }
+  if (route.kind === "internal-user") {
+    const user = service.getUser(route.id);
+    if (!user) {
+      sendEmpty(res, 404);
+      return;
+    }
+    sendJson(res, 200, { userId: user.id, username: user.username, role: user.role });
+    return;
+  }
+  sendJson(res, 200, { status: "healthy", timestamp: params.now().toISOString() });
+}
+
+export function createEasyAuthHttpHandler(
+  options: EasyAuthHttpHandlerOptions,
+): EasyAuthHttpHandler {
+  const allowInternal = options.allowInternal === true;
+  const internalSecret = options.internalSecret ?? ""; // secret-scan-ok: runtime configuration
+  const internalSecretHeaderName =
+    options.internalSecretHeaderName?.trim() || DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER;
+  const maxJsonBodyBytes =
+    typeof options.maxJsonBodyBytes === "number" && options.maxJsonBodyBytes > 0
+      ? Math.floor(options.maxJsonBodyBytes)
+      : DEFAULT_EASY_AUTH_MAX_JSON_BYTES;
+  const gatewayProbe = options.gatewayProbe ?? (() => true);
+  const readinessFilePath = options.readinessFilePath ?? DEFAULT_EASY_AUTH_READINESS_PATH;
+  const readinessReader = options.readinessReader ?? defaultReadinessReader;
+  const now = options.now ?? (() => new Date());
+
+  return async (req, res) => {
+    const pathname = parsePath(req);
+    if (!pathname) return false;
+    if (!allowInternal && /^\/internal(?:\/|$)/i.test(pathname)) return false;
+    const route = matchRoute(pathname);
+    if (!route || (isInternalRoute(route) && !allowInternal)) return false;
+
+    const allow = routeAllows(route);
+    applyCors(req, res);
+    if (req.method === "OPTIONS") {
+      sendCorsPreflight(req, res, allow);
+      return true;
+    }
+    if (!methodAllowed(req.method ?? "GET", allow)) {
+      sendMethodNotAllowed(res, allow);
+      return true;
+    }
+    if (
+      isInternalRoute(route) &&
+      !internalRequestAuthorized(req, internalSecret, internalSecretHeaderName)
+    ) {
+      sendEmpty(res, 401);
+      return true;
+    }
+
+    try {
+      if (route.kind === "health") {
+        await handleHealth({ res, reader: readinessReader, path: readinessFilePath, now });
+      } else if (route.kind === "users" || route.kind === "user") {
+        await handleUsersRoute({ route, req, res, service: options.service, maxJsonBodyBytes });
+      } else if (isInternalRoute(route)) {
+        await handleInternalRoute({
+          route: route as Extract<EasyAuthRoute, { internal: true }>,
+          req,
+          res,
+          service: options.service,
+          maxJsonBodyBytes,
+          now,
+        });
+      } else {
+        await handleAuthRoute({
+          route,
+          req,
+          res,
+          service: options.service,
+          maxJsonBodyBytes,
+          gatewayProbe,
+        });
+      }
+    } catch {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "Internal Server Error" });
+      } else {
+        res.end();
+      }
+    }
+    return true;
+  };
+}
+
+export const createEasyAuthRequestHandler = createEasyAuthHttpHandler;

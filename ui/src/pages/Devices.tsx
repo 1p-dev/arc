@@ -173,7 +173,7 @@ export default function Devices() {
       if (!removeResult.ok) {
         throw new Error(removeResult.error?.message ?? "Could not remove device");
       }
-      // Phase 2 cascade: also kill the device's sidecar session so it cannot mint
+      // Phase 2 cascade: also kill the device's Easy auth session so it cannot mint
       // fresh bootstrap tokens and silently re-pair. Best-effort.
       try {
         const cfg = loadConfig();

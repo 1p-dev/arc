@@ -31,9 +31,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  // Sidecar -> gateway reachability. If the sidecar can't reach the gateway,
-  // logging in would dead-end on connect (and, under device auth, lock out), so
-  // we disable login and explain. Defaults true (fail open).
+  // Easy auth now runs in the gateway process. Keep the reachability probe for
+  // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(true);
 
   const isConnecting =
@@ -45,9 +44,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const direct = isDirectMode();
 
-  // Probe sidecar -> gateway reachability on mount so we can gate login.
+  // Probe gateway reachability on mount so we can gate login.
   useEffect(() => {
-    if (direct) return; // direct mode connects to the gateway itself; no sidecar probe
+    if (direct) return; // direct mode connects with a gateway token; no Easy auth probe
     let cancelled = false;
     createSidecarApi(apiUrl, () => "")
       .gatewayStatus()
@@ -72,7 +71,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
         gateway.connect(config);
       } else {
         const sidecarApi = createSidecarApi(apiUrl, () => "");
-        // Send the device identity so the sidecar binds this session to the
+        // Send the device identity so Easy auth binds this session to the
         // device (enables server-side device-revoke).
         const { deviceId } = await loadOrCreateDeviceIdentity();
         const loginResponse = await sidecarApi.login(username, password, deviceId);
@@ -116,7 +115,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const displayError: unknown = loginError ?? error ?? initialError ?? null;
   const hasError = displayError != null && displayError !== "";
-  // Gateway reachability no longer blocks login. If the sidecar can mint a
+  // Gateway reachability no longer blocks login. If Easy auth can mint a
   // session but the gateway is still waking, we let the user sign in and hand
   // off to the ConnectionManager, which sits on the connecting/retry card until
   // the gateway comes up -- same auto-retry as any other reconnect.
@@ -214,7 +213,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               </div>
             </div>
             </>) : (<>
-            {/* Sidecar mode: Username + Password */}
+            {/* Easy auth mode: username and password */}
             <div className="space-y-2">
               <label htmlFor="login-username" className="text-sm font-medium text-foreground">Username</label>
               <input

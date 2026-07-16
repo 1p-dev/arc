@@ -15,6 +15,8 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
+import { createEasyAuthHttpHandler } from "./easy-auth-http.js";
+import { createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import {
@@ -30,6 +32,7 @@ import {
 import { MAX_PREAUTH_PAYLOAD_BYTES } from "./server-constants.js";
 import {
   attachGatewayUpgradeHandler,
+  createEasyCompatibilityHttpServer,
   createGatewayHttpServer,
   type HookClientIpConfig,
 } from "./server-http.js";
@@ -45,6 +48,31 @@ import type { ReadinessChecker } from "./server/readiness.js";
 import type { GatewayTlsRuntime } from "./server/tls.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { resolveGatewayWsPerMessageDeflate } from "./ws-compression.js";
+
+let processEasyAuthService: Promise<EasyAuthService> | undefined;
+
+function getProcessEasyAuthService(): Promise<EasyAuthService> {
+  processEasyAuthService ??= createEasyAuthService();
+  return processEasyAuthService;
+}
+
+function firstEnvironmentValue(...names: string[]): string | undefined {
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function parseCompatibilityPort(...names: string[]): number | undefined {
+  const raw = firstEnvironmentValue(...names);
+  if (!raw) return undefined;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`Invalid Easy compatibility port: ${raw}`);
+  }
+  return port;
+}
 
 export async function createGatewayRuntimeState(params: {
   cfg: import("../config/config.js").OpenClawConfig;
@@ -138,6 +166,22 @@ export async function createGatewayRuntimeState(params: {
       registry: params.pluginRegistry,
       log: params.logPlugins,
     });
+    const easyAuthService = await getProcessEasyAuthService();
+    const handleEasyPublicRequest = createEasyAuthHttpHandler({ service: easyAuthService });
+    const handleEasyInternalRequest = createEasyAuthHttpHandler({
+      service: easyAuthService,
+      allowInternal: true,
+      internalSecret:
+        firstEnvironmentValue(
+          "EASY_INTERNAL_SECRET",
+          "SIDECAR_INTERNAL_SECRET",
+          "Sidecar__InternalSecret",
+        ) ?? "",
+      internalSecretHeaderName: firstEnvironmentValue(
+        "EASY_INTERNAL_SECRET_HEADER",
+        "Sidecar__InternalSecretHeaderName",
+      ),
+    });
     const shouldEnforcePluginGatewayAuth = (pathContext: PluginRoutePathContext): boolean => {
       return shouldEnforceGatewayAuthForPluginPath(
         resolveActivePluginHttpRouteRegistry(params.pluginRegistry),
@@ -172,6 +216,7 @@ export async function createGatewayRuntimeState(params: {
         openResponsesEnabled: params.openResponsesEnabled,
         openResponsesConfig: params.openResponsesConfig,
         strictTransportSecurityHeader: params.strictTransportSecurityHeader,
+        handleEasyRequest: handleEasyPublicRequest,
         handleHooksRequest,
         handlePluginRequest,
         shouldEnforcePluginGatewayAuth,
@@ -215,6 +260,66 @@ export async function createGatewayRuntimeState(params: {
         clients,
         resolvedAuth: params.resolvedAuth,
         rateLimiter: params.rateLimiter,
+      });
+    }
+
+    const compatibilityPublicPort = parseCompatibilityPort(
+      "EASY_COMPAT_PUBLIC_PORT",
+      "Sidecar__PublicPort",
+    );
+    const compatibilityInternalPort = parseCompatibilityPort(
+      "EASY_COMPAT_INTERNAL_PORT",
+      "Sidecar__InternalPort",
+    );
+    if (
+      compatibilityPublicPort &&
+      compatibilityInternalPort &&
+      compatibilityPublicPort === compatibilityInternalPort
+    ) {
+      throw new Error("Easy public and internal compatibility ports must be different");
+    }
+
+    const startCompatibilityServer = async (options: {
+      port: number;
+      host: string;
+      internal: boolean;
+    }) => {
+      if (options.port === params.port) {
+        if (options.internal) {
+          throw new Error("Easy internal compatibility port must differ from the gateway port");
+        }
+        params.log.warn(
+          `gateway: skipped duplicate Easy public compatibility port ${options.port}`,
+        );
+        return;
+      }
+      const server = createEasyCompatibilityHttpServer({
+        handleEasyRequest: options.internal ? handleEasyInternalRequest : handleEasyPublicRequest,
+        handlePluginRequest: options.internal ? handlePluginRequest : undefined,
+      });
+      await listenGatewayHttpServer({
+        httpServer: server,
+        bindHost: options.host,
+        port: options.port,
+      });
+      httpServers.push(server);
+      params.log.info(
+        `gateway: Easy ${options.internal ? "internal" : "public"} compatibility listener on ${options.host}:${options.port}`,
+      );
+    };
+
+    if (compatibilityPublicPort) {
+      await startCompatibilityServer({
+        port: compatibilityPublicPort,
+        host: firstEnvironmentValue("EASY_COMPAT_PUBLIC_HOST") ?? "0.0.0.0",
+        internal: false,
+      });
+    }
+    if (compatibilityInternalPort) {
+      await startCompatibilityServer({
+        port: compatibilityInternalPort,
+        host: firstEnvironmentValue("EASY_COMPAT_INTERNAL_HOST") ?? "127.0.0.1",
+        internal: true,
       });
     }
 

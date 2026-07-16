@@ -41,7 +41,7 @@ export interface SidecarApi {
   me(): Promise<{ id: string; username: string; role: string } | null>;
   refresh(): Promise<SidecarLoginResponse | null>;
   gatewayStatus(): Promise<{ gatewayReachable: boolean }>;
-  // Operator-only: kill another device's sidecar session (Devices page revoke).
+  // Operator-only: kill another device's Easy auth session (Devices page revoke).
   revokeDevice(deviceId: string): Promise<void>;
 }
 
@@ -70,7 +70,7 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
     } catch (err) {
       throw new SidecarNetworkError(
         url,
-        `Cannot reach sidecar at ${url}`,
+        `Cannot reach the Easy gateway at ${url}`,
         err,
       );
     }
@@ -144,7 +144,7 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
         return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
       } catch {
         // Fail open: if the probe itself can't be reached, don't block login on
-        // it (a down sidecar will surface its own error on the login attempt).
+        // it (an unavailable gateway will surface its own error on login).
         return { gatewayReachable: true };
       }
     },

@@ -91,7 +91,7 @@ export class GatewayClient {
   /**
    * HTTP base URL derived from the WebSocket URL — origin only.
    *
-   * The sidecar returns the WS URL with a path (e.g. `wss://host/ws`) because
+   * Easy auth returns the WS URL with a path (e.g. `wss://host/ws`) because
    * Traefik / Ingress route the WebSocket through `/ws` with a stripPrefix
    * middleware. Plugin HTTP routes (`/__avatars__`, `/__jobs__`, `/__files__`,
    * `/__branding__`, `/oauth/*`) are mounted at the origin root, NOT under
@@ -436,7 +436,7 @@ export class GatewayClient {
     let payload: string;
     // The single credential we present this connect, in priority order:
     //   1. a stored per-device token (already paired),
-    //   2. the bootstrap token from sidecar login/refresh (first pairing).
+    //   2. the bootstrap token from Easy login/refresh (first pairing).
     // The shared master gateway token is no longer handed to browsers, so there
     // is NO shared fallback. We send exactly ONE field and sign the payload with
     // that same value: the gateway reconstructs the signature from
@@ -534,7 +534,7 @@ export class GatewayClient {
   /**
    * This device was revoked by an operator. Boot it fully: drop the device
    * identity (so a re-login mints a new, un-denylisted deviceId), all device
-   * tokens, and the sidecar session creds (so the browser cannot silently
+   * tokens, and the Easy auth session credentials (so the browser cannot silently
    * refresh() back in -- it MUST re-enter its password). Then hand off to the
    * login screen. Triggered both by a DEVICE_REVOKED connect response and by a
    * "device revoked/removed" socket close (the gateway's immediate force-close).
@@ -556,7 +556,7 @@ export class GatewayClient {
 
   /**
    * The browser has no usable credential left and cannot reconnect: either the
-   * sidecar session was wiped by a restart (the user's "session has expired"),
+   * Easy auth session was wiped by a restart (the user's "session has expired"),
    * or the bootstrap token expired with no valid device token to fall back on
    * (the shared gateway token is retired, so there is no last resort). Stop the
    * reconnect/auto-retry loop and route to login.
@@ -564,7 +564,7 @@ export class GatewayClient {
    * Unlike a revoke, the device was NOT booted out -- it may still be paired
    * server-side -- so we KEEP the device identity + tokens. A re-login mints a
    * fresh bootstrap and the existing pairing is reused rather than orphaned.
-   * Clearing the gateway/sidecar creds flips isConfigured() to false, which is
+   * Clearing the gateway and Easy auth credentials flips isConfigured() to false, which is
    * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
    */
   private forceLoginNoCredential(): void {
@@ -642,7 +642,7 @@ export class GatewayClient {
       // The device token (if any) was already cleared/degraded above, so the
       // credential in play here is the bootstrap token (last resort -- the
       // shared token is retired). A non-pairing rejection of it means it was
-      // refused: expired, or the sidecar session was wiped. There is nothing
+      // refused: expired, or the Easy auth session was wiped. There is nothing
       // left to try, so route to login rather than spin in the error/auto-retry
       // loop. A schema-level "invalid connect params" is transient, not a
       // credential failure, so let that one keep retrying.

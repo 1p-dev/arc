@@ -13,6 +13,16 @@ import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { CANVAS_WS_PATH, handleA2uiHttpRequest } from "../canvas-host/a2ui.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { loadConfig } from "../config/config.js";
+import {
+  isRequestBodyLimitError,
+  readRequestBodyWithLimit,
+  requestBodyErrorToText,
+} from "../infra/http-body.js";
+import {
+  recordEndpointFireByName,
+  resolveEndpoint,
+  type WebhookEndpoint,
+} from "../infra/webhook-endpoints.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveHookExternalContentSource as resolveHookExternalContentSourceFromSession } from "../security/external-content.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
@@ -54,17 +64,6 @@ import {
   resolveHookChannel,
   resolveHookDeliver,
 } from "./hooks.js";
-import {
-  recordEndpointFireByName,
-  resolveEndpoint,
-  type WebhookEndpoint,
-} from "../infra/webhook-endpoints.js";
-import { dispatchRegistryEndpoint } from "./webhook-dispatch.js";
-import {
-  isRequestBodyLimitError,
-  readRequestBodyWithLimit,
-  requestBodyErrorToText,
-} from "../infra/http-body.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import { resolveRequestClientIp } from "./net.js";
@@ -87,8 +86,14 @@ import type { GatewayWsClient } from "./server/ws-types.js";
 import { handleSessionKillHttpRequest } from "./session-kill-http.js";
 import { handleSessionHistoryHttpRequest } from "./sessions-history-http.js";
 import { handleToolsInvokeHttpRequest } from "./tools-invoke-http.js";
+import { dispatchRegistryEndpoint } from "./webhook-dispatch.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
+
+export type EasyHttpRequestHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+) => Promise<boolean>;
 
 const HOOK_AUTH_FAILURE_LIMIT = 20;
 const HOOK_AUTH_FAILURE_WINDOW_MS = 60_000;
@@ -540,7 +545,15 @@ export function createHooksRequestHandler(
     const now = Date.now();
 
     const result = await dispatchRegistryEndpoint(
-      { endpoint, requestName, rawBody: Buffer.from(rawText, "utf8"), headers, token, clientIp, url },
+      {
+        endpoint,
+        requestName,
+        rawBody: Buffer.from(rawText, "utf8"),
+        headers,
+        token,
+        clientIp,
+        url,
+      },
       {
         hooksConfig,
         dispatchNotify: dispatchNotifyHook,
@@ -900,6 +913,7 @@ export function createGatewayHttpServer(opts: {
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
   strictTransportSecurityHeader?: string;
+  handleEasyRequest?: EasyHttpRequestHandler;
   handleHooksRequest: HooksRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
   shouldEnforcePluginGatewayAuth?: (pathContext: PluginRoutePathContext) => boolean;
@@ -920,6 +934,7 @@ export function createGatewayHttpServer(opts: {
     openResponsesEnabled,
     openResponsesConfig,
     strictTransportSecurityHeader,
+    handleEasyRequest,
     handleHooksRequest,
     handlePluginRequest,
     shouldEnforcePluginGatewayAuth,
@@ -946,6 +961,12 @@ export function createGatewayHttpServer(opts: {
     }
 
     try {
+      // Easy authentication and warm-up health are core routes. Handle them
+      // before loading gateway config so /health can still explain a failed
+      // warm-up, and before plugins or the Control UI can claim /api paths.
+      if (handleEasyRequest && (await handleEasyRequest(req, res))) {
+        return;
+      }
       const configSnapshot = loadConfig();
       const trustedProxies = configSnapshot.gateway?.trustedProxies ?? [];
       const allowRealIpFallback = configSnapshot.gateway?.allowRealIpFallback === true;
@@ -1118,6 +1139,50 @@ export function createGatewayHttpServer(opts: {
         return;
       }
 
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Not Found");
+    } catch {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Internal Server Error");
+    }
+  }
+
+  return httpServer;
+}
+
+/**
+ * Narrow HTTP listener used while deployments move the former sidecar ports
+ * to the Node process. It intentionally exposes only Easy auth/health routes
+ * plus plugin-owned /internal compatibility routes, never the Control UI or
+ * WebSocket endpoint.
+ */
+export function createEasyCompatibilityHttpServer(opts: {
+  handleEasyRequest: EasyHttpRequestHandler;
+  handlePluginRequest?: PluginHttpRequestHandler;
+  strictTransportSecurityHeader?: string;
+}): HttpServer {
+  const httpServer = createHttpServer((req, res) => {
+    void handleRequest(req, res);
+  });
+
+  async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    setDefaultSecurityHeaders(res, {
+      strictTransportSecurity: opts.strictTransportSecurityHeader,
+    });
+    try {
+      if (await opts.handleEasyRequest(req, res)) {
+        return;
+      }
+      const requestPath = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (
+        requestPath.startsWith("/internal/") &&
+        opts.handlePluginRequest &&
+        (await opts.handlePluginRequest(req, res))
+      ) {
+        return;
+      }
       res.statusCode = 404;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end("Not Found");

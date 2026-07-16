@@ -232,7 +232,7 @@ function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): b
   // 1. Bearer header: the shared master token (trusted server-side callers).
   //    When `allowDeviceToken` is set (browser file/upload endpoints), also
   //    accept any non-revoked per-device operator token -- browsers no longer
-  //    hold the shared token. Left off for sidecar-only endpoints such as
+  //    hold the shared token. Left off for shared-token-only endpoints such as
   //    device-bootstrap/issue, which must stay shared-token-only.
   const authHeader: string | undefined = req.headers?.["authorization"];
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
@@ -1300,7 +1300,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
 }
 
 // ---------------------------------------------------------------------------
-// Device bootstrap token issuance (sidecar -> per-device gateway tokens)
+// Legacy HTTP device bootstrap token issuance for trusted server-side callers
 // ---------------------------------------------------------------------------
 
 // Must match the role + scopes the web UI requests on connect
@@ -1317,9 +1317,9 @@ const DEVICE_BOOTSTRAP_OPERATOR_SCOPES = [
 ];
 
 /**
- * Mint a short-lived, single-use device bootstrap token. The sidecar calls this
- * (Bearer = gateway token) after it has authenticated a user, then hands the
- * token to that user's browser. The browser redeems it once on connect to pair
+ * Mint a short-lived, single-use device bootstrap token. A trusted caller uses
+ * its gateway bearer after authenticating a user, then hands the token to that
+ * user's browser. The browser redeems it once on connect to pair
  * its device identity and receive a durable, revocable per-device token. This is
  * how we stop handing the shared master gateway token to browsers.
  */
@@ -1330,9 +1330,9 @@ async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, 
     return;
   }
 
-  // Bearer = gateway token. Only trusted server-side callers (the sidecar) hold
-  // it, so possession is the authority to mint. The result must only ever be
-  // relayed to a browser the sidecar has already authenticated.
+  // Bearer = gateway token. Only trusted server-side callers hold it, so
+  // possession is the authority to mint. Relay the result only to a browser
+  // that caller has already authenticated.
   if (!checkAuth(req, url)) {
     json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
     return;

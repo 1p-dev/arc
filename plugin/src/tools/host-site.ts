@@ -45,7 +45,8 @@ import {
   type SupervisorDeps,
 } from "./host-app/supervisor.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
-import { ensureStableBinding, getSidecarConfig, removeBinding } from "./host-app/sidecar-binding.js";
+import { createEasyAdminClientFromEnv } from "../easy-admin/client.js";
+import { ensureStableBinding, removeBinding } from "./host-app/easy-admin-binding.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
@@ -730,16 +731,16 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
   const deps = supervisorDeps();
   const candidates = [...map.values()].filter((m) => shouldAutostart(m));
   let launched = 0;
-  const cfg = getSidecarConfig();
+  const easyAdmin = createEasyAdminClientFromEnv();
   for (const m of candidates) {
     try {
       const r = await launchApp(m, deps);
       if (!("error" in r)) launched++;
       // Re-point the stable public URL to the current port on boot, so the
       // operator's link keeps working across the restart. Best-effort.
-      if (cfg && m.app?.urlBinding) {
+      if (easyAdmin && m.app?.urlBinding) {
         try {
-          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, cfg);
+          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, easyAdmin);
           await setAppUrlBinding(m.id, binding);
         } catch (err) {
           g().__hostSiteApi?.logger?.warn?.(
@@ -820,7 +821,7 @@ const HostSiteInput = {
     },
     public: {
       type: "boolean",
-      description: "host-app: when true, bind a stable public URL via the sidecar (survives restarts). Omit for gateway-host-only access.",
+      description: "host-app: when true, ask Easy Admin for a stable public URL that survives restarts. Omit for gateway-host-only access.",
     },
     lines: {
       type: "number",
@@ -1092,19 +1093,19 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
             const launch = await launchApp(mount, supervisorDeps());
 
-            // Bind a stable public URL via the sidecar when requested. Best-effort:
+            // Bind a stable public URL through Easy Admin when requested. Best-effort:
             // a binding failure never fails the host-app call (the app still runs on
             // the gateway host port); the operator just doesn't get a public URL.
             let publicUrl: string | null = null;
             let bindingNote: string | undefined;
             if (params.public) {
-              const cfg = getSidecarConfig();
-              if (!cfg) {
+              const easyAdmin = createEasyAdminClientFromEnv();
+              if (!easyAdmin) {
                 bindingNote =
-                  "public URL skipped: sidecar not configured (SIDECAR_URL/SIDECAR_INTERNAL_SECRET unset). The app runs on the gateway host port.";
+                  "public URL skipped: Easy Admin API is not configured (set EASY_ADMIN_API_URL and EASY_ADMIN_INSTANCE_TOKEN). The app runs on the gateway host port.";
               } else {
                 try {
-                  const binding = await ensureStableBinding(undefined, port, cfg);
+                  const binding = await ensureStableBinding(undefined, port, easyAdmin);
                   mount.app!.urlBinding = binding;
                   await persistMounts(map);
                   publicUrl = `https://${binding.domain}/`;
@@ -1249,13 +1250,13 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 return fail("workspace_access_denied", (error as Error).message);
               }
             }
-            // Kill the managed process and drop its sidecar URL binding before
+            // Kill the managed process and drop its Easy Admin URL binding before
             // removing the entry (both best-effort).
             if (existing?.kind === "app") {
               await stopApp(id, supervisorDeps());
               if (existing.app?.urlBinding) {
-                const cfg = getSidecarConfig();
-                if (cfg) await removeBinding(existing.app.urlBinding, cfg);
+                const easyAdmin = createEasyAdminClientFromEnv();
+                if (easyAdmin) await removeBinding(existing.app.urlBinding, easyAdmin);
               }
             }
             const had = map.delete(id);

@@ -18,13 +18,13 @@ export interface AppRespawnPolicy {
   windowMs: number;
 }
 
-/** The stable public URL binding for a process-backed site (via the sidecar). */
+/** The stable public URL binding for a process-backed site, managed through Easy Admin. */
 export interface AppUrlBinding {
-  /** Local port the sidecar routes the public URL to. */
+  /** Local port the public URL routes to. */
   port: number;
   /** The STABLE public subdomain / custom domain. The URL is a function of this. */
   domain: string;
-  /** Sidecar binding GUID once created via /internal/bindings. */
+  /** Easy Admin binding GUID once created. */
   bindingId?: string;
   /** "allocated" = first minted by /internal/sites; "custom" = operator-owned domain. */
   kind: "allocated" | "custom";

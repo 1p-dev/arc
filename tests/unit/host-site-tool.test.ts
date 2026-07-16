@@ -45,6 +45,7 @@ import {
   __resetHostSiteStateForTests,
   createHostSiteTool,
   initHostSite,
+  reconcileHostApps,
 } from "../../plugin/src/tools/host-site.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -73,6 +74,8 @@ async function run(tool: ReturnType<typeof makeTool>, params: Record<string, unk
 afterEach(() => {
   __resetHostSiteStateForTests();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("host_site tool actions", () => {
@@ -160,5 +163,63 @@ describe("host_site tool actions", () => {
     const res = await run(tool, { action: "unmount", id });
     expect(res.removed).toBe(true);
     expect(sup.stopApp).toHaveBeenCalledWith(id, expect.anything());
+  });
+
+  it("uses Easy Admin directly for public binding, boot reconciliation and teardown", async () => {
+    vi.stubEnv("EASY_ADMIN_API_URL", "https://admin.example");
+    vi.stubEnv("EASY_ADMIN_INSTANCE_TOKEN", "instance-token");
+    let phase: "create" | "reconcile" | "teardown" = "create";
+    const calls: Array<{ method: string; path: string; authorization: string | null }> = [];
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = String(input).replace("https://admin.example", "");
+      calls.push({
+        method,
+        path,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      const value = method === "POST" && path === "/api/sidecar/sites"
+        ? { domain: "stable.example", port: 5173 }
+        : method === "GET" && path === "/api/sidecar/bindings"
+          ? phase === "create"
+            ? [{ id: "binding-1", port: 5173, domain: "stable.example", isActive: true }]
+            : [{ id: "binding-1", port: 9999, domain: "stable.example", isActive: true }]
+          : method === "POST" && path === "/api/sidecar/bindings"
+            ? { id: "binding-2", port: 5173, domain: "stable.example", isActive: true }
+            : undefined;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => (value === undefined ? "" : JSON.stringify(value)),
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+    await freshState();
+    const tool = makeTool();
+
+    const hosted = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["node", "server.js"],
+      port: 5173,
+      public: true,
+    });
+    expect(hosted.publicUrl).toBe("https://stable.example/");
+
+    phase = "reconcile";
+    await expect(reconcileHostApps()).resolves.toEqual({ launched: 1, total: 1 });
+
+    phase = "teardown";
+    await run(tool, { action: "unmount", id: hosted.id });
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /api/sidecar/sites",
+      "GET /api/sidecar/bindings",
+      "GET /api/sidecar/bindings",
+      "DELETE /api/sidecar/bindings/binding-1",
+      "POST /api/sidecar/bindings",
+      "DELETE /api/sidecar/bindings/binding-2",
+    ]);
+    expect(calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
   });
 });

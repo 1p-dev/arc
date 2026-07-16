@@ -19,7 +19,7 @@ Read this **before** writing to `openclaw.json`. After is too late.
 The gateway re-reads `openclaw.json` on every restart and validates it against [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
 
 1. Gateway exits with code 1, printing `Config invalid` + the failing path.
-2. Sidecar startup probe fails. Pod stays `4/5`, deployment `0/1` Available.
+2. Gateway startup and readiness probes fail. The deployment remains unavailable.
 3. The dashboard shows "Error: Upgrade failed" -- misleading. The pod is in CrashLoopBackOff because the file you wrote is unloadable.
 4. Recovery needs shell on the host: scale deploy to 0, mount the PVC in a fix-pod, hand-edit the JSON, scale back. The customer cannot self-heal.
 

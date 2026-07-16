@@ -16,10 +16,13 @@ import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,
 } from "../project-avatars.js";
+import { registerEasyAdminCompatibilityRoute } from "../easy-admin/compat-http.js";
 
 /**
  * Register every HTTP route the plugin owns:
  *
+ *   - `/internal/...` — legacy site, domain and binding compatibility routes,
+ *     restricted to the configured internal listener and shared secret
  *   - `/__jobs__/...` — workspace file serving with range requests +
  *     chunked upload sessions + voice session/credential endpoints
  *   - `/__files__/...` — generic file-serve handler (skill assets,
@@ -42,6 +45,7 @@ import {
  */
 export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): void {
   configureProjectAvatarStorage(stateDir);
+  registerEasyAdminCompatibilityRoute(api);
   api.registerHttpRoute({
     path: "/__jobs__",
     handler: jobsHttpHandler,

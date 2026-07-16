@@ -3,8 +3,8 @@ import type { GatewayConfig } from "./types";
 const CONFIG_KEY = "oc:gateway";
 
 /**
- * Base URL for the sidecar HTTP API (auth/login, refresh, logout, device RPCs).
- * Same-origin in production (the sidecar serves the UI); for local dev against a
+ * Base URL for the gateway-owned Easy auth API (login, refresh, logout and device RPCs).
+ * Same-origin in production; for local development against a
  * remote instance set VITE_SIDECAR_URL to that instance's https origin.
  */
 export function getSidecarUrl(): string {
@@ -12,8 +12,8 @@ export function getSidecarUrl(): string {
 }
 
 /**
- * Direct (non-sidecar) mode is disabled: every instance now authenticates
- * through the sidecar, which mints per-device tokens. Kept as a function (rather
+ * Direct gateway-token mode is disabled: every instance now authenticates
+ * through the Easy auth API, which mints per-device tokens. Kept as a function (rather
  * than deleting call sites) so the direct code paths stay dormant but available
  * if a raw-gateway escape hatch is ever needed again.
  */
@@ -69,7 +69,7 @@ export function saveConfig(config: GatewayConfig): void {
 
 export function isConfigured(config?: GatewayConfig): boolean {
   const c = config ?? loadConfig();
-  // Sidecar mode no longer stores the shared gateway token; a sidecar session
+  // Easy auth no longer stores the shared gateway token; its session
   // (or a bootstrap/device credential) is what makes us "configured". The legacy
   // shared `token` is still accepted for backward compatibility.
   return (

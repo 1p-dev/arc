@@ -126,7 +126,7 @@ offer to make it permanent.
   must stay a process): `host_site host-app { workspaceId, argv | command, port,
   public: true }`. This registers a managed app that **autostarts on every
   gateway/pod restart**, **respawns on crash** (capped so a broken site can't
-  crash-loop the box), and gets a **stable public URL** via the sidecar
+  crash-loop the box), and gets a **stable public URL** via the gateway hosting API
   (`public: true`). Drive it with `host_site list` (status), `logs`, `stop`,
   `restart`.
 
@@ -184,7 +184,7 @@ For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_
 |---|---|---|
 | One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
 | Multiple files (HTML + CSS + JS + images), no npm, no HMR | `host_site` (jump to "Static multi-file via host_site" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
-| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, sidecar, full toolchain |
+| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, gateway hosting, full toolchain |
 | An already-running URL | `preview_url` | Just iframe it |
 
 ## Static multi-file via host_site
@@ -234,7 +234,7 @@ Continue below only if the operator needs npm/HMR/framework routing.
 ## Dev-server workflow (npm / HMR / frameworks)
 
 **This path is temporary.** A dev server you start here (background process or
-sidecar curl) dies on the next gateway restart and is not tracked in the hosted
+direct hosting API allocation) dies on the next gateway restart and is not tracked in the hosted
 list. It's right for *testing* and iteration. If the operator wants this kept,
 host it permanently with `host_site host-app` instead (see "Permanent or
 testing?" above), which autostarts it, respawns it, and gives it a stable URL.
@@ -293,13 +293,13 @@ cd /path/to/workspace && npx -y serve -l 5173 -s . &
 
 The dev server runs on the gateway host. The operator's browser needs to reach it. Two approaches, in order of preference:
 
-#### Option A: Sidecar hosting (preferred)
+#### Option A: Gateway hosting (preferred)
 
-If `SIDECAR_URL` and `SIDECAR_INTERNAL_SECRET` are set in the environment:
+If `EASY_GATEWAY_INTERNAL_URL` and `EASY_INTERNAL_SECRET` are set in the environment:
 
 ```bash
-curl -X POST $SIDECAR_URL/internal/sites \
-  -H "X-Internal-Secret: $SIDECAR_INTERNAL_SECRET" \
+curl -X POST "$EASY_GATEWAY_INTERNAL_URL/internal/sites" \
+  -H "X-Internal-Secret: $EASY_INTERNAL_SECRET" \
   -H "Content-Type: application/json" \
   -d '{"port": 5173}'
 ```
@@ -312,7 +312,7 @@ If the gateway is already exposed on a public domain with HTTPS (e.g. `host.exam
 
 #### Option C: Direct access (fallback)
 
-If no sidecar is available, the dev server is only reachable if the operator's browser can reach the gateway host directly. Use the gateway's hostname/IP with the dev server port:
+If the hosting API is unavailable, the dev server is only reachable if the operator's browser can reach the gateway host directly. Use the gateway's hostname/IP with the dev server port:
 
 ```bash
 # Check what the gateway's public URL is
@@ -330,7 +330,7 @@ TOKEN=$(openssl rand -hex 16)
 cd /path/to/workspace && npx -y serve -l 5173 -s . &
 ```
 
-The token-in-URL approach provides minimal protection. For production, always use sidecar with proper TLS.
+The token-in-URL approach provides minimal protection. For production, use the gateway hosting API with TLS.
 
 ### 5. Show in preview pane
 
@@ -365,9 +365,9 @@ When the session is over or the user is satisfied:
 # Stop the dev server
 kill %1    # or find the PID and kill it
 
-# If using sidecar, stop the site
-curl -X POST $SIDECAR_URL/internal/sites/5173/stop \
-  -H "X-Internal-Secret: $SIDECAR_INTERNAL_SECRET"
+# If using gateway hosting, stop the site
+curl -X POST "$EASY_GATEWAY_INTERNAL_URL/internal/sites/5173/stop" \
+  -H "X-Internal-Secret: $EASY_INTERNAL_SECRET"
 ```
 
 The workspace files persist. The user can pick up the project later.
@@ -421,8 +421,8 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 - Vite HMR requires WebSocket access. If behind a reverse proxy, ensure WS upgrade is allowed
 - For `npx serve`, there is no HMR -- the operator must refresh manually
 
-**Sidecar returns an error:**
-- Check `$SIDECAR_URL` and `$SIDECAR_INTERNAL_SECRET` are set
+**Gateway hosting returns an error:**
+- Check `$EASY_GATEWAY_INTERNAL_URL` and `$EASY_INTERNAL_SECRET` are set
 - Check the port is not already bound to another site
 - Fall back to direct access
 

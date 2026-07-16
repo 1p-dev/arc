@@ -1,5 +1,5 @@
 # Easy - Gateway Image
-# EasyClaw (gateway runtime, built from source) + Sidecar + Plugin in one container
+# EasyClaw (gateway runtime, built from source) + Plugin in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
@@ -45,27 +45,7 @@ ARG EASYCLAW_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b
 FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
 
 # ============================================
-# Stage 1: Build Sidecar
-# ============================================
-# .NET SDK is pulled from our GHCR mirror rather than mcr.microsoft.com
-# directly: MCR rate-limits anonymous dotnet/sdk pulls from GitHub's shared
-# runner IPs (HTTP 429, surfaced by buildx as a 401), which intermittently
-# broke this build with no change on our side. The gateway-build workflow is
-# already authenticated to GHCR, so pulling the mirror is unthrottled.
-# Refresh after a .NET SDK bump via the "Mirror Base Image to GHCR" workflow.
-# Upstream: mcr.microsoft.com/dotnet/sdk:10.0
-FROM ghcr.io/agency-agent/dotnet-sdk:10.0 AS sidecar-builder
-
-WORKDIR /build/sidecar
-
-COPY sidecar/Sidecar.Api/*.csproj ./
-RUN dotnet restore
-
-COPY sidecar/Sidecar.Api/ ./
-RUN dotnet publish -c Release -o /build/publish
-
-# ============================================
-# Stage 2: EasyClaw extension deps (opt-in)
+# Stage 1: EasyClaw extension deps (opt-in)
 # ============================================
 # Extracts only the package.json files of opted-in extensions so the main
 # build layer is not invalidated by unrelated extension source changes.
@@ -81,7 +61,7 @@ RUN mkdir -p /out && \
     done
 
 # ============================================
-# Stage 3: Build EasyClaw from source
+# Stage 2: Build EasyClaw from source
 # ============================================
 FROM ${EASYCLAW_NODE_IMAGE} AS easyclaw-build
 
@@ -156,7 +136,7 @@ RUN CI=true pnpm prune --prod && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
-# Stage 3b: Email channel plugin (ISOLATED build)
+# Stage 2b: Email channel plugin (ISOLATED build)
 # ============================================
 # email's package.json declares `openclaw` (the whole ~2.5GB gateway) as a
 # devDependency. Installing it inline in the final stage baked a ~2.5GB dev layer
@@ -176,7 +156,7 @@ RUN node scripts/build.mjs \
     && npm prune --omit=dev
 
 # ============================================
-# Stage 4: Final Runtime
+# Stage 3: Final Runtime
 # ============================================
 FROM ${EASYCLAW_NODE_IMAGE}
 
@@ -190,18 +170,6 @@ RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       procps hostname curl git lsof openssl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install .NET ASP.NET Core runtime
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    wget \
-    && wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh \
-    && chmod +x dotnet-install.sh \
-    && ./dotnet-install.sh --channel 10.0 --runtime aspnetcore --install-dir /usr/share/dotnet \
-    && ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet \
-    && rm dotnet-install.sh \
-    && apt-get remove -y wget \
-    && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Install agent toolbox + Playwright system dependencies
@@ -382,9 +350,6 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# Copy built Sidecar
-COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
-
 # Copy plugin (directory name must match manifest id). node_modules was
 # installed in the lockfile-keyed layer above; this COPY merges source over
 # it (plugin/node_modules is excluded from the context by .dockerignore).
@@ -552,13 +517,13 @@ RUN mkdir -p /app/node_modules/.cache/jiti \
 
 WORKDIR /app
 
-# Health check: sidecar alive AND gateway warm-up complete
+# Health check: the Node gateway reports ready only after warm-up completes.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
-    CMD test -f /tmp/gateway-ready && curl -f http://127.0.0.1:8080/health || exit 1
+    CMD curl -f http://127.0.0.1:18789/health || exit 1
 
-# Ports: Sidecar (8080), Gateway (18789), Bridge (18790)
-EXPOSE 8080 18789 18790
+# Ports: Gateway (18789), Bridge (18790)
+EXPOSE 18789 18790
 
-# Override base image entrypoint and start both services
+# Override base image entrypoint and start the gateway.
 ENTRYPOINT []
 CMD ["sh", "/app/deploy/start.sh"]

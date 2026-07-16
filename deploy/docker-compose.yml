@@ -48,7 +48,7 @@ services:
       # Service
       - "traefik.http.services.ui.loadbalancer.server.port=80"
 
-  # ── Gateway (OpenClaw + Sidecar + Plugin) ──────────
+  # ── Gateway (EasyClaw + Plugin) ────────────────────
   gateway:
     build:
       context: ..
@@ -59,15 +59,15 @@ services:
       - agency
     labels:
       - "traefik.enable=true"
-      # API routes -> Sidecar
+      # Compatibility API routes -> Node gateway
       - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
       - "traefik.http.routers.api.entrypoints=web"
-      - "traefik.http.routers.api.service=sidecar"
+      - "traefik.http.routers.api.service=gateway"
       - "traefik.http.routers.api.priority=10"
-      # Health route -> Sidecar
+      # Warm-up-aware health route -> Node gateway
       - "traefik.http.routers.health.rule=Path(`/health`)"
       - "traefik.http.routers.health.entrypoints=web"
-      - "traefik.http.routers.health.service=sidecar"
+      - "traefik.http.routers.health.service=gateway"
       - "traefik.http.routers.health.priority=10"
       # Gateway WebSocket (/ws -> strip prefix -> gateway)
       - "traefik.http.routers.gateway-ws.rule=PathPrefix(`/ws`)"
@@ -133,7 +133,6 @@ services:
       - "traefik.http.routers.nodered.priority=10"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
-      - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
     environment:
       # Gateway auth
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
@@ -145,15 +144,12 @@ services:
       # unavailable so callers degrade gracefully. See dev-skills/operations/SKILL.md.
       OPENCLAW_PUBLIC_URL: ${OPENCLAW_PUBLIC_URL:-}
 
-      # Sidecar config
-      Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
-      Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
-      Sidecar__SeedUsername: ${SIDECAR_SEED_USERNAME:-admin}
-      Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:?Seed password required} # env interpolation, no literal value -- secret-scan-ok
-      Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
-      Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
-      Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-}
-      Sidecar__VoiceBotPublicUrl: ${SIDECAR_VOICE_BOT_PUBLIC_URL:-}
+      # Gateway-owned compatibility API and login. The nested legacy fallbacks
+      # preserve existing local .env files while the canonical names roll out.
+      EASY_INTERNAL_SECRET: "${EASY_INTERNAL_SECRET:-${SIDECAR_INTERNAL_SECRET:-}}" # secret-scan-ok: env interpolation only
+      EASY_SEED_USERNAME: "${EASY_SEED_USERNAME:-${SIDECAR_SEED_USERNAME:-admin}}"
+      EASY_SEED_PASSWORD: "${EASY_SEED_PASSWORD:-${SIDECAR_SEED_PASSWORD:-}}" # env interpolation, no literal value -- secret-scan-ok
+      EASY_GATEWAY_URL: "${EASY_GATEWAY_URL:-${SIDECAR_GATEWAY_URL:-http://localhost:18789}}"
 
       # Voice tunnel (gateway connects outbound to shared voice-bot)
       VOICE_BOT_URL: ${VOICE_BOT_URL:-}
@@ -200,7 +196,7 @@ services:
       - ../.docker-volumes/tools:/data/tools
     shm_size: '512mb'
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/health"]
       interval: 30s
       timeout: 10s
       start_period: 20s
@@ -224,7 +220,7 @@ services:
       SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}
       # Wait for the gateway to report healthy before the first reconcile, so the indexer
       # never adds load during a long gateway boot.
-      SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:8080/health
+      SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:18789/health
     volumes:
       - ../.docker-volumes/openclaw:/openclaw:ro
       - ../.docker-volumes/state:/state:ro

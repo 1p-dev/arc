@@ -10,6 +10,20 @@ log "Starting Easy..."
 # ready before the current gateway has finished its compilation warm-up.
 rm -f /tmp/gateway-ready /tmp/gateway-ready.json
 
+# ── Compatibility API transition ───────────────────────────────────
+# Node owns the former sidecar HTTP surfaces. Canonical EASY_* values win;
+# legacy Helm and Compose names remain accepted while deployments roll over.
+export EASY_COMPAT_PUBLIC_PORT="${EASY_COMPAT_PUBLIC_PORT:-${Sidecar__PublicPort:-${SIDECAR_PUBLIC_PORT:-8080}}}"
+export EASY_COMPAT_INTERNAL_PORT="${EASY_COMPAT_INTERNAL_PORT:-${Sidecar__InternalPort:-${SIDECAR_INTERNAL_PORT:-8081}}}"
+export EASY_GATEWAY_INTERNAL_URL="${EASY_GATEWAY_INTERNAL_URL:-${Sidecar__GatewayInternalUrl:-${SIDECAR_GATEWAY_INTERNAL_URL:-http://127.0.0.1:${EASY_COMPAT_INTERNAL_PORT}}}}"
+
+export EASY_SEED_USERNAME="${EASY_SEED_USERNAME:-${Sidecar__SeedUsername:-${SIDECAR_SEED_USERNAME:-}}}"
+export EASY_SEED_PASSWORD="${EASY_SEED_PASSWORD:-${Sidecar__SeedPassword:-${SIDECAR_SEED_PASSWORD:-}}}" # secret-scan-ok: env mapping only
+export EASY_GATEWAY_URL="${EASY_GATEWAY_URL:-${Sidecar__GatewayUrl:-${SIDECAR_GATEWAY_URL:-}}}"
+export EASY_INTERNAL_SECRET="${EASY_INTERNAL_SECRET:-${Sidecar__InternalSecret:-${SIDECAR_INTERNAL_SECRET:-}}}" # secret-scan-ok: env mapping only
+export EASY_ADMIN_API_URL="${EASY_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
+export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
+
 # ── Root-only operations (volume mounts come in as root) ────────────
 # chown stays non-fatal (pre-flight setup below fails the box if the
 # consequence matters), but failures must be VISIBLE: a swallowed chown
@@ -139,7 +153,7 @@ if [ -d /app/node_modules/.cache/jiti ] && [ ! -e /tmp/jiti ]; then
     log "Jiti cache: symlinked /tmp/jiti -> image-layer cache ($(ls /app/node_modules/.cache/jiti/ | wc -l) files)"
 fi
 
-# ── Start services ──────────────────────────────────────────────────
+# ── Start gateway ───────────────────────────────────────────────────
 log "Starting OpenClaw gateway..."
 # OPENCLAW_NO_RESPAWN disables the "full process restart" (spawn child +
 # exit parent) that OpenClaw uses by default on Linux.  With this flag,
@@ -151,22 +165,11 @@ su -s /bin/sh node -c "OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bi
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 
-log "Starting Sidecar..."
-su -s /bin/sh node -c "dotnet /app/sidecar/Sidecar.Api.dll" &
-SIDECAR_PID=$!
-log "Sidecar started (pid $SIDECAR_PID)."
+trap "log 'Shutting down'; kill $OPENCLAW_PID 2>/dev/null; exit 0" TERM INT
 
-trap "log 'Shutting down'; kill $OPENCLAW_PID $SIDECAR_PID 2>/dev/null; exit 0" TERM INT
-
-while kill -0 $OPENCLAW_PID 2>/dev/null && kill -0 $SIDECAR_PID 2>/dev/null; do
+while kill -0 $OPENCLAW_PID 2>/dev/null; do
     sleep 1
 done
 
-if ! kill -0 $OPENCLAW_PID 2>/dev/null; then
-    log "Gateway process (pid $OPENCLAW_PID) exited unexpectedly"
-fi
-if ! kill -0 $SIDECAR_PID 2>/dev/null; then
-    log "Sidecar process (pid $SIDECAR_PID) exited unexpectedly"
-fi
-kill $OPENCLAW_PID $SIDECAR_PID 2>/dev/null
+log "Gateway process (pid $OPENCLAW_PID) exited unexpectedly"
 exit 1

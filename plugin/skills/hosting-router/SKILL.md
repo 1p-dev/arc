@@ -1,8 +1,8 @@
 ---
 name: hosting-router
-description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host / deploy / publish / put online / go live / public link / public URL / custom domain -- 'host this site', 'give me a public URL for my app', 'deploy this', 'put my app online', 'attach my domain', or 'my hosted site is down'. The #1 job: 'host my app' is the operator's own self-service hosting (host_site + sidecar), NEVER the platform-admin control plane. Load this first; it names the skill to load next."
+description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting through host_site and gateway-hosting, versus the platform-admin control plane."
 tier: core
-tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, sidecar, host, public, go-live]
+tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, gateway, host, public, go-live]
 metadata:
   openclaw:
     emoji: "🌐"
@@ -21,14 +21,14 @@ If something already hosted is **down** -- the public link 404s after a restart,
 
 ## The rule that fixes the common failure
 
-**"Host my app" is the operator's own self-service hosting** -- the `host_site` tool and the per-tenant `sidecar` API. It is **not** the platform-admin control plane. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing *other tenants'* custom-domain bindings. A normal "put my site online" never goes there.
+**"Host my app" is the operator's own self-service hosting** through the `host_site` tool and per-tenant gateway hosting API. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
 
 ## Which skill owns what
 
 | The request | Load |
 |---|---|
 | "Host this", "give me a public URL", "put my app online", and the keep-it-running-vs-just-testing decision | `website-builder` |
-| Attach the operator's own domain, manage port↔domain bindings (self-service) | `sidecar` |
+| Attach the operator's own domain, manage port↔domain bindings (self-service) | `gateway-hosting` |
 | A page that must post results back into the chat (picker, form, dropzone) -- not a public site | `interactive-page` |
 | An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
 | Platform super-admin managing tenants' custom-domain bindings (UAT) | `easy-admin-api` |

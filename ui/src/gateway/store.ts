@@ -33,14 +33,14 @@ async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();
   if (!isConfigured(savedConfig)) return;
 
-  // If we have a sidecar token, try to refresh it first (skip in direct mode)
+  // If we have an Easy auth token, try to refresh it first (skip in direct mode)
   if (savedConfig.sidecarToken && !isDirectMode()) {
     const apiUrl = getSidecarUrl();
     const sidecarApi = createSidecarApi(apiUrl, () => savedConfig.sidecarToken);
     const response = await sidecarApi.refresh();
 
     if (response) {
-      // Update config with fresh tokens from sidecar
+      // Update config with fresh Easy auth tokens
       // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
       const newConfig = {
         ...savedConfig,
@@ -61,11 +61,11 @@ async function tryInitialConnect(): Promise<void> {
     return;
   }
 
-  // No sidecar token — try with existing config (direct mode fallback)
+  // No Easy auth token. Try the existing config as a direct-mode fallback.
   gatewayClient.connect(savedConfig);
 }
 
-// Start connecting at module load so the sidecar token refresh overlaps with
+// Start connecting at module load so the Easy auth token refresh overlaps with
 // React initialisation instead of waiting for the first useEffect to fire.
 const initialConnectPromise = tryInitialConnect();
 

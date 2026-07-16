@@ -2,7 +2,7 @@
  * Gravatar helpers.
  *
  * The operator only has a `userName` field today — no first-class email on
- * the User model (sidecar/Api/Services/User.cs only stores Username/Role).
+ * the Easy auth user model only stores username and role.
  * The product decision is to treat `userName` as the Gravatar seed: if the
  * operator happens to use their email as the username (the common case),
  * Gravatar serves their profile picture; if not, the `?d=404` parameter
