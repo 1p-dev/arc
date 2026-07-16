@@ -58,7 +58,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   streamingChunkSec: 5,
   vadEnabled: false,
   vadThreshold: 0.05,
-  autoSubmitEnabled: true,
+  autoSubmitEnabled: false,
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
 };
