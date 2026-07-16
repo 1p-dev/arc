@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 8;
+const EASY_DB_SCHEMA_VERSION = 9;
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -29,7 +29,7 @@ function ensureProjectPinnedColumn(db: DatabaseSync): void {
   }
 }
 
-function ensureChatHistoryUsageColumns(db: DatabaseSync): void {
+function ensureChatHistoryColumns(db: DatabaseSync): void {
   const headerColumns = db.prepare("PRAGMA table_info(chat_history_index)").all() as Array<{
     name: string;
   }>;
@@ -64,6 +64,9 @@ function ensureChatHistoryUsageColumns(db: DatabaseSync): void {
   ensureColumn("chat_history_offsets", offsetColumns, "usageOutput", "INTEGER");
   ensureColumn("chat_history_offsets", offsetColumns, "usageCacheRead", "INTEGER");
   ensureColumn("chat_history_offsets", offsetColumns, "usageCacheWrite", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "toolCallId", "TEXT");
+  ensureColumn("chat_history_offsets", offsetColumns, "toolName", "TEXT");
+  ensureColumn("chat_history_offsets", offsetColumns, "toolResultIsError", "INTEGER");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -174,6 +177,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       kind        TEXT NOT NULL,
       role        TEXT,
       timestampMs INTEGER,
+      toolCallId  TEXT,
+      toolName    TEXT,
+      toolResultIsError INTEGER,
       usageEpoch  INTEGER,
       usageInput  INTEGER,
       usageOutput INTEGER,
@@ -188,7 +194,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
-  ensureChatHistoryUsageColumns(db);
+  ensureChatHistoryColumns(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {

@@ -200,6 +200,37 @@ describe("internal runtime message widgets", () => {
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
   });
 
+  it("shows an oversized result marker inside its tool panel", () => {
+    render(
+      <ActivityGroup
+        isActive={false}
+        parts={[{
+          type: "tool-call",
+          toolCallId: "load-large-skill",
+          toolName: "skills_load",
+          args: { names: ["large-skill"] },
+          result: {
+            type: "tool-result-omission",
+            reason: "oversized",
+            bytes: 172_460,
+          },
+          isRunning: false,
+          isError: false,
+        }]}
+      />,
+    );
+
+    const activityToggle = screen.getByRole("button", {
+      name: /Load Skill.*1 result not displayed/i,
+    });
+    fireEvent.click(activityToggle);
+
+    expect(screen.getByRole("note")).toHaveTextContent("Large result not displayed");
+    expect(screen.getByRole("note")).toHaveTextContent("168.4 KB");
+    expect(screen.getByRole("note")).toHaveTextContent("still stored in the session transcript");
+    expect(screen.queryByText("[chat.history omitted: message too large]")).not.toBeInTheDocument();
+  });
+
   it("shows one named voice-interruption badge beside the caller's message", () => {
     testState.message = {
       content: `[[e:voice-interrupt]] The user interrupted while you were saying: "Listening. You're coming through loud and clear."

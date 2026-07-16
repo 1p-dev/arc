@@ -18,12 +18,12 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "8",
+      value: "9",
     });
     db.close();
   });
 
-  it("adds the usage-ledger columns to an existing chat-history cache", () => {
+  it("adds history metadata columns to an existing chat-history cache", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
     db.exec(`
@@ -81,6 +81,9 @@ describe("easy.db schema", () => {
         "usageOutput",
         "usageCacheRead",
         "usageCacheWrite",
+        "toolCallId",
+        "toolName",
+        "toolResultIsError",
       ]),
     );
     db.close();

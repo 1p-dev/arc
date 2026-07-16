@@ -235,10 +235,25 @@ export function buildOversizedChatHistoryPlaceholder(
     params.message && typeof params.message === "object"
       ? (params.message as Record<string, unknown>)
       : undefined;
+  const toolCallId =
+    typeof source?.toolCallId === "string" && source.toolCallId.length > 0
+      ? source.toolCallId
+      : undefined;
+  const toolName =
+    typeof source?.toolName === "string" && source.toolName.length > 0
+      ? source.toolName
+      : undefined;
+  const isPairableToolResult = source?.role === "toolResult" && toolCallId !== undefined;
   const role =
-    source?.role === "user" || source?.role === "assistant" || source?.role === "system"
-      ? source.role
-      : "assistant";
+    source?.role === "user"
+      ? "user"
+      : source?.role === "assistant"
+        ? "assistant"
+        : source?.role === "system"
+          ? "system"
+          : isPairableToolResult
+            ? "toolResult"
+            : "assistant";
   const sourceMetadata =
     source?.__openclaw && typeof source.__openclaw === "object"
       ? (source.__openclaw as Record<string, unknown>)
@@ -246,6 +261,13 @@ export function buildOversizedChatHistoryPlaceholder(
   return {
     role,
     ...(typeof source?.timestamp === "number" ? { timestamp: source.timestamp } : {}),
+    ...(isPairableToolResult
+      ? {
+          toolCallId,
+          ...(toolName ? { toolName } : {}),
+          ...(typeof source?.isError === "boolean" ? { isError: source.isError } : {}),
+        }
+      : {}),
     content: [{ type: "text", text: CHAT_HISTORY_OVERSIZED_PLACEHOLDER }],
     __openclaw: {
       ...(typeof sourceMetadata.id === "string" ? { id: sourceMetadata.id } : {}),

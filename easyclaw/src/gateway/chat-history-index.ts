@@ -66,7 +66,9 @@ function sqlParams(...values: unknown[]): SQLInputValue[] {
 // unambiguous, cryptographically verified transcript identity.
 // v5 (2026-07-15): derive a compaction-scoped usage ledger for Easy session
 // version 1 transcripts. Legacy transcripts remain deliberately unannotated.
-const SCHEMA_VERSION = 5;
+// v6 (2026-07-16): retain tool-result identity in the offset cache so an
+// oversized body can still render inside its original tool-call panel.
+const SCHEMA_VERSION = 6;
 const USAGE_LEDGER_VERSION = 1;
 const SNAPSHOT_RETRIES = 3;
 const DIGEST_ALGORITHM = "sha256";
@@ -241,6 +243,9 @@ type ClassifiedLine = {
   kind: OffsetItemKind;
   role: string | null;
   timestampMs: number | null;
+  toolCallId?: string;
+  toolName?: string;
+  toolResultIsError?: boolean;
   assistantUsage?: UsageBuckets;
 };
 
@@ -352,6 +357,17 @@ function classifyLine(text: string): ClassifiedLine | null {
       kind,
       role,
       timestampMs: messageTimestampMs(message),
+      ...(role === "toolResult" && message
+        ? {
+            ...(typeof message.toolCallId === "string" && message.toolCallId.length > 0
+              ? { toolCallId: message.toolCallId }
+              : {}),
+            ...(typeof message.toolName === "string" && message.toolName.length > 0
+              ? { toolName: message.toolName }
+              : {}),
+            ...(typeof message.isError === "boolean" ? { toolResultIsError: message.isError } : {}),
+          }
+        : {}),
       ...(role === "assistant" && message
         ? { assistantUsage: readAssistantUsage(parsed, message) }
         : {}),
@@ -1165,8 +1181,9 @@ function buildFull(
     const insertStmt = db.prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
          (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+          toolCallId, toolName, toolResultIsError,
           usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
@@ -1200,6 +1217,9 @@ function buildFull(
           info.kind,
           info.role,
           info.timestampMs,
+          info.toolCallId,
+          info.toolName,
+          info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
           ...usageLedgerColumns(easySessionVersion, info, usageState),
         ),
       );
@@ -1291,8 +1311,9 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
     const insertStmt = getEasyDb().prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
          (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+          toolCallId, toolName, toolResultIsError,
           usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let itemCount = header.itemCount;
     let easySessionVersion = header.easySessionVersion;
@@ -1334,6 +1355,9 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
           info.kind,
           info.role,
           info.timestampMs,
+          info.toolCallId,
+          info.toolName,
+          info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
           ...usageLedgerColumns(easySessionVersion, info, usageState),
         ),
       );
@@ -1642,6 +1666,9 @@ type OffsetRow = {
   kind: OffsetItemKind;
   role: string | null;
   timestampMs: number | null;
+  toolCallId?: string | null;
+  toolName?: string | null;
+  toolResultIsError?: number | null;
   usageEpoch?: number | null;
   usageInput?: number | null;
   usageOutput?: number | null;
@@ -1729,6 +1756,11 @@ function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
     message: {
       role: row.role,
       ...(row.timestampMs !== null ? { timestamp: row.timestampMs } : {}),
+      ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
+      ...(row.toolName ? { toolName: row.toolName } : {}),
+      ...(row.toolResultIsError === 0 || row.toolResultIsError === 1
+        ? { isError: row.toolResultIsError === 1 }
+        : {}),
     },
     seq: Number(row.seq),
     bytes: Number(row.byteLen),
@@ -1747,8 +1779,10 @@ function readSeqRange(
   const { sessionId, transcriptPath } = header;
   const rows = getEasyDb()
     .prepare(
-      `SELECT seq, byteStart, byteLen, kind, role, timestampMs, usageEpoch, usageInput,
-              usageOutput, usageCacheRead, usageCacheWrite FROM chat_history_offsets
+      `SELECT seq, byteStart, byteLen, kind, role, timestampMs,
+              toolCallId, toolName, toolResultIsError,
+              usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite
+         FROM chat_history_offsets
          WHERE sessionId = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC`,
     )
     .all(...sqlParams(sessionId, startSeq, endSeq)) as OffsetRow[];

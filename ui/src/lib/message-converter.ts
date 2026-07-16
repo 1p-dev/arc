@@ -12,6 +12,7 @@ import {
   isScheduledToolsLoadResult,
   isValidToolsLoadedMarker,
 } from "./tools-loaded";
+import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
@@ -59,6 +60,8 @@ export type RawChatMessage = {
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
+  /** Structured display state for a tool result omitted from bounded history. */
+  toolResultOmission?: ToolResultOmission;
   /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
   model?: string;
   /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
@@ -453,6 +456,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           credentialType?: string;
           thinkingLevel?: string;
           usageLedger?: unknown;
+          truncated?: boolean;
+          reason?: string;
+          bytes?: number;
         }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
@@ -527,6 +533,17 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
       if (msg.toolName) entry.toolName = msg.toolName as string;
       if (msg.isError) entry.isError = msg.isError as boolean;
+      if (ocMeta?.truncated === true && ocMeta.reason === "oversized") {
+        entry.toolResultOmission = {
+          type: "tool-result-omission",
+          reason: "oversized",
+          ...(typeof ocMeta.bytes === "number" &&
+          Number.isFinite(ocMeta.bytes) &&
+          ocMeta.bytes >= 0
+            ? { bytes: ocMeta.bytes }
+            : {}),
+        };
+      }
     }
 
     // Preserve transcript sequence number for stable delete/rewind/fork addressing.
@@ -1096,12 +1113,15 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
                   .map((b) => b.text!)
                   .join("\n")
               : undefined;
+        const resultOmission = isToolResultOmission(block.resultOmission)
+          ? block.resultOmission
+          : undefined;
         // Replace the part in-place via the map reference
         const idx = parts.indexOf(matchingCall);
         if (idx >= 0) {
           parts[idx] = {
             ...matchingCall,
-            result: resultText,
+            result: resultOmission ?? resultText,
             isError: block.is_error ?? false,
           };
         }
@@ -1507,7 +1527,10 @@ function fingerprint(
       } else if (bt === "tool_result") {
         const c = (b as { content?: unknown }).content;
         const len = typeof c === "string" ? c.length : Array.isArray(c) ? c.length : 0;
-        sig += `|r${(b as { tool_use_id?: string }).tool_use_id ?? ""}:${len}`;
+        const omission = isToolResultOmission(b.resultOmission)
+          ? b.resultOmission
+          : undefined;
+        sig += `|r${(b as { tool_use_id?: string }).tool_use_id ?? ""}:${len}:${omission?.reason ?? ""}:${omission?.bytes ?? ""}`;
       } else if (bt === "image") {
         sig += "|i";
       } else if (bt === "reasoning" || bt === "thinking") {
@@ -1823,6 +1846,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
             tool_use_id: msg.toolCallId,
             content: msg.content,
             is_error: msg.isError ?? false,
+            ...(msg.toolResultOmission ? { resultOmission: msg.toolResultOmission } : {}),
           };
           result[result.length - 1] = {
             ...prev,

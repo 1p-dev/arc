@@ -395,21 +395,30 @@ describe("gateway chat history index forward cursor lineage", () => {
 
   it("replaces one oversized row before allocating or returning its body", () => {
     const marker = "must-not-cross-the-wire";
-    writeTranscript([
-      msg("e1", null, "user", "small"),
-      msg("e2", "e1", "toolResult", `${marker}:${"x".repeat(140_000)}`),
-    ]);
+    const toolResult = msg("e2", "e1", "toolResult", `${marker}:${"x".repeat(140_000)}`);
+    Object.assign(toolResult.message as Record<string, unknown>, {
+      toolCallId: "call-skills-load",
+      toolName: "skills_load",
+      isError: false,
+    });
+    writeTranscript([msg("e1", null, "user", "small"), toolResult]);
 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const placeholder = page.messages[1] as {
       role?: string;
+      toolCallId?: string;
+      toolName?: string;
+      isError?: boolean;
       content?: Array<{ text?: string }>;
       __openclaw?: { seq?: number; truncated?: boolean; reason?: string; bytes?: number };
     };
 
     expect(page.messages).toHaveLength(2);
     expect(placeholder).toMatchObject({
-      role: "assistant",
+      role: "toolResult",
+      toolCallId: "call-skills-load",
+      toolName: "skills_load",
+      isError: false,
       content: [{ text: "[chat.history omitted: message too large]" }],
       __openclaw: { seq: 2, truncated: true, reason: "oversized" },
     });

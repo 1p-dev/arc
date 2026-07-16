@@ -113,6 +113,9 @@ describe("chat history policy", () => {
     const placeholder = buildOversizedChatHistoryPlaceholder({
       message: {
         role: "toolResult",
+        toolCallId: "call-skills-load",
+        toolName: "skills_load",
+        isError: false,
         timestamp: 123,
         __openclaw: { id: "message-id", seq: 7, unsafe: "x".repeat(1_000) },
       },
@@ -121,7 +124,10 @@ describe("chat history policy", () => {
     });
 
     expect(placeholder).toEqual({
-      role: "assistant",
+      role: "toolResult",
+      toolCallId: "call-skills-load",
+      toolName: "skills_load",
+      isError: false,
       timestamp: 123,
       content: [{ type: "text", text: CHAT_HISTORY_OVERSIZED_PLACEHOLDER }],
       __openclaw: {
@@ -137,6 +143,7 @@ describe("chat history policy", () => {
       message: { role: "toolResult" },
       seq: 9,
     });
+    // An unpairable legacy tool result remains a visible assistant fallback.
     expect(withoutTimestamp.role).toBe("assistant");
     expect(withoutTimestamp).not.toHaveProperty("timestamp");
   });

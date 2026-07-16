@@ -3,7 +3,16 @@
 // user_prompt tool-call wrapper.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Brain, Check, ChevronDown, ChevronRight, Loader2, Terminal, Wrench } from "lucide-react";
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileWarning,
+  Loader2,
+  Terminal,
+  Wrench,
+} from "lucide-react";
 import type {
   ReasoningGroupComponent,
   ReasoningMessagePartComponent,
@@ -22,6 +31,11 @@ import {
 import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useGateway } from "@/gateway/hooks";
+import { formatBytes } from "@/lib/bytes";
+import {
+  isToolResultOmission,
+  type ToolResultOmission,
+} from "@/lib/tool-result-omission";
 import { CopyablePre, expandedStore } from "./disclosure";
 import { formatModelLabel, formatTokenCount, maskSecrets } from "./utils";
 
@@ -263,6 +277,26 @@ const ToolsLoadDetail = ({ loaded, className = "" }: {
   </details>
 );
 
+const ToolResultOmissionNotice = ({ omission }: { omission: ToolResultOmission }) => {
+  const size = omission.bytes === undefined ? "" : formatBytes(omission.bytes);
+  return (
+    <div
+      role="note"
+      className="mt-1 flex items-start gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-2 text-muted-foreground"
+    >
+      <FileWarning aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-foreground">Large result not displayed</p>
+        <p className="mt-0.5 text-[11px] leading-relaxed">
+          {size
+            ? `The complete ${size} result is still stored in the session transcript. It was not loaded here to keep this chat responsive.`
+            : "The complete result is still stored in the session transcript. It was not loaded here to keep this chat responsive."}
+        </p>
+      </div>
+    </div>
+  );
+};
+
 /** Inline tool call detail (shown inside the expanded activity group). */
 const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   toolName: string;
@@ -271,7 +305,8 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isRunning?: boolean;
   isError?: boolean;
 }) => {
-  const loadedTools = toolName === "tools_load" && !isError
+  const omission = isToolResultOmission(result) ? result : null;
+  const loadedTools = toolName === "tools_load" && !isError && !omission
     ? parseToolsLoadResult(result)
     : null;
   if (loadedTools) return <ToolsLoadDetail loaded={loadedTools} />;
@@ -281,7 +316,7 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   const command = typeof args?.command === "string" ? args.command : "";
   const tailFile = typeof args?.tailFile === "string" ? args.tailFile : "";
   const isCliMirror = toolName === "cli_mirror" || toolName.endsWith("cli_mirror");
-  if (isCliMirror || isClawExec(toolName, command)) {
+  if (!omission && (isCliMirror || isClawExec(toolName, command))) {
     return (
       <ClawConsole
         command={command || tailFile}
@@ -306,7 +341,15 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
         <span>{friendlyToolName(toolName)}</span>
         {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
         {isError && <span className="text-destructive text-[11px]">failed</span>}
-        {!isRunning && !isError && <Check className="w-3 h-3 text-muted-foreground/50" />}
+        {omission && (
+          <span className="flex items-center gap-1 text-[11px]">
+            <FileWarning aria-hidden="true" className="h-3 w-3" />
+            result not displayed
+          </span>
+        )}
+        {!isRunning && !isError && !omission && (
+          <Check className="w-3 h-3 text-muted-foreground/50" />
+        )}
       </summary>
       <div className="ml-5 space-y-1 text-xs pb-1">
         {argsText && (
@@ -323,7 +366,7 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
             />
           </details>
         )}
-        {resultText && (
+        {(omission || resultText) && (
           <details className="group/result" open>
             <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-1">
@@ -331,10 +374,14 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
                 result
               </span>
             </summary>
-            <CopyablePre
-              text={resultText}
-              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
-            />
+            {omission ? (
+              <ToolResultOmissionNotice omission={omission} />
+            ) : (
+              <CopyablePre
+                text={resultText}
+                className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+              />
+            )}
           </details>
         )}
       </div>
@@ -440,6 +487,7 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
   const runningTools = tools.filter((t) => t.isRunning);
   const failedTools = tools.filter((t) => t.isError);
   const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
+  const omittedResults = tools.filter((t) => isToolResultOmission(t.result));
   // If the group held only cli_mirror runs, drop the activity box entirely.
   const showBox = boxParts.some(
     (p) => p.type === "tool-call" || (p.type === "reasoning" && p.text),
@@ -461,6 +509,11 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
   }
   if (failedTools.length > 0) {
     summaryParts.push(`${failedTools.length} failed`);
+  }
+  if (omittedResults.length > 0) {
+    summaryParts.push(
+      `${omittedResults.length} result${omittedResults.length === 1 ? "" : "s"} not displayed`,
+    );
   }
   if (reasoning.length > 0) {
     summaryParts.push(isActive ? "Reasoning..." : "Reasoned");
@@ -621,7 +674,8 @@ const ReasoningGroup: ReasoningGroupComponent = ({ children }) => (
 const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, status }) => {
   const isRunning = status?.type === "running";
   const isError = status?.type === "incomplete" && status.reason === "error";
-  const loadedTools = toolName === "tools_load" && !isError
+  const omission = isToolResultOmission(result) ? result : null;
+  const loadedTools = toolName === "tools_load" && !isError && !omission
     ? parseToolsLoadResult(result)
     : null;
   if (loadedTools) {
@@ -635,6 +689,7 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
         <span>{friendlyToolName(toolName)}</span>
         {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
         {isError && <span className="text-destructive text-[11px]">failed</span>}
+        {omission && <span className="text-[11px]">result not displayed</span>}
       </summary>
       <div className="mt-1 ml-5 space-y-1 text-xs">
         {args && Object.keys(args).length > 0 && (
@@ -659,10 +714,14 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
                 result
               </span>
             </summary>
-            <CopyablePre
-              text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
-              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
-            />
+            {omission ? (
+              <ToolResultOmissionNotice omission={omission} />
+            ) : (
+              <CopyablePre
+                text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
+                className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+              />
+            )}
           </details>
         )}
       </div>

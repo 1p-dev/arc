@@ -154,6 +154,64 @@ describe("message-converter tools_load continuation grouping", () => {
   });
 });
 
+describe("message-converter oversized tool results", () => {
+  it("keeps an omitted history result attached to its tool call as structured state", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Loading a skill." },
+          {
+            type: "toolCall",
+            id: "load-large-skill",
+            name: "skills_load",
+            arguments: { names: ["large-skill"] },
+          },
+        ],
+        __openclaw: { id: "assistant-large-skill", seq: 510 },
+      },
+      {
+        role: "toolResult",
+        toolCallId: "load-large-skill",
+        toolName: "skills_load",
+        content: [{ type: "text", text: "[chat.history omitted: message too large]" }],
+        __openclaw: {
+          id: "result-large-skill",
+          seq: 511,
+          truncated: true,
+          reason: "oversized",
+          bytes: 172_460,
+        },
+      },
+    ]);
+
+    expect(mapped[1].toolResultOmission).toEqual({
+      type: "tool-result-omission",
+      reason: "oversized",
+      bytes: 172_460,
+    });
+
+    const converted = convertToThreadMessages(mapped);
+    expect(converted).toHaveLength(1);
+    expect(converted[0].content).toMatchObject([
+      { type: "text", text: "Loading a skill." },
+      {
+        type: "tool-call",
+        toolCallId: "load-large-skill",
+        toolName: "skills_load",
+        result: {
+          type: "tool-result-omission",
+          reason: "oversized",
+          bytes: 172_460,
+        },
+      },
+    ]);
+    expect(JSON.stringify(converted[0].content)).not.toContain(
+      "[chat.history omitted: message too large]",
+    );
+  });
+});
+
 describe("message-converter audio_say presentation", () => {
   const spokenText = "Malta sun warms honey-coloured stone while the harbour moves slowly below.";
   const canonicalAudioTag = '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/malta.mp3"></audio>';
