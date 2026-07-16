@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { createProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
@@ -21,6 +21,7 @@ import {
   listManualFoldSources,
   listManualFoldSourcesPage,
   listProjectFoldSources,
+  repairLegacyOrphanFoldSourceImports,
   replaceProjectFoldSources,
   resolveProjectFoldSourceIds,
   updateManualFoldSource,
@@ -367,6 +368,56 @@ describe("easy.db Fold-source store", () => {
     });
     expect(listFoldSources()).toEqual([]);
     expect(resolveProjectFoldSourceIds(DEFAULT_PROJECT_ID)).toEqual([]);
+  });
+
+  it("repairs only legacy Default links and preserves explicit or modified sources", () => {
+    const stale = legacySource("fold:stale-agent", "Stale agent");
+    const shared = legacySource("fold:shared", "Shared source");
+    const confirmed = legacySource("fold:confirmed", "Confirmed source");
+    const intentionalProject = createProject({ name: "Intentional source project" });
+    expect(
+      importLegacyFoldSourcesOnce({
+        sources: [stale, shared, confirmed],
+        projectSources: [
+          ...[stale, shared, confirmed].map((source, index) => ({
+            projectId: DEFAULT_PROJECT_ID,
+            sourceId: source.id,
+            priority: index + 1,
+            createdAt: "2026-03-01T00:00:00.000Z",
+          })),
+          {
+            projectId: intentionalProject.id,
+            sourceId: shared.id,
+            priority: 9,
+            createdAt: "2026-03-01T00:00:00.000Z",
+          },
+        ],
+      }),
+    ).toEqual(expect.objectContaining({ imported: true, projectSourceCount: 4 }));
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET updated_at = ? WHERE id = ?")
+      .run("2099-01-01T00:00:00.000Z", confirmed.id);
+
+    expect(
+      repairLegacyOrphanFoldSourceImports([stale.id, shared.id, confirmed.id, stale.id]),
+    ).toEqual({
+      importFound: true,
+      repairedSourceCount: 1,
+      removedProjectSourceCount: 2,
+      skippedModifiedSourceCount: 1,
+    });
+    expect(getFoldSource(stale.id)).toMatchObject({ isManual: false });
+    expect(getFoldSource(shared.id)).toMatchObject({ isManual: true });
+    expect(getFoldSource(confirmed.id)).toMatchObject({ isManual: true });
+    expect(resolveProjectFoldSourceIds(DEFAULT_PROJECT_ID)).toEqual([confirmed.id]);
+    expect(resolveProjectFoldSourceIds(intentionalProject.id)).toEqual([shared.id]);
+
+    expect(repairLegacyOrphanFoldSourceImports([stale.id, shared.id, confirmed.id])).toEqual({
+      importFound: true,
+      repairedSourceCount: 0,
+      removedProjectSourceCount: 0,
+      skippedModifiedSourceCount: 1,
+    });
   });
 
   it("deduplicates legacy sources by durable endpoint/project identity during import", () => {

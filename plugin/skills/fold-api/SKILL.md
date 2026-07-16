@@ -1,6 +1,6 @@
 ---
 name: fold-api
-description: "Router for using a Fold instance over its HTTP API -- the semantic knowledge / codebase indexing system. Use when an agent needs to search or read Fold-indexed content, write a memory back, inspect or reindex a project, authenticate, or diagnose a Fold failure, AND wants to drive Fold directly rather than through the unified context_search tool. Routes to the right fold-api-* child: search/read, write, projects/jobs, auth, troubleshooting, plus fold-tools for the Easy gateway methods and workspace-attachment state. Trigger on 'search the fold codebase', 'query fold', 'find code with fold', 'save this to fold', 'write a fold memory', 'reindex my fold project', 'relocate/move a fold project without re-index', 'fold api token', 'fold returning nothing', 'attach/detach fold', 'pause fold', 'why is fold using tokens'."
+description: "Router for using a Fold instance over its HTTP API -- the semantic knowledge / codebase indexing system. Use when an agent needs to search or read Fold-indexed content, write a memory back, inspect or reindex a project, clean up an orphaned Fold project, authenticate, or diagnose a Fold failure, AND wants to drive Fold directly rather than through the unified context_search tool. Routes to the right fold-api-* child: search/read, write, projects/jobs, auth, troubleshooting, plus fold-tools for the Easy gateway methods and workspace-attachment state. Trigger on 'search the fold codebase', 'query fold', 'find code with fold', 'save this to fold', 'write a fold memory', 'reindex my fold project', 'delete/clean up an orphaned fold project', 'relocate/move a fold project without re-index', 'fold api token', 'fold returning nothing', 'attach/detach fold', 'pause fold', 'why is fold using tokens'."
 metadata:
   openclaw:
     emoji: "🪺"
@@ -34,7 +34,7 @@ For how `context_search` itself works and which Fold projects feed it, see the `
 |---|---|
 | Find code / answer "where is X", "how does Y work"; read indexed files; get an AI-ready context bundle | `fold-api-search` |
 | Save a note, decision, or spec back into Fold; update or delete a memory you own | `fold-api-write` |
-| List projects, read a project's stats/status, trigger a reindex or git sync, relocate/move a project without re-index, watch a job | `fold-api-projects` |
+| List, inspect, create, relocate or explicitly remove an orphaned Fold project; trigger a reindex or git sync; watch a job | `fold-api-projects` |
 | Get, verify, or mint a bearer token; understand 401 vs 403 | `fold-api-auth` |
 | Health check, decode an error, work out why search is empty, or pause/throttle Fold for token reasons | `fold-api-troubleshooting` |
 | Use Easy's `fold.*` gateway methods, attach/detach Fold to a workspace, or read attachment state from the DB | `fold-tools` |

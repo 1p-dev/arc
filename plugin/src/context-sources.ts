@@ -16,6 +16,7 @@ import {
   importLegacyFoldSourcesOnce,
   listFoldSources,
   listProjectFoldSources,
+  repairLegacyOrphanFoldSourceImports,
   replaceProjectFoldSources,
   resolveProjectFoldSourceIds,
   upsertFoldSource,
@@ -310,15 +311,12 @@ export function ensureContextSourceStoreReady(): void {
     // links at runtime. Never turn an old agent default into a redundant direct
     // project source edge that could outlive the resource membership.
     if (resourceSourceIds.has(entry.sourceId)) continue;
-    let projects: ReturnType<typeof listProjectsForEntity>;
-    try {
-      projects = listProjectsForEntity("agent", entry.agentId);
-    } catch {
-      projects = [];
-    }
-    const projectIds = projects.length > 0
-      ? projects.map((project) => project.id)
-      : [DEFAULT_PROJECT_ID];
+    const projects = listProjectsForEntity("agent", entry.agentId);
+    // An agent with no central project membership is deleted or otherwise no
+    // longer active. Do not turn its stale automatic Fold default into a
+    // standalone source on Default Project.
+    if (projects.length === 0) continue;
+    const projectIds = projects.map((project) => project.id);
     for (const projectId of projectIds) {
       const key = `${projectId}\u0000${entry.sourceId}`;
       const previous = projectSources.get(key);
@@ -333,10 +331,106 @@ export function ensureContextSourceStoreReady(): void {
   }
 
   importLegacyFoldSourcesOnce({
-    sources: sources.map(({ type: _type, ...source }) => source),
+    sources: sources.map(({ type: _type, ...source }) => ({
+      ...source,
+      endpointUrl: source.endpointUrl ?? null,
+      foldProjectId: source.foldProjectId ?? null,
+      isManual: source.isManual === true,
+    })),
     projectSources: [...projectSources.values()],
   });
   importedForLegacyDb = legacyDb;
+}
+
+export type LegacyOrphanContextSourceRepair = ReturnType<
+  typeof repairLegacyOrphanFoldSourceImports
+> & { candidateSourceCount: number };
+
+function legacyOrphanDefaultSourceIds(
+  legacyDb: ReturnType<typeof getDb>,
+): Set<string> {
+  const legacySources = readLegacySources(legacyDb).filter((source) => source.type === "fold");
+  const defaults = readLegacyDefaults(legacyDb);
+  const resourceSourceIds = legacyResourceSourceIds(legacyDb, legacySources);
+  const currentSourceIds = new Set(listFoldSources().map((source) => source.id));
+  const activeDefaultSourceIds = new Set<string>();
+  const orphanDefaultSourceIds = new Set<string>();
+
+  for (const entry of defaults) {
+    let projects: ReturnType<typeof listProjectsForEntity> = [];
+    try {
+      projects = listProjectsForEntity("agent", entry.agentId);
+    } catch {
+      // A read failure must preserve the source. Never reinterpret an unknown
+      // owner as a deleted owner during a destructive repair.
+      activeDefaultSourceIds.add(entry.sourceId);
+      continue;
+    }
+    if (projects.length > 0) activeDefaultSourceIds.add(entry.sourceId);
+    else orphanDefaultSourceIds.add(entry.sourceId);
+  }
+
+  return new Set(
+    [...orphanDefaultSourceIds].filter(
+      (sourceId) =>
+        currentSourceIds.has(sourceId) &&
+        !activeDefaultSourceIds.has(sourceId) &&
+        !resourceSourceIds.has(sourceId),
+    ),
+  );
+}
+
+/**
+ * Repair source rows produced by the short-lived legacy cutover behaviour
+ * which treated a deleted agent's old automatic default as a standalone
+ * source on Default Project.
+ */
+export function repairOrphanedLegacyContextSourceImports(): LegacyOrphanContextSourceRepair {
+  ensureContextSourceStoreReady();
+  const legacyDb = getDb();
+  const candidates = [...legacyOrphanDefaultSourceIds(legacyDb)];
+  return {
+    candidateSourceCount: candidates.length,
+    ...repairLegacyOrphanFoldSourceImports(candidates),
+  };
+}
+
+export type DeletedAgentLegacyContextCleanup = ReturnType<
+  typeof repairLegacyOrphanFoldSourceImports
+> & { legacyDefaultCount: number };
+
+/**
+ * Retire a deleted agent's legacy defaults after its central project
+ * membership has been removed. Repairing Easy's imported Default edge comes
+ * first; if that fails, the legacy rows remain as evidence for the boot retry.
+ */
+export function cleanupDeletedAgentLegacyContextDefaults(
+  agentId: string,
+): DeletedAgentLegacyContextCleanup {
+  const legacyDb = getDb();
+  if (!legacyTableExists(legacyDb, "agent_context_defaults")) {
+    return { legacyDefaultCount: 0, ...repairLegacyOrphanFoldSourceImports([]) };
+  }
+  const agentSourceIds = new Set(
+    readLegacyDefaults(legacyDb)
+      .filter((entry) => entry.agentId === agentId)
+      .map((entry) => entry.sourceId),
+  );
+  const candidates = [...legacyOrphanDefaultSourceIds(legacyDb)].filter((sourceId) =>
+    agentSourceIds.has(sourceId),
+  );
+  const repair = repairLegacyOrphanFoldSourceImports(candidates);
+  const legacyDefaultCount = Number(
+    legacyDb.prepare("DELETE FROM agent_context_defaults WHERE agentId = ?").run(agentId).changes,
+  );
+  if (repair.repairedSourceCount > 0 || repair.removedProjectSourceCount > 0) {
+    emitContextConnectionsUpdated([DEFAULT_PROJECT_ID], {
+      reason: "agent_legacy_context_sources_deleted",
+      entityType: "source",
+      entityId: agentId,
+    });
+  }
+  return { legacyDefaultCount, ...repair };
 }
 
 function fromFoldSource(source: FoldSource): ContextSource {

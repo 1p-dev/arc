@@ -1,7 +1,7 @@
 ---
 name: fold-api-projects
 parent: fold-api
-description: "Inspect and manage Fold projects over HTTP: list projects and find a slug, read a project's stats/status, trigger a reindex or git sync, and watch the resulting background job to completion. Also covers creating a project (local folder or GitHub/GitLab repo) when you have the rights. Use when you need a project's slug, want to force a refresh, or are checking whether indexing finished. Trigger on 'list fold projects', 'fold project stats', 'reindex fold project', 'sync fold repo', 'fold job status', 'is fold done indexing', 'create a fold project', 'relocate/move a fold project without re-index'."
+description: "Inspect and manage Fold projects over HTTP: list projects and find a slug, read a project's stats/status, safely review and delete orphaned projects, trigger a reindex or git sync, and watch the resulting background job to completion. Also covers creating a project (local folder or GitHub/GitLab repo) when you have the rights. Use when you need a project's slug, want to force a refresh, or are checking whether indexing finished. Trigger on 'list fold projects', 'fold project stats', 'clean up/delete an orphaned fold project', 'reindex fold project', 'sync fold repo', 'fold job status', 'is fold done indexing', 'create a fold project', 'relocate/move a fold project without re-index'."
 metadata:
   openclaw:
     emoji: "📚"
@@ -28,6 +28,39 @@ For health of the content rather than the record:
 - `GET /projects/$PROJECT/stats` -- counts: memories, files, etc. Use this to confirm a project actually has content before blaming search.
 - `GET /projects/$PROJECT/status` -- indexing/sync state.
 - `GET /projects/$PROJECT/branches` -- branches Fold knows about (remote projects).
+
+## Remove a genuinely orphaned project
+
+A Fold heal warning is only a candidate: it checks Workspace and Memory Space
+bindings, while a standalone Fold Source may still register the same project. The
+heal only auto-deletes the narrow, provable case where another live binding already
+serves the same root. A missing agent or familiar-looking slug is not enough evidence.
+
+When the operator asks for orphan clean-up:
+
+1. Resolve the exact Fold UUID, then inspect current Workspace, Memory Space and
+   standalone-source bindings. Load `fold-tools` and `context-sources` for the Easy
+   side. If any registry read fails, stop rather than treating an unknown owner as
+   absent. If a Workspace owns the project, use `fold.detach` so the Fold project and
+   Easy binding are cleared together; use the supported owner path for any other
+   live binding.
+2. Read each candidate's project record, stats, status and active jobs. Present the
+   exact project, root/provider and indexed-content count, including anything which
+   may contain unique knowledge.
+3. Get explicit confirmation naming the exact UUIDs to delete. If the project is
+   still an intentional custom source, it is not an orphan; remove that Easy
+   registration separately only when the operator asks.
+4. Delete confirmed candidates one at a time, then verify `GET /projects/$PROJECT`
+   returns `404`:
+
+```bash
+curl -s -X DELETE -H "Authorization: Bearer $FOLD_TOKEN" \
+  "$FOLD_URL/projects/$PROJECT"
+```
+
+Never bulk-delete by name, slug pattern, root path or a heal warning. Fold deletion
+removes the stored index and memories, so the itemised preview and confirmation are
+the recovery boundary.
 
 ## Refresh the index
 

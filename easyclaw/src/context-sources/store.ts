@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const LEGACY_IMPORT_MARKER = "fold_sources_legacy_import_v1";
 
@@ -84,6 +85,13 @@ export type LegacyFoldSourcesImportResult = {
   sourceCount: number;
   projectSourceCount: number;
   skippedOrphanProjectSourceCount: number;
+};
+
+export type LegacyFoldSourceOrphanRepairResult = {
+  importFound: boolean;
+  repairedSourceCount: number;
+  removedProjectSourceCount: number;
+  skippedModifiedSourceCount: number;
 };
 
 type FoldSourceRow = {
@@ -803,4 +811,85 @@ export function importLegacyFoldSourcesOnce(
     db.exec("ROLLBACK");
     throw error;
   }
+}
+
+/**
+ * Repair direct source edges which the legacy importer created for defaults
+ * owned only by agents that have since disappeared.
+ *
+ * The plugin identifies the orphan source IDs because it can see both the old
+ * orchestration database and current project membership. This gateway-owned
+ * transaction removes only the erroneous Default Project edge and manual flag
+ * that predate the completed import. A source explicitly changed after cutover
+ * is left untouched.
+ */
+export function repairLegacyOrphanFoldSourceImports(
+  sourceIds: readonly string[],
+): LegacyFoldSourceOrphanRepairResult {
+  const empty = {
+    importFound: false,
+    repairedSourceCount: 0,
+    removedProjectSourceCount: 0,
+    skippedModifiedSourceCount: 0,
+  } satisfies LegacyFoldSourceOrphanRepairResult;
+  const db = getEasyDb();
+  const marker = db
+    .prepare("SELECT value FROM easy_meta WHERE key = ?")
+    .get(LEGACY_IMPORT_MARKER) as { value: string } | undefined;
+  if (!marker) return empty;
+
+  let completedAt = "";
+  try {
+    const parsed = JSON.parse(marker.value) as { completedAt?: unknown };
+    completedAt = typeof parsed.completedAt === "string" ? parsed.completedAt : "";
+  } catch {
+    return empty;
+  }
+  const completedAtMs = Date.parse(completedAt);
+  if (!Number.isFinite(completedAtMs)) return empty;
+
+  const ids = [...new Set(sourceIds.map((sourceId) => sourceId.trim()).filter(Boolean))];
+  let repairedSourceCount = 0;
+  let removedProjectSourceCount = 0;
+  let skippedModifiedSourceCount = 0;
+  const readSource = db.prepare("SELECT is_manual, updated_at FROM fold_sources WHERE id = ?");
+  const removeImportedLinks = db.prepare(
+    `DELETE FROM project_fold_sources
+     WHERE source_id = ? AND project_id = ? AND created_at <= ?`,
+  );
+  const hasRemainingLink = db.prepare(
+    "SELECT 1 FROM project_fold_sources WHERE source_id = ? LIMIT 1",
+  );
+  const demote = db.prepare(
+    "UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ? AND is_manual = 1",
+  );
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sourceId of ids) {
+      const row = readSource.get(sourceId) as { is_manual: number; updated_at: string } | undefined;
+      if (!row || row.is_manual !== 1) continue;
+      const updatedAtMs = Date.parse(row.updated_at);
+      if (!Number.isFinite(updatedAtMs) || updatedAtMs > completedAtMs) {
+        skippedModifiedSourceCount += 1;
+        continue;
+      }
+      const removed = removeImportedLinks.run(sourceId, DEFAULT_PROJECT_ID, completedAt);
+      removedProjectSourceCount += Number(removed.changes);
+      if (!hasRemainingLink.get(sourceId)) {
+        repairedSourceCount += Number(demote.run(new Date().toISOString(), sourceId).changes);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  return {
+    importFound: true,
+    repairedSourceCount,
+    removedProjectSourceCount,
+    skippedModifiedSourceCount,
+  };
 }

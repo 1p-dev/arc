@@ -178,7 +178,13 @@ export async function teardownAgentRegistration(params: {
     db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
     db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
     deleteLinksForEntity("agent", agentId);
-    record("plugin_db_rows", true);
+    const { cleanupDeletedAgentLegacyContextDefaults } = await import("./context-sources.js");
+    const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
+    record(
+      "plugin_db_rows",
+      true,
+      `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`,
+    );
   } catch (err) {
     record("plugin_db_rows", false, String(err));
   }

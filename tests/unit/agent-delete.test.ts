@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { closeDb } from "../../plugin/src/db.js";
+import { closeDb, getDb } from "../../plugin/src/db.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -130,6 +130,20 @@ describe("agent_delete confirm lock", () => {
     const sessions = path.join(stateDir, "agents", "scratch-c", "sessions");
     fs.mkdirSync(sessions, { recursive: true });
     fs.writeFileSync(path.join(sessions, "abc.jsonl"), "{}\n");
+    const db = getDb();
+    db.exec(`CREATE TABLE IF NOT EXISTS agent_context_defaults (
+      agentId TEXT NOT NULL,
+      sourceId TEXT NOT NULL,
+      included INTEGER NOT NULL DEFAULT 1,
+      maxResults INTEGER,
+      priority INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (agentId, sourceId)
+    )`);
+    db.prepare(
+      `INSERT OR REPLACE INTO agent_context_defaults
+         (agentId, sourceId, included, maxResults, priority)
+       VALUES (?, ?, 1, NULL, 0)`,
+    ).run("scratch-c", "fold:scratch-c");
 
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }));
     expect(res.deleted).toBe(true);
@@ -142,6 +156,10 @@ describe("agent_delete confirm lock", () => {
     expect(fs.existsSync(path.join(sessions, "abc.jsonl"))).toBe(true);
     expect(res.left_behind.session_transcripts).toBe(1);
     expect(res.left_behind.workspace_exists).toBe(true);
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM agent_context_defaults WHERE agentId = ?")
+        .get("scratch-c"),
+    ).toEqual({ count: 0 });
     // The teardown ran as steps and the defining one succeeded:
     expect(res.steps.find((s: any) => s.step === "registration_prune")?.ok).toBe(true);
   });
