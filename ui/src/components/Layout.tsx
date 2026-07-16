@@ -38,6 +38,10 @@ import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import {
+  firstDegradedProviderTabValue,
+  providerStatusTabClassName,
+} from "@/lib/provider-status-tabs";
+import {
   getProviderAlertMuteMode,
   isProviderAlertMuted,
   loadProviderAlertMutes,
@@ -45,6 +49,7 @@ import {
   saveProviderAlertMutes,
   withProviderAlertMute,
   withProviderAlertMuteForever,
+  withProviderAlertsSeen,
   withoutProviderAlertMute,
   type ProviderAlertMuteMode,
   type ProviderAlertMutes,
@@ -594,72 +599,37 @@ function ProviderAlertMuteControl({
   providerName,
   alertStateKey,
   muteMode,
-  onMuteUntilChange,
   onMuteForever,
   onUnmute,
 }: {
   providerName: string;
   alertStateKey: string | null;
   muteMode: ProviderAlertMuteMode;
-  onMuteUntilChange: () => void;
   onMuteForever: () => void;
   onUnmute: () => void;
 }) {
-  const muted = muteMode !== "none";
-  const stateLabel = muteMode === "forever"
-    ? "muted forever"
-    : muteMode === "state"
-      ? "muted until its state changes"
-      : "unmuted";
+  const permanentlyMuted = muteMode === "forever";
+  const label = permanentlyMuted
+    ? `Unmute ${providerName} alerts`
+    : `Mute ${providerName} alerts permanently`;
 
   return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-            muted
-              ? "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
-              : alertStateKey
-                ? "text-destructive hover:bg-destructive/10"
-                : "text-muted-foreground/60 hover:bg-accent hover:text-foreground"
-          }`}
-          aria-label={`${providerName} alerts: ${stateLabel}`}
-          title={`${providerName} alerts: ${stateLabel}`}
-        >
-          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent arrow align="center" className="z-[650] min-w-48">
-        {muted ? (
-          <>
-            <DropdownMenuItem onSelect={onUnmute} className="gap-2">
-              <Volume2 className="h-4 w-4" />
-              Unmute alerts
-            </DropdownMenuItem>
-            {muteMode === "state" && (
-              <DropdownMenuItem onSelect={onMuteForever} className="gap-2">
-                <VolumeX className="h-4 w-4" />
-                Mute forever
-              </DropdownMenuItem>
-            )}
-          </>
-        ) : (
-          <>
-            {alertStateKey && (
-              <DropdownMenuItem onSelect={onMuteUntilChange} className="gap-2">
-                <VolumeX className="h-4 w-4" />
-                Mute until change
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={onMuteForever} className="gap-2">
-              <VolumeX className="h-4 w-4" />
-              Mute forever
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <button
+      type="button"
+      onClick={permanentlyMuted ? onUnmute : onMuteForever}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+        permanentlyMuted
+          ? "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
+          : alertStateKey
+            ? "text-destructive hover:bg-destructive/10"
+            : "text-muted-foreground/60 hover:bg-accent hover:text-foreground"
+      }`}
+      aria-label={label}
+      aria-pressed={permanentlyMuted}
+      title={label}
+    >
+      {permanentlyMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+    </button>
   );
 }
 
@@ -1026,7 +996,7 @@ function HeaderStatusIndicator() {
     list.scrollBy({ left: direction * Math.max(180, list.clientWidth * 0.6), behavior: "smooth" });
   }, []);
 
-  const selectOverflowTab = useCallback((value: string) => {
+  const selectStatusTab = useCallback((value: string) => {
     setSelectedTab(value);
     window.requestAnimationFrame(() => {
       const list = tabsListRef.current;
@@ -1040,8 +1010,12 @@ function HeaderStatusIndicator() {
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (nextOpen) acknowledgeProviderAlerts();
-  }, [acknowledgeProviderAlerts]);
+    if (!nextOpen) return;
+    const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
+    if (firstDegradedTab) selectStatusTab(firstDegradedTab);
+    acknowledgeProviderAlerts();
+    setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
+  }, [acknowledgeProviderAlerts, alertStates, selectStatusTab, tabs]);
 
   return (
     <>
@@ -1128,21 +1102,18 @@ function HeaderStatusIndicator() {
                             providerName={tab.title}
                             alertStateKey={tabAlertState}
                             muteMode={tabMuteMode}
-                            onMuteUntilChange={() => {
-                              if (!tabAlertState) return;
-                              setAlertMutes((current) =>
-                                withProviderAlertMute(current, tab.chip.key, tabAlertState),
-                              );
-                            }}
                             onMuteForever={() => {
                               setAlertMutes((current) =>
                                 withProviderAlertMuteForever(current, tab.chip.key),
                               );
                             }}
                             onUnmute={() => {
-                              setAlertMutes((current) =>
-                                withoutProviderAlertMute(current, tab.chip.key),
-                              );
+                              setAlertMutes((current) => {
+                                const unmuted = withoutProviderAlertMute(current, tab.chip.key);
+                                return tabAlertState
+                                  ? withProviderAlertMute(unmuted, tab.chip.key, tabAlertState)
+                                  : unmuted;
+                              });
                             }}
                           />
                         </div>
@@ -1151,13 +1122,13 @@ function HeaderStatusIndicator() {
                           data-status-tab-value={tab.value}
                           aria-label={`${tab.title}, ${formatHeaderChipValue(tab.chip)}${
                             tabMuteMode === "forever"
-                              ? ", alerts muted forever"
-                              : tabMuted
-                                ? ", alerts muted until state changes"
+                              ? ", alerts muted"
+                              : tabMuteMode === "state"
+                                ? ", alert seen"
                                 : ""
                           }`}
                           title={tab.title}
-                          className="relative min-h-12 w-[4.5rem] rounded-xl bg-muted/40 px-1.5 py-1.5 text-xs shadow-none ring-1 ring-inset ring-border/40 hover:bg-muted/70 hover:ring-border/70 data-[state=active]:bg-primary/10 data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:ring-primary/35"
+                          className={providerStatusTabClassName(tabAlertState !== null)}
                         >
                           <ProviderStatusTabLabel tab={tab} showName={false} />
                           {!tabMuted && tabAlertState ? (
@@ -1168,7 +1139,7 @@ function HeaderStatusIndicator() {
                           <ChevronDown
                             className={`h-3.5 w-3.5 transition-opacity ${
                               activeTab === tab.value
-                                ? "text-primary opacity-100"
+                                ? `${tabAlertState ? "text-destructive" : "text-primary"} opacity-100`
                                 : "opacity-0"
                             }`}
                           />
@@ -1204,12 +1175,16 @@ function HeaderStatusIndicator() {
                     <DropdownMenuContent align="end" className="z-[650] min-w-44">
                       {hiddenTabs.map((tab) => {
                         const tabAlertState = alertStates[tab.chip.key] ?? null;
-                        const tabMuted =
-                          getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState) !== "none";
+                        const tabMuteMode = getProviderAlertMuteMode(
+                          alertMutes,
+                          tab.chip.key,
+                          tabAlertState,
+                        );
+                        const tabMuted = tabMuteMode !== "none";
                         return (
                           <DropdownMenuItem
                             key={tab.value}
-                            onSelect={() => selectOverflowTab(tab.value)}
+                            onSelect={() => selectStatusTab(tab.value)}
                             className="min-h-11 gap-3"
                           >
                             <ProviderStatusTabLabel tab={tab} align="start" />
@@ -1217,10 +1192,13 @@ function HeaderStatusIndicator() {
                               {!tabMuted && tabAlertState && (
                                 <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
                               )}
-                              {tabMuted ? (
+                              {tabMuteMode === "forever" ? (
                                 <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-label="Alerts muted" />
                               ) : (
-                                <Volume2 className="h-3.5 w-3.5 text-muted-foreground/60" aria-label="Alerts unmuted" />
+                                <Volume2
+                                  className="h-3.5 w-3.5 text-muted-foreground/60"
+                                  aria-label={tabMuteMode === "state" ? "Alert seen" : "Alerts unmuted"}
+                                />
                               )}
                             </span>
                           </DropdownMenuItem>

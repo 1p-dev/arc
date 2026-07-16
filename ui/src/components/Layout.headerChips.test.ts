@@ -16,11 +16,16 @@ import {
   headerChipHasAlert,
 } from "./Layout";
 import {
+  firstDegradedProviderTabValue,
+  providerStatusTabClassName,
+} from "@/lib/provider-status-tabs";
+import {
   getProviderAlertMuteMode,
   isProviderAlertMuted,
   reconcileProviderAlertMutes,
   withProviderAlertMute,
   withProviderAlertMuteForever,
+  withProviderAlertsSeen,
   withoutProviderAlertMute,
 } from "@/lib/provider-alert-mutes";
 
@@ -131,6 +136,35 @@ describe("consolidated header status", () => {
       "anthropic:work",
       "Grok",
     ]);
+  });
+
+  it("selects the first degraded provider in tab order", () => {
+    const chips = buildHeaderChips({
+      providers: [
+        claudeSnap({ profileId: "anthropic:default" }),
+        claudeSnap({ profileId: "anthropic:work" }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+    const tabs = buildHeaderStatusTabs(chips);
+
+    expect(firstDegradedProviderTabValue(tabs, {
+      "anthropic:default": null,
+      "anthropic:work": "usage:red",
+    })).toBe(tabs[1]?.value);
+    expect(firstDegradedProviderTabValue(tabs, {
+      "anthropic:default": null,
+      "anthropic:work": null,
+    })).toBeNull();
+  });
+
+  it("keeps degraded provider tiles red independently of notification state", () => {
+    expect(providerStatusTabClassName(true)).toContain("text-destructive");
+    expect(providerStatusTabClassName(true)).toContain("ring-destructive/70");
+    expect(providerStatusTabClassName(false)).toContain("ring-border/40");
+    expect(providerStatusTabClassName(false)).not.toContain("text-destructive");
   });
 
   it("formats the original compact meter values for provider tabs", () => {
@@ -266,6 +300,24 @@ describe("consolidated header status", () => {
     ).toEqual({});
     expect(reconcileProviderAlertMutes(mutes, {})).toBe(mutes);
     expect(reconcileProviderAlertMutes(mutes, {}, true)).toEqual({});
+  });
+
+  it("marks every current warning as seen without replacing permanent mutes", () => {
+    const permanent = withProviderAlertMuteForever({}, "openai-codex:work");
+    const seen = withProviderAlertsSeen(permanent, {
+      "anthropic:default": "usage:red",
+      "openai-codex:work": "error:Signed out",
+      Ollama: null,
+    });
+
+    expect(seen).toEqual({
+      "anthropic:default": "usage:red",
+      "openai-codex:work": "forever",
+    });
+    expect(withProviderAlertsSeen(seen, {
+      "anthropic:default": "usage:red",
+      "openai-codex:work": "error:Signed out",
+    })).toBe(seen);
   });
 
   it("keeps a permanent mute through state changes until it is manually removed", () => {

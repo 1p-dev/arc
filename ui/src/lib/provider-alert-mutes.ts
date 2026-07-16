@@ -100,6 +100,29 @@ export function withProviderAlertMute(
   return { ...mutes, [providerKey]: stateKey };
 }
 
+/** Marks every current provider alert as seen without replacing permanent mutes. */
+export function withProviderAlertsSeen(
+  mutes: ProviderAlertMutes,
+  states: ProviderAlertStates,
+): ProviderAlertMutes {
+  let next = mutes;
+
+  for (const [providerKey, stateKey] of Object.entries(states)) {
+    if (
+      stateKey === null ||
+      mutes[providerKey] === PROVIDER_ALERT_MUTE_FOREVER ||
+      next[providerKey] === stateKey
+    ) {
+      continue;
+    }
+
+    if (next === mutes) next = { ...mutes };
+    next[providerKey] = stateKey;
+  }
+
+  return next;
+}
+
 export function withProviderAlertMuteForever(
   mutes: ProviderAlertMutes,
   providerKey: string,
