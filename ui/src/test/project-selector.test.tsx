@@ -397,7 +397,7 @@ describe("ProjectSelector", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/dashboard");
   });
 
-  it("selects a row and closes the picker before opening its Manage page", async () => {
+  it("selects a row and closes the picker before opening its Overview", async () => {
     const secondProject = {
       ...project,
       id: "project-2",
@@ -417,19 +417,19 @@ describe("ProjectSelector", () => {
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
       secondProject.id,
     );
-    expect(screen.getByTestId("location")).toHaveTextContent("/project/manage");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/project$/);
     expect(
       screen.queryByRole("button", { name: "Edit Second Project" }),
     ).not.toBeInTheDocument();
   });
 
-  it("opens the current project's Manage page from the footer", async () => {
+  it("opens the current project's Overview from the footer", async () => {
     renderSelector(true);
 
     fireEvent.click(getPickerTrigger("Client Launch"));
     fireEvent.click(await screen.findByRole("button", { name: "Manage Project" }));
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/project/manage");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/project$/);
     expect(
       screen.queryByRole("button", { name: "Manage Project" }),
     ).not.toBeInTheDocument();

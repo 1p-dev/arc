@@ -90,6 +90,10 @@ import {
 } from "@/monitors/projects";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 
+import ProjectKnowledgeStickyHeader, {
+  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
+} from "./ProjectKnowledgeStickyHeader";
+
 const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
 
@@ -126,6 +130,14 @@ const MANAGE_SECTIONS = RESOURCE_SECTIONS.filter(
     section.type !== "workspace" &&
     section.type !== "memory",
 );
+
+const RESOURCE_SECTION_DESCRIPTIONS: Record<ManageEntityType, string> = {
+  job: "Jobs assigned to this project. Moving a job here removes it from its previous project.",
+  flow: "Flows available to this project.",
+  scheduled_task:
+    "Scheduled tasks assigned to this project. Moving a task here removes it from its previous project.",
+  contact_list: "Contact lists available to this project.",
+};
 
 function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
   return {
@@ -364,7 +376,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
 
   const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
     { id: "overview", label: "Overview", route: PROJECT_ROUTE },
-    { id: "manage", label: "Manage", route: PROJECT_MANAGE_ROUTE },
+    { id: "manage", label: "Resources", route: PROJECT_MANAGE_ROUTE },
     { id: "knowledge", label: "Knowledge", route: PROJECT_KNOWLEDGE_ROUTE },
     { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
   ];
@@ -391,12 +403,12 @@ export function ProjectDashboard({ project }: { project: Project }) {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
-        {activeTab === "overview" || activeTab === "manage" ? (
+        {activeTab === "overview" ? (
           <ProjectHeaderEditor
             project={project}
             projects={projects}
             gateway={gateway}
-            editable={activeTab === "manage"}
+            editable
           />
         ) : null}
 
@@ -427,7 +439,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
             links={links}
             onSectionChange={(section) => navigate(projectManageRoute(section))}
           >
-            <TabsContent value="skills" className="m-0">
+            <TabsContent value="skills" className="mt-5">
               <Suspense fallback={<ProjectSkillsPanelFallback />}>
                 <ProjectSkillsPanel key={project.id} project={project} />
               </Suspense>
@@ -515,48 +527,39 @@ function ProjectManageShell({
   children: ReactNode;
 }) {
   return (
-    <Card className="overflow-hidden">
-      <div className="border-b border-border px-4 py-4">
-        <h2 className="text-base font-semibold">Project resources</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Manage operational resources and project-owned skills. Agents,
-          Memory Spaces and Workspaces are managed in Project Knowledge.
-        </p>
-      </div>
+    <div className="space-y-4">
       <Tabs
         value={activeSection}
         onValueChange={(value) =>
           onSectionChange(value as ProjectManageSection)
         }
       >
-        <div className="border-b border-border px-4 pt-3">
-          <TabsList variant="underline">
-            {MANAGE_SECTIONS.map(({ type, label: sectionLabel }) => (
-              <TabsTrigger
-                key={type}
-                variant="underline"
-                value={type}
-                className="min-h-11"
-              >
-                {sectionLabel}
-                <Badge variant="secondary" className="ml-2">
-                  {links[type].size}
-                </Badge>
-              </TabsTrigger>
-            ))}
+        <TabsList variant="underline" aria-label="Project resource sections">
+          {MANAGE_SECTIONS.map(({ type, label: sectionLabel }) => (
             <TabsTrigger
+              key={type}
               variant="underline"
-              value="skills"
+              value={type}
               className="min-h-11"
             >
-              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-              Skills
+              {sectionLabel}
+              <Badge variant="secondary" className="ml-2">
+                {links[type].size}
+              </Badge>
             </TabsTrigger>
-          </TabsList>
-        </div>
+          ))}
+          <TabsTrigger
+            variant="underline"
+            value="skills"
+            className="min-h-11"
+          >
+            <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            Skills
+          </TabsTrigger>
+        </TabsList>
         {children}
       </Tabs>
-    </Card>
+    </div>
   );
 }
 
@@ -1254,11 +1257,15 @@ function ProjectMembershipEditor({
         else onActiveTypeChange(section);
       }}
     >
-        {MANAGE_SECTIONS.map(({ type }) => (
-          <TabsContent key={type} value={type} className="m-0">
-            {type === activeType ? (
-              <>
-                <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center lg:justify-between">
+      {MANAGE_SECTIONS.map(({ type }) => (
+        <TabsContent key={type} value={type} className="mt-5">
+          {type === activeType ? (
+            <>
+              <ProjectKnowledgeStickyHeader>
+                <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
+                  {RESOURCE_SECTION_DESCRIPTIONS[activeType]}
+                </p>
+                <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     {entities[activeType].length > ENTITY_PAGE_SIZE ? (
                       <div className="relative w-full max-w-md">
@@ -1323,6 +1330,7 @@ function ProjectMembershipEditor({
                     ) : null}
                   </div>
                 </div>
+              </ProjectKnowledgeStickyHeader>
 
                 {filtered.length === 0 ? (
                   <p className="py-14 text-center text-sm text-muted-foreground">
@@ -1437,10 +1445,10 @@ function ProjectMembershipEditor({
                     <OverlayScrollbar scrollRef={listRef} alwaysVisible />
                   </div>
                 )}
-              </>
-            ) : null}
-          </TabsContent>
-        ))}
+            </>
+          ) : null}
+        </TabsContent>
+      ))}
     </ProjectManageShell>
   );
 }

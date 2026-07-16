@@ -32,7 +32,6 @@ import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { orderProjectsByPinned } from "@/lib/project-ordering";
 import {
   PROJECT_DASHBOARD_ROUTE,
-  PROJECT_MANAGE_ROUTE,
   PROJECT_ROUTE,
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
@@ -275,7 +274,7 @@ export function ProjectSelector() {
                             event.stopPropagation();
                             setSelectedProjectId(project.id);
                             close();
-                            navigate(PROJECT_MANAGE_ROUTE);
+                            navigate(PROJECT_ROUTE);
                           }}
                         >
                           <Pencil className="h-4 w-4" />
@@ -331,7 +330,7 @@ export function ProjectSelector() {
           className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
           onClick={() => {
             close();
-            navigate(PROJECT_MANAGE_ROUTE);
+            navigate(PROJECT_ROUTE);
           }}
         >
           <Settings className="h-4 w-4 text-muted-foreground" />

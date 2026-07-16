@@ -314,15 +314,12 @@ export default function ProjectSkillsPanel({ project }: { project: Project }) {
   );
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="max-w-2xl">
-          <h3 className="text-base font-semibold">Project skills</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Skills here belong to {project.name} and take priority for agents
-            working in this project.
-          </p>
-        </div>
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          Skills here belong to {project.name} and take priority for agents
+          working in this project.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

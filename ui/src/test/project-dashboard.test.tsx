@@ -242,7 +242,7 @@ describe("ProjectDashboard", () => {
 
   it("gives dashboard and membership tabs canonical routes", async () => {
     renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resources" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
         "/project/manage",
@@ -267,6 +267,14 @@ describe("ProjectDashboard", () => {
       expect.stringContaining("Contact lists"),
       expect.stringContaining("Skills"),
     ]);
+    expect(
+      screen.queryByRole("heading", { name: "Project resources" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Jobs assigned to this project. Moving a job here removes it from its previous project.",
+      ),
+    ).toBeInTheDocument();
 
     const knowledgeTab = screen.getByRole("button", { name: "Knowledge" });
     expect(knowledgeTab).toHaveClass("min-h-11");
@@ -319,7 +327,7 @@ describe("ProjectDashboard", () => {
     );
   });
 
-  it("gives project-owned skills their own canonical Manage section", async () => {
+  it("gives project-owned skills their own canonical Resources section", async () => {
     renderDashboard("/project/manage");
 
     fireEvent.mouseDown(await screen.findByRole("tab", { name: "Skills" }), {
@@ -390,7 +398,7 @@ describe("ProjectDashboard", () => {
       project,
       { ...defaultProject, id: "project-2", name: "Existing Project" },
     ];
-    renderDashboard("/project/manage");
+    renderDashboard("/project");
 
     expect(screen.queryByText("Project details")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
@@ -408,7 +416,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("opens header editors on double-click and keeps only one open", () => {
-    renderDashboard("/project/manage");
+    renderDashboard("/project");
 
     fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
@@ -425,7 +433,7 @@ describe("ProjectDashboard", () => {
   });
 
   it.each([
-    "/project",
+    "/project/manage",
     "/project/knowledge",
     "/project/knowledge/memory-spaces",
     "/project/knowledge/workspaces",
@@ -449,12 +457,13 @@ describe("ProjectDashboard", () => {
   );
 
   it.each([
+    "/project/manage",
     "/project/knowledge",
     "/project/knowledge/memory-spaces",
     "/project/knowledge/workspaces",
     "/project/knowledge/fold-sources",
     "/project/advanced",
-  ])("hides the Manage Project identity block on %s", (route) => {
+  ])("hides the project identity block on %s", (route) => {
     renderDashboard(route);
 
     expect(
@@ -464,7 +473,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("keeps the Default Project name immutable while allowing description editing", () => {
-    renderDashboard("/project/manage", defaultProject);
+    renderDashboard("/project", defaultProject);
 
     const heading = screen.getByRole("heading", { name: "Default Project" });
     expect(screen.queryByRole("button", { name: "Edit project name" })).not.toBeInTheDocument();
@@ -476,7 +485,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("saves inline project name and description changes", async () => {
-    renderDashboard("/project/manage");
+    renderDashboard("/project");
 
     fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
     fireEvent.change(screen.getByLabelText("Project name"), {
@@ -510,8 +519,8 @@ describe("ProjectDashboard", () => {
     expect(state.refreshProjects).toHaveBeenCalledTimes(2);
   });
 
-  it("searches and saves a project icon from the Manage header", async () => {
-    renderDashboard("/project/manage");
+  it("searches and saves a project icon from the Overview header", async () => {
+    renderDashboard("/project");
 
     fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
     const searchInput = screen.getByPlaceholderText("Search thousands of icons...");
@@ -532,8 +541,8 @@ describe("ProjectDashboard", () => {
     expect(state.refreshProjects).toHaveBeenCalledOnce();
   });
 
-  it("can use generated initials from the Manage avatar picker", async () => {
-    renderDashboard("/project/manage");
+  it("can use generated initials from the Overview avatar picker", async () => {
+    renderDashboard("/project");
 
     fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Initials" }), {
