@@ -5,10 +5,15 @@ const CONFIG_KEY = "oc:gateway";
 /**
  * Base URL for the gateway-owned Easy auth API (login, refresh, logout and device RPCs).
  * Same-origin in production; for local development against a
- * remote instance set VITE_SIDECAR_URL to that instance's https origin.
+ * remote instance set VITE_EASY_AUTH_URL to that instance's HTTPS origin.
+ * VITE_SIDECAR_URL remains a legacy deployment alias.
  */
-export function getSidecarUrl(): string {
-  return import.meta.env.VITE_SIDECAR_URL || window.location.origin;
+export function getEasyAuthUrl(): string {
+  return (
+    import.meta.env.VITE_EASY_AUTH_URL ||
+    import.meta.env.VITE_SIDECAR_URL ||
+    window.location.origin
+  );
 }
 
 /**

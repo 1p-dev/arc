@@ -150,6 +150,8 @@ services:
       EASY_SEED_USERNAME: "${EASY_SEED_USERNAME:-${SIDECAR_SEED_USERNAME:-admin}}"
       EASY_SEED_PASSWORD: "${EASY_SEED_PASSWORD:-${SIDECAR_SEED_PASSWORD:-}}" # env interpolation, no literal value -- secret-scan-ok
       EASY_GATEWAY_URL: "${EASY_GATEWAY_URL:-${SIDECAR_GATEWAY_URL:-http://localhost:18789}}"
+      EASY_ADMIN_API_URL: "${EASY_ADMIN_API_URL:-${SIDECAR_ADMIN_API_URL:-}}"
+      EASY_ADMIN_INSTANCE_TOKEN: "${EASY_ADMIN_INSTANCE_TOKEN:-${SIDECAR_INSTANCE_TOKEN:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}" # secret-scan-ok: env interpolation only
 
       # Voice tunnel (gateway connects outbound to shared voice-bot)
       VOICE_BOT_URL: ${VOICE_BOT_URL:-}

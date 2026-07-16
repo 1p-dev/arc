@@ -29,8 +29,8 @@ import {
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
 } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
-import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
-import { createSidecarApi } from "@/gateway/sidecarApi";
+import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
+import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
@@ -1667,7 +1667,7 @@ export default function Sidebar() {
                     if (!isDirectMode()) {
                       try {
                         const config = loadConfig();
-                        const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
+                        const api = createEasyAuthApi(getEasyAuthUrl(), () => config.sidecarToken);
                         await api.logout();
                       } catch { /* best-effort */ }
                     }
@@ -1721,7 +1721,7 @@ export default function Sidebar() {
                   if (!isDirectMode()) {
                     try {
                       const config = loadConfig();
-                      const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
+                      const api = createEasyAuthApi(getEasyAuthUrl(), () => config.sidecarToken);
                       await api.logout();
                     } catch { /* best-effort */ }
                   }

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Info, TriangleAlert } from "lucide-react";
-import { SidecarHttpError, SidecarNetworkError } from "@/gateway/sidecarApi";
+import { EasyAuthHttpError, EasyAuthNetworkError } from "@/gateway/easyAuthApi";
 
 export interface ErrorInfo {
   title: string;
@@ -20,10 +20,10 @@ const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
 };
 
 export function getErrorInfo(error: unknown): ErrorInfo {
-  if (error instanceof SidecarHttpError) {
+  if (error instanceof EasyAuthHttpError) {
     return getHttpErrorInfo(error);
   }
-  if (error instanceof SidecarNetworkError) {
+  if (error instanceof EasyAuthNetworkError) {
     return INSTANCE_UNAVAILABLE;
   }
 
@@ -32,7 +32,7 @@ export function getErrorInfo(error: unknown): ErrorInfo {
   return getMessageInfo(message);
 }
 
-function getHttpErrorInfo(err: SidecarHttpError): ErrorInfo {
+function getHttpErrorInfo(err: EasyAuthHttpError): ErrorInfo {
   switch (err.status) {
     case 401:
       return {

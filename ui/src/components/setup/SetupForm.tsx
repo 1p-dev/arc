@@ -3,8 +3,8 @@ import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "luc
 import { EASY_SURFACE } from "@/components/EasyLogo";
 import { LoginLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
-import { createSidecarApi } from "@/gateway/sidecarApi";
+import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
+import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -22,11 +22,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
     // no saved config exists, so a LAN device hitting :3248 gets
     // ws://<lan-ip>:19001 prefilled. Token still has to be entered.
     const saved = loadConfig();
-    return { ...defaultConfig, ...saved, sidecarUrl: getSidecarUrl() };
+    return { ...defaultConfig, ...saved, sidecarUrl: getEasyAuthUrl() };
   });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const apiUrl = getSidecarUrl();
+  const apiUrl = getEasyAuthUrl();
   const [showPassword, setShowPassword] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
@@ -48,7 +48,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   useEffect(() => {
     if (direct) return; // direct mode connects with a gateway token; no Easy auth probe
     let cancelled = false;
-    createSidecarApi(apiUrl, () => "")
+    createEasyAuthApi(apiUrl, () => "")
       .gatewayStatus()
       .then((s) => { if (!cancelled) setGatewayReachable(s.gatewayReachable); });
     return () => { cancelled = true; };
@@ -70,11 +70,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
         saveConfig(config);
         gateway.connect(config);
       } else {
-        const sidecarApi = createSidecarApi(apiUrl, () => "");
+        const easyAuthApi = createEasyAuthApi(apiUrl, () => "");
         // Send the device identity so Easy auth binds this session to the
         // device (enables server-side device-revoke).
         const { deviceId } = await loadOrCreateDeviceIdentity();
-        const loginResponse = await sidecarApi.login(username, password, deviceId);
+        const loginResponse = await easyAuthApi.login(username, password, deviceId);
 
         const config: GatewayConfig = {
           ...form,

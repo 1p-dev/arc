@@ -3,8 +3,8 @@ import { createElement } from "react";
 import { RefreshCw } from "lucide-react";
 import { CUSTOM_TOAST_OPTIONS, ToastCard, toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
-import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
-import { createSidecarApi } from "./sidecarApi";
+import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
+import { createEasyAuthApi } from "./easyAuthApi";
 import { invalidateServerConfig } from "./serverConfigCache";
 import { invalidateWorkspaceList } from "./workspaceCache";
 import { agentsMonitor } from "../monitors/instances";
@@ -35,9 +35,9 @@ async function tryInitialConnect(): Promise<void> {
 
   // If we have an Easy auth token, try to refresh it first (skip in direct mode)
   if (savedConfig.sidecarToken && !isDirectMode()) {
-    const apiUrl = getSidecarUrl();
-    const sidecarApi = createSidecarApi(apiUrl, () => savedConfig.sidecarToken);
-    const response = await sidecarApi.refresh();
+    const apiUrl = getEasyAuthUrl();
+    const easyAuthApi = createEasyAuthApi(apiUrl, () => savedConfig.sidecarToken);
+    const response = await easyAuthApi.refresh();
 
     if (response) {
       // Update config with fresh Easy auth tokens

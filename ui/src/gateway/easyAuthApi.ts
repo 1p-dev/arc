@@ -1,7 +1,7 @@
-import type { SidecarLoginResponse } from "./types";
+import type { EasyAuthLoginResponse } from "./types";
 
-export class SidecarHttpError extends Error {
-  readonly name = "SidecarHttpError";
+export class EasyAuthHttpError extends Error {
+  readonly name = "EasyAuthHttpError";
   constructor(
     readonly status: number,
     readonly statusText: string,
@@ -12,8 +12,8 @@ export class SidecarHttpError extends Error {
   }
 }
 
-export class SidecarNetworkError extends Error {
-  readonly name = "SidecarNetworkError";
+export class EasyAuthNetworkError extends Error {
+  readonly name = "EasyAuthNetworkError";
   constructor(
     readonly url: string,
     message: string,
@@ -33,25 +33,22 @@ function extractBodyMessage(body: unknown): string | undefined {
   return undefined;
 }
 
-export interface SidecarApi {
+export interface EasyAuthApi {
   // deviceId binds this session to the browser's device so an operator can
-  // revoke it server-side (Phase 2 cascade).
-  login(username: string, password: string, deviceId?: string): Promise<SidecarLoginResponse>;
+  // revoke it server-side.
+  login(username: string, password: string, deviceId?: string): Promise<EasyAuthLoginResponse>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
-  refresh(): Promise<SidecarLoginResponse | null>;
+  refresh(): Promise<EasyAuthLoginResponse | null>;
   gatewayStatus(): Promise<{ gatewayReachable: boolean }>;
   // Operator-only: kill another device's Easy auth session (Devices page revoke).
   revokeDevice(deviceId: string): Promise<void>;
 }
 
-export function createSidecarApi(baseUrl: string, getToken: () => string): SidecarApi {
+export function createEasyAuthApi(baseUrl: string, getToken: () => string): EasyAuthApi {
   const normalizeUrl = (url: string) => url.replace(/\/+$/, "");
 
-  async function request<T>(
-    path: string,
-    options: RequestInit = {},
-  ): Promise<T> {
+  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const url = `${normalizeUrl(baseUrl)}${path}`;
     const token = getToken();
 
@@ -61,18 +58,14 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
     };
 
     if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
+      headers.Authorization = `Bearer ${token}`;
     }
 
     let res: Response;
     try {
       res = await fetch(url, { ...options, headers });
     } catch (err) {
-      throw new SidecarNetworkError(
-        url,
-        `Cannot reach the Easy gateway at ${url}`,
-        err,
-      );
+      throw new EasyAuthNetworkError(url, `Cannot reach the Easy gateway at ${url}`, err);
     }
 
     if (!res.ok) {
@@ -87,14 +80,13 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
           }
         }
       } catch {
-        // body unreadable -- ignore
+        // body unreadable, ignore
       }
       // Only surface body content as the error message when the server
-      // returned structured JSON. Raw text/HTML bodies (e.g. an nginx 405
-      // error page) leak server internals and confuse users, so we keep
-      // them on the error object for debugging but show only the status.
+      // returned structured JSON. Raw text or HTML bodies may leak server
+      // internals, so retain them for debugging but show only the status.
       const bodyMessage = extractBodyMessage(body);
-      throw new SidecarHttpError(
+      throw new EasyAuthHttpError(
         res.status,
         res.statusText,
         body,
@@ -106,8 +98,12 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
   }
 
   return {
-    async login(username: string, password: string, deviceId?: string): Promise<SidecarLoginResponse> {
-      return request<SidecarLoginResponse>("/api/auth/login", {
+    async login(
+      username: string,
+      password: string,
+      deviceId?: string,
+    ): Promise<EasyAuthLoginResponse> {
+      return request<EasyAuthLoginResponse>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password, deviceId }),
       });
@@ -129,9 +125,9 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
       }
     },
 
-    async refresh(): Promise<SidecarLoginResponse | null> {
+    async refresh(): Promise<EasyAuthLoginResponse | null> {
       try {
-        return await request<SidecarLoginResponse>("/api/auth/refresh", {
+        return await request<EasyAuthLoginResponse>("/api/auth/refresh", {
           method: "POST",
         });
       } catch {
@@ -143,8 +139,7 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
       try {
         return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
       } catch {
-        // Fail open: if the probe itself can't be reached, don't block login on
-        // it (an unavailable gateway will surface its own error on login).
+        // Fail open: an unavailable gateway surfaces its own error on login.
         return { gatewayReachable: true };
       }
     },

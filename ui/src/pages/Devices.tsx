@@ -15,8 +15,8 @@ import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMe
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
-import { createSidecarApi } from "@/gateway/sidecarApi";
-import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
+import { createEasyAuthApi } from "@/gateway/easyAuthApi";
+import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
 import {
   INACTIVE_DEVICE_DAYS,
   isInactiveDevice,
@@ -178,7 +178,7 @@ export default function Devices() {
       try {
         const cfg = loadConfig();
         if (!isDirectMode() && cfg.sidecarToken) {
-          await createSidecarApi(getSidecarUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
+          await createEasyAuthApi(getEasyAuthUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
         }
       } catch {
         /* best-effort: gateway revoke already removed the pairing */
@@ -201,7 +201,7 @@ export default function Devices() {
       try {
         if (!isDirectMode()) {
           const cfg = loadConfig();
-          await createSidecarApi(getSidecarUrl(), () => cfg.sidecarToken).logout();
+          await createEasyAuthApi(getEasyAuthUrl(), () => cfg.sidecarToken).logout();
         }
       } catch {
         /* best-effort */

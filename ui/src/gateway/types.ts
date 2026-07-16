@@ -13,7 +13,7 @@ export interface GatewayConfig {
   sidecarToken: string;   // Legacy field name for the opaque Easy auth session token
 }
 
-export interface SidecarLoginResponse {
+export interface EasyAuthLoginResponse {
   token: string;          // Easy auth session token
   gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
                           // the browser; optional only for backward compatibility
