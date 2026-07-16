@@ -19,6 +19,19 @@ export function composeSystemPromptWithHookContext(params: {
   );
 }
 
+export function composeSystemPromptTerminalContext(params: {
+  baseSystemPrompt?: string;
+  standingSystemContext?: string;
+  finalSystemContext?: string;
+}): string {
+  return (
+    joinPresentTextSegments(
+      [params.baseSystemPrompt, params.standingSystemContext, params.finalSystemContext],
+      { trim: true },
+    ) ?? ""
+  );
+}
+
 export function resolveAttemptSpawnWorkspaceDir(params: {
   sandbox?: {
     enabled?: boolean;

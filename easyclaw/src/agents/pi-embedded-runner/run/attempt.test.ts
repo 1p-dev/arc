@@ -6,6 +6,7 @@ import { buildAgentSystemPrompt } from "../../system-prompt.js";
 import {
   buildAfterTurnRuntimeContext,
   buildSessionsYieldContextMessage,
+  composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
   persistSessionsYieldContextMessage,
   isOllamaCompatProvider,
@@ -100,6 +101,7 @@ describe("resolvePromptBuildHookResult", () => {
       systemPrompt: "legacy-system",
       prependSystemContext: undefined,
       appendSystemContext: undefined,
+      appendFinalSystemContext: undefined,
     });
   });
 
@@ -125,11 +127,13 @@ describe("resolvePromptBuildHookResult", () => {
         prependContext: "prompt context",
         prependSystemContext: "prompt prepend",
         appendSystemContext: "prompt append",
+        appendFinalSystemContext: "prompt final",
       })),
       runBeforeAgentStart: vi.fn(async () => ({
         prependContext: "legacy context",
         prependSystemContext: "legacy prepend",
         appendSystemContext: "legacy append",
+        appendFinalSystemContext: "legacy final",
       })),
     };
 
@@ -143,6 +147,7 @@ describe("resolvePromptBuildHookResult", () => {
     expect(result.prependContext).toBe("prompt context\n\nlegacy context");
     expect(result.prependSystemContext).toBe("prompt prepend\n\nlegacy prepend");
     expect(result.appendSystemContext).toBe("prompt append\n\nlegacy append");
+    expect(result.appendFinalSystemContext).toBe("prompt final\n\nlegacy final");
   });
 });
 
@@ -296,6 +301,18 @@ describe("composeSystemPromptWithHookContext", () => {
     expect(turns[2]?.prompt.startsWith("hello once more")).toBe(true);
     expect(turns[0]?.prompt).toContain("[Bootstrap truncation warning]");
     expect(turns[2]?.prompt).toContain("[Bootstrap truncation warning]");
+  });
+});
+
+describe("composeSystemPromptTerminalContext", () => {
+  it("places gateway standing guidance before the hook's final context", () => {
+    expect(
+      composeSystemPromptTerminalContext({
+        baseSystemPrompt: "shared and agent prompt",
+        standingSystemContext: "mid-turn guidance",
+        finalSystemContext: "primary memory READ.md",
+      }),
+    ).toBe("shared and agent prompt\n\nmid-turn guidance\n\nprimary memory READ.md");
   });
 });
 

@@ -23,7 +23,11 @@ import { resolveToolVisibility } from "../tools-visibility.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { readAgentEntryFile } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
-import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
+import {
+  buildCacheOrderedSkillSections,
+  buildForceLoadedSection,
+} from "../skills-prompt-builder.js";
+import { buildPrimaryMemoryReadSection } from "../primary-memory-prompt.js";
 import { detectPromptSource } from "../prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../session-key-channel.js";
 import { buildSurfaceContext } from "../surface-presence.js";
@@ -406,6 +410,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry
       ? buildForceLoadedSection([diskSafeguardSkillEntry])
       : "";
+    const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
+    const primaryMemoryFinalContext = primaryMemoryReadSection || undefined;
 
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
@@ -419,6 +425,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         ]
           .filter(Boolean)
           .join("\n\n"),
+        appendFinalSystemContext: primaryMemoryFinalContext,
       };
     }
 
@@ -439,7 +446,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
     };
 
-    let skillsPrompt = diskSafeguardSkillPrompt;
+    let commonSkillsPrompt = diskSafeguardSkillPrompt;
+    let agentSpecificSkillsPrompt = "";
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
       const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
@@ -560,12 +568,17 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // planning/flowdown-v5/SKELETON.md § 3c.
 
       console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
-      skillsPrompt = [
-        buildForceLoadedSection(skillsVisibility.forceLoaded),
-        buildHintedSection(skillsVisibility.hinted),
-      ].filter(Boolean).join("\n\n");
+      const orderedSkills = buildCacheOrderedSkillSections(skillsVisibility, workspaceDir);
+      commonSkillsPrompt = orderedSkills.common;
+      agentSpecificSkillsPrompt = orderedSkills.agentSpecific;
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
+    const appendFinalSystemContext = [
+      agentSpecificSkillsPrompt,
+      primaryMemoryReadSection,
+    ]
+      .filter(Boolean)
+      .join("\n\n") || undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -585,7 +598,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
     const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-    const preloadSkillNames = (!skillsPrompt && promptConfig.plugin.skillPreload && isFirstTurn) ? getPreloadSkills(agentId) : [];
+    const preloadSkillNames = (
+      !commonSkillsPrompt &&
+      !agentSpecificSkillsPrompt &&
+      promptConfig.plugin.skillPreload &&
+      isFirstTurn
+    ) ? getPreloadSkills(agentId) : [];
     const preloadDirective = preloadSkillNames.length > 0
       ? [
           "## Preloaded Skills (MANDATORY)",
@@ -706,20 +724,22 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const componentVersionsSection = buildComponentVersionsSection();
 
     const buildSystemPrompt = (jobContextText?: string): string => {
-      // Stable ordering. The nano-* skills (force-loaded) define the
-      // operating model before personality, user profile, or memory --
-      // `nano-main-identity` (main only) + `nano-loop` (all active agents)
-      // anchor the block.
+      // Cache-first ordering: shared worker/platform skills form the opening
+      // prefix. Workspace-owned pack skills sit at the agent-specific tail,
+      // and the primary memory contract is returned through the gateway's
+      // final-context seam. The active low-disk safeguard is the sole
+      // exception: safety must outrank cache reuse while the host is at final
+      // capacity.
       const sections = [
         diskSafeguardDirective, // final-capacity interrupt for the default agent
-        notFoundWarning,     // urgent loop-break, top so the agent sees it first
+        commonSkillsPrompt,  // shared worker/platform force-loads, then skill hints
+        notFoundWarning,     // urgent loop-break
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
         largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,
         flowEditorDirective,
-        skillsPrompt,        // nano-* are anchored first inside; load before anything else
         toolsPrompt,         // ## Available Tools (hinted tier)
         systemPaths,
         componentVersionsSection, // ## Component versions (live, cached in-process)
@@ -740,10 +760,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     if (!isOrchestrationAgent(agentId)) {
       logPromptSubStages();
       if (useCustomBuilder) {
-        return { systemPrompt: buildSystemPrompt() };
+        return { systemPrompt: buildSystemPrompt(), appendFinalSystemContext };
       }
       const combined = [
         diskSafeguardDirective,
+        commonSkillsPrompt,
         pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
         largeUploadSection,
         updateGateDirective,
@@ -751,7 +772,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         surfaceContext,
         conversationModeContext,
         updatesDirective,
-        skillsPrompt,
         toolsPrompt,
         systemPaths,
         componentVersionsSection,
@@ -759,7 +779,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         imageIntentDirective,
         customAppend,
       ].filter(Boolean).join("\n\n");
-      return combined ? { appendSystemContext: combined } : {};
+      return combined || appendFinalSystemContext
+        ? { appendSystemContext: combined || undefined, appendFinalSystemContext }
+        : {};
     }
 
     // Inner function collects the job-context result (preserves all early returns).
@@ -926,15 +948,33 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     if (useCustomBuilder) {
       const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
-      return { systemPrompt: buildSystemPrompt(combined || undefined) };
+      return {
+        systemPrompt: buildSystemPrompt(combined || undefined),
+        appendFinalSystemContext,
+      };
     }
 
-    // Legacy fallback: merge skills + job context + custom text. Channel guidance
-    // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
-    const parts = [diskSafeguardDirective, customPrepend, surfaceContext, conversationModeContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    // Legacy fallback: preserve the same cache-first section order as custom mode.
+    const parts = [
+      diskSafeguardDirective,
+      commonSkillsPrompt,
+      customPrepend,
+      surfaceContext,
+      conversationModeContext,
+      updatesDirective,
+      systemPaths,
+      componentVersionsSection,
+      preloadDirective,
+      sandboxKnowledge,
+      jobContext?.appendSystemContext,
+      customAppend,
+    ].filter(Boolean);
     if (parts.length > 0) {
-      return { appendSystemContext: parts.join("\n\n") };
+      return {
+        appendSystemContext: parts.join("\n\n"),
+        appendFinalSystemContext,
+      };
     }
-    return {};
+    return appendFinalSystemContext ? { appendFinalSystemContext } : {};
   };
 }

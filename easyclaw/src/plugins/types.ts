@@ -1565,6 +1565,11 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendSystemContext?: string;
   /**
+   * Appended after gateway-owned standing guidance as the final system-prompt
+   * section. Use only when ordering is part of the content contract.
+   */
+  appendFinalSystemContext?: string;
+  /**
    * G1 patch (tiered-tools-visibility): per-turn filter for the API tools array.
    * Applied after the existing per-agent allow/deny policy resolves but BEFORE
    * effectiveTools is built and handed to the SDK. Lets plugins subset the
@@ -1588,6 +1593,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "prependContext",
   "prependSystemContext",
   "appendSystemContext",
+  "appendFinalSystemContext",
   "tools",
 ] as const satisfies readonly (keyof PluginHookBeforePromptBuildResult)[];
 

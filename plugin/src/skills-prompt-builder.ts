@@ -12,6 +12,7 @@
  *   agent searches them at runtime.
  */
 
+import * as nodePath from "node:path";
 import type { ResolvedSkillVisibility } from "./skills-visibility.js";
 
 /**
@@ -66,4 +67,58 @@ export function buildHintedSection(
     "|-------|-------------|",
     ...rows,
   ].join("\n");
+}
+
+export type CacheOrderedSkillSections = {
+  /** Shared, role and runtime skills that should form the reusable prefix. */
+  common: string;
+  /** Force-loaded skills owned by this agent's workspace. */
+  agentSpecific: string;
+};
+
+function isPathInside(parent: string, candidate: string): boolean {
+  const relative = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(candidate));
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${nodePath.sep}`) &&
+      !nodePath.isAbsolute(relative))
+  );
+}
+
+/**
+ * Split rendered skills at the agent-workspace boundary. Shared worker and
+ * platform skills stay at the front of the system prompt, followed by the
+ * hinted catalogue. A forged agent's workspace-owned force-loads are returned
+ * separately so the prompt builder can place them at the agent-specific tail.
+ *
+ * Relative order within each group is preserved. This means role defaults and
+ * runtime additions keep their deliberate ordering while one agent's pack
+ * cannot break the common prefix used by other workers.
+ */
+export function buildCacheOrderedSkillSections(
+  skills: ResolvedSkillVisibility,
+  workspaceDir: string,
+): CacheOrderedSkillSections {
+  const agentSkillsRoot = nodePath.join(workspaceDir, "skills");
+  const commonForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  const agentForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+
+  for (const skill of skills.forceLoaded) {
+    if (isPathInside(agentSkillsRoot, skill.path)) {
+      agentForceLoaded.push(skill);
+    } else {
+      commonForceLoaded.push(skill);
+    }
+  }
+
+  return {
+    common: [
+      buildForceLoadedSection(commonForceLoaded),
+      buildHintedSection(skills.hinted),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    agentSpecific: buildForceLoadedSection(agentForceLoaded),
+  };
 }

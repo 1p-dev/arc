@@ -141,6 +141,7 @@ import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
 import { prepareSessionManagerForRun } from "../session-manager-init.js";
 import { resolveEmbeddedRunSkillEntries } from "../skills-runtime.js";
+import { withFinalSystemContextForCache } from "../system-prompt-cache-context.js";
 import {
   applySystemPromptOverrideToSession,
   buildEmbeddedSystemPrompt,
@@ -164,6 +165,7 @@ import {
 } from "./attempt.progressive-tools.js";
 import {
   appendAttemptCacheTtlIfNeeded,
+  composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
   resolveAttemptSpawnWorkspaceDir,
 } from "./attempt.thread-helpers.js";
@@ -1588,6 +1590,10 @@ export async function resolvePromptBuildHookResult(params: {
       promptBuildResult?.appendSystemContext,
       legacyResult?.appendSystemContext,
     ]),
+    appendFinalSystemContext: joinPresentTextSegments([
+      promptBuildResult?.appendFinalSystemContext,
+      legacyResult?.appendFinalSystemContext,
+    ]),
     // G1 patch (tiered-tools-visibility): pass the per-turn tools filter
     // through. Only meaningful on the "tools" phase; ignored elsewhere.
     tools: promptBuildResult?.tools,
@@ -1596,6 +1602,7 @@ export async function resolvePromptBuildHookResult(params: {
 
 export {
   appendAttemptCacheTtlIfNeeded,
+  composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
   resolveAttemptSpawnWorkspaceDir,
 } from "./attempt.thread-helpers.js";
@@ -3115,14 +3122,29 @@ export async function runEmbeddedAttempt(
             );
           }
           // Standing mid-turn steering guidance must survive plugin
-          // systemPrompt replacement, so it is appended after the hook
-          // composition — the last prompt mutation before the run. Skip
-          // suppressed/passthrough prompts (empty or "."), which are kept
+          // systemPrompt replacement. Compose it after ordinary hook context,
+          // then append the hook's terminal context as the last prompt section.
+          // Skip suppressed/passthrough prompts (empty or "."), which are kept
           // deliberately minimal.
           const trimmedSystemPrompt = systemPromptText.trim();
           if (trimmedSystemPrompt && trimmedSystemPrompt !== ".") {
-            systemPromptText = `${systemPromptText}\n\n${buildMidTurnSteeringPromptSection().join("\n")}`;
+            systemPromptText = composeSystemPromptTerminalContext({
+              baseSystemPrompt: systemPromptText,
+              standingSystemContext: buildMidTurnSteeringPromptSection().join("\n"),
+              finalSystemContext: hookResult?.appendFinalSystemContext,
+            });
             applySystemPromptOverrideToSession(activeSession, systemPromptText);
+
+            const finalSystemContext = hookResult?.appendFinalSystemContext?.trim();
+            if (finalSystemContext) {
+              const innerStreamFn = activeSession.agent.streamFn;
+              activeSession.agent.streamFn = (model, context, options) =>
+                innerStreamFn(
+                  model,
+                  withFinalSystemContextForCache(context, finalSystemContext),
+                  options,
+                );
+            }
           }
         }
 

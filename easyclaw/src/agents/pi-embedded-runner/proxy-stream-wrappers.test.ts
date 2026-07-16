@@ -7,6 +7,7 @@ import {
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
+import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 
 describe("proxy stream wrappers", () => {
   it("adds OpenRouter attribution headers to stream options", () => {
@@ -88,6 +89,93 @@ describe("proxy stream wrappers", () => {
   });
 
   describe("cache_control on tool definitions", () => {
+    it("gives direct Anthropic a stable system breakpoint before final agent context", () => {
+      const finalContext = "# Agent Core\n\n## Primary memory READ.md\n\nRead memory.";
+      let observed: unknown;
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            system: [
+              {
+                type: "text",
+                text: `# Shared Worker Loop\n\n${finalContext}`,
+                cache_control: { type: "ephemeral" },
+              },
+            ],
+            tools: [{ name: "tool_a" }],
+          },
+          {} as Model<"anthropic">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-sonnet-4-5",
+      } as Model<"anthropic">;
+      const context = {
+        ...withFinalSystemContextForCache({ messages: [] }, finalContext),
+      } as Context;
+      void wrapped(model, context, { onPayload: (payload) => (observed = payload) });
+
+      expect((observed as { system: unknown[] }).system).toEqual([
+        {
+          type: "text",
+          text: "# Shared Worker Loop",
+          cache_control: { type: "ephemeral" },
+        },
+        {
+          type: "text",
+          text: finalContext,
+          cache_control: { type: "ephemeral" },
+        },
+      ]);
+    });
+
+    it("gives OpenRouter Anthropic the same stable system breakpoint", () => {
+      const finalContext = "# Agent Core\n\n## Primary memory READ.md\n\nRead memory.";
+      let observed: unknown;
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            messages: [
+              {
+                role: "system",
+                content: `# Shared Worker Loop\n\n${finalContext}`,
+              },
+            ],
+          },
+          {} as Model<"openai-completions">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createOpenRouterSystemCacheWrapper(baseStreamFn);
+      const model = {
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4-5",
+      } as Model<"openai-completions">;
+      const context = withFinalSystemContextForCache({ messages: [] }, finalContext);
+      void wrapped(model, context, { onPayload: (payload) => (observed = payload) });
+
+      const [message] = (observed as { messages: Array<{ content: unknown[] }> }).messages;
+      expect(message.content).toEqual([
+        {
+          type: "text",
+          text: "# Shared Worker Loop",
+          cache_control: { type: "ephemeral" },
+        },
+        {
+          type: "text",
+          text: finalContext,
+          cache_control: { type: "ephemeral" },
+        },
+      ]);
+    });
+
     it("marks last tool ephemeral for OpenRouter Anthropic models", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(

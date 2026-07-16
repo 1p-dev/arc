@@ -2,6 +2,7 @@ import type { StreamFn } from "@mariozechner/pi-agent-core";
 import { streamSimple, type CacheRetention } from "@mariozechner/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
 const KILOCODE_FEATURE_DEFAULT = "openclaw";
 const KILOCODE_FEATURE_ENV_VAR = "KILOCODE_FEATURE";
@@ -73,6 +74,38 @@ function markLastEntryEphemeral(arr: unknown[]): void {
   }
 }
 
+/**
+ * Turn the final agent-specific suffix into its own Anthropic system block.
+ * The existing marker stays on the suffix and is copied to the stable prefix,
+ * giving Claude an explicit cache write before changes to agent skills or memory.
+ * This uses the fourth explicit breakpoint alongside tools, the full system
+ * suffix, and pi-ai's last-user marker.
+ */
+function splitFinalSystemContextCacheBlock(
+  blocks: unknown[],
+  finalSystemContext: string | undefined,
+): void {
+  const finalText = finalSystemContext?.trim();
+  if (!finalText) return;
+
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const candidate = blocks[index];
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const block = candidate as Record<string, unknown>;
+    if (block.type !== "text" || typeof block.text !== "string" || !block.cache_control) {
+      continue;
+    }
+
+    const text = block.text.trimEnd();
+    if (!text.endsWith(finalText)) continue;
+    const prefix = text.slice(0, text.length - finalText.length).trimEnd();
+    if (!prefix) return;
+
+    blocks.splice(index, 1, { ...block, text: prefix }, { ...block, text: finalText });
+    return;
+  }
+}
+
 function appendBedrockToolsCachePoint(arr: unknown[], cacheRetention?: CacheRetention): void {
   if (arr.length === 0 || cacheRetention === "none") {
     return;
@@ -109,6 +142,7 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
     }
 
     const originalOnPayload = options?.onPayload;
+    const finalSystemContext = getFinalSystemContextForCache(context);
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
@@ -125,6 +159,9 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
               ];
             } else if (Array.isArray(msg.content) && msg.content.length > 0) {
               markLastEntryEphemeral(msg.content);
+            }
+            if (Array.isArray(msg.content)) {
+              splitFinalSystemContextCacheBlock(msg.content, finalSystemContext);
             }
           }
         }
@@ -173,10 +210,15 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
       return underlying(model, context, options);
     }
     const originalOnPayload = options?.onPayload;
+    const finalSystemContext = getFinalSystemContextForCache(context);
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
         const payloadObj = payload as Record<string, unknown>;
+        const system = payloadObj?.system;
+        if (Array.isArray(system)) {
+          splitFinalSystemContextCacheBlock(system, finalSystemContext);
+        }
         if (model.provider.toLowerCase() === "amazon-bedrock") {
           const toolConfig = payloadObj?.toolConfig;
           if (toolConfig && typeof toolConfig === "object" && !Array.isArray(toolConfig)) {

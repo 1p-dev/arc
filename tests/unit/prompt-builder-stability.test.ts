@@ -1,8 +1,15 @@
+import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const promptState = vi.hoisted(() => ({
   customBase: "",
+  primaryMemorySection: "",
   skillPreload: false,
+  skillsVisibility: {
+    forceLoaded: [] as Array<{ name: string; content: string; path: string }>,
+    hinted: [] as Array<{ name: string; description: string; path: string; emoji?: string }>,
+    discoverable: [] as Array<{ name: string; description: string }>,
+  },
 }));
 
 const promptMocks = vi.hoisted(() => ({
@@ -39,7 +46,7 @@ vi.mock("../../plugin/src/role-resolvers.js", () => ({
 }));
 
 vi.mock("../../plugin/src/skills-visibility.js", () => ({
-  resolveSkillVisibility: async () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
+  resolveSkillVisibility: async () => promptState.skillsVisibility,
 }));
 
 vi.mock("../../plugin/src/skill-resolution.js", () => ({
@@ -63,11 +70,8 @@ vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
   buildToolsetsSection: () => "",
 }));
 
-vi.mock("../../plugin/src/skills-prompt-builder.js", () => ({
-  buildForceLoadedSection: (
-    skills: Array<{ content: string }>,
-  ) => skills.map((skill) => skill.content).join("\n\n"),
-  buildHintedSection: () => "",
+vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
+  buildPrimaryMemoryReadSection: async () => promptState.primaryMemorySection,
 }));
 
 vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
@@ -178,7 +182,7 @@ vi.mock("../../plugin/src/file-cache.js", () => ({
 
 import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
 
-type PromptResult = { systemPrompt: string };
+type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
 type PromptHandler = (
   event: Record<string, unknown>,
   context: Record<string, unknown>,
@@ -202,7 +206,13 @@ afterEach(() => {
 
 beforeEach(() => {
   promptState.customBase = "";
+  promptState.primaryMemorySection = "";
   promptState.skillPreload = false;
+  promptState.skillsVisibility = {
+    forceLoaded: [],
+    hinted: [],
+    discoverable: [],
+  };
   promptMocks.readDiskSafeguard.mockReset().mockResolvedValue({
     active: false,
     episodeId: null,
@@ -253,6 +263,96 @@ describe("custom prompt stability", () => {
     );
     expect(second.systemPrompt).toContain(" | tz=`");
     expect(second.systemPrompt).not.toContain("now=");
+  });
+
+  it("starts with shared skills, keeps workspace skills at the tail, and puts primary memory last", async () => {
+    const workspaceDir = nodePath.join(
+      nodePath.parse(process.cwd()).root,
+      "workspaces",
+      "assistant",
+    );
+    promptState.skillPreload = true;
+    promptState.primaryMemorySection = [
+      "## Primary memory READ.md",
+      "",
+      "This is a copy of the READ.md from your primary memory system.",
+      "",
+      "Search decisions first.",
+    ].join("\n");
+    promptState.skillsVisibility = {
+      forceLoaded: [
+        {
+          name: "assistant-core",
+          content: "# Assistant-specific Core",
+          path: nodePath.join(workspaceDir, "skills", "assistant-core", "SKILL.md"),
+        },
+        {
+          name: "nano-loop",
+          content: "# Shared Worker Loop",
+          path: nodePath.join(
+            nodePath.parse(process.cwd()).root,
+            "state",
+            "skills",
+            "nano-loop",
+            "SKILL.md",
+          ),
+        },
+      ],
+      hinted: [],
+      discoverable: [],
+    };
+    promptMocks.resolveSkill.mockImplementation(async (name: string) => {
+      if (name === "channel-webchat") {
+        return {
+          content: "# Webchat Guidance",
+          skillFile: nodePath.join(
+            nodePath.parse(process.cwd()).root,
+            "state",
+            "skills",
+            name,
+            "SKILL.md",
+          ),
+        };
+      }
+      return undefined;
+    });
+
+    const result = await installPromptHandler()(
+      { messages: [{ role: "user", content: "Hello" }] },
+      {
+        agentId: "assistant",
+        sessionKey: "agent:assistant:main",
+        config: {
+          agents: {
+            list: [
+              {
+                id: "assistant",
+                identity: { name: "Helper" },
+                workspace: workspaceDir,
+              },
+            ],
+          },
+        },
+      },
+    );
+
+    expect(result.systemPrompt.startsWith("# Shared Worker Loop")).toBe(true);
+    expect(result.systemPrompt.indexOf("# Shared Worker Loop")).toBeLessThan(
+      result.systemPrompt.indexOf("# Webchat Guidance"),
+    );
+    expect(result.systemPrompt).toContain("## Runtime");
+    expect(result.systemPrompt).not.toContain("# Assistant-specific Core");
+    expect(result.systemPrompt).not.toContain("## Primary memory READ.md");
+    expect(result.appendFinalSystemContext).toContain("# Assistant-specific Core");
+    expect(result.appendFinalSystemContext).toContain("## Primary memory READ.md");
+    expect(
+      result.appendFinalSystemContext!.indexOf("# Assistant-specific Core"),
+    ).toBeLessThan(
+      result.appendFinalSystemContext!.indexOf("## Primary memory READ.md"),
+    );
+    expect(
+      result.appendFinalSystemContext?.trim().endsWith("Search decisions first."),
+    ).toBe(true);
   });
 });
 
