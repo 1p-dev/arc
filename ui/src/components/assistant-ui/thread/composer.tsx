@@ -13,6 +13,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -1228,6 +1229,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   onSend={() => void finishRecording()}
                   onCancel={handleRecordingCancel}
                   sendDisabled={speakBackPending}
+                  speakBackEnabled={speakBackEnabled}
+                  speakBackPending={speakBackPending}
+                  onSpeakBackChange={handleSpeakBackChange}
                   continueListeningEnabled={voiceSettings.continueListeningEnabled}
                   onContinueListeningChange={handleContinueListeningChange}
                   autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
@@ -1342,6 +1346,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                                 {speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off"}
                               </span>
                             </DropdownMenuCheckboxItem>
+                            <DropdownMenuSeparator className="mx-0" />
                             <DropdownMenuItem
                               onSelect={() => setCompactConfirmOpen(true)}
                               className="min-h-11 cursor-pointer gap-2"
@@ -1351,7 +1356,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                                 className="h-5 w-5 shrink-0"
                               />
                               <span className="flex flex-col">
-                                <span>Context &amp; compact</span>
+                                <span>Context &amp; Compact</span>
                                 <span className="text-xs text-muted-foreground">Review before compacting</span>
                               </span>
                             </DropdownMenuItem>

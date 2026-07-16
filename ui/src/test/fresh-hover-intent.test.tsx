@@ -3,7 +3,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 import {
@@ -45,39 +44,6 @@ describe("FreshHoverIntentBoundary", () => {
     expect(onPointerMove).toHaveBeenCalledOnce();
   });
 
-  it("delays the recorder panel after fresh pointer movement", () => {
-    vi.useFakeTimers();
-    render(
-      <FreshHoverIntentBoundary hoverDelayMs={500}>
-        <AutoSubmitControl
-          enabled={false}
-          sensitivity="balanced"
-          onEnabledChange={vi.fn()}
-          onSensitivityChange={vi.fn()}
-        />
-      </FreshHoverIntentBoundary>,
-    );
-
-    const auto = screen.getByRole("button", { name: "Send after pause" });
-    fireEvent.pointerEnter(auto, { clientX: 200, clientY: 60, pointerType: "mouse" });
-    fireEvent.pointerMove(auto, { clientX: 200, clientY: 60, pointerType: "mouse" });
-    expect(screen.queryByRole("group", { name: "Pause before sending" }))
-      .not.toBeInTheDocument();
-
-    fireEvent.pointerMove(auto, { clientX: 204, clientY: 60, pointerType: "mouse" });
-    act(() => {
-      vi.advanceTimersByTime(499);
-    });
-    expect(screen.queryByRole("group", { name: "Pause before sending" }))
-      .not.toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(screen.getByRole("group", { name: "Pause before sending" }))
-      .toBeInTheDocument();
-  });
-
   it("applies the same contextual delay to recorder tooltips", () => {
     vi.useFakeTimers();
     render(
@@ -110,19 +76,20 @@ describe("FreshHoverIntentBoundary", () => {
   it("still opens recorder help immediately from keyboard focus", async () => {
     render(
       <FreshHoverIntentBoundary hoverDelayMs={500}>
-        <AutoSubmitControl
-          enabled={false}
-          sensitivity="balanced"
-          onEnabledChange={vi.fn()}
-          onSensitivityChange={vi.fn()}
-        />
+        <ComposerActionTooltip
+          icon={<span aria-hidden="true">V</span>}
+          title="Recorder focus help"
+          description="Keyboard-accessible recorder explanation."
+        >
+          <button type="button">Recorder focus action</button>
+        </ComposerActionTooltip>
       </FreshHoverIntentBoundary>,
     );
 
-    fireEvent.focus(screen.getByRole("button", { name: "Send after pause" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Recorder focus action" }));
     await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Pause before sending" }))
-        .toBeInTheDocument();
+      expect(screen.getAllByText("Keyboard-accessible recorder explanation.").length)
+        .toBeGreaterThan(0);
     });
   });
 
@@ -136,29 +103,27 @@ describe("FreshHoverIntentBoundary", () => {
             </TooltipTrigger>
             <TooltipContent>Cancel recorder explanation.</TooltipContent>
           </Tooltip>
-          <AutoSubmitControl
-            enabled={false}
-            sensitivity="balanced"
-            onEnabledChange={vi.fn()}
-            onSensitivityChange={vi.fn()}
-          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button">Voice options help</button>
+            </TooltipTrigger>
+            <TooltipContent>Voice options explanation.</TooltipContent>
+          </Tooltip>
         </TooltipProvider>
       </FreshHoverIntentBoundary>,
     );
 
     expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
 
-    fireEvent.focus(screen.getByRole("button", { name: "Send after pause" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Voice options help" }));
     await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Pause before sending" }))
-        .toBeInTheDocument();
+      expect(screen.getAllByText("Voice options explanation.").length).toBeGreaterThan(0);
       expect(screen.queryByText("Cancel recorder explanation.")).not.toBeInTheDocument();
     });
 
     fireEvent.focus(screen.getByRole("button", { name: "Cancel help" }));
     await waitFor(() => {
-      expect(screen.queryByRole("group", { name: "Pause before sending" }))
-        .not.toBeInTheDocument();
+      expect(screen.queryByText("Voice options explanation.")).not.toBeInTheDocument();
       expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
     });
   });

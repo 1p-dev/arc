@@ -20,7 +20,7 @@ Every agent on Easy can be spoken to. The voice experience is not a separate pro
 - Graceful empty-response handling — the agent recovers and tries again instead of going silent.
 - A mute control, a disconnect control, heartbeat / connection status visible in the orb. On a phone the call takes over the screen: the navigation bar hides and the mute/end controls sit beside the orb.
 - Voice without a call: the composer's mic records a **voice message** that arrives transcribed, with an inline player on the message.
-- **Speak back** — a composer toggle that has the agent speak every reply aloud in ordinary text chat. It pauses automatically during a live call and resumes after; the call button is disabled while it is on.
+- **Voice message options**: the recorder cog groups Speak back, Continue listening and Auto send (including its pause timing). Speak back uses the same setting as the main composer button, so either control updates the other. It pauses automatically during a live call and resumes afterwards; the call button is disabled while it is on.
 
 ## Speech pipeline
 

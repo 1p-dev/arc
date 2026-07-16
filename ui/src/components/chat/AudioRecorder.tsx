@@ -7,8 +7,7 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
-import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
-import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
+import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
 import {
   EASY_BRAND_WAVE_COLOUR_PROPERTIES,
@@ -26,6 +25,9 @@ interface AudioRecorderProps {
   onSend: () => void;
   onCancel: () => void;
   sendDisabled: boolean;
+  speakBackEnabled: boolean;
+  speakBackPending: boolean;
+  onSpeakBackChange: (enabled: boolean) => void;
   continueListeningEnabled: boolean;
   onContinueListeningChange: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
@@ -183,6 +185,9 @@ export function AudioRecorder({
   onSend,
   onCancel,
   sendDisabled,
+  speakBackEnabled,
+  speakBackPending,
+  onSpeakBackChange,
   continueListeningEnabled,
   onContinueListeningChange,
   autoSubmitEnabled,
@@ -348,16 +353,16 @@ export function AudioRecorder({
           role="group"
           aria-label="Voice recording options"
         >
-          <ContinueListeningButton
-            enabled={continueListeningEnabled}
-            onChange={onContinueListeningChange}
-          />
-
-          <AutoSubmitControl
-            enabled={autoSubmitEnabled}
-            sensitivity={autoSubmitSensitivity}
-            onEnabledChange={onAutoSubmitChange}
-            onSensitivityChange={onAutoSubmitSensitivityChange}
+          <VoiceRecordingOptions
+            speakBackEnabled={speakBackEnabled}
+            speakBackPending={speakBackPending}
+            onSpeakBackChange={onSpeakBackChange}
+            continueListeningEnabled={continueListeningEnabled}
+            onContinueListeningChange={onContinueListeningChange}
+            autoSubmitEnabled={autoSubmitEnabled}
+            onAutoSubmitChange={onAutoSubmitChange}
+            autoSubmitSensitivity={autoSubmitSensitivity}
+            onAutoSubmitSensitivityChange={onAutoSubmitSensitivityChange}
           />
 
           <Tooltip>
