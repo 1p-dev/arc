@@ -403,7 +403,6 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             {
               label: "Providers",
               value: providerAttentionCount ?? "–",
-              detail: providerAttention.length === 1 ? providerAttention[0].title : undefined,
               href: "/settings/providers",
               ariaLabel: "Open providers needing attention",
             },

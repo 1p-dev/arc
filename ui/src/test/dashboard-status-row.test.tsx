@@ -334,7 +334,9 @@ describe("DashboardStatusRow", () => {
     expect(screen.getByRole("link", { name: "Open provider issue: Z.AI balance exhausted" }))
       .toHaveAttribute("href", "/settings/providers");
     expect(screen.getByRole("link", { name: "Open providers needing attention" }))
-      .toHaveTextContent("1ProvidersZ.AI balance exhausted");
+      .toHaveTextContent("1Providers");
+    expect(screen.getByRole("link", { name: "Open providers needing attention" }))
+      .not.toHaveTextContent("Z.AI balance exhausted");
   });
 
   it("links aggregate jobs and gateway commands to their respective live views", () => {
