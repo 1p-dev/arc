@@ -14,14 +14,14 @@ The instance's own settings and a couple of maintenance buttons. What you can do
 
 ## You can act on these
 
-- **Branding** -- the instance name, logo / wordmark, and accent colour. These are server-side config, so you can change them: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your instance's name, logo and colour", not config keys.
+- **Branding** -- the instance name, accent colour, and two separate brand images: the **display logo** (a proportional wordmark, kept at its own aspect ratio -- shown on the login screen, the dashboard's branding card, the top-bar fallback, and share images) and the **app icon** (always cropped square -- the browser tab and installed-app icon). Each image uploads and saves on its own, so changing one never touches the other; the image uploads themselves happen on the page. The name and colour are server-side config you can change: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your instance's name, logo and colour", not config keys.
 - **Workspace user name** -- the display name for the operator on this instance; same config path, same confirm-before-write rule.
 - **Flush Caches** -- the `oc_flush_model_caches` tool clears the model and provider caches (sign-in, catalogue, pricing) with no restart; the gateway re-reads on the next request. Reach for it when models or providers look stale or wrong after a sign-in or plan change -- the `heal-models-providers` skill has the wider picture.
 
 ## These are the operator's, not yours
 
 - **Restart Gateway** -- a light restart (the gateway reconnects and reloads its config; the page briefly drops and comes back). It is a button the operator presses. Explain when it helps (after a config change that needs a reload) but do not restart on your own initiative.
-- **Advanced toggle** -- reveals the Search and Fold diagnostic tabs (always available). **Development mode** -- reveals the Gateway tab and developer items, and is build-gated (off on production). Both are browser-local switches; you cannot flip them, but you can tell the operator where the switch is.
+- **Advanced toggle** -- reveals the Search and Fold diagnostic tabs (always available). **Development mode** -- reveals the Gateway and Development Testing tabs and developer items, and is build-gated (off on production). Both are browser-local switches; you cannot flip them, but you can tell the operator where the switch is.
 - **Version display** -- read-only component versions (gateway, Fold, voice, search, UI).
 
 ## Related places

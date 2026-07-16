@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Settings (web UI) -- router
 
-Settings is one page with tabs; each tab is its own route and its own assist surface. The site-context marker reads `Settings > <Tab>`, so a marker is a location on a specific tab, not "the settings page". The **Advanced** toggle (Site tab) reveals the Search and Fold diagnostic tabs; **Development** mode reveals Gateway (off on production).
+Settings is one page with tabs; each tab is its own route and its own assist surface. The site-context marker reads `Settings > <Tab>`, so a marker is a location on a specific tab, not "the settings page". The **Advanced** toggle (Site tab) reveals the Search and Fold diagnostic tabs; **Development** mode reveals Gateway and Development Testing (both off on production).
 
 Match the tab in front of the operator to its skill -- one hop, not the family:
 
@@ -24,6 +24,7 @@ Match the tab in front of the operator to its skill -- one hop, not the family:
 | Search (`/settings/search`) | -- (info) | local search-index diagnostics; the `context_search` tool is how you actually search |
 | Fold (`/settings/fold`) | -- (info) | Fold semantic-index diagnostics; a `context_search` source |
 | Gateway (`/settings/gateway`) | -- (dev only) | connection plumbing; hidden on production |
+| Development Testing (`/settings/development-testing`) | -- (dev only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard); hidden on production |
 
 A question asked from one tab about another (a models question from Providers) just pulls that sibling skill the same way.
 

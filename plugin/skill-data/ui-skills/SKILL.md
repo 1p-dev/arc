@@ -15,6 +15,7 @@ The catalogue of shared and bundled skills -- the bits of know-how agents across
 ## Acting on this page
 
 - **Find and explain.** The `skills_search` tool finds skills by what they do; use it to answer "is there a skill for X" or "what does this one do". The operator can see the list, so lead with the answer, not a re-list.
+- **Preview.** Opening a skill on the page shows a read-only preview of its files -- the skill definition first, then any companion files -- for reading what a skill actually says. Changing a skill goes through the `skill-router` skill.
 - **Skill tasks.** Writing a new skill, importing one, configuring or refining one -- the `skill-router` skill routes all of these to the right procedure; lean on it rather than improvising.
 - **Install new ones.** The `skill-marketplace` skill covers finding and installing skills from the marketplace.
 

@@ -12,12 +12,12 @@ disable-model-invocation: true
 
 Two things on this tab, and neither is the real per-agent voice config:
 
-- **Voice Defaults** -- the default speech-to-text / text-to-speech provider and model. These are saved **in the operator's browser** (local to this device). You cannot read or write them; they are a per-browser preference. If the operator wants to change a default here, tell them it is set on this form, on this device.
+- **Voice Defaults** -- the default speech-to-text / text-to-speech provider and model, plus capture options (streaming and silence detection). These are saved **in the operator's browser** (local to this device). You cannot read or write them; they are a per-browser preference. If the operator wants to change a default here, tell them it is set on this form, on this device.
 - **Voice Health** -- a panel that traces the real voice path (the gateway's tunnel to the shared voice-bot) and reports whether it is configured, connected, responding, and whether voice credentials are stored. The checks run from the page; you can read a failing check and explain what to fix (the tunnel is not configured or not connected, or no credentials are saved), but you do not run them.
 
 ## Where the real voice work happens
 
-Choosing the voice an agent actually speaks with -- the provider, the voice, the speed, the credentials -- is **per-agent, on that agent's detail page**, done with the voice setup tool (it saves provider credentials, lists the available voices, and sets the agent's voice). When the operator asks to "change the voice", that is the surface to act on, not this settings tab. Point them there and do it from the agent.
+Choosing the voice an agent actually speaks with -- the provider, the voice, the speed, the credentials -- is **per-agent, on that agent's detail page**, done with the voice setup tool (it saves provider credentials, lists the available voices, and sets the agent's voice). When the operator asks to "change the voice", that is the surface to act on, not this settings tab. Point them there and do it from the agent. The day-to-day voice toggles -- Speak back, Auto send, Continue listening -- live on the chat composer; the `easy-voice` skill describes them.
 
 ## Deep material
 

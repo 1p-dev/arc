@@ -18,17 +18,19 @@ Every agent on Easy can be spoken to. The voice experience is not a separate pro
 - Natural interrupt — the user can talk at any time and the agent stops and listens.
 - A hold sound when the agent needs more than a moment to think, so the line never feels dead.
 - Graceful empty-response handling — the agent recovers and tries again instead of going silent.
-- A mute control, a disconnect control, heartbeat / connection status visible in the orb.
+- A mute control, a disconnect control, heartbeat / connection status visible in the orb. On a phone the call takes over the screen: the navigation bar hides and the mute/end controls sit beside the orb.
+- Voice without a call: the composer's mic records a **voice message** that arrives transcribed, with an inline player on the message.
+- **Speak back** — a composer toggle that has the agent speak every reply aloud in ordinary text chat. It pauses automatically during a live call and resumes after; the call button is disabled while it is on.
 
 ## Speech pipeline
 
-Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Speech recognition and voice synthesis are handled by ElevenLabs. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical.
+Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI's realtime voice when both directions are set to OpenAI; voice messages recorded in chat are transcribed by a separate Groq speech-to-text service. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical.
 
 Per-agent voice settings (which voice, speed, style) are stored with the agent. The first time an operator taps voice on a new agent, a lightweight setup runs automatically to pick a default voice.
 
 ## How interrupts work
 
-User speech always wins. If the agent is mid-sentence and the user starts speaking, the LLM call is cancelled, the partial response is remembered (so the agent knows "you were interrupted while saying X"), and the pipeline reorients around the new user input. This keeps voice interaction feeling natural rather than turn-based.
+Real user speech wins. If the agent is mid-sentence and the user starts speaking, the LLM call is cancelled, the partial response is remembered (so the agent knows "you were interrupted while saying X"), and the pipeline reorients around the new user input. A weak one-word interjection ("okay", "yes") while the agent is speaking is dropped rather than treated as an interruption; control words ("stop", "wait", "cancel", "no") and multi-word speech cut through at once. An accepted interruption pins one amber badge on the caller's next message — "Interrupted <agent> while saying …". This keeps voice interaction feeling natural rather than turn-based.
 
 ## How it composes with the rest of the platform
 
@@ -54,7 +56,7 @@ Voice is the right channel when the user wants to:
 3. Pick an agent (or stay on the default)
 4. Talk
 
-If ElevenLabs credentials aren't connected, the operator is prompted to add them; otherwise the first tap just works.
+If ElevenLabs credentials aren't connected, the operator is prompted to add them; otherwise the first tap just works. Sending a recorded voice message needs a Groq speech-to-text key: without one the send is refused with a message asking the operator to check the Groq key and try again.
 
 ## Related skills
 
