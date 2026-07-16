@@ -222,6 +222,11 @@ routing({ action: "set_agent", agentId: "designer",
   models: ["anthropic/sonnet-4.6", "openai/gpt-5.4"] })
 ```
 
+The array is the agent's complete chain; it does not inherit the global default.
+Keep an appropriate subscription fallback unless the operator deliberately wants
+a strict one-model route, because a quota or provider failure otherwise ends the
+turn.
+
 Do NOT `update_agent` with a `model` key -- it lands in the migrated, unread
 field and silently does nothing. `routing` also addresses the agent by `id`;
 `simulate` afterwards to prove the route won. See `config-routing`.

@@ -367,6 +367,20 @@ export function ModelRoutingEditor({
           </div>
         )}
 
+        {modelList.length === 1 && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 px-4 py-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          >
+            <RouteWarnIcon className="w-5 h-5 shrink-0 mt-0.5" />
+            <p className="text-sm leading-relaxed">
+              <span className="font-semibold">This route has no automatic failover.</span>{" "}
+              If this model reaches a quota or fails, the turn stops. No other model chain is
+              appended automatically; add another model here to continue on failure.
+            </p>
+          </div>
+        )}
+
         {/* Standing warning whenever the chain contains a non-agentic model:
             the per-row pill flags WHICH model; this explains the consequence. */}
         {modelList.some((id) => {

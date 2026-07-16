@@ -52,6 +52,13 @@ fallbacks tried in order when a provider fails. Models the catalogue does not
 know, or that a provider rejected (`model_not_found`), are skipped and flagged
 -- flags clear automatically when models or providers change.
 
+The selected chain is complete: a matching rule or per-agent route does **not**
+inherit the default chain. A one-model route therefore has no automatic model
+failover; quota, auth, or provider failure ends that turn. Use one model only
+when that strict behaviour is deliberate. When changing only a primary and the
+operator has not asked to remove failover, retain the route's existing fallbacks
+or add a suitable subscription fallback, then simulate the result.
+
 ## Rule conditions (predicate providers)
 
 | condition | matches on | values |

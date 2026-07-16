@@ -97,6 +97,14 @@ function parseModels(params: Record<string, unknown>): string[] | null {
  */
 async function chainWarnings(models: string[]): Promise<string | undefined> {
   if (models.length === 0) return undefined;
+  const warnings: string[] = [];
+  if (models.length === 1) {
+    warnings.push(
+      "FAILOVER WARNING: This route has one model, so it has no automatic model failover. " +
+        "No other model chain is appended automatically. If this model reaches a quota or fails, " +
+        "the turn ends; add another subscription model to this chain if that is not intentional.",
+    );
+  }
   try {
     const catalog = await withLoopbackGateway(async (client) => {
       const payload = await client.request<{
@@ -106,8 +114,6 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
     });
     const resolve = (ref: string) =>
       catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
-    const warnings: string[] = [];
-
     const nonAgentic = models.filter((ref) => {
       const m = resolve(ref);
       return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";
@@ -138,10 +144,12 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
       );
     }
 
-    return warnings.length > 0 ? warnings.join("\n") : undefined;
   } catch {
-    return undefined;
+    // Catalogue-dependent warnings are best-effort. The chain-shape warning
+    // above is deterministic and must still be returned when catalogue lookup
+    // is unavailable.
   }
+  return warnings.length > 0 ? warnings.join("\n") : undefined;
 }
 
 export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
@@ -151,7 +159,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
     parameters: {
       type: "object",
       properties: {
@@ -173,7 +181,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           type: "array",
           items: { type: "string" },
           description:
-            "set_* only: ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.6-terra']). Empty list clears the route.",
+            "set_* only: complete ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.6-terra']). One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
         },
         agentId: {
           type: "string",
