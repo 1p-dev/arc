@@ -17,7 +17,7 @@ Two things on this tab, and neither is the real per-agent voice config:
 
 ## Where the real voice work happens
 
-Choosing the voice an agent actually speaks with -- the provider, the voice, the speed, the credentials -- is **per-agent, on that agent's detail page**, done with the voice setup tool (it saves provider credentials, lists the available voices, and sets the agent's voice). When the operator asks to "change the voice", that is the surface to act on, not this settings tab. Point them there and do it from the agent. The day-to-day voice toggles -- Speak back, Auto send, Continue listening -- live on the chat composer; the `easy-voice` skill describes them.
+Choosing the voice an agent actually speaks with -- the provider, the voice, the speed, the credentials -- is **per-agent, on that agent's detail page**, done with the voice setup tool (it saves provider credentials, lists the available voices, and sets the agent's voice). When the operator asks to "change the voice", that is the surface to act on, not this settings tab. Point them there and do it from the agent. The day-to-day voice toggles -- Speak back, Send after pause, Continue listening -- live on the chat composer; the `easy-voice` skill describes them.
 
 ## Deep material
 

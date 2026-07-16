@@ -2,23 +2,23 @@ export const AUTO_SUBMIT_SENSITIVITY_OPTIONS = [
   {
     id: "patient",
     label: "Patient",
-    silenceMs: 1_800,
-    waitLabel: "1.8 sec",
-    description: "Waits through longer thinking pauses before sending.",
+    silenceMs: 4_000,
+    waitLabel: "4 sec",
+    description: "Waits through long thinking pauses before sending.",
   },
   {
     id: "balanced",
     label: "Balanced",
-    silenceMs: 1_100,
-    waitLabel: "1.1 sec",
-    description: "Allows a natural pause without making Auto feel slow.",
+    silenceMs: 2_000,
+    waitLabel: "2 sec",
+    description: "Allows a comfortable pause before sending.",
   },
   {
     id: "quick",
     label: "Quick",
-    silenceMs: 700,
-    waitLabel: "0.7 sec",
-    description: "Sends promptly after short pauses in speech.",
+    silenceMs: 1_100,
+    waitLabel: "1.1 sec",
+    description: "Sends after a short pause in speech.",
   },
 ] as const;
 

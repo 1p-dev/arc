@@ -57,7 +57,7 @@ describe("AudioRecorder mode controls", () => {
     );
 
     const continueListening = screen.getByRole("button", { name: "Continue listening" });
-    const auto = screen.getByRole("button", { name: "Auto send" });
+    const auto = screen.getByRole("button", { name: "Send after pause" });
     const send = screen.getByRole("button", { name: "Send recording" });
     const row = screen.getByTestId("audio-recorder-row");
     expect(row).toHaveClass("h-9");
@@ -65,7 +65,7 @@ describe("AudioRecorder mode controls", () => {
     expect(within(screen.getByRole("group", { name: "Voice recording options" }))
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label")))
-      .toEqual(["Continue listening", "Auto send", "Send recording"]);
+      .toEqual(["Continue listening", "Send after pause", "Send recording"]);
     expect(continueListening).toHaveAttribute("aria-pressed", "true");
     expect(continueListening).toHaveClass(
       "search-border-glow",
@@ -116,11 +116,11 @@ describe("AudioRecorder mode controls", () => {
     });
 
     fireEvent.blur(screen.getByRole("button", { name: "Continue listening" }));
-    fireEvent.focus(screen.getByRole("button", { name: "Auto send" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Send after pause" }));
     await waitFor(() => {
-      expect(screen.getAllByText("Auto send").length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/detect the pause/i).length).toBeGreaterThan(0);
-      expect(screen.getByRole("group", { name: "Auto-send pause timing" })).toBeInTheDocument();
+      expect(screen.getAllByText("Send after pause").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/automatically sends/i).length).toBeGreaterThan(0);
+      expect(screen.getByRole("group", { name: "Pause before sending" })).toBeInTheDocument();
     });
 
     expect(screen.getByRole("button", { name: "Balanced" })).toHaveAttribute(
@@ -151,7 +151,7 @@ describe("AudioRecorder mode controls", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Auto send" })).toHaveClass(
+    expect(screen.getByRole("button", { name: "Send after pause" })).toHaveClass(
       "bg-primary",
       "text-primary-foreground",
     );

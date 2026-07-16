@@ -58,23 +58,23 @@ describe("FreshHoverIntentBoundary", () => {
       </FreshHoverIntentBoundary>,
     );
 
-    const auto = screen.getByRole("button", { name: "Auto send" });
+    const auto = screen.getByRole("button", { name: "Send after pause" });
     fireEvent.pointerEnter(auto, { clientX: 200, clientY: 60, pointerType: "mouse" });
     fireEvent.pointerMove(auto, { clientX: 200, clientY: 60, pointerType: "mouse" });
-    expect(screen.queryByRole("group", { name: "Auto-send pause timing" }))
+    expect(screen.queryByRole("group", { name: "Pause before sending" }))
       .not.toBeInTheDocument();
 
     fireEvent.pointerMove(auto, { clientX: 204, clientY: 60, pointerType: "mouse" });
     act(() => {
       vi.advanceTimersByTime(499);
     });
-    expect(screen.queryByRole("group", { name: "Auto-send pause timing" }))
+    expect(screen.queryByRole("group", { name: "Pause before sending" }))
       .not.toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
+    expect(screen.getByRole("group", { name: "Pause before sending" }))
       .toBeInTheDocument();
   });
 
@@ -119,9 +119,9 @@ describe("FreshHoverIntentBoundary", () => {
       </FreshHoverIntentBoundary>,
     );
 
-    fireEvent.focus(screen.getByRole("button", { name: "Auto send" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Send after pause" }));
     await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
+      expect(screen.getByRole("group", { name: "Pause before sending" }))
         .toBeInTheDocument();
     });
   });
@@ -148,16 +148,16 @@ describe("FreshHoverIntentBoundary", () => {
 
     expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
 
-    fireEvent.focus(screen.getByRole("button", { name: "Auto send" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Send after pause" }));
     await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
+      expect(screen.getByRole("group", { name: "Pause before sending" }))
         .toBeInTheDocument();
       expect(screen.queryByText("Cancel recorder explanation.")).not.toBeInTheDocument();
     });
 
     fireEvent.focus(screen.getByRole("button", { name: "Cancel help" }));
     await waitFor(() => {
-      expect(screen.queryByRole("group", { name: "Auto-send pause timing" }))
+      expect(screen.queryByRole("group", { name: "Pause before sending" }))
         .not.toBeInTheDocument();
       expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
     });
