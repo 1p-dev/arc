@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   depId,
+  isFoldProjectUuid,
   parseDepId,
   isMasterManifest,
+  isMasterManifestV2,
+  isMasterManifestV4,
   isSupportedBackupSchemaVersion,
   SELECTION_KEY_BY_TYPE,
   type EntityType,
@@ -38,9 +41,30 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifest(part1NoEntities as unknown as MasterManifest)).toBe(false);
   });
 
-  it("keeps v1 and v2 readable after adding schema v3", () => {
-    expect([1, 2, 3].every(isSupportedBackupSchemaVersion)).toBe(true);
-    expect(isSupportedBackupSchemaVersion(4)).toBe(false);
+  it("keeps v1-v3 readable after adding schema v4", () => {
+    expect([1, 2, 3, 4].every(isSupportedBackupSchemaVersion)).toBe(true);
+    expect(isSupportedBackupSchemaVersion(5)).toBe(false);
+  });
+
+  it("recognises v4 only when its credential-free Fold connection section is present", () => {
+    const manifest = {
+      schemaVersion: 4,
+      scope: { kind: "project", projectId: "source-project" },
+      projects: [],
+      memberships: [],
+      foldSourceConnections: [],
+    } as unknown as MasterManifest;
+    expect(isMasterManifestV2(manifest)).toBe(true);
+    expect(isMasterManifestV4(manifest)).toBe(true);
+
+    delete manifest.foldSourceConnections;
+    expect(isMasterManifestV2(manifest)).toBe(true);
+    expect(isMasterManifestV4(manifest)).toBe(false);
+  });
+
+  it("accepts canonical future UUID versions while rejecting malformed Fold ids", () => {
+    expect(isFoldProjectUuid("01890f47-6c30-7cc3-98c4-dc0c0c07398f")).toBe(true);
+    expect(isFoldProjectUuid("not-a-uuid")).toBe(false);
   });
 
   it("maps every EntityType to a Selection key", () => {

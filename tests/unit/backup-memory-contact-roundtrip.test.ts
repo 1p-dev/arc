@@ -224,7 +224,7 @@ describe("Memory Space and contact-list backup", () => {
       .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
 
     const diff = await previewImport(importId);
-    expect(diff.schemaVersion).toBe(3);
+    expect(diff.schemaVersion).toBe(4);
     expect(diff.projectMappings).toEqual([
       expect.objectContaining({
         sourceProjectId: DEFAULT_PROJECT_ID,

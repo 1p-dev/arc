@@ -182,12 +182,26 @@ export interface ImportPlan {
     targetEntityId: string;
     mode: "add" | "set";
   }>;
+  foldSourceConnections: Array<{
+    sourceProjectId: string;
+    foldProjectId: string;
+    foldProjectSlug: string;
+    sourceName: string;
+    priority: number;
+    targetProjectId: string;
+    targetSourceId: string;
+  }>;
   warnings: Array<{
     code: string;
     blocking: boolean;
     entityKey?: string;
     dependencyKey?: string;
     sourceProjectId?: string;
+    targetId?: string;
+    foldProjectId?: string;
+    foldProjectSlug?: string;
+    sourceName?: string;
+    candidateSourceIds?: string[];
   }>;
 }
 

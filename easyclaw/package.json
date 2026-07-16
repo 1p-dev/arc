@@ -85,6 +85,10 @@
       "types": "./dist/plugin-sdk/config-runtime.d.ts",
       "default": "./dist/plugin-sdk/config-runtime.js"
     },
+    "./plugin-sdk/context-sources": {
+      "types": "./dist/plugin-sdk/context-sources.d.ts",
+      "default": "./dist/plugin-sdk/context-sources.js"
+    },
     "./plugin-sdk/projects": {
       "types": "./dist/plugin-sdk/projects.d.ts",
       "default": "./dist/plugin-sdk/projects.js"

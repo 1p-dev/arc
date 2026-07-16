@@ -14,7 +14,7 @@ import {
   type ExportScope,
   type ManifestEntity,
   type ManifestProject,
-  type MasterManifest,
+  type MasterManifestV4,
   type PartManifest,
   type Selection,
 } from "./manifest.js";
@@ -184,7 +184,7 @@ async function runExport(
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
-  const master: MasterManifest = {
+  const master: MasterManifestV4 = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
     partNumber: 1,
@@ -197,6 +197,7 @@ async function runExport(
     scope: options.scope,
     projects: exportedProjects,
     memberships: exportedGraph.memberships,
+    foldSourceConnections: exportedGraph.foldSourceConnections,
     entities,
     parts: [],
   };
@@ -228,7 +229,7 @@ async function runExport(
   // real per-part checksums (the in-zip copy leaves parts[] empty because the
   // checksums aren't known until the zips are finalized). External tooling can
   // prefer this file; the import path doesn't need it.
-  const finalMaster: MasterManifest = {
+  const finalMaster: MasterManifestV4 = {
     ...master,
     partCount: writtenParts.length,
     parts: writtenParts.map((p) => ({

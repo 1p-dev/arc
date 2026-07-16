@@ -1,0 +1,17 @@
+export {
+  addProjectFoldSource,
+  deleteFoldSource,
+  getFoldSource,
+  importLegacyFoldSourcesOnce,
+  listFoldSources,
+  listProjectFoldSources,
+  replaceProjectFoldSources,
+  resolveProjectFoldSourceIds,
+  upsertFoldSource,
+  type FoldSource,
+  type FoldSourceConfig,
+  type FoldSourceUpsert,
+  type LegacyFoldSourcesImportResult,
+  type LegacyFoldSourcesSnapshot,
+  type ProjectFoldSource,
+} from "../context-sources/store.js";

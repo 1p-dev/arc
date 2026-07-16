@@ -10,6 +10,7 @@ import {
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 
 const DEFAULT = "00000000-0000-0000-0000-000000000000";
+const FOLD_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 function manifest(): MasterManifestV2 {
   return {
@@ -104,6 +105,97 @@ describe("backup v2 project mapping", () => {
 });
 
 describe("backup v2 immutable import planning", () => {
+  it("maps v4 Fold connection intent to exactly one local source by UUID", () => {
+    const value = manifest();
+    value.schemaVersion = 4;
+    value.foldSourceConnections = [{
+      sourceProjectId: "source-project",
+      foldProjectId: FOLD_PROJECT_ID,
+      foldProjectSlug: "launch-knowledge",
+      sourceName: "Launch knowledge",
+      priority: 7,
+    }];
+
+    const plan = buildImportPlan({
+      manifest: value,
+      projectIdMap: { "source-project": "target-project" },
+      targetFoldSources: [{ sourceId: "local-fold-source", foldProjectId: FOLD_PROJECT_ID }],
+    });
+
+    expect(plan.foldSourceConnections).toEqual([{
+      ...value.foldSourceConnections[0],
+      targetProjectId: "target-project",
+      targetSourceId: "local-fold-source",
+    }]);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it("warns and skips v4 Fold intent when the local UUID is missing or ambiguous", () => {
+    const value = manifest();
+    value.schemaVersion = 4;
+    value.foldSourceConnections = [{
+      sourceProjectId: "source-project",
+      foldProjectId: FOLD_PROJECT_ID,
+      foldProjectSlug: "launch-knowledge",
+      sourceName: "Launch knowledge",
+      priority: 7,
+    }];
+    const base = {
+      manifest: value,
+      projectIdMap: { "source-project": "target-project" },
+    };
+
+    const missing = buildImportPlan(base);
+    expect(missing.foldSourceConnections).toEqual([]);
+    expect(missing.warnings).toContainEqual(expect.objectContaining({
+      code: "fold_source_missing",
+      sourceProjectId: "source-project",
+      foldProjectId: FOLD_PROJECT_ID,
+      blocking: false,
+    }));
+
+    const ambiguous = buildImportPlan({
+      ...base,
+      targetFoldSources: [
+        { sourceId: "local-one", foldProjectId: FOLD_PROJECT_ID },
+        { sourceId: "local-two", foldProjectId: FOLD_PROJECT_ID.toUpperCase() },
+      ],
+    });
+    expect(ambiguous.foldSourceConnections).toEqual([]);
+    expect(ambiguous.warnings).toContainEqual(expect.objectContaining({
+      code: "fold_source_ambiguous",
+      sourceProjectId: "source-project",
+      candidateSourceIds: ["local-one", "local-two"],
+      blocking: false,
+    }));
+  });
+
+  it("blocks v4 Fold intent until its Easy project is mapped", () => {
+    const value = manifest();
+    value.schemaVersion = 4;
+    value.foldSourceConnections = [{
+      sourceProjectId: "source-project",
+      foldProjectId: FOLD_PROJECT_ID,
+      foldProjectSlug: "launch-knowledge",
+      sourceName: "Launch knowledge",
+      priority: 7,
+    }];
+
+    const plan = buildImportPlan({
+      manifest: value,
+      projectIdMap: {},
+      targetFoldSources: [{ sourceId: "local-fold-source", foldProjectId: FOLD_PROJECT_ID }],
+    });
+
+    expect(plan.foldSourceConnections).toEqual([]);
+    expect(plan.warnings).toContainEqual(expect.objectContaining({
+      code: "unmapped_project",
+      sourceProjectId: "source-project",
+      foldProjectId: FOLD_PROJECT_ID,
+      blocking: true,
+    }));
+  });
+
   it("maps a project skill through its owning project without a membership row", () => {
     const value = manifest();
     const sourceId = projectSkillEntityId({
@@ -142,6 +234,7 @@ describe("backup v2 immutable import planning", () => {
       name: "launch-process",
     }));
     expect(plan.memberships).toEqual([]);
+    expect(plan.foldSourceConnections).toEqual([]);
     expect(plan.warnings).toEqual([]);
   });
 

@@ -64,6 +64,7 @@ import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
 import {
   PROJECT_ADVANCED_ROUTE,
+  PROJECT_KNOWLEDGE_ROUTE,
   PROJECT_MANAGE_ROUTE,
   PROJECT_MANAGE_SKILLS_ROUTE,
   PROJECT_ROUTE,
@@ -93,10 +94,11 @@ const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
 
 type EntityItem = { id: string; name: string };
-type DashboardTab = "overview" | "manage" | "advanced";
+type DashboardTab = "overview" | "manage" | "knowledge" | "advanced";
 type ProjectManageSection = ProjectEntityType | "skills";
 
 const ProjectSkillsPanel = lazy(() => import("./ProjectSkillsPanel"));
+const ProjectKnowledgePanel = lazy(() => import("./ProjectContextPanel"));
 
 const SECTIONS: Array<{
   type: ProjectEntityType;
@@ -166,11 +168,13 @@ export function ProjectDashboard({ project }: { project: Project }) {
         : "manage"
     : routeSegments.length === 0 || routeSegments[0] === "overview"
       ? "overview"
-      : routeSegments[0] === "advanced"
-        ? "advanced"
-        : routeSegments[0] === "manage"
-          ? "manage"
-          : "overview";
+      : routeSegments[0] === "knowledge"
+        ? "knowledge"
+        : routeSegments[0] === "advanced"
+          ? "advanced"
+          : routeSegments[0] === "manage"
+            ? "manage"
+            : "overview";
   const typeSegment = routeSegments[1];
   const activeSection: ProjectManageSection = isProjectManageSection(typeSegment)
     ? typeSegment
@@ -181,11 +185,13 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const canonicalRoute =
     activeTab === "overview"
       ? ""
-      : activeTab === "advanced"
-        ? "advanced"
-        : activeSection === "agent"
-          ? "manage"
-          : `manage/${activeSection}`;
+      : activeTab === "knowledge"
+        ? "knowledge"
+        : activeTab === "advanced"
+          ? "advanced"
+          : activeSection === "agent"
+            ? "manage"
+            : `manage/${activeSection}`;
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] =
@@ -201,9 +207,11 @@ export function ProjectDashboard({ project }: { project: Project }) {
     navigate(
       activeTab === "overview"
         ? PROJECT_ROUTE
-        : activeTab === "advanced"
-          ? PROJECT_ADVANCED_ROUTE
-          : projectManageRoute(activeSection),
+        : activeTab === "knowledge"
+          ? PROJECT_KNOWLEDGE_ROUTE
+          : activeTab === "advanced"
+            ? PROJECT_ADVANCED_ROUTE
+            : projectManageRoute(activeSection),
       { replace: true },
     );
   }, [activeSection, activeTab, canonicalRoute, navigate, routePath]);
@@ -343,6 +351,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
     { id: "overview", label: "Overview", route: PROJECT_ROUTE },
     { id: "manage", label: "Manage", route: PROJECT_MANAGE_ROUTE },
+    { id: "knowledge", label: "Knowledge", route: PROJECT_KNOWLEDGE_ROUTE },
     { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
   ];
   const stickyHeader = (
@@ -353,7 +362,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
           type="button"
           onClick={() => navigate(tab.route)}
           className={cn(
-            "flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium transition-colors sm:px-4 sm:py-2.5 sm:text-sm",
+            "flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium transition-colors sm:px-4 sm:py-2.5 sm:text-sm",
             activeTab === tab.id
               ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground",
@@ -414,6 +423,10 @@ export function ProjectDashboard({ project }: { project: Project }) {
             onSkills={() => navigate(PROJECT_MANAGE_SKILLS_ROUTE)}
             onRefresh={refreshLinks}
           />
+        ) : activeTab === "knowledge" ? (
+          <Suspense fallback={<ProjectKnowledgePanelFallback />}>
+            <ProjectKnowledgePanel key={project.id} project={project} />
+          </Suspense>
         ) : (
           <ProjectAdvanced
             project={project}
@@ -443,6 +456,18 @@ function ProjectSkillsPanelFallback() {
     >
       <Loader2 className="h-4 w-4 animate-spin" />
       Loading project skills...
+    </div>
+  );
+}
+
+function ProjectKnowledgePanelFallback() {
+  return (
+    <div
+      className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground"
+      role="status"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" />
+      Loading project knowledge…
     </div>
   );
 }

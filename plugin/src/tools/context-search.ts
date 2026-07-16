@@ -5,26 +5,24 @@
  * compact, plain-text results the LLM can scan in one pass.
  *
  * Built-in providers (FTS5, skills) always run.
- * Dynamic sources (Fold projects) run based on agent defaults or explicit selection.
+ * Dynamic sources (Fold projects) run from the current project's context and
+ * may be narrowed by explicit selection.
  */
 
 import {
-  addAgentDefaults,
   buildSourceAgentIndex,
   ensureSourcesSynced,
-  getAgentFoldStatus,
-  getAgentMemorySystemSourceIds,
   getAgentOwnFoldSourceId,
-  getAgentSourceIds,
   getClientForSource,
-  getMemorySystemProvenanceByFoldSlug,
+  getContextSourceResourceBindings,
+  getContextSourceResourceSnapshot,
+  getProjectSourceIds,
+  type ContextSourceResourceSnapshot,
   type MemoryProvenance,
   getSource,
   listSources,
-  removeAgentDefaults,
-  setAgentDefaults,
+  setProjectSources,
   syncSources,
-  type AgentFoldStatus,
   type ContextSource,
 } from "../context-sources.js";
 import {
@@ -67,6 +65,13 @@ import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
 } from "../rpc/search-events.js";
+import {
+  resolveEffectiveContextSources,
+  type ContextProjectRelation,
+  type ContextSourceSelection,
+  type EffectiveContextProjectScope,
+  type EffectiveContextSources,
+} from "./context-source-resolver.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -83,16 +88,16 @@ const DEFAULT_FTS5_TIMEOUT_MS = 5000;
  */
 const DEFAULT_FOLD_TIMEOUT_MS = 3500;
 /**
- * Max dynamic (Fold) sources one search fans out to, and the ceiling on an
- * agent's stored defaults. Every fold source is one remote request per query
+ * Max dynamic (Fold) sources one search fans out to, and the ceiling on a
+ * project's standalone connections through this tool. Every Fold source is one remote request per query
  * per call against a ~0.2-CPU container; 8 sources x 2 queries = 16 remote
  * sub-searches is already generous against the skill's own 3-5 guidance.
- * Pinned `sources:[...]` beyond this fail fast; default-resolved lists are
- * trimmed by priority with a warning (memory-system grants union in at
- * search time, outside the agent's control -- erroring mid-task would teach
+ * Pinned `sources:[...]` beyond this fail fast; project-resolved lists are
+ * trimmed by priority with a warning (resource links union in at search time,
+ * outside the agent's control -- erroring mid-task would teach
  * retry-thrash, not source hygiene).
  */
-const MAX_SEARCH_SOURCES = 8;
+export const MAX_SEARCH_SOURCES = 8;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
@@ -199,6 +204,8 @@ type UnifiedResult = {
 export type ProjectContextSearchScope = ProjectSearchMembership & {
   projectId: string;
   flows: Set<string>;
+  memories: Set<string>;
+  foldSourceIds: string[];
 };
 
 /** Resolve the current chat's project once, then reuse the same membership
@@ -211,7 +218,54 @@ export function buildProjectContextSearchScope(projectId: string): ProjectContex
     jobs: projectMembershipSet(projectId, "job"),
     sessions: sessionIndexProjectMembershipSet(projectId),
     flows: projectMembershipSet(projectId, "flow"),
+    memories: projectMembershipSet(projectId, "memory"),
+    foldSourceIds: getProjectSourceIds(projectId),
   };
+}
+
+function directRelationMap(ids: ReadonlySet<string>): Map<string, ContextProjectRelation> {
+  return new Map([...ids].map((id) => [id, "direct"] as const));
+}
+
+/**
+ * Build one source-policy snapshot from central project APIs, then resolve it
+ * with the pure policy. Project hierarchy can later replace the direct relation
+ * maps here with effective/inherited maps without changing the resolver or
+ * persisting inherited edges.
+ */
+export function resolveContextSearchSources(
+  agentId: string,
+  sources: readonly ContextSource[],
+  projectScope: ProjectContextSearchScope | undefined,
+  selection: ContextSourceSelection,
+  resourceSnapshot?: ContextSourceResourceSnapshot,
+): EffectiveContextSources {
+  const resourceBindings = resourceSnapshot ?? getContextSourceResourceBindings(
+    agentId,
+    projectScope
+      ? {
+          memoryRelations: directRelationMap(projectScope.memories),
+          workspaceRelations: directRelationMap(projectScope.workspaces),
+        }
+      : undefined,
+    [...sources],
+  );
+  const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
+    ? {
+        projectId: projectScope.projectId,
+        projectSources: projectScope.foldSourceIds.map((sourceId) => ({
+          sourceId,
+          relation: "direct",
+        })),
+      }
+    : undefined;
+  return resolveEffectiveContextSources({
+    sources,
+    projectScope: effectiveProjectScope,
+    memoryBindings: resourceBindings.memories,
+    workspaceBindings: resourceBindings.workspaces,
+    selection,
+  });
 }
 
 export function projectScopeIncludesFlow(
@@ -277,7 +331,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Overrides agent defaults for this call. Max 8 -- more fails fast.",
+            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to sources already available in the current project; it never widens project or Memory Space access. Max 8 -- more fails fast.",
         },
         limit: {
           type: "number",
@@ -364,13 +418,13 @@ export function createContextSearchTool(
           type: "string",
           enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults"],
           description:
-            "Management action. sources: list available (marks yours/agent owners). sync: re-discover from Fold. set_defaults: replace this agent's selections. add_defaults: append without dropping existing. remove_defaults: drop specific sources.",
+            "Current-project source management. sources: list visible/connected sources. sync: re-discover Fold sources. Legacy aliases set_defaults/add_defaults/remove_defaults replace/add/remove ordinary Fold connections for the current project.",
         },
         sourceIds: {
           type: "array",
           items: { type: "string" },
           description:
-            "Source IDs for set_defaults / add_defaults / remove_defaults.",
+            "Source IDs for current-project set_defaults / add_defaults / remove_defaults.",
         },
       },
     },
@@ -382,26 +436,28 @@ export function createContextSearchTool(
         // tool) and use the dedicated sandbox_search / sandbox_skills_* tools
         // instead. No in-tool sandbox clamp is needed here.
 
+        const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
+
         // Management actions
-        if (p.action === "sources") return handleSources(agentId);
-        if (p.action === "sync") return handleSync(agentId);
+        if (p.action === "sources") return handleSources(agentId, projectId);
+        if (p.action === "sync") return handleSync(agentId, projectId);
         if (p.action === "set_defaults")
-          return handleSetDefaults(agentId, p.sourceIds ?? []);
+          return handleSetDefaults(agentId, projectId, p.sourceIds ?? []);
         if (p.action === "add_defaults")
-          return handleAddDefaults(agentId, p.sourceIds ?? []);
+          return handleAddDefaults(agentId, projectId, p.sourceIds ?? []);
         if (p.action === "remove_defaults")
-          return handleRemoveDefaults(agentId, p.sourceIds ?? []);
+          return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
 
         // Search mode -- need at least query or keywords
         if (!p.query && !p.keywords) {
-          return handleSources(agentId);
+          return handleSources(agentId, projectId);
         }
 
         return handleSearch(
           agentId,
           p,
           workspaceDir,
-          sessionKey ? getSessionProjectId(sessionKey) : undefined,
+          projectId,
         );
       } catch (error) {
         return formatError((error as Error).message);
@@ -425,18 +481,36 @@ const MEMORY_SYSTEMS_HINT =
   "memory system (title, purpose, owner) — including ones you can't read — then " +
   "`memory_system_search_access({ slug, include: true })` adds one you can read to your search. " +
   "A memory that's in that list but you can't read EXISTS and belongs to another agent: ask the " +
-  "operator for read access; don't report it as missing.";
+    "operator for read access; don't report it as missing.";
 
-async function handleSources(agentId: string): Promise<string> {
-  await ensureSourcesSynced();
+function buildProjectSourceManagementSnapshot(agentId: string, projectId: string) {
   const sources = listSources();
-  const defaults = new Set(getAgentSourceIds(agentId));
+  const projectScope = buildProjectContextSearchScope(projectId);
+  const visible = resolveContextSearchSources(agentId, sources, projectScope, {
+    kind: "management-visible",
+  });
+  const visibleIds = new Set(visible.allowedSourceIds);
+  return {
+    sources,
+    projectScope,
+    visible,
+    visibleIds,
+    selectedSourceIds: projectScope.foldSourceIds.filter((id) => visibleIds.has(id)),
+  };
+}
+
+async function handleSources(agentId: string, projectId?: string): Promise<string> {
+  if (!projectId) return formatError("current project is required for source management");
+  await ensureSourcesSynced();
+  const { sources, visible, visibleIds, selectedSourceIds } =
+    buildProjectSourceManagementSnapshot(agentId, projectId);
+  const selected = new Set(selectedSourceIds);
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
 
   const lines: string[] = [];
   lines.push(
-    `context_search: sources | ${sources.length} dynamic available | ${defaults.size}/${MAX_SEARCH_SOURCES} selected`,
+    `context_search: project sources | ${visible.allowedSourceIds.length} visible | ${selected.size}/${MAX_SEARCH_SOURCES} connected`,
   );
   lines.push("");
   lines.push("Built-in (always active):");
@@ -464,24 +538,25 @@ async function handleSources(agentId: string): Promise<string> {
   lines.push("");
   lines.push("Dynamic (semantic/vector):");
 
-  if (sources.length === 0) {
+  const visibleSources = sources.filter((source) => visibleIds.has(source.id));
+  if (visibleSources.length === 0) {
     lines.push("  (none discovered -- call context_search({ action: \"sync\" }) to discover)");
   } else {
-    for (const s of sources) {
-      const marker = defaults.has(s.id) ? "* " : "  ";
+    for (const s of visibleSources) {
+      const marker = selected.has(s.id) ? "* " : "  ";
       const desc = s.description ? ` -- ${s.description}` : "";
       const tags = describeSourceTags(s.id, ownSourceId, ownership);
       lines.push(`  ${marker}${s.id}  | ${s.name}${desc}${tags}`);
     }
     lines.push("");
-    lines.push("Markers: * = in this agent's defaults, (yours) = your agent-workspace's Fold project, (agent: <id>) = another agent's project");
+    lines.push("Markers: * = connected to this project, (yours) = your agent-workspace's Fold project");
   }
 
   lines.push("");
-  lines.push("Configure your defaults:");
-  lines.push('  set_defaults    -- replace selections    -> { action: "set_defaults", sourceIds: ["fold:..."] }');
-  lines.push('  add_defaults    -- append to selections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
-  lines.push('  remove_defaults -- drop selections       -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
+  lines.push("Configure ordinary Fold connections for this project (legacy action names):");
+  lines.push('  set_defaults    -- replace connections -> { action: "set_defaults", sourceIds: ["fold:..."] }');
+  lines.push('  add_defaults    -- append connections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
+  lines.push('  remove_defaults -- drop connections    -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
   lines.push(MEMORY_SYSTEMS_HINT);
 
   return lines.join("\n");
@@ -498,130 +573,158 @@ function describeSourceTags(
   return "";
 }
 
-async function handleSync(agentId: string): Promise<string> {
-  const { synced, sources } = await syncSources();
-  const defaults = new Set(getAgentSourceIds(agentId));
-
-  const lines: string[] = [];
-  lines.push(`context_search: sync complete | ${synced} sources synced`);
-  lines.push("");
-  for (const s of sources) {
-    const marker = defaults.has(s.id) ? "* " : "  ";
-    const desc = s.description ? ` -- ${s.description}` : "";
-    lines.push(`  ${marker}${s.id}  | ${s.name}${desc}`);
-  }
-  if (defaults.size > 0) {
-    lines.push("");
-    lines.push("* = in this agent's defaults");
-  }
-  lines.push(MEMORY_SYSTEMS_HINT);
-
-  return lines.join("\n");
+async function handleSync(agentId: string, projectId?: string): Promise<string> {
+  if (!projectId) return formatError("current project is required for source management");
+  const { synced } = await syncSources();
+  const listing = await handleSources(agentId, projectId);
+  return `context_search: sync complete | ${synced} sources synced\n\n${listing}`;
 }
 
 async function handleSetDefaults(
   agentId: string,
+  projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
+  if (!projectId) return formatError("current project is required for source management");
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
   if (sourceIds.length > MAX_SEARCH_SOURCES) {
     return formatError(
-      `too many sources: ${sourceIds.length} requested, max ${MAX_SEARCH_SOURCES} defaults. ` +
+      `too many sources: ${sourceIds.length} requested, max ${MAX_SEARCH_SOURCES} project connections. ` +
         `Every fold source is one remote request per query per call -- pick the ones that matter, ` +
         `and pin sources:[...] per call for one-off wide searches.`,
     );
   }
 
-  const validation = await validateSourceIds(sourceIds);
+  const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
   if (validation) return validation;
 
-  setAgentDefaults(agentId, sourceIds);
-  return formatDefaultsSummary(agentId, "defaults saved", sourceIds);
+  setProjectSources(projectId, sourceIds);
+  return formatProjectSourcesSummary(agentId, projectId, "project connections saved", sourceIds);
 }
 
 async function handleAddDefaults(
   agentId: string,
+  projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
+  if (!projectId) return formatError("current project is required for source management");
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
-  const validation = await validateSourceIds(sourceIds);
+  const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
   if (validation) return validation;
 
-  const before = new Set(getAgentSourceIds(agentId));
+  const before = new Set(
+    buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds,
+  );
   const union = new Set([...before, ...sourceIds]);
   if (union.size > MAX_SEARCH_SOURCES) {
     return formatError(
-      `too many sources: adding these would make ${union.size} defaults (max ${MAX_SEARCH_SOURCES}). ` +
+      `too many sources: adding these would make ${union.size} project connections (max ${MAX_SEARCH_SOURCES}). ` +
         `Current: ${[...before].join(", ") || "(none)"}. ` +
         `remove_defaults first, or pin sources:[...] per call for one-off searches.`,
     );
   }
-  addAgentDefaults(agentId, sourceIds);
-  const after = getAgentSourceIds(agentId);
+  const after = [...union];
+  // Replacing from the filtered management snapshot also clears any stale
+  // resource-derived direct edges left by an older build.
+  setProjectSources(projectId, after);
   const added = sourceIds.filter((id) => !before.has(id));
   const skipped = sourceIds.filter((id) => before.has(id));
 
   const heading =
     added.length === 0
-      ? `defaults unchanged | ${after.length} selected (all requested already in defaults)`
-      : `defaults updated | added ${added.length} | ${after.length} selected`;
+      ? `project connections unchanged | ${after.length} selected (all requested already connected)`
+      : `project connections updated | added ${added.length} | ${after.length} selected`;
   const note = skipped.length > 0 ? ` (already present: ${skipped.join(", ")})` : "";
-  return formatDefaultsSummary(agentId, `${heading}${note}`, after);
+  return formatProjectSourcesSummary(agentId, projectId, `${heading}${note}`, after);
 }
 
 async function handleRemoveDefaults(
   agentId: string,
+  projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
+  if (!projectId) return formatError("current project is required for source management");
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
-  const before = new Set(getAgentSourceIds(agentId));
+  const before = new Set(
+    buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds,
+  );
   const removed = sourceIds.filter((id) => before.has(id));
-  removeAgentDefaults(agentId, sourceIds);
-  const after = getAgentSourceIds(agentId);
+  const after = [...before].filter((id) => !sourceIds.includes(id));
+  setProjectSources(projectId, after);
 
   const heading =
     removed.length === 0
-      ? `defaults unchanged | ${after.length} selected (none of the requested sources were in defaults)`
-      : `defaults updated | removed ${removed.length} | ${after.length} selected`;
-  return formatDefaultsSummary(agentId, heading, after);
+      ? `project connections unchanged | ${after.length} selected (none were connected)`
+      : `project connections updated | removed ${removed.length} | ${after.length} selected`;
+  return formatProjectSourcesSummary(agentId, projectId, heading, after);
 }
 
-async function validateSourceIds(sourceIds: string[]): Promise<string | null> {
-  const missing = sourceIds.filter((id) => !getSource(id));
-  if (missing.length === 0) return null;
-
-  await ensureSourcesSynced();
-  const stillMissing = missing.filter((id) => !getSource(id));
-  if (stillMissing.length === 0) return null;
-
-  return `context_search: error | unknown sources: ${stillMissing.join(", ")}`;
-}
-
-function formatDefaultsSummary(
+async function validateProjectSourceIds(
   agentId: string,
+  projectId: string,
+  sourceIds: string[],
+): Promise<string | null> {
+  await ensureSourcesSynced();
+  const sources = listSources();
+  const resolution = resolveContextSearchSources(
+    agentId,
+    sources,
+    buildProjectContextSearchScope(projectId),
+    { kind: "management-selection", sourceIds },
+  );
+  return resolution.rejected.length > 0
+    ? formatSourceRejections("sources are unavailable for this project", resolution)
+    : null;
+}
+
+function formatSourceRejections(
+  heading: string,
+  resolution: Pick<EffectiveContextSources, "rejected">,
+): string {
+  const reasonText: Record<EffectiveContextSources["rejected"][number]["reason"], string> = {
+    unknown_source: "unknown source",
+    unsupported_source_type: "unsupported source type",
+    memory_not_in_project: "backing Memory Space is outside the current project",
+    memory_auto_access_denied: "Memory Space is not enabled for automatic search",
+    memory_read_access_denied: "no read access to the backing Memory Space",
+    workspace_not_in_project: "backing Workspace is outside the current project",
+    resource_source_derived: "resource-derived sources are managed through project Memory Space/Workspace links",
+    source_not_connected_to_project: "ordinary source is not connected to the current project",
+  };
+  const details = resolution.rejected
+    .map((entry) => `${entry.sourceId} (${reasonText[entry.reason]})`)
+    .join(", ");
+  return formatError(`${heading}: ${details}`);
+}
+
+function formatProjectSourcesSummary(
+  agentId: string,
+  projectId: string,
   heading: string,
   sourceIds: string[],
 ): string {
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
+  const { sources, visibleIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
 
   const lines: string[] = [];
   lines.push(`context_search: ${heading}`);
   lines.push("");
-  if (sourceIds.length === 0) {
-    lines.push("  (no defaults configured)");
+  const visibleSourceIds = sourceIds.filter((id) => visibleIds.has(id));
+  if (visibleSourceIds.length === 0) {
+    lines.push("  (no ordinary Fold sources connected to this project)");
     return lines.join("\n");
   }
-  for (const id of sourceIds) {
-    const s = getSource(id);
+  for (const id of visibleSourceIds) {
+    const s = sources.find((source) => source.id === id);
     if (!s) continue;
     const desc = s.description ? ` -- ${s.description}` : "";
     const tags = describeSourceTags(s.id, ownSourceId, ownership);
@@ -634,40 +737,35 @@ function formatDefaultsSummary(
 // Search
 // ---------------------------------------------------------------------------
 
+export type ContextSearchCallerPolicy =
+  | { kind: "agent" }
+  | { kind: "operator_memory"; sourceId: string };
+
 export async function handleSearch(
   agentId: string,
   params: ContextSearchParams,
   workspaceDir?: string,
   projectId?: string,
+  callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
 ): Promise<string> {
   const startTime = performance.now();
-  const firstRun = await ensureSourcesSynced();
-
-  // No configured sources: try to auto-attach the agent's own Fold project
-  // (mapped via workspace.foldProjectId). If the workspace has a project
-  // attached but it isn't in the source list yet, run one sync and retry --
-  // this catches "operator just attached Fold a moment ago" cases. If that
-  // still doesn't resolve, block search and explain what to do (often:
-  // ask the operator to attach a Fold memory to this agent).
-  let autoAttached: string | null = null;
-  let agentHasDefaults =
-    (params.sources ?? getAgentSourceIds(agentId)).length > 0;
-  if (!agentHasDefaults && !params.sources) {
-    let status = getAgentFoldStatus(agentId);
-    if (status.kind === "fold_attached_unsynced") {
-      await syncSources();
-      status = getAgentFoldStatus(agentId);
-    }
-    if (status.kind === "fold_attached_synced") {
-      addAgentDefaults(agentId, [status.sourceId]);
-      autoAttached = status.sourceId;
-      agentHasDefaults = true;
-    }
+  if (params.sources && params.sources.length > MAX_SEARCH_SOURCES) {
+    return formatError(
+      `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+    );
   }
-  if (!agentHasDefaults) {
-    const elapsed = Math.round(performance.now() - startTime);
-    return formatFirstRunSetup(agentId, getAgentFoldStatus(agentId), elapsed, firstRun);
-  }
+  const registeredSources = listSources();
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId) : undefined;
+  const resourceSnapshot = getContextSourceResourceSnapshot(
+    agentId,
+    projectScope
+      ? {
+          memoryRelations: directRelationMap(projectScope.memories),
+          workspaceRelations: directRelationMap(projectScope.workspaces),
+        }
+      : undefined,
+    registeredSources,
+  );
 
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
@@ -707,43 +805,51 @@ export async function handleSearch(
   // Resolve FTS5 types
   const types = params.types ?? ALL_FTS5_TYPES;
 
-  // Resolve dynamic sources. When the caller doesn't pin `sources`, the
-  // default fan-out is the union of the agent's managed defaults AND every
-  // memory system it has marked search-default (`s:true`) — so the Memory
-  // toggle on the agent page directly controls what gets searched, with no
-  // "tell the agent to use it" step.
-  // Memory-system grants come FIRST: they are operator-controlled (the Memory
-  // toggle on the agent page), so the MAX_SEARCH_SOURCES trim below must never
-  // silently drop them in favour of agent-managed defaults.
-  const dynamicSourceIds =
-    params.sources ??
-    Array.from(new Set([
-      ...getAgentMemorySystemSourceIds(agentId, projectId),
-      ...getAgentSourceIds(agentId),
-    ]));
+  // Dynamic context is project-owned. Explicit `sources` only narrows the
+  // project-available set; it never bypasses resource membership or Memory ACLs.
+  let dynamicSourceIds: string[];
+  if (callerPolicy.kind === "operator_memory") {
+    const pinned = params.sources ?? [];
+    if (pinned.length !== 1 || pinned[0] !== callerPolicy.sourceId) {
+      return formatError("operator memory search must pin its resolved Memory Space source");
+    }
+    if (!getSource(callerPolicy.sourceId)) {
+      return formatError(`unknown source: ${callerPolicy.sourceId}`);
+    }
+    dynamicSourceIds = [callerPolicy.sourceId];
+  } else {
+    const resolution = resolveContextSearchSources(
+      agentId,
+      registeredSources,
+      projectScope,
+      params.sources
+        ? { kind: "explicit", sourceIds: params.sources }
+        : { kind: "automatic" },
+      resourceSnapshot,
+    );
+    if (params.sources && resolution.rejected.length > 0) {
+      // Return before any provider promise is constructed. A deliberate mixed
+      // request must never degrade into a misleading partial search.
+      return formatSourceRejections("explicit sources are unavailable", resolution);
+    }
+    dynamicSourceIds = resolution.allowedSourceIds;
+  }
   const foldSources: ContextSource[] = [];
   for (const id of dynamicSourceIds) {
-    const s = getSource(id);
+    const s = registeredSources.find((source) => source.id === id);
     if (s && s.type === "fold") foldSources.push(s);
   }
 
   // Source-count ceiling. An explicitly pinned oversized list is the caller's
   // specific request -- fail fast before any promise is created. A
-  // default-resolved list (agent defaults, priority-ordered, plus
-  // memory-system grants) is trimmed instead: refusing a mid-task search over
-  // state the agent may not control teaches retry-thrash, not hygiene.
+  // automatic project/resource list is trimmed instead: refusing a mid-task
+  // search over state the agent may not control teaches retry-thrash, not hygiene.
   let trimmedSources: string[] = [];
   if (foldSources.length > MAX_SEARCH_SOURCES) {
-    if (params.sources) {
-      return formatError(
-        `too many sources: ${foldSources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
-      );
-    }
     trimmedSources = foldSources.splice(MAX_SEARCH_SOURCES).map((s) => s.id);
   }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
-  const projectScope = projectId ? buildProjectContextSearchScope(projectId) : undefined;
   const projectSkillNames = projectId
     ? new Set(
         (await listProjectSkills(projectId).catch(() => []))
@@ -980,12 +1086,10 @@ export async function handleSearch(
     buckets,
     skipped,
     elapsed,
-    firstRun,
     agentId,
-    agentHasDefaults: dynamicSourceIds.length > 0 || !!params.sources,
-    autoAttached,
     backpressureSkips,
     trimmedSources,
+    memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
   });
 }
 
@@ -1518,81 +1622,6 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
 }
 
 // ---------------------------------------------------------------------------
-// First-run setup (no search, force configuration)
-// ---------------------------------------------------------------------------
-
-function formatFirstRunSetup(
-  _agentId: string,
-  status: AgentFoldStatus,
-  elapsed: number,
-  firstRun: boolean,
-): string {
-  const sources = listSources();
-  const ownership = buildSourceAgentIndex();
-  const ownSourceId =
-    status.kind === "fold_attached_synced" ? status.sourceId : null;
-  const lines: string[] = [];
-
-  const header = firstRun
-    ? `context_search: first run | sources synced | ${elapsed}ms`
-    : `context_search: setup required | ${elapsed}ms`;
-  lines.push(header);
-  lines.push("");
-  lines.push("IMMEDIATE ACTION REQUIRED -- check your own instructions to see why this matters.");
-  lines.push("You MUST configure sources now before searching.");
-  lines.push("Read the `context-sources` skill -- it covers how to list, attach, and detach Fold sources (your own or another agent's).");
-  lines.push("");
-
-  // Status-specific guidance.
-  if (status.kind === "no_fold_attached") {
-    lines.push(
-      `Your agent-workspace "${status.workspaceName}" has no Fold memory attached. Ask the operator in chat whether they'd like a Fold memory set up for you -- it's their call, not a tool call.`,
-    );
-    lines.push("");
-  } else if (status.kind === "fold_attached_unsynced") {
-    lines.push(
-      `Your workspace has a Fold project (${status.foldProjectId}) but it isn't in the source list. The id may be stale; mention this to the operator so they can re-attach or clear it.`,
-    );
-    lines.push("");
-  }
-
-  if (sources.length > 0) {
-    lines.push("Available sources (semantic/vector):");
-    for (const s of sources) {
-      const desc = s.description ? ` -- ${s.description}` : "";
-      const tags = describeSourceTags(s.id, ownSourceId, ownership);
-      lines.push(`  ${s.id}  | ${s.name}${desc}${tags}`);
-    }
-    lines.push("");
-    lines.push("Markers: (yours) = your agent-workspace's Fold project, (agent: <id>) = another agent's project");
-    lines.push("");
-    if (ownSourceId) {
-      lines.push("Set yours as the default:");
-      lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${ownSourceId}"] })`);
-    } else {
-      lines.push("Pick from the list above and set your defaults (you can attach another agent's Fold while you wait for your own):");
-      lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${sources[0].id}"] })`);
-    }
-    lines.push("");
-    lines.push('Add another agent\'s source later: context_search({ action: "add_defaults", sourceIds: ["fold:..."] })');
-  } else {
-    lines.push("No sources discovered.");
-    lines.push("");
-    lines.push("Fold endpoints are configured via env.vars:");
-    lines.push("  FOLD_URL + FOLD_TOKEN -- default/local Fold instance");
-    lines.push('  FOLD_ENDPOINTS -- JSON array for remotes: [{ "url": "...", "tokenVar": "FOLD_REMOTE_TOKEN" }]');
-    lines.push("");
-    lines.push("If endpoints are configured, sync to discover projects:");
-    lines.push('  context_search({ action: "sync" })');
-  }
-
-  lines.push("");
-  lines.push("Then re-run your search.");
-
-  return lines.join("\n");
-}
-
-// ---------------------------------------------------------------------------
 // Output formatting
 // ---------------------------------------------------------------------------
 
@@ -1605,14 +1634,13 @@ function formatResults(opts: {
   }>;
   skipped: string[];
   elapsed: number;
-  firstRun: boolean;
   agentId: string;
-  agentHasDefaults: boolean;
-  autoAttached?: string | null;
   /** Sub-searches shed by gate admission deadline (backend at capacity). */
   backpressureSkips?: number;
   /** Source ids dropped by the MAX_SEARCH_SOURCES priority trim. */
   trimmedSources?: string[];
+  /** Provenance captured with the same resource facts used by source policy. */
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
 }): string {
   const lines: string[] = [];
   const multi = opts.buckets.length > 1;
@@ -1632,7 +1660,6 @@ function formatResults(opts: {
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
-  if (opts.firstRun) flags.push("first run", "sources synced");
   flags.push(`${opts.elapsed}ms`);
   if (multi) flags.push(`${opts.buckets.length} queries`);
   flags.push(`${totalResults} results`);
@@ -1647,17 +1674,7 @@ function formatResults(opts: {
     const total = searched + opts.trimmedSources.length;
     lines.push(
       `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${opts.trimmedSources.join(", ")}. ` +
-        `Trim your defaults (remove_defaults) or pin sources:[...] for a one-off wide search.`,
-    );
-    lines.push("");
-  }
-
-  if (opts.autoAttached) {
-    lines.push(
-      `Auto-attached your agent-workspace's Fold project: ${opts.autoAttached}.`,
-    );
-    lines.push(
-      "Read the `context-sources` skill now -- it covers how to list, attach, and detach Fold sources (your own or another agent's).",
+        `Trim this project's connections or pin a smaller available sources:[...] list.`,
     );
     lines.push("");
   }
@@ -1714,7 +1731,7 @@ function formatResults(opts: {
   // a hit from another agent's memory, a shared system, or a PUBLIC one (trust
   // boundary). Skip the agent's own internal memory (obvious) so this stays
   // cheap on a heavily-used tool. Keyed to the `[fold:<slug>]` result tags.
-  const provenance = getMemorySystemProvenanceByFoldSlug();
+  const provenance = opts.memoryProvenanceByFoldSlug;
   if (provenance.size > 0) {
     const seen = new Map<string, MemoryProvenance>();
     for (const r of allResults) {
@@ -1786,80 +1803,6 @@ function formatResults(opts: {
   if (opts.skipped.length > 0) {
     lines.push(`Skipped: ${opts.skipped.join(", ")}`);
     lines.push("");
-  }
-
-  // First-run setup block
-  if (opts.firstRun || !opts.agentHasDefaults) {
-    const sources = listSources();
-    if (sources.length > 0 || opts.firstRun) {
-      lines.push("---");
-      lines.push("");
-      if (!opts.agentHasDefaults) {
-        lines.push("ACTION REQUIRED: No dynamic sources configured for this agent.");
-        lines.push("You must call set_defaults now to enable semantic search.");
-        lines.push("");
-      }
-      if (sources.length > 0) {
-        lines.push("Available dynamic sources (semantic/vector):");
-        for (const s of sources) {
-          const desc = s.description ? ` -- ${s.description}` : "";
-          lines.push(`  ${s.id}  | ${s.name}${desc}`);
-        }
-        lines.push("");
-        lines.push("To select your defaults:");
-        lines.push(
-          `  context_search({ action: "set_defaults", sourceIds: ["${sources[0].id}"] })`,
-        );
-      } else {
-        lines.push("No dynamic sources discovered. If Fold is configured, run:");
-        lines.push('  context_search({ action: "sync" })');
-      }
-      lines.push("");
-      lines.push("Other actions:");
-      lines.push(
-        '  context_search({ action: "sources" })          -- full list with descriptions, marks (yours) and (agent: ...)',
-      );
-      lines.push(
-        '  context_search({ action: "sync" })             -- re-discover sources from Fold',
-      );
-      lines.push(
-        '  context_search({ action: "add_defaults", sourceIds: ["fold:..."] })    -- append to defaults',
-      );
-      lines.push(
-        '  context_search({ action: "remove_defaults", sourceIds: ["fold:..."] }) -- drop from defaults',
-      );
-      lines.push("");
-      lines.push("Query modes:");
-      lines.push(
-        "  query     -- natural language for semantic search (Fold)",
-      );
-      lines.push(
-        "  keywords  -- keywords for text search (FTS5, skills)",
-      );
-      lines.push(
-        "  query2    -- optional second angle (concrete + meta/catalogue, literal + symptom, etc.)",
-      );
-      lines.push(
-        "              Skip when the first query is the only framing. Do NOT add paraphrases.",
-      );
-      lines.push("");
-      lines.push("Override per-call:");
-      lines.push(
-        "  sources: [...]              -- search specific dynamic sources (ignores defaults)",
-      );
-      lines.push(
-        "  limit: 20                   -- total result cap",
-      );
-      lines.push(
-        "  timeout: 5000               -- override all provider timeouts in ms (defaults: 2000; fold 3500; fts5 5000)",
-      );
-      lines.push(
-        '  types: ["job", "task"]      -- restrict FTS5 to specific document types',
-      );
-      lines.push(
-        "  providers: { fold: 5 }     -- per-provider result limit (0 = skip)",
-      );
-    }
   }
 
   return lines.join("\n").trimEnd();

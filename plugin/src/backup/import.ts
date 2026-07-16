@@ -13,8 +13,10 @@ import { getApplier, hasApplier, snapshotOpenClawConfigUndo } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { sha256Buffer } from "./zip-stream.js";
 import {
+  isFoldProjectUuid,
   isMasterManifest,
   isMasterManifestV2,
+  isMasterManifestV4,
   isSupportedBackupSchemaVersion,
   parseDepId,
   type EntityType,
@@ -28,6 +30,7 @@ import {
   proposeProjectMappings,
   type ImportPlan,
   type ProjectMappingProposal,
+  type TargetFoldSource,
 } from "./planner.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -44,6 +47,10 @@ import {
   parseProjectSkillEntityId,
   projectSkillEntityId,
 } from "openclaw/plugin-sdk/projects";
+import {
+  addProjectFoldSource,
+  listFoldSources,
+} from "openclaw/plugin-sdk/context-sources";
 import {
   createImport,
   getImport,
@@ -413,6 +420,9 @@ export async function applyImport(
           if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
           usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
         }
+        for (const connection of plan.foldSourceConnections) {
+          usedSourceProjectIds.add(connection.sourceProjectId);
+        }
         return v2Master.projects
           .filter((source) => usedSourceProjectIds.has(source.sourceId))
           .map((source) => {
@@ -509,6 +519,16 @@ export async function applyImport(
         })),
       });
       if (projectInputs.length > 0 || plan.memberships.length > 0) projectGraphApplied = true;
+      if (plan.foldSourceConnections.length > 0) {
+        projectGraphApplied = true;
+        for (const connection of plan.foldSourceConnections) {
+          addProjectFoldSource(
+            connection.targetProjectId,
+            connection.targetSourceId,
+            connection.priority,
+          );
+        }
+      }
     } else if (resolution.targetProjectId && v1Memberships.length > 0) {
       const target = getProject(resolution.targetProjectId);
       if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
@@ -693,6 +713,19 @@ function buildPlanForApply(
     resolutions,
     existingEntityIdByKey,
     liveDependencyIdByKey,
+    targetFoldSources: discoverTargetFoldSources(),
+  });
+}
+
+function discoverTargetFoldSources(): TargetFoldSource[] {
+  return listFoldSources().flatMap((source) => {
+    const config = source.config && typeof source.config === "object"
+      ? source.config as Record<string, unknown>
+      : {};
+    const foldProjectId = typeof config.projectId === "string" ? config.projectId.trim() : "";
+    return isFoldProjectUuid(foldProjectId)
+      ? [{ sourceId: source.id, foldProjectId }]
+      : [];
   });
 }
 
@@ -707,6 +740,7 @@ function validateStagedExport(
   stagingDir: string,
   partsPresent: number,
 ): void {
+  validateFoldSourceConnections(master);
   if (typeof master.partCount === "number" && partsPresent < master.partCount) {
     throw new Error(
       `incomplete import: ${partsPresent} of ${master.partCount} parts present`,
@@ -727,6 +761,25 @@ function validateStagedExport(
           `checksum mismatch for ${entity.type}:${entity.id} (${entity.path})`,
         );
       }
+    }
+  }
+}
+
+function validateFoldSourceConnections(master: MasterManifest): void {
+  if (master.schemaVersion !== 4) return;
+  if (!isMasterManifestV4(master)) {
+    throw new Error("invalid V4 Fold source connection section");
+  }
+  const sourceProjectIds = new Set(master.projects.map((project) => project.sourceId));
+  for (const connection of master.foldSourceConnections) {
+    if (!sourceProjectIds.has(connection.sourceProjectId)) {
+      throw new Error(`Fold source connection project is missing: ${connection.sourceProjectId}`);
+    }
+    if (!isFoldProjectUuid(connection.foldProjectId) ||
+        typeof connection.foldProjectSlug !== "string" || !connection.foldProjectSlug.trim() ||
+        typeof connection.sourceName !== "string" || !connection.sourceName.trim() ||
+        !Number.isSafeInteger(connection.priority)) {
+      throw new Error(`invalid Fold source connection: ${connection.sourceProjectId}`);
     }
   }
 }

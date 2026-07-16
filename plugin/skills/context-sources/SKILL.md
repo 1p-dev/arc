@@ -1,6 +1,6 @@
 ---
 name: context-sources
-description: Manage which Fold projects feed context_search for this agent. List sources, identify which one is yours, attach your own or another agent's project to your defaults, drop the ones you don't need.
+description: Manage which agents, Memory Spaces, Workspaces and standalone Fold sources contribute to context_search in an Easy Project. Load when inspecting effective context, connecting project context, changing Memory Space search access, or diagnosing why a project can or cannot search a source.
 metadata:
   openclaw:
     emoji: "📚"
@@ -9,109 +9,131 @@ disable-model-invocation: true
 tier: deferred
 ---
 
-# Context sources
+# Project context sources
 
-`context_search` searches a fixed set of built-in providers (FTS5, skills, tools, flows, agents, forge templates) plus whatever Fold projects you have attached to your defaults. This skill is about that second list -- the dynamic Fold sources -- and how every agent picks the ones that matter to its work.
+`context_search` resolves dynamic context from the current chat's project. It
+does not keep a separate per-agent defaults list.
 
-## What "yours" means
+Four relationships matter:
 
-Every agent that has its own agent-workspace (`workspaces.kind = 'agent'`) can have a Fold project attached to that workspace (`workspaces.foldProjectId`). When that project is synced into `context_search`, it shows up as a source like `fold:<slug>` and is labelled `(yours)` for the agent that owns the workspace.
+1. The agent belongs to the project.
+2. A Memory Space belongs to the project and its `access.json` permits the
+   agent.
+3. A Workspace belongs to the project and has a durable Fold binding.
+4. A standalone Fold source is connected directly to the project.
 
-The mapping is:
+Memory Space and Workspace sources are derived from their resource links. Never
+connect the same Fold source directly as a standalone project source. That would
+leave a stale path after the resource is removed.
 
-```
-workspace.foldProjectId  ->  context_sources.config.projectId  ->  fold:<slug>
-```
+The operator sees this graph on [Project Knowledge](/project/knowledge). The
+global project selector supplies the page's project lens.
 
-Agents without an agent-workspace (the built-in `main` and `general` agents, sandboxed agents, etc.) have no "yours". They still pick defaults manually.
+## Inspect before changing
 
-## Auto-attach on first search
+Use `context_connections`:
 
-If you call `context_search` and have no defaults configured, the tool checks whether your agent-workspace has a Fold project. If yes, it attaches that project as your default and runs the search. The result header tells you what was attached:
+- `inspect` lists one `kind`: `agents`, `memory_spaces`, `workspaces`, or
+  `sources`. Use `membership: linked|available|all`, `query`, `limit`, and the
+  returned opaque `cursor` to page without loading the whole catalogue. On a
+  Memory Space list, `agent_id` adds that agent's effective owner/named/wildcard
+  access row.
+- `preview` takes `agent_id` and shows automatic, on-demand, unavailable, missing
+  and runtime-trimmed sources in resolver order. It also reports the applied
+  source cap, project skills, and built-in providers.
 
-```
-Auto-attached your agent-workspace's Fold project: fold:sysadmin. See context_search({ action: "sources" }) to add or swap sources.
-```
+The current chat project is the default. Pass an explicit project only when the
+operator clearly names a different one.
 
-If your workspace has no Fold project (or none has been synced yet), the tool blocks the search and asks you to configure manually.
+For the standalone Fold catalogue only, this compatibility view remains useful:
 
-## Inspect what's available
-
-```
+```text
 context_search({ action: "sources" })
 ```
 
-Output marks every source so you can pick correctly:
+Run `context_search({ action: "sync" })` when a newly attached Fold project has
+not appeared in the catalogue yet.
 
-- `*` -- in this agent's defaults
-- `(yours)` -- your agent-workspace's Fold project
-- `(agent: <id>)` -- another agent's workspace project
+## Manage connections
 
-Example:
+Use `context_connections({ action: "bulk_update", ... })` for project
+membership and Memory Space access. Select targets with `agent_ids`,
+`memory_ids`, `workspace_ids`, and `source_ids`.
 
-```
-  * fold:sysadmin       | Sysadmin workspace -- ...   (yours)
-    fold:agency-agent   | Agency Agent platform -- ...
-    fold:writer         | Writer workspace -- ...     (agent: writer)
-    fold:default        | Default workspace -- ...
-```
+- `membership_action: "ensure"|"remove"` changes project membership. For a
+  standalone Fold source, it changes the project's direct source connection.
+- `access_preset` changes every selected agent-to-Memory-Space pair. Access is
+  shared across projects; the selected project does not scope the ACL.
 
-If `sources` returns nothing or you suspect a new Fold project hasn't been picked up yet, run:
+The four access presets are:
 
-```
-context_search({ action: "sync" })
-```
+- **Use for context**: read and automatic search on; preserve write.
+- **Use for work**: read, write and automatic search on.
+- **Read only**: read on; write and automatic search off.
+- **Remove access**: write a named deny so wildcard access cannot leak through.
 
-This refreshes the source list from every configured Fold endpoint.
+Project removal and access removal are different operations. A multi-project
+agent may still need the same Memory Space access elsewhere, so never revoke
+both unless the operator asks for both.
 
-## Configure your defaults
+For the normal Connect operation, send `membership_action: "ensure"` together
+with the chosen `access_preset`. **Remove access** is ACL-only. **Remove from
+project** sends only `membership_action: "remove"`.
 
-Three actions, pick the one that matches your intent.
+`all_current_projects: true` expands a bulk update to normal direct links for
+the projects which exist now and is mutually exclusive with `project`. It is not
+a permanent global rule and does not include projects created later.
 
-**Hard cap: 8 defaults.** `set_defaults` and `add_defaults` refuse any list that would exceed 8 sources — every fold source is one remote request per query per call against a small search backend, and wide lists just spread the same result budget thinner. 3–5 well-chosen sources is typical. If a search resolves more than 8 (defaults plus memory-system grants), it searches the top 8 by priority and opens the output with a `SOURCES TRIMMED` warning naming what was skipped — respond by pruning `remove_defaults`, not by retrying. For a one-off wide search, pin `sources: [...]` per call (also capped at 8; more fails fast).
+The service validates the complete batch before its first write. Inherited
+memberships and System agents are locked; passthrough is not manageable. An
+owner's access cannot be reduced. `use_for_work` on a public Memory Space asks
+for `confirm_public_write`, and any grant or project connection targeting a
+sandboxed agent asks for `confirm_sandbox_targets`. Repeat the unchanged request
+with the requested confirmation flag only after the operator confirms. A later
+runtime failure is returned per entity while successful writes remain applied.
 
-### Replace the full list
+Standalone project connections are capped at eight. `bulk_update` rejects an
+addition which would exceed the cap before writing anything. Resource-derived
+Memory Space and Workspace sources do not consume or enter that editable list.
 
-```
-context_search({ action: "set_defaults", sourceIds: ["fold:sysadmin", "fold:agency-agent"] })
-```
+The older `context_search` actions `set_defaults`, `add_defaults` and
+`remove_defaults` remain aliases for replacing, adding and removing the current
+project's standalone Fold connections. They do not change agent defaults and
+cannot manage resource-derived sources.
 
-Use this when you want a clean slate -- whatever you pass becomes the entire defaults list.
+## Search rules
 
-### Append without dropping anything
+- Automatic Memory Space fan-out requires current-project membership plus
+  owner status or a named `s: true` row. The wildcard row never enables
+  automatic fan-out.
+- Explicit Memory Space selection still requires current-project membership and
+  read access. A named row overrides the wildcard row, including a named deny.
+- A Workspace source requires current-project Workspace membership.
+- A standalone source requires a direct or inherited project connection.
+- Passing `sources` to `context_search` narrows the allowed set. It never widens
+  project scope or permissions.
+- At most eight dynamic Fold sources run in one search. Automatic context is
+  trimmed deterministically; an oversized explicit request fails before search.
 
-```
-context_search({ action: "add_defaults", sourceIds: ["fold:writer"] })
-```
+Moving a chat changes its effective context. Re-run `context_search` and reload
+any task-specific project skill instead of relying on results from the old
+project.
 
-Use this to attach another agent's project (or a shared one) without losing what you already have. Already-attached sources are skipped silently.
+## Binding problems
 
-### Drop specific sources
+- Memory Space missing Fold: use `memory_system_attach_fold` to attach or heal
+  the durable binding.
+- Workspace missing Fold: use the Workspace/Fold management tools to attach it;
+  do not create a duplicate standalone source.
+- Registered source missing from one project: inspect first, then connect the
+  standalone source to that project.
+- Remote Fold unavailable: report the source and endpoint label. Credentials
+  stay in the configured credential or environment reference and must never be
+  copied into project rows or chat.
 
-```
-context_search({ action: "remove_defaults", sourceIds: ["fold:writer"] })
-```
+## Related skills
 
-Use this to detach a single source. The rest of your defaults are kept.
-
-## When to attach another agent's source
-
-Attach another agent's Fold source to your defaults when their work materially feeds yours and you'd otherwise have to keep asking them or duplicating their notes:
-
-- A coordinator wants context from its workers' workspaces.
-- A debugger working on platform code wants the platform repo's source.
-- A writer needs a researcher's accumulated notes.
-
-Don't blindly attach every available source -- each one adds latency and noise to every search, and the defaults list is capped at 8. Pick the ones whose content you would actually search for.
-
-## When sources don't show up
-
-- **No `(yours)` next to anything** -- your agent-workspace has no Fold project attached. Tell the operator in chat: "I don't have a Fold memory attached to my workspace -- want me to set one up?" If they say yes, follow the `fold-tools` skill (via the `fold-api` router). Don't reach for `operator_ask`; this is a normal conversation.
-- **A project exists but isn't listed** -- run `action: "sync"`. New projects are discovered lazily on first search and explicitly via sync. If the project is still missing after sync, the workspace's `foldProjectId` may be stale -- mention it to the operator and offer to re-attach.
-- **A remote endpoint's projects are missing** -- check that the env var named in the source's `tokenVar` (e.g. `FOLD_REMOTE_TOKEN`) is set on the gateway. Sources without a working token are silently skipped.
-
-## See also
-
-- `context-search` -- the brief, force-loaded skill that tells you to search first.
-- `fold-api` -- router for the direct Fold HTTP API skills; `fold-tools` (under it) covers attaching/detaching Fold projects to workspaces.
-- `easy-context-search` -- deeper reference on the search side of the tool (queries, providers, banding, time filters).
+- `easy-context-search` explains queries, providers and result shape.
+- `easy-memory-search` explains Memory Space access and recall.
+- `projects` explains project membership and chat moves.
+- `fold-api` covers direct Fold administration when the target is already known.

@@ -4,14 +4,21 @@ import {
 } from "../projects.js";
 import {
   SELECTION_KEY_BY_TYPE,
+  isFoldProjectUuid,
   type EntityType,
   type ExportScope,
+  type ManifestFoldSourceConnection,
   type ManifestMembership,
   type ManifestProject,
   type ProjectEntityType,
   type Selection,
 } from "./manifest.js";
 import { parseProjectSkillEntityId } from "openclaw/plugin-sdk/projects";
+import {
+  listFoldSources,
+  listProjectFoldSources,
+  type FoldSource,
+} from "openclaw/plugin-sdk/context-sources";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
@@ -28,6 +35,7 @@ export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEnti
 export type ExportProjectGraph = {
   projects: ManifestProject[];
   memberships: ManifestMembership[];
+  foldSourceConnections: ManifestFoldSourceConnection[];
 };
 
 function selectedTypes(selection: Selection): EntityType[] {
@@ -59,12 +67,46 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
 }
 
 export function captureExportProjectGraph(scope: ExportScope): ExportProjectGraph {
-  if (scope.kind === "global") return { projects: [], memberships: [] };
+  if (scope.kind === "global") {
+    return { projects: [], memberships: [], foldSourceConnections: [] };
+  }
   const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(scope);
+  const sourceById = new Map(listFoldSources().map((source) => [source.id, source]));
+  const foldSourceConnections = snapshot.projects.flatMap((project) =>
+    listProjectFoldSources(project.sourceId).map((edge) => {
+      const source = sourceById.get(edge.sourceId);
+      if (!source) throw new Error(`backup: Fold source '${edge.sourceId}' is missing`);
+      return portableFoldSourceConnection(project.sourceId, source, edge.priority);
+    })
+  );
   return {
     projects: snapshot.projects,
     memberships: snapshot.memberships,
+    foldSourceConnections,
   };
+}
+
+function portableFoldSourceConnection(
+  sourceProjectId: string,
+  source: FoldSource,
+  priority: number,
+): ManifestFoldSourceConnection {
+  const config = source.config && typeof source.config === "object"
+    ? source.config as Record<string, unknown>
+    : {};
+  const foldProjectId = typeof config.projectId === "string" ? config.projectId.trim() : "";
+  const foldProjectSlug = typeof config.slug === "string" ? config.slug.trim() : "";
+  const sourceName = source.name.trim();
+  if (!isFoldProjectUuid(foldProjectId)) {
+    throw new Error(`backup: Fold source '${source.id}' has no durable project UUID`);
+  }
+  if (!foldProjectSlug || !sourceName) {
+    throw new Error(`backup: Fold source '${source.id}' has no portable display identity`);
+  }
+  if (!Number.isSafeInteger(priority)) {
+    throw new Error(`backup: Fold source '${source.id}' has an invalid priority`);
+  }
+  return { sourceProjectId, foldProjectId, foldProjectSlug, sourceName, priority };
 }
 
 export function eligibleIdsByEntityType(
@@ -131,6 +173,7 @@ export function filterGraphToExportedEntities(
   );
   return {
     projects: graph.projects,
+    foldSourceConnections: graph.foldSourceConnections,
     memberships: graph.memberships.filter((membership) => {
       const type = entityTypeByProjectType.get(membership.entityType);
       return type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false;

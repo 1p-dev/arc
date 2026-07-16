@@ -134,20 +134,29 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 
 `context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
 
-- Every memory system the caller auto-searches — owner or named `s: true` row (the `*` row is ignored), resolved through the system's Fold project
+- Every Memory Space linked to the chat's project which the caller auto-searches
+  — owner or named `s: true` row (the `*` row is ignored), resolved through the
+  system's Fold project
+- Workspaces linked to the chat's project which have a durable Fold binding
 - The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
 - The live skill catalogue
 - The live tool catalogue
 - Flow matches
-- Fold (semantic) — across attached projects
+- Fold (semantic) — across standalone sources connected to the chat's project
 
 Natural-language queries, per-source results, deduplicated and interleaved.
 
-Fan-out is gated per memory system by the search-default: the caller is an **owner** or has a named `s: true` row (the `*` row never counts), and the system's Fold project resolves to a registered source. Plain `r` read access never adds a system to the fan-out — it only lets the agent read that system when targeted explicitly. Toggling access in the UI takes effect on the next call; no daemon to bounce.
+Fan-out is gated per Memory Space by both project membership and the
+search-default: the space belongs to the chat's project, the caller is an
+**owner** or has a named `s: true` row (the `*` row never counts), and the
+space's Fold project resolves to a registered source. Plain `r` read access
+never adds a space to the fan-out — it only lets the agent read that space when
+targeted explicitly. A named ACL row overrides the wildcard row. Toggling a
+project link or access flag takes effect on the next call; no daemon to bounce.
 
 ## Fold — semantic search
 
-Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). Workspaces and project repos also have their own Fold projects. Agents usually reach Fold through `context_search` rather than directly.
+Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). The access key remains in the referenced environment or credential store, never in `easy.db`. Workspaces and standalone project sources can also bind Fold projects. Agents usually reach Fold through `context_search` rather than directly.
 
 **A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` now auto-attaches and verifies Fold for every new system (the result carries `fold_indexing` and per-agent `search_context`), so only older or hand-registered systems should ever be unbound.
 

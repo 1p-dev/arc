@@ -152,7 +152,11 @@ Why the split:
 
 ## Fold — the search index
 
-Fold is the recall index. `context_search` fans out only across memory systems whose Fold project resolves to a registered context source — **no Fold project means the system is invisible to fan-out**, whatever access.json says, and a memory nothing can recall from is ~99% useless.
+Fold is the recall index. `context_search` fans out only across memory systems
+linked to the chat's project whose Fold project resolves to a registered source
+and whose access contract enables the caller — **no project link or Fold project
+means the system is invisible to fan-out**, whatever access.json says, and a
+memory nothing can recall from is ~99% useless.
 
 You rarely have to do anything: `memory_system_create` auto-attaches a Fold project to every new system and verifies indexing — the result carries `fold_indexing` and `search_context` (see Turn 4 for what to check). If search finds nothing later, or a memory shows as unattached, the repair tool is `memory_system_attach_fold`: it attaches when no project exists AND verifies/heals broken, stale, or half bindings when one does — safe to run any time, never duplicates a healthy binding.
 

@@ -1,0 +1,1243 @@
+import { Buffer } from "node:buffer";
+
+import {
+  CONTEXT_CONNECTION_ACCESS_PRESETS,
+  CONTEXT_CONNECTION_KINDS,
+  CONTEXT_CONNECTION_MEMBERSHIP_FILTERS,
+  ContextConnectionsError,
+  type ContextConnectionAccessPreset,
+  type ContextConnectionBulkResult,
+  type ContextConnectionBulkSummary,
+  type ContextConnectionInspectItem,
+  type ContextConnectionMembershipFilter,
+  type ContextConnectionProject,
+  type ContextConnectionsBulkUpdateInput,
+  type ContextConnectionsBulkUpdateResult,
+  type ContextConnectionsCallContext,
+  type ContextConnectionsInspectInput,
+  type ContextConnectionsInspectResult,
+  type ContextConnectionsPreviewInput,
+  type ContextConnectionsPreviewResult,
+  type ContextConnectionsValidationIssue,
+  type ContextPreviewResource,
+  type ContextPreviewSourceItem,
+  type ContextPreviewUnavailableItem,
+  type ContextSourceResolution,
+} from "./types.js";
+
+type Awaitable<T> = T | Promise<T>;
+
+export type ConnectionAccessEntry = { r: boolean; w: boolean; s: boolean };
+export type ConnectionAccessJson = {
+  audience: "internal" | "public";
+  owners: string[];
+  agents: Record<string, ConnectionAccessEntry>;
+};
+
+export type ConnectionProjectRecord = ContextConnectionProject;
+export type ConnectionProjectLink = {
+  entityId: string;
+  mutable?: boolean;
+  relation?: "direct" | "inherited";
+};
+export type ConnectionProjectSourceLink = {
+  sourceId: string;
+  mutable?: boolean;
+  relation?: "direct" | "inherited";
+};
+export type ConnectionAgentRecord = {
+  id: string;
+  name: string;
+  description: string | null;
+};
+export type ConnectionMemoryRecord = {
+  id: string;
+  name: string;
+  description: string | null;
+  audience: "internal" | "public";
+  access: ConnectionAccessJson;
+  sourceId: string | null;
+};
+export type ConnectionWorkspaceRecord = {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: "workspace" | "agent" | "files";
+  agentId?: string;
+  sourceId: string | null;
+};
+export type ConnectionSourceRecord = {
+  id: string;
+  type: "fold";
+  name: string;
+  description: string | null;
+};
+export type ConnectionProjectSkillRecord = {
+  name: string;
+  library: "skills" | "skill-data";
+  visibility: "force" | "hint" | "search" | "routed";
+};
+
+export type ContextSourceSelection =
+  | { kind: "automatic" }
+  | { kind: "explicit"; sourceIds: readonly string[] };
+
+export type ContextConnectionsServiceDependencies = {
+  defaultProjectId: string;
+  passthroughAgentId: string;
+  sourceLimit: number;
+  resolveProject(value: string): Awaitable<string>;
+  listProjects(): Awaitable<ConnectionProjectRecord[]>;
+  listProjectLinks(
+    projectId: string,
+    entityType: "agent" | "memory" | "workspace",
+  ): Awaitable<ConnectionProjectLink[]>;
+  listProjectsForEntity(
+    entityType: "agent" | "memory" | "workspace",
+    entityId: string,
+  ): Awaitable<ConnectionProjectRecord[]>;
+  setEntityProjects(
+    entityType: "agent" | "memory" | "workspace",
+    entityId: string,
+    projectIds: string[],
+  ): Awaitable<void>;
+  listAgents(): Awaitable<ConnectionAgentRecord[]>;
+  isAgentSandboxed(agentId: string): Awaitable<boolean>;
+  listMemories(): Awaitable<ConnectionMemoryRecord[]>;
+  getMemory(memoryId: string): Awaitable<ConnectionMemoryRecord | null>;
+  updateMemoryAccess(
+    memoryId: string,
+    access: ConnectionAccessJson,
+    actor: string,
+  ): Awaitable<void>;
+  listWorkspaces(): Awaitable<ConnectionWorkspaceRecord[]>;
+  listSources(): Awaitable<ConnectionSourceRecord[]>;
+  listProjectSkills(projectId: string): Awaitable<ConnectionProjectSkillRecord[]>;
+  listProjectSourceLinks(projectId: string): Awaitable<ConnectionProjectSourceLink[]>;
+  getProjectSourceIds(projectId: string): Awaitable<string[]>;
+  setProjectSourceIds(projectId: string, sourceIds: string[]): Awaitable<void>;
+  resolveSources(
+    agentId: string,
+    projectId: string,
+    sources: readonly ConnectionSourceRecord[],
+    selection: ContextSourceSelection,
+  ): Awaitable<ContextSourceResolution>;
+  emitUpdated(
+    projectIds: string[],
+    payload: Record<string, unknown>,
+  ): Awaitable<void>;
+};
+
+export type ContextConnectionsService = {
+  inspect(
+    input: ContextConnectionsInspectInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsInspectResult>;
+  preview(
+    input: ContextConnectionsPreviewInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsPreviewResult>;
+  bulkUpdate(
+    input: ContextConnectionsBulkUpdateInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsBulkUpdateResult>;
+};
+
+const DEFAULT_PAGE_SIZE = 30;
+const MAX_PAGE_SIZE = 100;
+const MAX_SELECTED_ENTITIES = 500;
+const MAX_ACCESS_RELATIONSHIPS = 10_000;
+
+function cleanString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const id = value.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+function normalizeIds(
+  value: unknown,
+  field: string,
+  issues: ContextConnectionsValidationIssue[],
+): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    issues.push({ code: "invalid_selection", message: `${field} must be an array.` });
+    return [];
+  }
+  const strings: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || !item.trim()) {
+      issues.push({ code: "invalid_selection_id", message: `${field} contains an invalid id.` });
+      continue;
+    }
+    strings.push(item);
+  }
+  return uniqueStrings(strings);
+}
+
+function dedupeIssues(
+  issues: ContextConnectionsValidationIssue[],
+): ContextConnectionsValidationIssue[] {
+  const seen = new Set<string>();
+  return issues.filter((issue) => {
+    const key = JSON.stringify(issue);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function throwValidation(issues: ContextConnectionsValidationIssue[]): never {
+  const deduped = dedupeIssues(issues);
+  throw new ContextConnectionsError(
+    "validation_failed",
+    deduped[0]?.message ?? "The context connection request is invalid.",
+    deduped,
+  );
+}
+
+function appendValidationError(
+  issues: ContextConnectionsValidationIssue[],
+  error: ContextConnectionsError,
+  projectId?: string,
+): void {
+  if (error.issues.length > 0) {
+    issues.push(...error.issues);
+    return;
+  }
+  issues.push({
+    code: error.code,
+    message: error.message,
+    ...(projectId ? { projectId } : {}),
+  });
+}
+
+function membershipMatches(
+  linked: boolean,
+  filter: ContextConnectionMembershipFilter,
+): boolean {
+  return filter === "all" || (filter === "linked" ? linked : !linked);
+}
+
+function linkMembership(link: { mutable?: boolean; relation?: "direct" | "inherited" } | undefined): {
+  linked: boolean;
+  membership: "direct" | "inherited" | "available";
+  mutable: boolean;
+} {
+  if (!link) return { linked: false, membership: "available", mutable: true };
+  const membership = link.relation ?? (link.mutable === false ? "inherited" : "direct");
+  return {
+    linked: true,
+    membership,
+    mutable: link.mutable !== false && membership !== "inherited",
+  };
+}
+
+const ALWAYS_AVAILABLE = [
+  { provider: "fts5" as const, label: "Local keyword index" },
+  { provider: "skills" as const, label: "Skills" },
+  { provider: "tools" as const, label: "Tools" },
+  { provider: "flows" as const, label: "Flows" },
+  { provider: "triggers" as const, label: "Triggers" },
+  { provider: "forge_templates" as const, label: "Agent templates" },
+  { provider: "agents" as const, label: "Agents" },
+];
+
+function searchable(item: ContextConnectionInspectItem, query: string): boolean {
+  if (!query) return true;
+  const haystack = [item.id, item.name, item.description ?? ""];
+  if (item.entityType === "memory") haystack.push(item.audience, ...item.owners);
+  if (item.entityType === "workspace") haystack.push(item.workspaceKind ?? "", item.agentId ?? "");
+  return haystack.join("\n").toLocaleLowerCase().includes(query);
+}
+
+function itemOrder(a: ContextConnectionInspectItem, b: ContextConnectionInspectItem): number {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
+}
+
+type CursorPayload = { v: 1; offset: number; signature: string };
+
+function encodeCursor(offset: number, signature: string): string {
+  const payload: CursorPayload = { v: 1, offset, signature };
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+function decodeCursor(cursor: string | undefined, signature: string): number {
+  if (!cursor) return 0;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as
+      Partial<CursorPayload>;
+    if (parsed.v !== 1 || !Number.isInteger(parsed.offset) || (parsed.offset ?? -1) < 0) {
+      throw new Error("invalid");
+    }
+    if (parsed.signature !== signature) {
+      throw new ContextConnectionsError(
+        "cursor_scope_mismatch",
+        "This cursor belongs to a different connection list.",
+      );
+    }
+    return parsed.offset!;
+  } catch (error) {
+    if (error instanceof ContextConnectionsError) throw error;
+    throw new ContextConnectionsError("invalid_cursor", "The connection-list cursor is invalid.");
+  }
+}
+
+function effectiveAccess(
+  memory: ConnectionMemoryRecord,
+  agentId: string,
+): {
+  agentId: string;
+  owner: boolean;
+  via: "owner" | "named" | "wildcard";
+  read: boolean;
+  write: boolean;
+  search: boolean;
+} {
+  if (memory.access.owners.includes(agentId)) {
+    return { agentId, owner: true, via: "owner", read: true, write: true, search: true };
+  }
+  const named = memory.access.agents[agentId];
+  const fallback = memory.access.agents["*"] ?? { r: false, w: false, s: false };
+  const entry = named ?? fallback;
+  return {
+    agentId,
+    owner: false,
+    via: named ? "named" : "wildcard",
+    read: entry.r,
+    write: entry.w,
+    search: entry.s,
+  };
+}
+
+function accessEqual(a: ConnectionAccessJson, b: ConnectionAccessJson): boolean {
+  if (a.audience !== b.audience) return false;
+  if (a.owners.length !== b.owners.length || a.owners.some((id, index) => id !== b.owners[index])) {
+    return false;
+  }
+  const aKeys = Object.keys(a.agents).sort();
+  const bKeys = Object.keys(b.agents).sort();
+  if (aKeys.length !== bKeys.length || aKeys.some((key, index) => key !== bKeys[index])) {
+    return false;
+  }
+  return aKeys.every((key) => {
+    const left = a.agents[key]!;
+    const right = b.agents[key]!;
+    return left.r === right.r && left.w === right.w && left.s === right.s;
+  });
+}
+
+function presetEntry(
+  preset: ContextConnectionAccessPreset,
+  current: ConnectionAccessEntry,
+): ConnectionAccessEntry {
+  switch (preset) {
+    case "use_for_context":
+      return { r: true, w: current.w, s: true };
+    case "use_for_work":
+      return { r: true, w: true, s: true };
+    case "read_only":
+      return { r: true, w: false, s: false };
+    case "remove_access":
+      return { r: false, w: false, s: false };
+  }
+}
+
+function sameIdSet(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
+}
+
+function summarize(results: readonly ContextConnectionBulkResult[]): ContextConnectionBulkSummary {
+  return {
+    total: results.length,
+    updated: results.filter((result) => result.status === "updated").length,
+    unchanged: results.filter((result) => result.status === "unchanged").length,
+    failed: results.filter((result) => result.status === "failed").length,
+  };
+}
+
+type LockState = Map<string, Promise<void>>;
+const LOCKS_KEY = Symbol.for("easy.context-connections.memory-locks");
+
+function memoryLocks(): LockState {
+  const root = globalThis as typeof globalThis & { [LOCKS_KEY]?: LockState };
+  root[LOCKS_KEY] ??= new Map<string, Promise<void>>();
+  return root[LOCKS_KEY];
+}
+
+async function withMemoryLock<T>(memoryId: string, fn: () => Promise<T>): Promise<T> {
+  const locks = memoryLocks();
+  const previous = locks.get(memoryId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const current = previous.catch(() => undefined).then(() => gate);
+  locks.set(memoryId, current);
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(memoryId) === current) locks.delete(memoryId);
+  }
+}
+
+export function createContextConnectionsService(
+  dependencies: ContextConnectionsServiceDependencies,
+): ContextConnectionsService {
+  const deps = dependencies;
+
+  async function requireProjectAccess(
+    projectId: string,
+    context: ContextConnectionsCallContext,
+  ): Promise<void> {
+    if (!context.requireProjectAccess) return;
+    if (!context.callerAgentId) {
+      throw new ContextConnectionsError(
+        "caller_identity_required",
+        "A caller agent identity is required to manage context connections.",
+      );
+    }
+    if (context.callerAgentId === deps.passthroughAgentId) {
+      throw new ContextConnectionsError(
+        "passthrough_agent_not_manageable",
+        "The passthrough agent cannot manage context connections.",
+      );
+    }
+    const memberships = await deps.listProjectsForEntity("agent", context.callerAgentId);
+    if (!memberships.some((project) => project.id === projectId)) {
+      throw new ContextConnectionsError(
+        "project_access_denied",
+        `Agent ${context.callerAgentId} cannot manage this project.`,
+        [{
+          code: "project_access_denied",
+          message: `Agent ${context.callerAgentId} cannot manage this project.`,
+          entityType: "project",
+          entityId: projectId,
+          projectId,
+          agentId: context.callerAgentId,
+        }],
+      );
+    }
+  }
+
+  async function resolveSingleProject(
+    value: string | undefined,
+    context: ContextConnectionsCallContext,
+  ): Promise<ConnectionProjectRecord> {
+    const requested = cleanString(value) || cleanString(context.currentProjectId);
+    if (!requested) {
+      throw new ContextConnectionsError("project_required", "A project is required.");
+    }
+    let projectId: string;
+    try {
+      projectId = await deps.resolveProject(requested);
+    } catch (error) {
+      throw new ContextConnectionsError("project_not_found", errorMessage(error));
+    }
+    const project = (await deps.listProjects()).find((candidate) => candidate.id === projectId);
+    if (!project) throw new ContextConnectionsError("project_not_found", "Project not found.");
+    await requireProjectAccess(projectId, context);
+    return project;
+  }
+
+  async function inspect(
+    input: ContextConnectionsInspectInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsInspectResult> {
+    if (!(CONTEXT_CONNECTION_KINDS as readonly string[]).includes(input.kind)) {
+      throw new ContextConnectionsError("invalid_kind", "Unknown connection-list kind.");
+    }
+    const membership = input.membership ?? "all";
+    if (!(CONTEXT_CONNECTION_MEMBERSHIP_FILTERS as readonly string[]).includes(membership)) {
+      throw new ContextConnectionsError("invalid_membership_filter", "Unknown membership filter.");
+    }
+    const project = await resolveSingleProject(input.project, context);
+    const query = cleanString(input.query).toLocaleLowerCase();
+    const requestedLimit = input.limit ?? DEFAULT_PAGE_SIZE;
+    if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
+      throw new ContextConnectionsError("invalid_limit", "limit must be a positive integer.");
+    }
+    const limit = Math.min(requestedLimit, MAX_PAGE_SIZE);
+    const signature = JSON.stringify([
+      project.id,
+      input.kind,
+      membership,
+      query,
+      cleanString(input.agentId),
+      limit,
+    ]);
+    const offset = decodeCursor(input.cursor, signature);
+    let items: ContextConnectionInspectItem[];
+
+    if (input.kind === "agents") {
+      const [agents, links] = await Promise.all([
+        deps.listAgents(),
+        deps.listProjectLinks(project.id, "agent"),
+      ]);
+      const linksById = new Map(links.map((link) => [link.entityId, link]));
+      items = await Promise.all(
+        agents
+          .filter((agent) => agent.id !== deps.passthroughAgentId)
+          .map(async (agent) => {
+            const link = linksById.get(agent.id);
+            const state = linkMembership(link);
+            return {
+              entityType: "agent" as const,
+              id: agent.id,
+              name: agent.name,
+              description: agent.description,
+              linked: state.linked,
+              membership: state.membership,
+              membershipMutable: state.mutable,
+              sandboxed: await deps.isAgentSandboxed(agent.id),
+            };
+          }),
+      );
+    } else if (input.kind === "memory_spaces") {
+      const [memories, links, agents] = await Promise.all([
+        deps.listMemories(),
+        deps.listProjectLinks(project.id, "memory"),
+        input.agentId ? deps.listAgents() : Promise.resolve([]),
+      ]);
+      const agentId = cleanString(input.agentId);
+      if (agentId && (agentId === deps.passthroughAgentId || !agents.some((agent) => agent.id === agentId))) {
+        throw new ContextConnectionsError("agent_not_found", `Agent ${agentId} was not found.`);
+      }
+      const linksById = new Map(links.map((link) => [link.entityId, link]));
+      items = memories.map((memory) => {
+        const link = linksById.get(memory.id);
+        const state = linkMembership(link);
+        return {
+          entityType: "memory" as const,
+          id: memory.id,
+          name: memory.name,
+          description: memory.description,
+          audience: memory.audience,
+          owners: [...memory.access.owners],
+          linked: state.linked,
+          membership: state.membership,
+          membershipMutable: state.mutable,
+          sourceId: memory.sourceId,
+          binding: memory.sourceId ? "bound" as const : "missing" as const,
+          ...(agentId ? { access: effectiveAccess(memory, agentId) } : {}),
+        };
+      });
+    } else if (input.kind === "workspaces") {
+      const [workspaces, links] = await Promise.all([
+        deps.listWorkspaces(),
+        deps.listProjectLinks(project.id, "workspace"),
+      ]);
+      const linksById = new Map(links.map((link) => [link.entityId, link]));
+      items = workspaces.map((workspace) => {
+        const link = linksById.get(workspace.id);
+        const state = linkMembership(link);
+        return {
+          entityType: "workspace" as const,
+          id: workspace.id,
+          name: workspace.name,
+          description: workspace.description,
+          workspaceKind: workspace.kind,
+          ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
+          linked: state.linked,
+          membership: state.membership,
+          membershipMutable: state.mutable,
+          sourceId: workspace.sourceId,
+          binding: workspace.sourceId ? "bound" as const : "missing" as const,
+        };
+      });
+    } else {
+      const [sources, memories, workspaces, sourceLinks] = await Promise.all([
+        deps.listSources(),
+        deps.listMemories(),
+        deps.listWorkspaces(),
+        deps.listProjectSourceLinks(project.id),
+      ]);
+      const derived = new Set([
+        ...memories.map((memory) => memory.sourceId).filter((id): id is string => Boolean(id)),
+        ...workspaces.map((workspace) => workspace.sourceId).filter((id): id is string => Boolean(id)),
+      ]);
+      const linksById = new Map(sourceLinks.map((link) => [link.sourceId, link]));
+      items = sources.filter((source) => !derived.has(source.id)).map((source) => {
+        const state = linkMembership(linksById.get(source.id));
+        return {
+          entityType: "source" as const,
+          id: source.id,
+          name: source.name,
+          description: source.description,
+          sourceType: source.type,
+          linked: state.linked,
+          membership: state.membership,
+          membershipMutable: state.mutable,
+        };
+      });
+    }
+
+    const filtered = items
+      .filter((item) => membershipMatches(item.linked, membership))
+      .filter((item) => searchable(item, query))
+      .sort(itemOrder);
+    const page = filtered.slice(offset, offset + limit);
+    const nextOffset = offset + page.length;
+    return {
+      project,
+      kind: input.kind,
+      membership,
+      query,
+      items: page,
+      total: filtered.length,
+      nextCursor: nextOffset < filtered.length ? encodeCursor(nextOffset, signature) : null,
+    };
+  }
+
+  async function preview(
+    input: ContextConnectionsPreviewInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsPreviewResult> {
+    const project = await resolveSingleProject(input.project, context);
+    const agentId = cleanString(input.agentId);
+    const [
+      agents,
+      sources,
+      memories,
+      workspaces,
+      agentLinks,
+      memoryLinks,
+      workspaceLinks,
+      projectSourceLinks,
+      projectSkills,
+    ] = await Promise.all([
+      deps.listAgents(),
+      deps.listSources(),
+      deps.listMemories(),
+      deps.listWorkspaces(),
+      deps.listProjectLinks(project.id, "agent"),
+      deps.listProjectLinks(project.id, "memory"),
+      deps.listProjectLinks(project.id, "workspace"),
+      deps.listProjectSourceLinks(project.id),
+      deps.listProjectSkills(project.id),
+    ]);
+    if (!agentId || agentId === deps.passthroughAgentId || !agents.some((agent) => agent.id === agentId)) {
+      throw new ContextConnectionsError("agent_not_found", `Agent ${agentId || "(missing)"} was not found.`);
+    }
+    const linkedMemoryIds = new Set(memoryLinks.map((link) => link.entityId));
+    const linkedWorkspaceIds = new Set(workspaceLinks.map((link) => link.entityId));
+    const previewCandidateIds = uniqueStrings([
+      ...projectSourceLinks.map((link) => link.sourceId),
+      ...memories
+        .filter((memory) => linkedMemoryIds.has(memory.id))
+        .map((memory) => memory.sourceId)
+        .filter((sourceId): sourceId is string => Boolean(sourceId)),
+      ...workspaces
+        .filter((workspace) => linkedWorkspaceIds.has(workspace.id))
+        .map((workspace) => workspace.sourceId)
+        .filter((sourceId): sourceId is string => Boolean(sourceId)),
+    ]);
+    const [automaticResolution, explicitResolution] = await Promise.all([
+      deps.resolveSources(agentId, project.id, sources, { kind: "automatic" }),
+      deps.resolveSources(agentId, project.id, sources, {
+        kind: "explicit",
+        sourceIds: previewCandidateIds,
+      }),
+    ]);
+
+    const sourceById = new Map(sources.map((source) => [source.id, source]));
+    const resourcesBySource = new Map<string, ContextPreviewResource[]>();
+    for (const memory of memories) {
+      if (!memory.sourceId) continue;
+      const resources = resourcesBySource.get(memory.sourceId) ?? [];
+      resources.push({ entityType: "memory", entityId: memory.id });
+      resourcesBySource.set(memory.sourceId, resources);
+    }
+    for (const workspace of workspaces) {
+      if (!workspace.sourceId) continue;
+      const resources = resourcesBySource.get(workspace.sourceId) ?? [];
+      resources.push({ entityType: "workspace", entityId: workspace.id });
+      resourcesBySource.set(workspace.sourceId, resources);
+    }
+
+    const toPreviewItem = (sourceId: string, resolution: ContextSourceResolution): ContextPreviewSourceItem => {
+      const source = sourceById.get(sourceId);
+      const provenance = resolution.provenance[sourceId]!;
+      return {
+        sourceId,
+        name: source?.name ?? sourceId,
+        description: source?.description ?? null,
+        via: provenance.via,
+        projectRelation: provenance.projectRelation,
+        resources: resourcesBySource.get(sourceId) ?? [],
+      };
+    };
+
+    const searchedSourceIds = automaticResolution.allowedSourceIds.slice(0, deps.sourceLimit);
+    const trimmedSourceIds = automaticResolution.allowedSourceIds.slice(deps.sourceLimit);
+    const automaticIds = new Set(automaticResolution.allowedSourceIds);
+    const automatic = searchedSourceIds.map((sourceId) => toPreviewItem(sourceId, automaticResolution));
+    const onDemand = explicitResolution.allowedSourceIds
+      .filter((sourceId) => !automaticIds.has(sourceId))
+      .map((sourceId) => toPreviewItem(sourceId, explicitResolution));
+    const unavailable: ContextPreviewUnavailableItem[] = explicitResolution.rejected.map((rejection) => {
+      const source = sourceById.get(rejection.sourceId);
+      return {
+        sourceId: rejection.sourceId,
+        name: source?.name ?? rejection.sourceId,
+        description: source?.description ?? null,
+        resources: resourcesBySource.get(rejection.sourceId) ?? [],
+        via: (resourcesBySource.get(rejection.sourceId)?.[0]?.entityType === "memory"
+          ? "memory"
+          : resourcesBySource.get(rejection.sourceId)?.[0]?.entityType === "workspace"
+            ? "workspace"
+            : "project_connection"),
+        projectRelation: rejection.projectRelations[0] ?? null,
+        reason: rejection.reason,
+        projectRelations: rejection.projectRelations,
+      };
+    });
+    for (const sourceId of trimmedSourceIds) {
+      const source = sourceById.get(sourceId);
+      unavailable.push({
+        sourceId,
+        name: source?.name ?? sourceId,
+        description: source?.description ?? null,
+        resources: resourcesBySource.get(sourceId) ?? [],
+        via: automaticResolution.provenance[sourceId]?.via ?? "project_connection",
+        projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
+        reason: "trimmed_by_source_limit",
+        projectRelations: automaticResolution.provenance[sourceId]?.projectRelation
+          ? [automaticResolution.provenance[sourceId]!.projectRelation!]
+          : [],
+      });
+    }
+    const memoryLinksById = new Map(memoryLinks.map((link) => [link.entityId, link]));
+    const workspaceLinksById = new Map(workspaceLinks.map((link) => [link.entityId, link]));
+    for (const memory of memories) {
+      if (!linkedMemoryIds.has(memory.id) || memory.sourceId) continue;
+      const relation = linkMembership(memoryLinksById.get(memory.id)).membership;
+      unavailable.push({
+        sourceId: null,
+        name: memory.name,
+        description: memory.description,
+        resources: [{ entityType: "memory", entityId: memory.id }],
+        via: "memory",
+        projectRelation: relation === "available" ? null : relation,
+        reason: "missing_fold_binding",
+        projectRelations: relation === "available" ? [] : [relation],
+      });
+    }
+    for (const workspace of workspaces) {
+      if (!linkedWorkspaceIds.has(workspace.id) || workspace.sourceId) continue;
+      const relation = linkMembership(workspaceLinksById.get(workspace.id)).membership;
+      unavailable.push({
+        sourceId: null,
+        name: workspace.name,
+        description: workspace.description,
+        resources: [{ entityType: "workspace", entityId: workspace.id }],
+        via: "workspace",
+        projectRelation: relation === "available" ? null : relation,
+        reason: "missing_fold_binding",
+        projectRelations: relation === "available" ? [] : [relation],
+      });
+    }
+
+    return {
+      project,
+      agentId,
+      agentLinkedToProject: agentLinks.some((link) => link.entityId === agentId),
+      automatic,
+      onDemand,
+      unavailable,
+      resolver: { automatic: automaticResolution, explicit: explicitResolution },
+      runtimeSourceLimit: {
+        cap: deps.sourceLimit,
+        applied: trimmedSourceIds.length > 0,
+        searchedSourceIds,
+        trimmedSourceIds,
+      },
+      projectSkills,
+      alwaysAvailable: ALWAYS_AVAILABLE.map((provider) => ({ ...provider })),
+    };
+  }
+
+  async function resolveBulkProjects(
+    input: ContextConnectionsBulkUpdateInput,
+    context: ContextConnectionsCallContext,
+    issues: ContextConnectionsValidationIssue[],
+  ): Promise<ConnectionProjectRecord[]> {
+    const projects = await deps.listProjects();
+    if (input.allCurrentProjects) {
+      if (cleanString(input.project)) {
+        issues.push({
+          code: "project_scope_conflict",
+          message: "Use either project or allCurrentProjects, not both.",
+        });
+      }
+      for (const project of projects) {
+        try {
+          await requireProjectAccess(project.id, context);
+        } catch (error) {
+          if (error instanceof ContextConnectionsError) appendValidationError(issues, error, project.id);
+          else issues.push({ code: "project_access_denied", message: errorMessage(error), projectId: project.id });
+        }
+      }
+      return projects;
+    }
+    const requested = cleanString(input.project) || cleanString(context.currentProjectId);
+    if (!requested) {
+      issues.push({ code: "project_required", message: "A project is required." });
+      return [];
+    }
+    try {
+      const projectId = await deps.resolveProject(requested);
+      const project = projects.find((candidate) => candidate.id === projectId);
+      if (!project) throw new Error("project_not_found");
+      try {
+        await requireProjectAccess(projectId, context);
+      } catch (error) {
+        if (error instanceof ContextConnectionsError) appendValidationError(issues, error, projectId);
+        else throw error;
+      }
+      return [project];
+    } catch (error) {
+      issues.push({ code: "project_not_found", message: errorMessage(error), entityType: "project" });
+      return [];
+    }
+  }
+
+  async function bulkUpdate(
+    input: ContextConnectionsBulkUpdateInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsBulkUpdateResult> {
+    const issues: ContextConnectionsValidationIssue[] = [];
+    const agentIds = normalizeIds(input.agentIds, "agentIds", issues);
+    const memoryIds = normalizeIds(input.memoryIds, "memoryIds", issues);
+    const workspaceIds = normalizeIds(input.workspaceIds, "workspaceIds", issues);
+    const sourceIds = normalizeIds(input.sourceIds, "sourceIds", issues);
+    const membershipAction = input.membershipAction;
+    const accessPreset = input.accessPreset;
+    if (membershipAction !== undefined && membershipAction !== "ensure" && membershipAction !== "remove") {
+      issues.push({ code: "invalid_membership_action", message: "Unknown membership action." });
+    }
+    if (accessPreset !== undefined && !(CONTEXT_CONNECTION_ACCESS_PRESETS as readonly string[]).includes(accessPreset)) {
+      issues.push({ code: "invalid_access_preset", message: "Unknown access preset." });
+    }
+    if (!membershipAction && !accessPreset) {
+      issues.push({ code: "operation_required", message: "Choose a membership action or access preset." });
+    }
+    const selectionCount = agentIds.length + memoryIds.length + workspaceIds.length + sourceIds.length;
+    if (selectionCount > MAX_SELECTED_ENTITIES) {
+      issues.push({
+        code: "selection_too_large",
+        message: `Select at most ${MAX_SELECTED_ENTITIES} entities per update.`,
+      });
+    }
+    if (membershipAction && selectionCount === 0) {
+      issues.push({ code: "selection_required", message: "Select at least one entity." });
+    }
+    if (accessPreset && (agentIds.length === 0 || memoryIds.length === 0)) {
+      issues.push({
+        code: "access_targets_required",
+        message: "An access preset requires at least one agent and one Memory Space.",
+      });
+    }
+    if (accessPreset && agentIds.length * memoryIds.length > MAX_ACCESS_RELATIONSHIPS) {
+      issues.push({
+        code: "relationship_batch_too_large",
+        message: `Update at most ${MAX_ACCESS_RELATIONSHIPS} agent-to-memory relationships at once.`,
+      });
+    }
+
+    const targetProjects = await resolveBulkProjects(input, context, issues);
+    const [agents, memories, workspaces, sources] = await Promise.all([
+      deps.listAgents(),
+      deps.listMemories(),
+      deps.listWorkspaces(),
+      deps.listSources(),
+    ]);
+    const agentById = new Map(agents.map((agent) => [agent.id, agent]));
+    const memoryById = new Map(memories.map((memory) => [memory.id, memory]));
+    const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+    const sourceById = new Map(sources.map((source) => [source.id, source]));
+    const derivedSourceIds = new Set([
+      ...memories.map((memory) => memory.sourceId).filter((id): id is string => Boolean(id)),
+      ...workspaces.map((workspace) => workspace.sourceId).filter((id): id is string => Boolean(id)),
+    ]);
+
+    for (const agentId of agentIds) {
+      if (agentId === deps.passthroughAgentId) {
+        issues.push({
+          code: "passthrough_agent_not_manageable",
+          message: "The passthrough agent cannot be managed.",
+          entityType: "agent",
+          entityId: agentId,
+          agentId,
+        });
+      } else if (!agentById.has(agentId)) {
+        issues.push({ code: "agent_not_found", message: `Agent ${agentId} was not found.`, entityType: "agent", entityId: agentId, agentId });
+      }
+    }
+    for (const memoryId of memoryIds) {
+      if (!memoryById.has(memoryId)) {
+        issues.push({ code: "memory_not_found", message: `Memory Space ${memoryId} was not found.`, entityType: "memory", entityId: memoryId, memoryId });
+      }
+    }
+    for (const workspaceId of workspaceIds) {
+      if (!workspaceById.has(workspaceId)) {
+        issues.push({ code: "workspace_not_found", message: `Workspace ${workspaceId} was not found.`, entityType: "workspace", entityId: workspaceId });
+      }
+    }
+    for (const sourceId of sourceIds) {
+      if (!sourceById.has(sourceId)) {
+        issues.push({ code: "source_not_found", message: `Source ${sourceId} was not found.`, entityType: "source", entityId: sourceId });
+      } else if (derivedSourceIds.has(sourceId)) {
+        issues.push({
+          code: "resource_source_derived",
+          message: `Source ${sourceId} is managed through its Memory Space or Workspace.`,
+          entityType: "source",
+          entityId: sourceId,
+        });
+      }
+    }
+
+    const linksByProject = new Map<string, Map<"agent" | "memory" | "workspace", ConnectionProjectLink[]>>();
+    const sourceLinksByProject = new Map<string, ConnectionProjectSourceLink[]>();
+    if (membershipAction) {
+      await Promise.all(targetProjects.map(async (project) => {
+        const [agentLinks, memoryLinks, workspaceLinks, sourceLinks] = await Promise.all([
+          deps.listProjectLinks(project.id, "agent"),
+          deps.listProjectLinks(project.id, "memory"),
+          deps.listProjectLinks(project.id, "workspace"),
+          deps.listProjectSourceLinks(project.id),
+        ]);
+        linksByProject.set(project.id, new Map([
+          ["agent", agentLinks],
+          ["memory", memoryLinks],
+          ["workspace", workspaceLinks],
+        ]));
+        sourceLinksByProject.set(project.id, sourceLinks);
+      }));
+    }
+
+    if (membershipAction === "remove") {
+      const selections = [
+        ["agent", agentIds],
+        ["memory", memoryIds],
+        ["workspace", workspaceIds],
+      ] as const;
+      for (const project of targetProjects) {
+        for (const [entityType, ids] of selections) {
+          const links = linksByProject.get(project.id)?.get(entityType) ?? [];
+          for (const entityId of ids) {
+            const link = links.find((candidate) => candidate.entityId === entityId);
+            if (link && !linkMembership(link).mutable) {
+              issues.push({
+                code: entityType === "agent"
+                  ? "system_agent_membership_immutable"
+                  : "inherited_membership_immutable",
+                message: `${entityType} ${entityId} has inherited membership and cannot be removed.`,
+                entityType,
+                entityId,
+                projectId: project.id,
+                ...(entityType === "agent" ? { agentId: entityId } : {}),
+                ...(entityType === "memory" ? { memoryId: entityId } : {}),
+              });
+            }
+          }
+        }
+        const sourceLinks = sourceLinksByProject.get(project.id) ?? [];
+        for (const sourceId of sourceIds) {
+          const link = sourceLinks.find((candidate) => candidate.sourceId === sourceId);
+          if (link && !linkMembership(link).mutable) {
+            issues.push({
+              code: "inherited_membership_immutable",
+              message: `Source ${sourceId} has inherited membership and cannot be removed.`,
+              entityType: "source",
+              entityId: sourceId,
+              projectId: project.id,
+            });
+          }
+        }
+      }
+    }
+
+    if (membershipAction === "ensure" && sourceIds.length > 0) {
+      for (const project of targetProjects) {
+        const existing = (sourceLinksByProject.get(project.id) ?? [])
+          .map((link) => link.sourceId)
+          .filter((sourceId) => sourceById.has(sourceId) && !derivedSourceIds.has(sourceId));
+        const after = uniqueStrings([...existing, ...sourceIds]);
+        if (after.length > deps.sourceLimit) {
+          issues.push({
+            code: "source_limit_exceeded",
+            message: `Project ${project.name} would have ${after.length} standalone sources; the limit is ${deps.sourceLimit}.`,
+            entityType: "project",
+            entityId: project.id,
+            projectId: project.id,
+          });
+        }
+      }
+    }
+
+    const sandboxConfirmationAgents = new Set<string>();
+    if (membershipAction === "ensure" && !input.confirmSandboxTargets) {
+      for (const agentId of agentIds) {
+        if (agentById.has(agentId) && await deps.isAgentSandboxed(agentId)) {
+          sandboxConfirmationAgents.add(agentId);
+        }
+      }
+    }
+
+    if (accessPreset) {
+      for (const agentId of agentIds) {
+        if (!agentById.has(agentId) || agentId === deps.passthroughAgentId) continue;
+        const sandboxed = await deps.isAgentSandboxed(agentId);
+        let changesNonOwnerAccess = false;
+        for (const memoryId of memoryIds) {
+          const memory = memoryById.get(memoryId);
+          if (!memory) continue;
+          const owner = memory.access.owners.includes(agentId);
+          if (owner && (accessPreset === "read_only" || accessPreset === "remove_access")) {
+            issues.push({
+              code: "owner_access_immutable",
+              message: `${agentId} owns ${memoryId}; owner access cannot be reduced or removed.`,
+              entityType: "memory",
+              entityId: memoryId,
+              agentId,
+              memoryId,
+            });
+          }
+          if (!owner) {
+            changesNonOwnerAccess = true;
+            if (memory.audience === "public" && accessPreset === "use_for_work" && !input.confirmPublicWrite) {
+              issues.push({
+                code: "public_write_confirmation_required",
+                message: `Confirm write access for public Memory Space ${memoryId}.`,
+                entityType: "memory",
+                entityId: memoryId,
+                agentId,
+                memoryId,
+              });
+            }
+          }
+        }
+        if (
+          sandboxed &&
+          changesNonOwnerAccess &&
+          accessPreset !== "remove_access" &&
+          !input.confirmSandboxTargets
+        ) {
+          sandboxConfirmationAgents.add(agentId);
+        }
+      }
+    }
+
+    for (const agentId of sandboxConfirmationAgents) {
+      issues.push({
+        code: "sandbox_target_confirmation_required",
+        message: `Confirm connecting sandboxed agent ${agentId}.`,
+        entityType: "agent",
+        entityId: agentId,
+        agentId,
+      });
+    }
+
+    if (issues.length > 0) throwValidation(issues);
+
+    const projectIds = targetProjects.map((project) => project.id);
+    const results: ContextConnectionBulkResult[] = [];
+    const immutableAgents = new Set<string>();
+    if (membershipAction === "ensure" && agentIds.length > 0) {
+      for (const project of targetProjects) {
+        const links = linksByProject.get(project.id)?.get("agent") ?? [];
+        for (const link of links) if (!linkMembership(link).mutable) immutableAgents.add(link.entityId);
+      }
+    }
+
+    async function applyMembership(
+      entityType: "agent" | "memory" | "workspace",
+      entityId: string,
+    ): Promise<void> {
+      if (!membershipAction) return;
+      if (entityType === "agent" && immutableAgents.has(entityId)) {
+        results.push({
+          type: "project_membership",
+          entityType,
+          entityId,
+          status: "unchanged",
+          projectIds,
+          code: "system_agent_membership_inherited",
+          message: "System-agent membership is inherited.",
+        });
+        return;
+      }
+      try {
+        const current = (await deps.listProjectsForEntity(entityType, entityId)).map((project) => project.id);
+        const next = membershipAction === "ensure"
+          ? uniqueStrings([...current, ...projectIds])
+          : current.filter((projectId) => !projectIds.includes(projectId));
+        if (next.length === 0) next.push(deps.defaultProjectId);
+        if (sameIdSet(current, next)) {
+          results.push({ type: "project_membership", entityType, entityId, status: "unchanged", projectIds });
+          return;
+        }
+        await deps.setEntityProjects(entityType, entityId, next);
+        results.push({ type: "project_membership", entityType, entityId, status: "updated", projectIds });
+      } catch (error) {
+        results.push({
+          type: "project_membership",
+          entityType,
+          entityId,
+          status: "failed",
+          projectIds,
+          code: "membership_update_failed",
+          message: errorMessage(error),
+        });
+      }
+    }
+
+    for (const agentId of agentIds) await applyMembership("agent", agentId);
+    for (const memoryId of memoryIds) await applyMembership("memory", memoryId);
+    for (const workspaceId of workspaceIds) await applyMembership("workspace", workspaceId);
+
+    if (membershipAction && sourceIds.length > 0) {
+      for (const projectId of projectIds) {
+        try {
+          const existingLinks = sourceLinksByProject.get(projectId) ?? [];
+          const effectiveExisting = new Set(existingLinks.map((link) => link.sourceId));
+          const current = uniqueStrings(existingLinks
+            .filter((link) => linkMembership(link).mutable)
+            .map((link) => link.sourceId)
+            .filter((sourceId) => sourceById.has(sourceId) && !derivedSourceIds.has(sourceId)));
+          const next = membershipAction === "ensure"
+            ? uniqueStrings([
+                ...current,
+                ...sourceIds.filter((sourceId) => !effectiveExisting.has(sourceId)),
+              ])
+            : current.filter((sourceId) => !sourceIds.includes(sourceId));
+          if (!sameIdSet(current, next)) await deps.setProjectSourceIds(projectId, next);
+          for (const sourceId of sourceIds) {
+            const changed = membershipAction === "ensure"
+              ? !effectiveExisting.has(sourceId)
+              : current.includes(sourceId);
+            results.push({
+              type: "project_source",
+              entityType: "source",
+              entityId: sourceId,
+              status: changed ? "updated" : "unchanged",
+              projectIds: [projectId],
+            });
+          }
+        } catch (error) {
+          for (const sourceId of sourceIds) {
+            results.push({
+              type: "project_source",
+              entityType: "source",
+              entityId: sourceId,
+              status: "failed",
+              projectIds: [projectId],
+              code: "source_membership_update_failed",
+              message: errorMessage(error),
+            });
+          }
+        }
+      }
+    }
+
+    if (accessPreset) {
+      for (const memoryId of memoryIds) {
+        try {
+          const accessResult = await withMemoryLock(memoryId, async () => {
+            const memory = await deps.getMemory(memoryId);
+            if (!memory) throw new ContextConnectionsError("memory_not_found", `Memory Space ${memoryId} was not found.`);
+            const next: ConnectionAccessJson = {
+              audience: memory.access.audience,
+              owners: [...memory.access.owners],
+              agents: Object.fromEntries(
+                Object.entries(memory.access.agents).map(([id, entry]) => [id, { ...entry }]),
+              ),
+            };
+            const changedAgentIds: string[] = [];
+            for (const agentId of agentIds) {
+              const owner = next.owners.includes(agentId);
+              if (owner) {
+                if (accessPreset === "read_only" || accessPreset === "remove_access") {
+                  throw new ContextConnectionsError(
+                    "owner_access_immutable",
+                    `${agentId} owns ${memoryId}; owner access cannot be reduced or removed.`,
+                  );
+                }
+                continue;
+              }
+              if (next.audience === "public" && accessPreset === "use_for_work" && !input.confirmPublicWrite) {
+                throw new ContextConnectionsError(
+                  "public_write_confirmation_required",
+                  `Confirm write access for public Memory Space ${memoryId}.`,
+                );
+              }
+              if (
+                accessPreset !== "remove_access" &&
+                await deps.isAgentSandboxed(agentId) &&
+                !input.confirmSandboxTargets
+              ) {
+                throw new ContextConnectionsError(
+                  "sandbox_target_confirmation_required",
+                  `Confirm granting Memory Space access to sandboxed agent ${agentId}.`,
+                );
+              }
+              const current = next.agents[agentId] ?? next.agents["*"] ?? { r: false, w: false, s: false };
+              const entry = presetEntry(accessPreset, current);
+              const named = next.agents[agentId];
+              if (!named || named.r !== entry.r || named.w !== entry.w || named.s !== entry.s) {
+                next.agents[agentId] = entry;
+                changedAgentIds.push(agentId);
+              }
+            }
+            if (accessEqual(memory.access, next)) return [];
+            await deps.updateMemoryAccess(memoryId, next, context.actor || "context_connections");
+            return changedAgentIds;
+          });
+          results.push({
+            type: "memory_access",
+            entityType: "memory",
+            entityId: memoryId,
+            status: accessResult.length > 0 ? "updated" : "unchanged",
+            projectIds,
+            agentIds,
+            changedAgentIds: accessResult,
+          });
+        } catch (error) {
+          results.push({
+            type: "memory_access",
+            entityType: "memory",
+            entityId: memoryId,
+            status: "failed",
+            projectIds,
+            agentIds,
+            code: error instanceof ContextConnectionsError ? error.code : "memory_access_update_failed",
+            message: errorMessage(error),
+          });
+        }
+      }
+    }
+
+    const summary = summarize(results);
+    if (summary.updated > 0) {
+      await deps.emitUpdated(projectIds, { projectIds, summary });
+    }
+    return { ok: summary.failed === 0, projectIds, results, summary };
+  }
+
+  return { inspect, preview, bulkUpdate };
+}

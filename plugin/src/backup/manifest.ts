@@ -6,8 +6,8 @@
 
 import type { ProjectAvatar } from "../projects.js";
 
-export const BACKUP_SCHEMA_VERSION = 3;
-export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, BACKUP_SCHEMA_VERSION] as const;
+export const BACKUP_SCHEMA_VERSION = 4;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, BACKUP_SCHEMA_VERSION] as const;
 
 export type ExportScope =
   | { kind: "project"; projectId: string }
@@ -157,6 +157,15 @@ export type ManifestMembership = {
   sourceEntityId: string;
 };
 
+/** Portable intent only. Local source ids and connection configuration never travel. */
+export type ManifestFoldSourceConnection = {
+  sourceProjectId: string;
+  foldProjectId: string;
+  foldProjectSlug: string;
+  sourceName: string;
+  priority: number;
+};
+
 export interface ManifestPart {
   partNumber: number;
   filename: string;
@@ -181,16 +190,23 @@ export interface MasterManifest {
   scope?: ExportScope;
   projects?: ManifestProject[];
   memberships?: ManifestMembership[];
+  /** Required on V4 archives; absent on V1-V3. */
+  foldSourceConnections?: ManifestFoldSourceConnection[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
 }
 
 export interface MasterManifestV2 extends MasterManifest {
-  /** Project-aware archive schema. V3 adds project-owned skills. */
-  schemaVersion: 2 | 3;
+  /** Project-aware schemas. V3 adds project skills; V4 adds Fold connection intent. */
+  schemaVersion: 2 | 3 | 4;
   scope: ExportScope;
   projects: ManifestProject[];
   memberships: ManifestMembership[];
+}
+
+export interface MasterManifestV4 extends MasterManifestV2 {
+  schemaVersion: 4;
+  foldSourceConnections: ManifestFoldSourceConnection[];
 }
 
 export interface PartManifest {
@@ -216,10 +232,21 @@ export function isSupportedBackupSchemaVersion(value: number): boolean {
   return (SUPPORTED_BACKUP_SCHEMA_VERSIONS as readonly number[]).includes(value);
 }
 
+export function isFoldProjectUuid(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
-  return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3) &&
+  return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3 ||
+      manifest.schemaVersion === 4) &&
     manifest.scope !== undefined &&
     Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
+}
+
+export function isMasterManifestV4(manifest: MasterManifest): manifest is MasterManifestV4 {
+  return manifest.schemaVersion === 4 && isMasterManifestV2(manifest) &&
+    Array.isArray(manifest.foldSourceConnections);
 }
 
 /** Compose a dep id (`agent:xyz`). */

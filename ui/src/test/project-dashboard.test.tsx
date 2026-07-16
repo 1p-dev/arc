@@ -51,6 +51,11 @@ vi.mock("@/monitors/hooks", () => ({
 vi.mock("@/pages/projects/ProjectSkillsPanel", () => ({
   default: () => <div>Project skills</div>,
 }));
+vi.mock("@/pages/projects/ProjectContextPanel", () => ({
+  default: ({ project }: { project: { name: string } }) => (
+    <div>Knowledge for {project.name}</div>
+  ),
+}));
 vi.mock("@/hooks/useCronJobs", () => ({
   useCronJobs: () => ({ jobs: state.emptyItems }),
 }));
@@ -219,6 +224,16 @@ describe("ProjectDashboard", () => {
       ),
     );
 
+    const knowledgeTab = screen.getByRole("button", { name: "Knowledge" });
+    expect(knowledgeTab).toHaveClass("min-h-11");
+    fireEvent.click(knowledgeTab);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/knowledge",
+      ),
+    );
+    expect(screen.getByText("Knowledge for Client Launch")).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
@@ -256,6 +271,16 @@ describe("ProjectDashboard", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
         canonical,
+      ),
+    );
+  });
+
+  it("does not retain an obsolete /project/context alias", async () => {
+    renderDashboard("/project/context");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project",
       ),
     );
   });
@@ -322,7 +347,7 @@ describe("ProjectDashboard", () => {
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
   });
 
-  it.each(["/project", "/project/advanced"])(
+  it.each(["/project", "/project/knowledge", "/project/advanced"])(
     "keeps project editing controls off %s",
     (route) => {
       renderDashboard(route);

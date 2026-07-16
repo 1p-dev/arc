@@ -804,8 +804,8 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
   emitProjectsChanged({ action: "import_graph" });
 }
 
-/** Export only the Projects-owned tables from easy.db. Other present or future
- * easy.db subsystems deliberately do not travel with a Projects backup. */
+/** Export the Projects-owned tables plus direct Fold source edges that would be
+ * cascaded by a project restore. Fold source configuration does not travel. */
 export function exportProjectsBackupState(): ProjectsBackupState {
   const db = getEasyDb();
   const projects = db.prepare(
@@ -833,6 +833,16 @@ export function exportProjectsBackupState(): ProjectsBackupState {
   const sessions = db.prepare(
     "SELECT session_key, project_id, updated_at FROM session_projects ORDER BY session_key",
   ).all() as Array<{ session_key: string; project_id: string; updated_at: string }>;
+  const projectFoldSources = db.prepare(
+    `SELECT project_id, source_id, priority, created_at
+       FROM project_fold_sources
+      ORDER BY project_id, priority DESC, source_id`,
+  ).all() as Array<{
+    project_id: string;
+    source_id: string;
+    priority: number;
+    created_at: string;
+  }>;
   return {
     schemaVersion: 1,
     projects: projects.map((row) => ({
@@ -855,17 +865,25 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       projectId: row.project_id,
       updatedAt: row.updated_at,
     })),
+    projectFoldSources: projectFoldSources.map((row) => ({
+      projectId: row.project_id,
+      sourceId: row.source_id,
+      priority: row.priority,
+      createdAt: row.created_at,
+    })),
   };
 }
 
-/** Atomically replace the Projects-owned tables from a validated logical
- * snapshot. SQLite rolls the deletion and every insert back together if any
- * row is invalid, so an interrupted/failed restore leaves the live state intact. */
+/** Atomically replace the Projects-owned tables and their direct Fold source
+ * edges from a validated logical snapshot. Fold sources themselves must already
+ * exist; SQLite rolls every delete and insert back if restoration fails. */
 export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   if (!state || state.schemaVersion !== 1 || !Array.isArray(state.projects) ||
-      !Array.isArray(state.links) || !Array.isArray(state.sessions)) {
+      !Array.isArray(state.links) || !Array.isArray(state.sessions) ||
+      (state.projectFoldSources !== undefined && !Array.isArray(state.projectFoldSources))) {
     throw new Error("invalid_projects_backup");
   }
+  const projectFoldSources = state.projectFoldSources ?? [];
   const projectIds = new Set<string>();
   const projectNames = new Set<string>();
   for (const project of state.projects) {
@@ -903,6 +921,21 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   }
 
   const db = getEasyDb();
+  const findFoldSource = db.prepare("SELECT 1 FROM fold_sources WHERE id = ?");
+  for (const edge of projectFoldSources) {
+    if (!projectIds.has(nonEmpty(edge?.projectId, "project_id_required"))) {
+      throw new Error("project_fold_source_project_missing");
+    }
+    const sourceId = nonEmpty(edge?.sourceId, "fold_source_id_required");
+    if (!Number.isSafeInteger(edge?.priority)) {
+      throw new Error("invalid_project_fold_source_priority");
+    }
+    nonEmpty(edge?.createdAt, "project_fold_source_created_at_required");
+    if (!findFoldSource.get(sourceId)) {
+      throw new Error("project_fold_source_source_missing");
+    }
+  }
+
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec("DELETE FROM session_projects; DELETE FROM project_links; DELETE FROM projects;");
@@ -922,6 +955,18 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         project.pinned === true ? 1 : 0,
         project.createdAt.trim(),
         project.updatedAt.trim(),
+      );
+    }
+    const insertProjectFoldSource = db.prepare(
+      `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+       VALUES (?, ?, ?, ?)`,
+    );
+    for (const edge of projectFoldSources) {
+      insertProjectFoldSource.run(
+        edge.projectId.trim(),
+        edge.sourceId.trim(),
+        edge.priority,
+        edge.createdAt.trim(),
       );
     }
     const insertLink = db.prepare(

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 9;
+const EASY_DB_SCHEMA_VERSION = 10;
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -142,6 +142,28 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
+
+    CREATE TABLE IF NOT EXISTS fold_sources (
+      id          TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      description TEXT,
+      config_json TEXT NOT NULL DEFAULT '{}',
+      created_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS project_fold_sources (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      source_id  TEXT NOT NULL REFERENCES fold_sources(id) ON DELETE CASCADE,
+      priority   INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, source_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_project_fold_sources_project_priority
+      ON project_fold_sources(project_id, priority DESC, source_id);
+    CREATE INDEX IF NOT EXISTS idx_project_fold_sources_source
+      ON project_fold_sources(source_id, project_id);
 
     -- Disposable gateway-owned byte-offset cache for bounded chat-history paging.
     -- Transcript JSONL files remain authoritative; these rows can always rebuild.

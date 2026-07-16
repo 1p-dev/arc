@@ -483,7 +483,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         limit: p.limit,
         sources: [sourceId],
         providers: { fold: p.limit ?? 10, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, forge_templates: 0 },
-      });
+      }, undefined, undefined, { kind: "operator_memory", sourceId });
       respond(true, { ok: true, text });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "context_search failed" });

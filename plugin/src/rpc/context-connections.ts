@@ -1,0 +1,80 @@
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import { getContextConnectionsService } from "../context-connections/default-service.js";
+import type { ContextConnectionsService } from "../context-connections/service.js";
+import {
+  ContextConnectionsError,
+  type ContextConnectionsBulkUpdateInput,
+  type ContextConnectionsInspectInput,
+  type ContextConnectionsPreviewInput,
+} from "../context-connections/types.js";
+
+type ServiceProvider =
+  | ContextConnectionsService
+  | (() => ContextConnectionsService | Promise<ContextConnectionsService>);
+
+async function serviceFrom(provider?: ServiceProvider): Promise<ContextConnectionsService> {
+  if (!provider) return getContextConnectionsService();
+  return typeof provider === "function" ? provider() : provider;
+}
+
+function rpcError(error: unknown): Record<string, unknown> {
+  if (error instanceof ContextConnectionsError) {
+    return {
+      error: error.code,
+      message: error.message,
+      ...(error.issues.length > 0 ? { issues: error.issues } : {}),
+    };
+  }
+  return {
+    error: "context_connections_failed",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+export function registerContextConnectionsRpcs(
+  api: OpenClawPluginApi,
+  serviceProvider?: ServiceProvider,
+): void {
+  api.registerGatewayMethod("context_connections.inspect", async ({ params, respond }: any) => {
+    try {
+      const input = (params ?? {}) as ContextConnectionsInspectInput;
+      if (typeof input.project !== "string" || !input.project.trim()) {
+        respond(false, { error: "project_required", message: "project is required" });
+        return;
+      }
+      const service = await serviceFrom(serviceProvider);
+      respond(true, await service.inspect(input, { actor: "ui" }));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("context_connections.preview", async ({ params, respond }: any) => {
+    try {
+      const input = (params ?? {}) as ContextConnectionsPreviewInput;
+      if (typeof input.project !== "string" || !input.project.trim()) {
+        respond(false, { error: "project_required", message: "project is required" });
+        return;
+      }
+      const service = await serviceFrom(serviceProvider);
+      respond(true, await service.preview(input, { actor: "ui" }));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("context_connections.bulk_update", async ({ params, respond }: any) => {
+    try {
+      const input = (params ?? {}) as ContextConnectionsBulkUpdateInput;
+      if (!input.allCurrentProjects && (typeof input.project !== "string" || !input.project.trim())) {
+        respond(false, { error: "project_required", message: "project is required unless allCurrentProjects is true" });
+        return;
+      }
+      const service = await serviceFrom(serviceProvider);
+      respond(true, await service.bulkUpdate(input, { actor: "ui" }));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  });
+}

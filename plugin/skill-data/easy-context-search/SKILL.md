@@ -15,12 +15,17 @@ disable-model-invocation: true
 
 In one call:
 
-- **Memory systems** — registered memory systems you own or hold a named `s` flag on, searched via their attached Fold projects.
+- **Memory systems** — registered Memory Spaces linked to the current project
+  which you own or hold a named `s` flag on, searched through their attached
+  Fold projects.
+- **Project Workspaces** — Workspaces linked to the current project which have a
+  durable Fold binding.
 - **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
 - **Skill catalogue** — live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.
 - **Flow matches** — Flowdown flows in the workspace and shared locations.
-- **Fold** — semantic vector search over attached projects (code, docs, notes).
+- **Fold** — semantic vector search over standalone Fold sources connected to
+  the current project.
 
 Agent-local flows get a boost over shared / default flows so "local process for X" surfaces the right one.
 
@@ -46,7 +51,8 @@ Other knobs the agent rarely needs, but useful for tuning:
 - `types` — narrow the full-text layer to specific document types (e.g. `sessions`, `workspace_file`).
 - `after` / `before` — ISO dates for time-range filtering. Disables skill search (skills have no timestamps).
 - `providers` — per-provider limits, or 0 to skip a source.
-- `sources` — specific Fold project IDs to include.
+- `sources` — specific Fold source IDs to include. This narrows the current
+  project's available sources; it never widens project or Memory Space access.
 
 ## One call per turn — the backends are gated
 
@@ -84,6 +90,30 @@ After `context_search` has pointed at the target:
 
 The rule: **`context_search` first for discovery, then narrow as needed.**
 
+Dynamic context follows the chat's project. Moving a chat can change its Memory
+Spaces, Workspaces, standalone Fold sources and project skills. Re-run
+`context_search` after a project move instead of relying on results gathered in
+the previous project.
+
+## Project Knowledge
+
+The selected project's connection workbench is [Project Knowledge](/project/knowledge).
+It shows which agents and resources belong to the project and the exact dynamic
+context one agent receives. Its server-side preview uses the same resolver and
+eight-source runtime ordering as `context_search`; it also names missing or
+denied bindings, trimmed sources, project skills, and the built-in providers.
+
+Agents manage the same graph with `context_connections`:
+
+- `inspect` returns searchable, cursor-paged agents, Memory Spaces, Workspaces,
+  or standalone Fold sources for one project.
+- `preview` explains one agent's effective context.
+- `bulk_update` changes project membership and applies one of the four Memory
+  access presets described by `context-sources`.
+
+Memory access is shared across projects. Project membership and access removal
+are separate operations, so remove only the relationship the operator named.
+
 ## Creative compositions
 
 - **"What have we done about X?"** One `context_search` call surfaces past sessions, job plans, flows, and skill references that touch X — across every indexed source.
@@ -99,6 +129,7 @@ Sandboxed agents see a clamped `context_search` — workspace files only, no Fol
 ## Related skills
 
 - `context-search` — force-loaded short skill summarising day-to-day usage
+- `context-sources` — Project Knowledge and the `context_connections` contract
 - `easy-memory-search` — the full memory framework this tool plugs into
 - `easy-workspaces` — workspaces and Fold attachment
 - `easy-flows` — flows `context_search` surfaces

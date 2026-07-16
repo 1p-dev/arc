@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  addProjectFoldSource,
+  upsertFoldSource,
+} from "../../easyclaw/src/plugin-sdk/context-sources.js";
+import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
 
 import {
+  captureExportProjectGraph,
   eligibleIdsByEntityType,
   validateExportScope,
   validateSelectionAgainstProjectGraph,
@@ -15,7 +26,21 @@ const graph: ExportProjectGraph = {
     { sourceProjectId: "project-a", entityType: "agent", sourceEntityId: "agent-a" },
     { sourceProjectId: "project-a", entityType: "workspace", sourceEntityId: "workspace-a" },
   ],
+  foldSourceConnections: [],
 };
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "backup-scope-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
 
 describe("backup V2 export scope", () => {
   it("rejects global/project selection mixing and legacy snapshots", () => {
@@ -53,5 +78,49 @@ describe("backup V2 export scope", () => {
       agent: new Set(["agent-a"]),
       workspace: new Set(["workspace-a"]),
     });
+  });
+
+  it("captures direct Fold edges for selected projects without local connection details", () => {
+    const selected = createProject({ name: "Selected" });
+    const outside = createProject({ name: "Outside" });
+    upsertFoldSource({
+      id: "local-selected-source",
+      name: "Selected knowledge",
+      config: {
+        projectId: "11111111-1111-4111-8111-111111111111",
+        slug: "selected-knowledge",
+        url: "https://origin-fold.invalid",
+        rootPath: "C:/private/source",
+        tokenVar: "ORIGIN_FOLD_TOKEN",
+      },
+    });
+    upsertFoldSource({
+      id: "local-outside-source",
+      name: "Outside knowledge",
+      config: {
+        projectId: "22222222-2222-4222-8222-222222222222",
+        slug: "outside-knowledge",
+        url: "https://outside.invalid",
+        tokenVar: "OUTSIDE_FOLD_TOKEN",
+      },
+    });
+    addProjectFoldSource(selected.id, "local-selected-source", 7);
+    addProjectFoldSource(outside.id, "local-outside-source", 5);
+
+    const captured = captureExportProjectGraph({ kind: "project", projectId: selected.id });
+
+    expect(captured.foldSourceConnections).toEqual([{
+      sourceProjectId: selected.id,
+      foldProjectId: "11111111-1111-4111-8111-111111111111",
+      foldProjectSlug: "selected-knowledge",
+      sourceName: "Selected knowledge",
+      priority: 7,
+    }]);
+    const serialized = JSON.stringify(captured.foldSourceConnections);
+    expect(serialized).not.toContain("local-selected-source");
+    expect(serialized).not.toContain("origin-fold");
+    expect(serialized).not.toContain("private/source");
+    expect(serialized).not.toContain("ORIGIN_FOLD_TOKEN");
+    expect(captureExportProjectGraph({ kind: "global" }).foldSourceConnections).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -24,6 +25,14 @@ import {
   resolveProjectSkillDirectory,
   setProjectSkillVisibility,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
+import {
+  addProjectFoldSource,
+  deleteFoldSource,
+  listFoldSources,
+  listProjectFoldSources,
+  replaceProjectFoldSources,
+  upsertFoldSource,
+} from "../../easyclaw/src/plugin-sdk/context-sources.js";
 import {
   closeDb,
   dataDir,
@@ -49,6 +58,7 @@ import {
   createImportRecord,
   importStagingDir,
   onPartUploaded,
+  planImport,
   previewImport,
 } from "../../plugin/src/backup/import.js";
 
@@ -108,7 +118,7 @@ async function stageExport(record: ExportRecord): Promise<string> {
   return importRecord.id;
 }
 
-describe("project skill backup schema v3", () => {
+describe("project skill backup schema v4", () => {
   it("includes each selected project's Memory Space writer override as a dependency", async () => {
     const first = createProject({ name: "First project" });
     const second = createProject({ name: "Second project" });
@@ -211,7 +221,7 @@ describe("project skill backup schema v3", () => {
     const exported = await runExport(project.id);
     const importId = await stageExport(exported);
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(3);
+    expect(preview.schemaVersion).toBe(4);
     expect(preview.entities).toContainEqual(expect.objectContaining({
       type: "projectSkill",
       id: projectSkillEntityId(ref),
@@ -230,6 +240,112 @@ describe("project skill backup schema v3", () => {
       .toContain("# Client process");
     expect((await readProjectSkillFile({ ...ref, filePath: "references/checklist.md" })).toString("utf8"))
       .toContain("Confirm scope");
+  });
+
+  it("round-trips direct Fold connection intent by UUID without credentials or link replacement", async () => {
+    const sourceProject = createProject({ name: "Portable connection project" });
+    const sourceRef = {
+      projectId: sourceProject.id,
+      library: "skills" as const,
+      name: "portable-connection-skill",
+    };
+    await createProjectSkill({
+      ...sourceRef,
+      files: [{
+        filePath: "SKILL.md",
+        content: "---\nname: portable-connection-skill\ndescription: Portable fixture.\n---\n",
+      }],
+    });
+    const foldProjectId = "11111111-1111-4111-8111-111111111111";
+    upsertFoldSource({
+      id: "origin-local-source-id",
+      name: "Portable knowledge",
+      config: {
+        projectId: foldProjectId,
+        slug: "portable-knowledge",
+        url: "https://origin.fold.invalid",
+        rootPath: "C:/private/origin",
+        tokenVar: "ORIGIN_FOLD_TOKEN",
+      },
+    });
+    addProjectFoldSource(sourceProject.id, "origin-local-source-id", 7);
+
+    const importId = await stageExport(await runExport(sourceProject.id));
+    const preview = await previewImport(importId);
+    expect(preview.schemaVersion).toBe(4);
+    const manifestText = readFileSync(
+      join(importStagingDir(importId), "manifest.json"),
+      "utf8",
+    );
+    const manifest = JSON.parse(manifestText) as {
+      foldSourceConnections: Array<Record<string, unknown>>;
+    };
+    expect(manifest.foldSourceConnections).toEqual([{
+      sourceProjectId: sourceProject.id,
+      foldProjectId,
+      foldProjectSlug: "portable-knowledge",
+      sourceName: "Portable knowledge",
+      priority: 7,
+    }]);
+    expect(manifestText).not.toContain("origin-local-source-id");
+    expect(manifestText).not.toContain("origin.fold.invalid");
+    expect(manifestText).not.toContain("private/origin");
+    expect(manifestText).not.toContain("ORIGIN_FOLD_TOKEN");
+
+    await deleteProjectSkillPermanently(sourceRef);
+    deleteProject(sourceProject.id);
+    deleteFoldSource("origin-local-source-id");
+
+    const targetProject = createProject({ name: "Mapped target project" });
+    upsertFoldSource({
+      id: "existing-target-source",
+      name: "Existing target knowledge",
+      config: {
+        projectId: "22222222-2222-4222-8222-222222222222",
+        slug: "existing-target",
+      },
+    });
+    upsertFoldSource({
+      id: "target-local-match",
+      name: "Locally discovered match",
+      config: {
+        projectId: foldProjectId,
+        slug: "renamed-on-target",
+        url: "https://target.fold.invalid",
+        tokenVar: "TARGET_FOLD_TOKEN",
+      },
+    });
+    addProjectFoldSource(targetProject.id, "existing-target-source", 11);
+    const existingConnection = listProjectFoldSources(targetProject.id)[0]!;
+    const resolution = {
+      perEntity: {},
+      missingDeps: "abort" as const,
+      projectIdMap: { [sourceProject.id]: targetProject.id },
+    };
+    const plan = planImport(importId, resolution)!;
+    expect(plan.foldSourceConnections).toEqual([expect.objectContaining({
+      sourceProjectId: sourceProject.id,
+      targetProjectId: targetProject.id,
+      targetSourceId: "target-local-match",
+      foldProjectId,
+      priority: 7,
+    })]);
+
+    await applyImport(importId, { ...resolution, expectedPlan: plan });
+
+    expect(listProjectFoldSources(targetProject.id)).toEqual([
+      { ...existingConnection, priority: 11 },
+      expect.objectContaining({
+        projectId: targetProject.id,
+        sourceId: "target-local-match",
+        priority: 7,
+      }),
+    ]);
+    expect(listFoldSources().map((source) => source.id)).toEqual([
+      "existing-target-source",
+      "target-local-match",
+    ]);
+    expect(await getProjectSkill({ ...sourceRef, projectId: targetProject.id })).not.toBeNull();
   });
 
   it("rolls back project creation and earlier skill writes when a later bundle fails", async () => {
@@ -257,11 +373,20 @@ describe("project skill backup schema v3", () => {
     await deleteProjectSkillPermanently(first);
     await deleteProjectSkillPermanently(second);
     deleteProject(project.id);
+    const retainedProject = createProject({ name: "Retained target project" });
+    upsertFoldSource({
+      id: "fold-retained",
+      name: "Retained context",
+      config: { tokenVar: "FOLD_TOKEN", url: "https://fold.invalid" },
+    });
+    replaceProjectFoldSources(retainedProject.id, ["fold-retained"]);
+    const retainedConnections = listProjectFoldSources(retainedProject.id);
 
     await expect(applyImport(importId, { perEntity: {}, missingDeps: "abort" }))
       .rejects.toThrow("project_skill_security_scan_failed");
     expect(getProject(project.id)).toBeNull();
     expect(existsSync(firstDirectory)).toBe(false);
     expect(existsSync(secondDirectory)).toBe(false);
+    expect(listProjectFoldSources(retainedProject.id)).toEqual(retainedConnections);
   });
 });

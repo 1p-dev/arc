@@ -41,6 +41,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/context-sources$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/context-sources.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/projects$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },

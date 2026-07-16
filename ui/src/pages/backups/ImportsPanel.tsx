@@ -26,6 +26,30 @@ import {
 import { toast } from "sonner";
 import { useProject } from "@/contexts/ProjectContext";
 
+function describePlanWarning(warning: ImportPlan["warnings"][number]): string {
+  if (
+    warning.code === "fold_source_missing" ||
+    warning.code === "fold_source_ambiguous"
+  ) {
+    const sourceName = warning.sourceName?.trim();
+    const sourceSlug = warning.foldProjectSlug?.trim();
+    const source = sourceName
+      ? `‘${sourceName}’${sourceSlug && sourceSlug !== sourceName ? ` (${sourceSlug})` : ""}`
+      : sourceSlug
+        ? `‘${sourceSlug}’`
+        : "this archived source";
+    if (warning.code === "fold_source_missing") {
+      return `The import will skip the knowledge-source connection for ${source}: no matching Fold source exists on this instance.`;
+    }
+    const candidateCount = warning.candidateSourceIds?.length;
+    const matches = candidateCount
+      ? `${candidateCount} local Fold sources match it`
+      : "more than one local Fold source matches it";
+    return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
+  }
+  return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
+}
+
 interface UploadSlot {
   file: File;
   progress: number;
@@ -369,7 +393,10 @@ export default function ImportsPanel() {
                     {currentPlan.entities.filter((entity) => entity.operation === "overwrite").length} overwrite ·{" "}
                     {currentPlan.entities.filter((entity) => entity.operation === "keep").length} use existing ·{" "}
                     {currentPlan.entities.filter((entity) => entity.operation === "skip").length} skip ·{" "}
-                    {currentPlan.memberships.length} project link changes
+                    {currentPlan.memberships.length} project link
+                    {currentPlan.memberships.length === 1 ? "" : "s"} ·{" "}
+                    {currentPlan.foldSourceConnections?.length ?? 0} knowledge-source connection
+                    {(currentPlan.foldSourceConnections?.length ?? 0) === 1 ? "" : "s"}
                   </div>
                   {currentPlan.entities.some((entity) => entity.addedBy === "dependency") && (
                     <div className="text-xs text-muted-foreground">
@@ -378,7 +405,7 @@ export default function ImportsPanel() {
                   )}
                   {currentPlan.warnings.map((warning, index) => (
                     <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                      {warning.code}: {warning.entityKey ?? warning.sourceProjectId ?? "archive"}
+                      {describePlanWarning(warning)}
                     </div>
                   ))}
                 </div>

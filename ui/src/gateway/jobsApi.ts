@@ -723,7 +723,8 @@ export type OrchestrationEventType =
   | "workspace.updated"
   | "workspace.deleted"
   | "workspace.files.updated"
-  | "projects.updated";
+  | "projects.updated"
+  | "context_connections.updated";
 
 export type OrchestrationEvent = {
   seq: number;

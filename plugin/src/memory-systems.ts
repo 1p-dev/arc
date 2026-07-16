@@ -20,6 +20,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, appendFileSync } from "fs";
 import { join, basename, dirname } from "path";
+import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
 import { getDb, sqlParams } from "./db.js";
 import { deleteLinksForEntity, ensureEntityLinked } from "./projects.js";
 
@@ -1159,12 +1160,13 @@ export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemor
  * Backfill the robust Fold binding (project_id / endpoint_url / token_var)
  * on memory_systems rows that have only the old slug-based fold_project set.
  *
- * Reads context_sources for each unbound row's fold_project slug; if a
+ * Reads the gateway-owned Fold source store for each unbound row's
+ * fold_project slug; if a
  * matching `fold:<slug>` source exists with config.projectId, copies the
  * UUID + url + tokenVar over. Runs once at boot (idempotent — a second
  * pass with the same DB state is a no-op).
  *
- * Returns the slugs that were updated. Silent on rows where context_sources
+ * Returns the slugs that were updated. Silent on rows where the Fold source store
  * doesn't have a match yet (the next attach from the UI will fill them).
  */
 export function backfillFoldBinding(): string[] {
@@ -1179,12 +1181,9 @@ export function backfillFoldBinding(): string[] {
 
   const updated: string[] = [];
   for (const r of rows) {
-    const source = db
-      .prepare("SELECT config FROM context_sources WHERE id = ?")
-      .get(...sqlParams(`fold:${r.fold_project}`)) as { config: string } | undefined;
+    const source = getFoldSource(`fold:${r.fold_project}`);
     if (!source) continue;
-    let cfg: { projectId?: string; url?: string; tokenVar?: string } = {};
-    try { cfg = JSON.parse(source.config); } catch { continue; }
+    const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
     if (!cfg.projectId) continue;
     db.prepare(
       "UPDATE memory_systems SET fold_project_id = ?, fold_endpoint_url = ?, fold_token_var = ?, updated_at = ? WHERE slug = ?",

@@ -139,6 +139,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.get",
     "project.links.list",
     "project.links.bulk",
+    "context_connections.inspect",
+    "context_connections.preview",
     // Exact-key saved-title lookup used to enrich the read-only sessions tool.
     "session_index.titles",
   ],
@@ -191,6 +193,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.entity.created",
     "project.entity.deleted",
     "project.entities.reconcile",
+    "context_connections.bulk_update",
     // First-party webhook RPCs already fall back to WRITE for incoming
     // authorization. Classify them explicitly so least-privilege internal
     // callers request the same scope. webhook.list intentionally stays WRITE

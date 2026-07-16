@@ -1,6 +1,7 @@
 import type {
   EntityType,
   ManifestEntity,
+  ManifestFoldSourceConnection,
   ManifestMembership,
   ManifestProject,
   MasterManifestV2,
@@ -46,16 +47,32 @@ export type PlannedMembership = {
   mode: "add" | "set";
 };
 
+export type TargetFoldSource = {
+  sourceId: string;
+  foldProjectId: string;
+};
+
+export type PlannedFoldSourceConnection = ManifestFoldSourceConnection & {
+  targetProjectId: string;
+  targetSourceId: string;
+};
+
 export type ImportWarning = {
   code:
     | "missing_dependency"
     | "unmapped_project"
     | "skipped_dependency"
-    | "duplicate_target";
+    | "duplicate_target"
+    | "fold_source_missing"
+    | "fold_source_ambiguous";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
   targetId?: string;
+  foldProjectId?: string;
+  foldProjectSlug?: string;
+  sourceName?: string;
+  candidateSourceIds?: string[];
   blocking: boolean;
 };
 
@@ -64,6 +81,7 @@ export type ImportPlan = {
   entityIdMap: Record<string, string>;
   entities: PlannedEntity[];
   memberships: PlannedMembership[];
+  foldSourceConnections: PlannedFoldSourceConnection[];
   warnings: ImportWarning[];
 };
 
@@ -150,6 +168,7 @@ export function buildImportPlan(input: {
   resolutions?: Record<string, EntityImportResolution>;
   existingEntityIdByKey?: Record<string, string>;
   liveDependencyIdByKey?: Record<string, string>;
+  targetFoldSources?: TargetFoldSource[];
 }): ImportPlan {
   const entityByKey = new Map(input.manifest.entities.map((entity) => [entityKey(entity), entity]));
   const selected = input.selectedEntityKeys ?? [...entityByKey.keys()];
@@ -306,11 +325,71 @@ export function buildImportPlan(input: {
     });
   }
 
+  const targetSourcesByFoldProjectId = new Map<string, TargetFoldSource[]>();
+  for (const source of input.targetFoldSources ?? []) {
+    const key = source.foldProjectId.toLocaleLowerCase();
+    const sources = targetSourcesByFoldProjectId.get(key) ?? [];
+    sources.push(source);
+    targetSourcesByFoldProjectId.set(key, sources);
+  }
+  const plannedFoldSourceByTarget = new Map<string, PlannedFoldSourceConnection>();
+  for (const connection of input.manifest.foldSourceConnections ?? []) {
+    const targetProjectId = input.projectIdMap[connection.sourceProjectId];
+    if (!targetProjectId) {
+      warnings.push({
+        code: "unmapped_project",
+        sourceProjectId: connection.sourceProjectId,
+        foldProjectId: connection.foldProjectId,
+        foldProjectSlug: connection.foldProjectSlug,
+        sourceName: connection.sourceName,
+        blocking: true,
+      });
+      continue;
+    }
+    const candidates = targetSourcesByFoldProjectId.get(
+      connection.foldProjectId.toLocaleLowerCase(),
+    ) ?? [];
+    if (candidates.length === 0) {
+      warnings.push({
+        code: "fold_source_missing",
+        sourceProjectId: connection.sourceProjectId,
+        foldProjectId: connection.foldProjectId,
+        foldProjectSlug: connection.foldProjectSlug,
+        sourceName: connection.sourceName,
+        blocking: false,
+      });
+      continue;
+    }
+    if (candidates.length > 1) {
+      warnings.push({
+        code: "fold_source_ambiguous",
+        sourceProjectId: connection.sourceProjectId,
+        foldProjectId: connection.foldProjectId,
+        foldProjectSlug: connection.foldProjectSlug,
+        sourceName: connection.sourceName,
+        candidateSourceIds: candidates.map((candidate) => candidate.sourceId),
+        blocking: false,
+      });
+      continue;
+    }
+    const planned = {
+      ...connection,
+      targetProjectId,
+      targetSourceId: candidates[0]!.sourceId,
+    };
+    const key = `${targetProjectId}:${planned.targetSourceId}`;
+    const current = plannedFoldSourceByTarget.get(key);
+    if (!current || planned.priority > current.priority) {
+      plannedFoldSourceByTarget.set(key, planned);
+    }
+  }
+
   return {
     projectIdMap: { ...input.projectIdMap },
     entityIdMap,
     entities,
     memberships,
+    foldSourceConnections: [...plannedFoldSourceByTarget.values()],
     warnings,
   };
 }

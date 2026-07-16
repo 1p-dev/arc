@@ -76,6 +76,14 @@ describe("method scope resolution", () => {
     },
   );
 
+  it.each([
+    ["context_connections.inspect", ["operator.read"]],
+    ["context_connections.preview", ["operator.read"]],
+    ["context_connections.bulk_update", ["operator.write"]],
+  ])("classifies context connections method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
   it.each(WEBHOOK_WRITE_METHODS)("classifies webhook method %s as operator.write", (method) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.write"]);
   });
@@ -98,6 +106,24 @@ describe("method scope resolution", () => {
       allowed: false,
       missingScope: "operator.write",
     });
+  });
+
+  it("allows context connection reads while bulk updates require write", () => {
+    expect(
+      authorizeOperatorScopesForMethod("context_connections.inspect", ["operator.read"]),
+    ).toEqual({ allowed: true });
+    expect(
+      authorizeOperatorScopesForMethod("context_connections.preview", ["operator.read"]),
+    ).toEqual({ allowed: true });
+    expect(
+      authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.read"]),
+    ).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+    expect(
+      authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.write"]),
+    ).toEqual({ allowed: true });
   });
 
   it.each([

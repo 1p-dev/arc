@@ -1,0 +1,81 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const events = vi.hoisted(() => ({
+  emitContextConnectionsUpdated: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/events/publishers.js", () => events);
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { listSources, syncSources } from "../../plugin/src/context-sources.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+
+let directory: string;
+let projectName: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "context-sources-sync-event-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  vi.stubEnv("FOLD_URL", "https://fold.invalid");
+  vi.stubEnv("FOLD_TOKEN", "test-token");
+  projectName = "Catalogue source";
+  events.emitContextConnectionsUpdated.mockReset();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(
+    JSON.stringify({
+      projects: [{
+        id: "fold-project-1",
+        slug: "catalogue-source",
+        name: projectName,
+        description: "Searchable catalogue",
+        provider: "local",
+        root_path: "/catalogue",
+        memory_count: 0,
+        include: ["**/*"],
+        exclude: [],
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z",
+      }],
+      total: 1,
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  ));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("context source catalogue sync events", () => {
+  it("publishes one global invalidation only when the catalogue changes", async () => {
+    await syncSources();
+
+    expect(listSources()).toEqual([
+      expect.objectContaining({ id: "fold:catalogue-source", name: "Catalogue source" }),
+    ]);
+    expect(events.emitContextConnectionsUpdated).toHaveBeenCalledTimes(1);
+    expect(events.emitContextConnectionsUpdated).toHaveBeenCalledWith(
+      [],
+      { reason: "fold_sources_synced" },
+    );
+
+    events.emitContextConnectionsUpdated.mockClear();
+    await syncSources();
+    expect(events.emitContextConnectionsUpdated).not.toHaveBeenCalled();
+
+    projectName = "Catalogue source renamed";
+    await syncSources();
+    expect(events.emitContextConnectionsUpdated).toHaveBeenCalledTimes(1);
+    expect(listSources()[0]?.name).toBe("Catalogue source renamed");
+  });
+});

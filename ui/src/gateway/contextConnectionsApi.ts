@@ -1,0 +1,471 @@
+import { useCallback, useEffect } from "react";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import type { GatewayClient } from "@/gateway/client";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+
+export type ContextConnectionKind =
+  | "agents"
+  | "memory_spaces"
+  | "workspaces"
+  | "sources";
+
+export type ContextConnectionMembershipFilter =
+  | "linked"
+  | "available"
+  | "all";
+
+export type ContextConnectionAgentItem = {
+  entityType: "agent";
+  id: string;
+  name: string;
+  description: string | null;
+  linked: boolean;
+  membership: "direct" | "inherited" | "available";
+  membershipMutable: boolean;
+  sandboxed: boolean;
+};
+
+export type ContextConnectionMemoryItem = {
+  entityType: "memory";
+  id: string;
+  name: string;
+  description: string | null;
+  audience: string;
+  owners: string[];
+  linked: boolean;
+  membership: "direct" | "inherited" | "available";
+  membershipMutable: boolean;
+  sourceId: string | null;
+  binding: "bound" | "missing";
+  access?: {
+    agentId: string;
+    owner: boolean;
+    via: "owner" | "named" | "wildcard";
+    read: boolean;
+    write: boolean;
+    search: boolean;
+  };
+};
+
+export type ContextConnectionWorkspaceItem = {
+  entityType: "workspace";
+  id: string;
+  name: string;
+  description: string | null;
+  workspaceKind: string;
+  agentId?: string;
+  linked: boolean;
+  membership: "direct" | "inherited" | "available";
+  membershipMutable: boolean;
+  sourceId: string | null;
+  binding: "bound" | "missing";
+};
+
+export type ContextConnectionSourceItem = {
+  entityType: "source";
+  id: string;
+  name: string;
+  description: string | null;
+  sourceType: "fold";
+  linked: boolean;
+  membership: "direct" | "inherited" | "available";
+  membershipMutable: boolean;
+};
+
+export type ContextConnectionInspectItem =
+  | ContextConnectionAgentItem
+  | ContextConnectionMemoryItem
+  | ContextConnectionWorkspaceItem
+  | ContextConnectionSourceItem;
+
+export type ContextConnectionsProjectSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+};
+
+export type ContextConnectionsInspectRequest = {
+  project: string;
+  kind: ContextConnectionKind;
+  membership?: ContextConnectionMembershipFilter;
+  query?: string;
+  cursor?: string;
+  limit?: number;
+  agentId?: string;
+};
+
+export type ContextConnectionsInspectResponse = {
+  project: ContextConnectionsProjectSummary;
+  kind: ContextConnectionKind;
+  membership: ContextConnectionMembershipFilter;
+  query: string;
+  items: ContextConnectionInspectItem[];
+  total: number;
+  nextCursor: string | null;
+};
+
+export type ContextConnectionPreviewSource = {
+  sourceId: string | null;
+  name: string;
+  description: string | null;
+  via:
+    | "project_connection"
+    | "memory"
+    | "workspace"
+    | "management_catalogue";
+  projectRelation: "direct" | "inherited" | null;
+  resources: Array<{
+    entityType: "memory" | "workspace";
+    entityId: string;
+  }>;
+};
+
+export type ContextConnectionPreviewUnavailable = {
+  sourceId: string | null;
+  name: string;
+  description: string | null;
+  via:
+    | "project_connection"
+    | "memory"
+    | "workspace"
+    | "management_catalogue";
+  projectRelation: "direct" | "inherited" | null;
+  resources: Array<{
+    entityType: "memory" | "workspace";
+    entityId: string;
+  }>;
+  reason: string;
+  projectRelations: Array<"direct" | "inherited">;
+};
+
+export type ContextConnectionsPreviewResponse = {
+  project: ContextConnectionsProjectSummary;
+  agentId: string;
+  agentLinkedToProject: boolean;
+  automatic: ContextConnectionPreviewSource[];
+  onDemand: ContextConnectionPreviewSource[];
+  unavailable: ContextConnectionPreviewUnavailable[];
+  resolver: {
+    automatic: Record<string, unknown>;
+    explicit: Record<string, unknown>;
+  };
+  runtimeSourceLimit: {
+    cap: number;
+    applied: boolean;
+    searchedSourceIds: string[];
+    trimmedSourceIds: string[];
+  };
+  projectSkills: Array<{
+    name: string;
+    library: "skills" | "skill-data";
+    visibility: "force" | "hint" | "search" | "routed";
+  }>;
+  alwaysAvailable: Array<{
+    provider:
+      | "fts5"
+      | "skills"
+      | "tools"
+      | "flows"
+      | "triggers"
+      | "forge_templates"
+      | "agents";
+    label: string;
+  }>;
+};
+
+export type ContextConnectionAccessPreset =
+  | "use_for_context"
+  | "use_for_work"
+  | "read_only"
+  | "remove_access";
+
+export type ContextConnectionsBulkUpdateRequest = {
+  project?: string;
+  allCurrentProjects?: boolean;
+  agentIds?: string[];
+  memoryIds?: string[];
+  workspaceIds?: string[];
+  sourceIds?: string[];
+  membershipAction?: "ensure" | "remove";
+  accessPreset?: ContextConnectionAccessPreset;
+  confirmPublicWrite?: boolean;
+  confirmSandboxTargets?: boolean;
+};
+
+export type ContextConnectionsBulkResult = {
+  type: "project_membership" | "project_source" | "memory_access";
+  entityType: "agent" | "memory" | "workspace" | "source";
+  entityId: string;
+  status: "updated" | "unchanged" | "failed";
+  projectIds: string[];
+  agentIds?: string[];
+  changedAgentIds?: string[];
+  code?: string;
+  message?: string;
+};
+
+export type ContextConnectionsBulkUpdateResponse = {
+  ok: boolean;
+  projectIds: string[];
+  results: ContextConnectionsBulkResult[];
+  summary: {
+    total: number;
+    updated: number;
+    unchanged: number;
+    failed: number;
+  };
+};
+
+export type ContextConnectionsIssue = {
+  code: string;
+  message: string;
+  entityType?: "project" | "agent" | "memory" | "workspace" | "source";
+  entityId?: string;
+  projectId?: string;
+  agentId?: string;
+  memoryId?: string;
+  [key: string]: unknown;
+};
+
+export class ContextConnectionsRequestError extends Error {
+  readonly issues: ContextConnectionsIssue[];
+
+  constructor(message: string, issues: ContextConnectionsIssue[] = []) {
+    super(message);
+    this.name = "ContextConnectionsRequestError";
+    this.issues = issues;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseIssues(value: unknown): ContextConnectionsIssue[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (issue): issue is ContextConnectionsIssue =>
+      isRecord(issue) &&
+      typeof issue.code === "string" &&
+      typeof issue.message === "string",
+  );
+}
+
+async function requestPayload<T>(
+  gateway: GatewayClient,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<T> {
+  const response = await gateway.request(method, params);
+  if (response.ok && response.payload !== undefined) {
+    return response.payload as T;
+  }
+
+  const payload = isRecord(response.payload) ? response.payload : undefined;
+  throw new ContextConnectionsRequestError(
+    (typeof payload?.message === "string" ? payload.message : undefined) ??
+      response.error?.message ??
+      `Request ${method} failed`,
+    parseIssues(payload?.issues),
+  );
+}
+
+export function inspectContextConnections(
+  gateway: GatewayClient,
+  request: ContextConnectionsInspectRequest,
+): Promise<ContextConnectionsInspectResponse> {
+  return requestPayload(
+    gateway,
+    "context_connections.inspect",
+    request as Record<string, unknown>,
+  );
+}
+
+export function previewContextConnections(
+  gateway: GatewayClient,
+  request: { project: string; agentId: string },
+): Promise<ContextConnectionsPreviewResponse> {
+  return requestPayload(
+    gateway,
+    "context_connections.preview",
+    request,
+  );
+}
+
+export function bulkUpdateContextConnections(
+  gateway: GatewayClient,
+  request: ContextConnectionsBulkUpdateRequest,
+): Promise<ContextConnectionsBulkUpdateResponse> {
+  return requestPayload(
+    gateway,
+    "context_connections.bulk_update",
+    request as Record<string, unknown>,
+  );
+}
+
+const contextConnectionsKeys = {
+  all: ["context-connections"] as const,
+  project: (project: string) =>
+    ["context-connections", project] as const,
+  inspect: (request: Omit<ContextConnectionsInspectRequest, "cursor">) =>
+    [
+      "context-connections",
+      request.project,
+      "inspect",
+      request.kind,
+      request.membership ?? "all",
+      request.query ?? "",
+      request.agentId ?? "",
+      request.limit ?? 50,
+    ] as const,
+  preview: (project: string, agentId: string) =>
+    ["context-connections", project, "preview", agentId] as const,
+};
+
+export function useContextConnectionsInspect(
+  request: Omit<ContextConnectionsInspectRequest, "cursor">,
+  options: { enabled?: boolean } = {},
+) {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+
+  return useInfiniteQuery({
+    queryKey: contextConnectionsKeys.inspect(request),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      inspectContextConnections(gateway, {
+        ...request,
+        cursor: pageParam || undefined,
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: options.enabled !== false && status === "connected",
+    staleTime: 5_000,
+    retry: 1,
+  });
+}
+
+export function useContextConnectionsPreview(
+  project: string,
+  agentId: string | null,
+) {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+
+  return useQuery({
+    queryKey: contextConnectionsKeys.preview(project, agentId ?? ""),
+    queryFn: () =>
+      previewContextConnections(gateway, {
+        project,
+        agentId: agentId!,
+      }),
+    enabled: status === "connected" && Boolean(agentId),
+    staleTime: 5_000,
+    retry: 1,
+  });
+}
+
+export function useContextConnectionsBulkMutation(project: string) {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (request: ContextConnectionsBulkUpdateRequest) =>
+      bulkUpdateContextConnections(gateway, request),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: contextConnectionsKeys.project(project),
+      }),
+  });
+}
+
+export function useContextConnectionsEventRefresh(project: string): void {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+  const invalidateProject = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: contextConnectionsKeys.project(project),
+    });
+  }, [project, queryClient]);
+
+  useEffect(
+    () =>
+      gateway.on("projects.updated", (payload) => {
+        const event = isRecord(payload) ? payload : {};
+        const directProjectId =
+          typeof event.projectId === "string" ? event.projectId : null;
+        const linkedProjectIds =
+          event.action === "link" && Array.isArray(event.projectIds)
+            ? event.projectIds.filter(
+                (projectId): projectId is string => typeof projectId === "string",
+              )
+            : [];
+        const scopedProjectIds = [
+          ...(directProjectId ? [directProjectId] : []),
+          ...linkedProjectIds,
+        ];
+        if (
+          scopedProjectIds.length > 0 &&
+          !scopedProjectIds.includes(project)
+        ) {
+          return;
+        }
+        invalidateProject();
+      }),
+    [gateway, invalidateProject, project],
+  );
+
+  useOrchestrationEvents(
+    useCallback(
+      (event) => {
+        if (event.type === "context_connections.updated") {
+          const projectIds = Array.isArray(event.payload?.projectIds)
+            ? event.payload.projectIds.filter(
+                (projectId): projectId is string => typeof projectId === "string",
+              )
+            : [];
+          if (projectIds.length > 0 && !projectIds.includes(project)) return;
+        } else if (event.type === "projects.updated") {
+          const payloadProjectIds = Array.isArray(event.payload?.projectIds)
+            ? event.payload.projectIds.filter(
+                (projectId): projectId is string => typeof projectId === "string",
+              )
+            : [];
+          const payloadProjectId =
+            typeof event.payload?.projectId === "string"
+              ? event.payload.projectId
+              : null;
+          const scopedProjectIds = [
+            ...(event.entityId && event.entityId !== "all" && event.entityId !== "*"
+              ? [event.entityId]
+              : []),
+            ...(payloadProjectId ? [payloadProjectId] : []),
+            ...payloadProjectIds,
+          ];
+          if (
+            scopedProjectIds.length > 0 &&
+            !scopedProjectIds.includes(project)
+          ) {
+            return;
+          }
+        } else if (
+          event.type !== "memory_systems.updated" &&
+          event.type !== "agents.updated" &&
+          event.type !== "workspace.updated" &&
+          event.type !== "workspace.deleted" &&
+          event.type !== "skills.updated"
+        ) {
+          return;
+        }
+        invalidateProject();
+      },
+      [invalidateProject, project],
+    ),
+  );
+}

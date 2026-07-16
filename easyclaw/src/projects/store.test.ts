@@ -8,6 +8,12 @@ import {
   resolveEasyDbPath,
   setEasyDbPathForTests,
 } from "../easy-db/database.js";
+import {
+  deleteFoldSource,
+  listProjectFoldSources,
+  replaceProjectFoldSources,
+  upsertFoldSource,
+} from "../context-sources/store.js";
 import { onProjectsChanged } from "./events.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -313,11 +319,23 @@ describe("easy.db Projects store", () => {
     linkEntity("job", "job-a", project.id);
     setProjectPinned(project.id, true);
     setSessionProjectId("agent:main:aa:backup", project.id);
+    upsertFoldSource({
+      id: "fold-backup-primary",
+      name: "Primary context",
+      config: { tokenVar: "FOLD_TOKEN", url: "https://fold.invalid" },
+    });
+    upsertFoldSource({
+      id: "fold-backup-secondary",
+      name: "Secondary context",
+      config: { tokenVar: "SECONDARY_FOLD_TOKEN", url: "https://secondary.invalid" },
+    });
+    replaceProjectFoldSources(project.id, ["fold-backup-primary", "fold-backup-secondary"]);
     const snapshot = exportProjectsBackupState();
 
     createProject({ name: "Created Later" });
     setEntityProjects("workspace", "workspace-a", [DEFAULT_PROJECT_ID]);
     setSessionProjectId("agent:main:aa:backup", DEFAULT_PROJECT_ID);
+    replaceProjectFoldSources(project.id, ["fold-backup-secondary"]);
     restoreProjectsBackupState(snapshot);
 
     expect(listProjects().map((item) => item.name)).toEqual([DEFAULT_PROJECT_NAME, "Backed Up"]);
@@ -326,7 +344,24 @@ describe("easy.db Projects store", () => {
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
     expect(listPinnedProjectIds()).toEqual([project.id]);
     expect(getProject(project.id)?.avatar).toEqual({ kind: "icon", value: "lucide:archive" });
+    expect(listProjectFoldSources(project.id)).toEqual(snapshot.projectFoldSources);
+    expect(JSON.stringify(snapshot)).not.toContain("SECONDARY_FOLD_TOKEN");
     expect(exportProjectsBackupState()).toEqual(snapshot);
+  });
+
+  it("refuses to approximate a restore when a referenced Fold source is missing", () => {
+    const project = createProject({ name: "Missing source guard" });
+    upsertFoldSource({ id: "fold-removed", name: "Removed", config: {} });
+    replaceProjectFoldSources(project.id, ["fold-removed"]);
+    const snapshot = exportProjectsBackupState();
+
+    deleteFoldSource("fold-removed");
+    const beforeRestore = exportProjectsBackupState();
+
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
+      "project_fold_source_source_missing",
+    );
+    expect(exportProjectsBackupState()).toEqual(beforeRestore);
   });
 
   it("normalizes the built-in project name when restoring an older backup", () => {
@@ -435,13 +470,13 @@ describe("easy.db Projects store", () => {
   it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {
     const project = createProject({ name: "Keep Me" });
     linkEntity("workspace", "workspace-a", project.id);
+    upsertFoldSource({ id: "fold-keep", name: "Keep", config: {} });
+    replaceProjectFoldSources(project.id, ["fold-keep"]);
     const before = exportProjectsBackupState();
     const broken = structuredClone(before);
-    broken.projects.push({ ...broken.projects[0]! });
+    broken.projectFoldSources!.push({ ...broken.projectFoldSources![0]! });
 
-    expect(() => restoreProjectsBackupState(broken)).toThrow(
-      "project_name_exists",
-    );
+    expect(() => restoreProjectsBackupState(broken)).toThrow();
     expect(exportProjectsBackupState()).toEqual(before);
   });
 

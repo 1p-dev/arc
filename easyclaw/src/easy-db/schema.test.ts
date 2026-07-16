@@ -18,8 +18,107 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "9",
+      value: "10",
     });
+    db.close();
+  });
+
+  it("creates the Fold-source authority with direct project links and cascading deletes", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('fold_sources', 'project_fold_sources') ORDER BY name",
+      )
+      .all();
+    expect(tables).toEqual([{ name: "fold_sources" }, { name: "project_fold_sources" }]);
+
+    const sourceColumns = db.prepare("PRAGMA table_info(fold_sources)").all() as Array<{
+      name: string;
+    }>;
+    expect(sourceColumns.map((column) => column.name)).toEqual([
+      "id",
+      "name",
+      "description",
+      "config_json",
+      "created_at",
+      "updated_at",
+    ]);
+
+    const linkColumns = db.prepare("PRAGMA table_info(project_fold_sources)").all() as Array<{
+      name: string;
+    }>;
+    expect(linkColumns.map((column) => column.name)).toEqual([
+      "project_id",
+      "source_id",
+      "priority",
+      "created_at",
+    ]);
+
+    expect(db.prepare("PRAGMA foreign_key_list(project_fold_sources)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "fold_sources",
+          from: "source_id",
+          to: "id",
+          on_delete: "CASCADE",
+        }),
+        expect.objectContaining({
+          table: "projects",
+          from: "project_id",
+          to: "id",
+          on_delete: "CASCADE",
+        }),
+      ]),
+    );
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_project_fold_sources_project_priority'",
+        )
+        .get(),
+    ).toEqual({ name: "idx_project_fold_sources_project_priority" });
+
+    db.prepare("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)").run(
+      "project-one",
+      "Project one",
+      "2026-01-01",
+      "2026-01-01",
+    );
+
+    db.prepare(
+      `INSERT INTO fold_sources
+         (id, name, description, config_json, created_at, updated_at)
+       VALUES (?, ?, NULL, '{}', ?, ?)`,
+    ).run("fold:one", "One", "2026-01-01", "2026-01-01");
+    db.prepare(
+      `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+       VALUES (?, ?, 1, ?)`,
+    ).run("project-one", "fold:one", "2026-01-01");
+    db.prepare("DELETE FROM fold_sources WHERE id = ?").run("fold:one");
+    expect(db.prepare("SELECT COUNT(*) AS count FROM project_fold_sources").get()).toEqual({
+      count: 0,
+    });
+
+    db.prepare(
+      `INSERT INTO fold_sources
+         (id, name, description, config_json, created_at, updated_at)
+       VALUES (?, ?, NULL, '{}', ?, ?)`,
+    ).run("fold:two", "Two", "2026-01-01", "2026-01-01");
+    db.prepare(
+      `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+       VALUES (?, ?, 1, ?)`,
+    ).run("project-one", "fold:two", "2026-01-01");
+    db.prepare("DELETE FROM projects WHERE id = ?").run("project-one");
+    expect(db.prepare("SELECT COUNT(*) AS count FROM project_fold_sources").get()).toEqual({
+      count: 0,
+    });
+
     db.close();
   });
 
