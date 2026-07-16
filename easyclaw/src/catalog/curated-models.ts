@@ -352,8 +352,8 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 // 4-6 row). Sonnet 4.6 and Haiku 4.5 use their published values
 // (https://platform.claude.com/docs/en/about-claude/models/overview). Fable 5
 // (Mythos-class, the tier above Opus) is published at $10/$50 in/out. Cache
-// reads are 0.1x input. Standard five-minute writes are 1.25x input; Opus uses
-// the one-hour policy below, whose writes are 2x input.
+// reads are 0.1x input. Every curated Anthropic model uses the one-hour cache
+// policy below, whose writes are 2x input.
 // ORDER (operator decision 2026-07-09): Fable leads the curated list (capability
 // first), Opus 4.8 second, then the older Opus tiers, then the Sonnets under the
 // full Opus series, Haiku last. This is PRESENTATION only -- opus-4-8 remains the
@@ -370,9 +370,10 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Fable 5",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 20 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     releasedAt: "2026-06-09",
@@ -493,13 +494,14 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Sonnet 5",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    // Standard $3/$15 in/out (cacheRead 0.1x, cacheWrite 1.25x). Introductory
+    // Standard $3/$15 in/out (cacheRead 0.1x, one-hour cacheWrite 2x). Introductory
     // $2/$10 runs through 31 Aug 2026 -- we hold the durable rate here so the
     // estimate stays correct after the intro window; the intro is noted in the
     // description. Same Sonnet-tier price as 4.6.
-    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     // 30 Jun 2026 -- the newest Claude model, so it sorts ABOVE Sonnet 4.6 (and,
@@ -528,9 +530,10 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Sonnet 4.6",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
     contextWindow: 1_000_000,
     maxTokens: 64_000,
     releasedAt: "2026-02-17",
@@ -554,9 +557,10 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Haiku 4.5",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+    cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 2 },
     contextWindow: 200_000,
     maxTokens: 64_000,
     releasedAt: "2025-10-15",

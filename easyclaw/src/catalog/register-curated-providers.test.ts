@@ -118,6 +118,12 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   });
 
   it("keeps audited first-party API prices on the curated rows", () => {
+    expect(CURATED.anthropic.find((model) => model.id === "claude-fable-5")?.cost).toEqual({
+      input: 10,
+      output: 50,
+      cacheRead: 1,
+      cacheWrite: 20,
+    });
     expect(CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost).toEqual({
       input: 5,
       output: 25,
@@ -128,7 +134,15 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       input: 3,
       output: 15,
       cacheRead: 0.3,
-      cacheWrite: 3.75,
+      cacheWrite: 6,
+    });
+    expect(
+      CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001")?.cost,
+    ).toEqual({
+      input: 1,
+      output: 5,
+      cacheRead: 0.1,
+      cacheWrite: 2,
     });
     expect(CURATED.openai.find((model) => model.id === "gpt-5.6-sol")?.cost).toEqual({
       input: 5,
