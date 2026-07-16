@@ -1,6 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GatewayClient } from "./client";
-import { invalidateProviderAccounts, loadProviderAccounts } from "./providerAccounts";
+import {
+  getCachedProviderAccounts,
+  invalidateProviderAccounts,
+  loadProviderAccounts,
+  type ProviderAccountsMap,
+} from "./providerAccounts";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 function fakeGw(providers: unknown[]): GatewayClient {
   return {
@@ -54,5 +67,41 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     expect(data!.providerIds.sort()).toEqual(["anthropic", "cloud-ollama", "xai"]);
     // ...even though only the account-bearing one is in byProfile/byProvider.
     expect(Object.keys(data!.byProvider)).toEqual(["anthropic"]);
+  });
+
+  it("does not let an invalidated in-flight account read replace the fresh result", async () => {
+    const stale = deferred<{ ok: true; payload: { providers: unknown[] } }>();
+    const fresh = deferred<{ ok: true; payload: { providers: unknown[] } }>();
+    const request = vi.fn().mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
+    const gw = { status: "connected", request } as unknown as GatewayClient;
+    const staleLoad = loadProviderAccounts(gw, { force: true });
+
+    invalidateProviderAccounts();
+    const freshLoad = loadProviderAccounts(gw, { force: true });
+
+    expect(request).toHaveBeenCalledTimes(2);
+    fresh.resolve({
+      ok: true,
+      payload: {
+        providers: [
+          {
+            id: "openai-codex:default",
+            provider: "openai-codex",
+            account: {
+              provider: "openai-codex",
+              profileSource: "oauth",
+              planLabel: "ChatGPT Pro",
+              fetchedAt: 2,
+            },
+          },
+        ],
+      },
+    });
+    const freshData = await freshLoad;
+    expect(freshData?.byProfile["openai-codex:default"]?.fetchedAt).toBe(2);
+
+    stale.resolve({ ok: true, payload: { providers: [] } });
+    await expect(staleLoad).resolves.toBeNull();
+    expect(getCachedProviderAccounts()).toBe(freshData as ProviderAccountsMap);
   });
 });

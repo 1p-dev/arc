@@ -55,7 +55,8 @@ type OnboardProvider = {
 const ACCOUNTS_CACHE_TTL_MS = 60_000;
 
 let cache: { data: ProviderAccountsMap; fetchedAt: number } | null = null;
-let inflight: Promise<ProviderAccountsMap> | null = null;
+let inflight: Promise<ProviderAccountsMap | null> | null = null;
+let cacheEpoch = 0;
 
 const refreshListeners = new Set<() => void>();
 
@@ -72,7 +73,9 @@ export function subscribeProviderAccountsRefresh(fn: () => void): () => void {
 /** Drop the cache and notify subscribers to refetch now. Call after a provider
  *  is added, removed, or re-authenticated. */
 export function invalidateProviderAccounts(): void {
+  cacheEpoch += 1;
   cache = null;
+  inflight = null;
   for (const fn of refreshListeners) fn();
 }
 
@@ -96,8 +99,10 @@ export async function loadProviderAccounts(
   }
 
   if (!inflight) {
+    const requestEpoch = cacheEpoch;
     inflight = gw.request("onboard.status", {}).then(
       (res) => {
+        if (requestEpoch !== cacheEpoch) return null;
         inflight = null;
         if (!res || !("ok" in res) || !res.ok || !res.payload) return cache?.data ?? EMPTY_ACCOUNTS;
         const providers = (res.payload as { providers?: OnboardProvider[] }).providers ?? [];
@@ -124,6 +129,7 @@ export async function loadProviderAccounts(
         return data;
       },
       () => {
+        if (requestEpoch !== cacheEpoch) return null;
         inflight = null;
         return cache?.data ?? EMPTY_ACCOUNTS;
       },

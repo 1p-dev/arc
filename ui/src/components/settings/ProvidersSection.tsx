@@ -703,19 +703,6 @@ export function ProvidersSection({
   }, [gw]);
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
-    // A signed-out account has no usable token to probe. Keep the recovery path
-    // explicit instead of issuing a request that can only fail before dispatch.
-    if (signedOutAccounts[p.id]) {
-      setTestResults(prev => ({
-        ...prev,
-        [p.id]: {
-          status: "fail",
-          error: "Account signed out (sign-in expired). Remove and reconnect it.",
-        },
-      }));
-      return;
-    }
-
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
 
     try {
@@ -793,7 +780,7 @@ export function ProvidersSection({
         [p.id]: { status: "fail", error: err instanceof Error ? err.message : String(err) },
       }));
     }
-  }, [gw, signedOutAccounts]);
+  }, [gw]);
 
   const openModal = useCallback((providerId?: string) => {
     setModalProviderId(providerId);
@@ -833,8 +820,16 @@ export function ProvidersSection({
           timeStr = h > 0 ? `${h}h ${m}m` : `${m}m`;
         }
         setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed -- valid for ${timeStr}`, ok: true } }));
+        // A test result describes the credential that existed before this
+        // refresh. Keeping a failed result here makes a successful refresh look
+        // broken until the operator leaves the page and comes back.
+        setTestResults((prev) => {
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
         setTimeout(() => setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; }), 8000);
-        invalidateProviderAccounts();
+        notifyProvidersChanged();
         await loadProviders();
         return;
       }
@@ -855,6 +850,13 @@ export function ProvidersSection({
   const handleAddSuccess = useCallback(() => {
     closeModal();
     modelsRef.current = null;
+    // Provider tests are point-in-time results tied to the old credential.
+    // OAuth reconnect can replace a credential without remounting this page,
+    // so discard those results at the same boundary as the usage/account
+    // snapshots. Otherwise the old structured auth error remains visible even
+    // though the newly issued credential is already working.
+    setTestResults({});
+    setRefreshMsg({});
     notifyProvidersChanged();
     onProviderAdded?.();
     setTimeout(() => {
@@ -1120,11 +1122,12 @@ export function ProvidersSection({
                           )}
                         </button>
                       )}
-                      {/* A dead sign-in outranks everything: no Test button (the
-                          probe would be served by rotation from a HEALTHY sibling
-                          account and pass, hiding the problem). Reconnect is the
-                          only cure for an expired refresh token. */}
-                      {signedOutAccounts[p.id] ? (
+                      {/* Keep the signed-out state visible, but do not let a
+                          cached usage snapshot veto the exact-account probe.
+                          providers.probe is pinned to this profile and cannot
+                          rotate to a healthy sibling, so Test is now an honest
+                          way to re-check a credential after reconnect. */}
+                      {signedOutAccounts[p.id] && (
                         <span
                           className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
                           title="This account's sign-in has expired and can no longer refresh itself. Remove and reconnect the account to use it again."
@@ -1132,7 +1135,8 @@ export function ProvidersSection({
                           <UserX className="w-3.5 h-3.5 shrink-0" />
                           <span className="hidden sm:inline">Signed out</span>
                         </span>
-                      ) : cooldowns[p.id] ? (
+                      )}
+                      {!signedOutAccounts[p.id] && cooldowns[p.id] ? (
                         <>
                           <span
                             className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"

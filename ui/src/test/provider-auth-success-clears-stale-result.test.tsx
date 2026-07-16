@@ -1,0 +1,184 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    invalidateAccounts: vi.fn(),
+    invalidateUsage: vi.fn(),
+    providerUsage: { updatedAt: Date.now(), providers: [] } as {
+      updatedAt: number;
+      providers: Array<{ profileId?: string; error?: string }>;
+    },
+    gateway: {
+      status: "connected",
+      request,
+      on: vi.fn(() => () => {}),
+    },
+    routing: {
+      getTable: vi.fn(async () => ({ providerOrder: [] })),
+      setTable: vi.fn(async () => undefined),
+    },
+  };
+});
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+
+vi.mock("@/gateway/routing", () => ({
+  useRoutingApi: () => state.routing,
+}));
+
+vi.mock("@/gateway/providerUsage", () => ({
+  invalidateProviderUsage: state.invalidateUsage,
+  clearAccountCooldown: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/gateway/providerAccounts", () => ({
+  invalidateProviderAccounts: state.invalidateAccounts,
+}));
+
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderCooldowns: () => ({}),
+  useProviderHealth: () => ({ data: { updatedAt: Date.now(), issues: [] }, loading: false }),
+  useProviderUsage: () => ({ data: state.providerUsage, loading: false }),
+}));
+
+vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+
+vi.mock("@/components/setup/ProviderSetupScreen", () => ({
+  ProviderSetupScreen: ({ onSuccess }: { onSuccess?: () => void }) => (
+    <button type="button" onClick={onSuccess}>
+      Complete provider sign-in
+    </button>
+  ),
+}));
+
+vi.mock("@/components/setup/ProviderHelpVideo", () => ({
+  ProviderHelpVideo: () => null,
+}));
+
+vi.mock("@/components/ProviderLogo", () => ({
+  ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
+}));
+
+vi.mock("@/components/ProviderDetailModal", () => ({
+  ProviderDetailModal: () => null,
+}));
+
+vi.mock("@/components/ModelPickerModal", () => ({
+  isModelFresh: () => true,
+  modelVersion: () => 1,
+}));
+
+vi.mock("@/components/ui/popover", () => ({
+  Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
+
+describe("ProvidersSection credential changes", () => {
+  beforeEach(() => {
+    state.request.mockReset();
+    state.invalidateAccounts.mockReset();
+    state.invalidateUsage.mockReset();
+    state.providerUsage = { updatedAt: Date.now(), providers: [] };
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "openai-codex:default",
+                provider: "openai-codex",
+                source: "profile",
+                type: "oauth",
+              },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") {
+        return { ok: true, payload: { config: {} } };
+      }
+      if (method === "routing.flagships") {
+        return { ok: true, payload: { flagships: {} } };
+      }
+      if (method === "models.list") {
+        return {
+          ok: true,
+          payload: {
+            models: [{ id: "gpt-test", provider: "openai-codex", tokenUsage: "low" }],
+          },
+        };
+      }
+      if (method === "providers.probe") {
+        return {
+          ok: true,
+          payload: {
+            result: {
+              status: "error",
+              error: "refresh failed",
+              issue: {
+                reason: "auth",
+                severity: "error",
+                title: "ChatGPT sign-in expired",
+                message: "Reconnect this ChatGPT account under Settings → Providers.",
+                action: "reconnect",
+                actionLabel: "Reconnect ChatGPT",
+                attention: true,
+              },
+            },
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+  });
+
+  it("removes the old failed probe as soon as a provider sign-in succeeds", async () => {
+    render(<ProvidersSection />);
+
+    await screen.findByText("ChatGPT Subscription");
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Complete provider sign-in" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("ChatGPT sign-in expired")).not.toBeInTheDocument();
+    });
+    expect(state.invalidateUsage).toHaveBeenCalled();
+    expect(state.invalidateAccounts).toHaveBeenCalled();
+  });
+
+  it("still allows an exact-account test while an old usage snapshot says signed out", async () => {
+    state.providerUsage = {
+      updatedAt: Date.now(),
+      providers: [{ profileId: "openai-codex:default", error: "Signed out" }],
+    };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("providers.probe", {
+        provider: "openai-codex",
+        model: "openai-codex/gpt-test",
+        profileId: "openai-codex:default",
+      });
+    });
+  });
+});

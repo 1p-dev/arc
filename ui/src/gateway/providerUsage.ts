@@ -101,6 +101,7 @@ const USAGE_WARMUP_RETRY_MS = 3_000;
 
 let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
 let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
+let usageEpoch = 0;
 let lastTimeoutAt = 0;
 
 const dbg = (..._args: unknown[]) => {};
@@ -121,7 +122,9 @@ export function subscribeProviderUsageRefresh(fn: () => void): () => void {
 /** Drop the cache and clear any timeout backoff, then notify subscribers to
  *  refetch now. Call after a provider is added or removed. */
 export function invalidateProviderUsage(): void {
+  usageEpoch += 1;
   usageCache = null;
+  usageInflight = null;
   lastTimeoutAt = 0;
   invalidateProviderHealthCache();
   for (const fn of refreshListeners) fn();
@@ -157,6 +160,7 @@ export async function loadProviderUsage(
   }
 
   if (!usageInflight) {
+    const requestEpoch = usageEpoch;
     const startedAt = Date.now();
     dbg("firing usage.status RPC", new Error("caller trace").stack?.split("\n").slice(1, 4).join(" <- "));
     usageInflight = Promise.race([
@@ -166,6 +170,10 @@ export async function loadProviderUsage(
       new Promise<null>((resolve) => setTimeout(() => resolve(null), USAGE_TIMEOUT_MS)),
     ]).then(
       (res) => {
+        // Credential changes supersede any request that began against the old
+        // credential. Its result must not replace the newer cache or clear the
+        // newer in-flight request.
+        if (requestEpoch !== usageEpoch) return null;
         usageInflight = null;
         const elapsed = Date.now() - startedAt;
         if (!res || !("ok" in res) || !res.ok || !res.payload) {
@@ -180,6 +188,7 @@ export async function loadProviderUsage(
         return payload;
       },
       (err) => {
+        if (requestEpoch !== usageEpoch) return null;
         usageInflight = null;
         lastTimeoutAt = Date.now();
         dbg("error after", Date.now() - startedAt, "ms:", err);
@@ -234,9 +243,12 @@ export async function clearAccountCooldown(gw: GatewayClient, profileId: string)
 const PROVIDER_HEALTH_CACHE_TTL_MS = 15_000;
 let providerHealthCache: { data: ProviderHealthSummary; fetchedAt: number } | null = null;
 let providerHealthInflight: Promise<ProviderHealthSummary | null> | null = null;
+let providerHealthEpoch = 0;
 
 function invalidateProviderHealthCache(): void {
+  providerHealthEpoch += 1;
   providerHealthCache = null;
+  providerHealthInflight = null;
 }
 
 export function getCachedProviderHealth(): ProviderHealthSummary | null {
@@ -256,8 +268,10 @@ export async function loadProviderHealth(
     return providerHealthCache.data;
   }
   if (!providerHealthInflight) {
+    const requestEpoch = providerHealthEpoch;
     providerHealthInflight = gw.request("providers.health", {}).then(
       (res) => {
+        if (requestEpoch !== providerHealthEpoch) return null;
         providerHealthInflight = null;
         if (!res.ok || !res.payload) return null;
         const data = res.payload as ProviderHealthSummary;
@@ -265,6 +279,7 @@ export async function loadProviderHealth(
         return data;
       },
       (error) => {
+        if (requestEpoch !== providerHealthEpoch) return null;
         providerHealthInflight = null;
         throw error;
       },
