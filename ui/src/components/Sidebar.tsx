@@ -1025,15 +1025,16 @@ const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as
 
 const manageNavItems: NavItem[] = [
   { to: PROJECT_ROUTE, label: "Project", icon: FolderOpen },
-  { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
 ];
 
 // System is a sub-section nested INSIDE Manage (above Advanced), gathering the
-// platform-plumbing surfaces: alerts, integrations, skills, usage, and infra.
+// live-operations and platform surfaces: active agents, alerts, integrations,
+// skills, usage, and infrastructure.
 const systemNavItems: NavItem[] = [
+  { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
   { to: "/manage/alerts", label: "Alerts", icon: Bell },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },

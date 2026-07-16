@@ -10,11 +10,11 @@ disable-model-invocation: true
 
 # Manage (web UI) -- router
 
-The Manage menu groups the platform's operational surfaces, each its own route and assist surface. Match the page in front of the operator to its skill -- one hop, not the family:
+The Manage expander contains direct Manage entries plus nested System and Advanced sections. This router follows the `/manage/*` route family, so pages keep the same skill routing when their visual menu section changes. Match the page in front of the operator to its skill -- one hop, not the family:
 
 | Page | Skill | For |
 |---|---|---|
-| Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations, grouped or filtered by project; open or stop a run |
+| Active agents (`/manage/active-agents/by-project`, under System) | the `ui-active-agents` skill | genuinely live agent conversations, grouped or filtered by project; open or stop a run |
 | Messaging (`/manage/messaging`) | the `ui-messaging` skill | which chat apps the assistant is connected to; connect/test |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |

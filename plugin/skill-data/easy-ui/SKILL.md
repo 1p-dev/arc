@@ -13,7 +13,7 @@ The Easy UI is a single-page web app. The global header holds project scope, sea
 
 ## Header and sidebar layout
 
-When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day.
+When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day.
 
 ### Top level
 
@@ -31,27 +31,33 @@ The Manage group is where operators tend to live when they are shaping the platf
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Project** | `/project` | Manages the **currently selected** project through Overview (`/project`), Manage (`/project/manage`), and Advanced (`/project/advanced`). Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, manage, or create projects from the dark project-name selector in the header; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
-| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards grouped by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
-| **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
 | **Contacts** | `/manage/contacts` | Contacts directory. |
+
+### System (inside Manage)
+
+System groups live operations, connections, platform capabilities and infrastructure.
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards grouped by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
+| **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
 | **Webhooks** | `/manage/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
 | **Resources** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
 | **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
+| **Devices** | `/devices` | Paired devices — pair a new one or revoke access. |
+| **Backups** | `/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
 
-### Advanced (expander)
+### Advanced (inside Manage)
 
-Always shows **Devices** and **Backups**. The dev-mode and development toggles (in Settings → Appearance) reveal additional surfaces.
+The dev-mode and development toggles in Settings reveal diagnostic surfaces here.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Devices** | `/devices` | Paired devices — pair a new one or revoke access. |
-| **Backups** | `/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
-| **Sessions** *(dev mode)* | `/debug/sessions` | Raw session browser — every agent session with transcripts, metadata, token counts. For debugging agent behaviour. |
 | **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters. |
 | **Voice** *(dev mode)* | `/voice` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
 | **Observe** *(development mode)* | `/manage/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts. |
