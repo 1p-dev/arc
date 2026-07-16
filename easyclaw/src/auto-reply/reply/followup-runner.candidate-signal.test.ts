@@ -27,7 +27,14 @@ vi.mock("../../agents/model-fallback.js", () => ({
 }));
 
 vi.mock("../../agents/pi-embedded.js", () => ({
+  abortEmbeddedPiRun: vi.fn(() => false),
+  compactEmbeddedPiSession: vi.fn(),
+  isEmbeddedPiRunActive: vi.fn(() => false),
+  isEmbeddedPiRunStreaming: vi.fn(() => false),
+  queueEmbeddedPiMessage: vi.fn(() => false),
   runEmbeddedPiAgent: (params: unknown) => state.runEmbeddedPiAgentMock(params),
+  resolveEmbeddedSessionLane: (key: string) => `session:${key.trim() || "main"}`,
+  waitForEmbeddedPiRunEnd: vi.fn(async () => undefined),
 }));
 
 vi.mock("./route-reply.js", () => ({
