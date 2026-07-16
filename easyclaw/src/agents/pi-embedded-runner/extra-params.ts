@@ -2,6 +2,7 @@ import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { SimpleStreamOptions } from "@mariozechner/pi-ai";
 import { streamSimple } from "@mariozechner/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { curatedModelParams } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
@@ -39,6 +40,7 @@ import {
   resolveOpenAIServiceTier,
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
+import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import {
   createXaiEffortWrapper,
   createXaiFastModeWrapper,
@@ -84,6 +86,7 @@ export function resolveExtraParams(params: {
   agentId?: string;
 }): Record<string, unknown> | undefined {
   const modelKey = `${params.provider}/${params.modelId}`;
+  const catalogueParams = curatedModelParams(params.provider, params.modelId);
   const modelConfig = params.cfg?.agents?.defaults?.models?.[modelKey];
   const globalParams = modelConfig?.params ? { ...modelConfig.params } : undefined;
   const agentParams =
@@ -91,13 +94,13 @@ export function resolveExtraParams(params: {
       ? params.cfg.agents.list.find((agent) => agent.id === params.agentId)?.params
       : undefined;
 
-  if (!globalParams && !agentParams) {
+  if (!catalogueParams && !globalParams && !agentParams) {
     return undefined;
   }
 
-  const merged = Object.assign({}, globalParams, agentParams);
+  const merged = Object.assign({}, catalogueParams, globalParams, agentParams);
   const resolvedParallelToolCalls = resolveAliasedParamValue(
-    [globalParams, agentParams],
+    [catalogueParams, globalParams, agentParams],
     "parallel_tool_calls",
     "parallelToolCalls",
   );
@@ -310,6 +313,12 @@ export function applyExtraParamsToAgent(
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
   const providerWrapperHandled =
     pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
+
+  if (provider === "anthropic") {
+    // Catalogue params stay provider-native. Anthropic owns cache_control;
+    // absent native params leave pi-ai's default prompt caching enabled.
+    agent.streamFn = createAnthropicNativeCacheControlWrapper(agent.streamFn, effectiveExtraParams);
+  }
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {
     // Preserve the legacy Moonshot compatibility path when no plugin wrapper

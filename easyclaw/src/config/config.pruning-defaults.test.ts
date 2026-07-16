@@ -22,10 +22,7 @@ async function loadConfigForHome(config: unknown) {
   });
 }
 
-function expectAnthropicPruningDefaults(
-  cfg: ReturnType<typeof loadConfig>,
-  sentryEvery = "1h",
-) {
+function expectAnthropicPruningDefaults(cfg: ReturnType<typeof loadConfig>, sentryEvery = "1h") {
   expect(cfg.agents?.defaults?.contextPruning?.mode).toBe("cache-ttl");
   expect(cfg.agents?.defaults?.contextPruning?.ttl).toBe("1h");
   expect(cfg.agents?.defaults?.sentry?.every).toBe(sentryEvery);
@@ -57,7 +54,7 @@ describe("config pruning defaults", () => {
     expectAnthropicPruningDefaults(cfg, "1h");
   });
 
-  it("enables cache-ttl pruning + 1h cache TTL for Anthropic API keys", async () => {
+  it("enables cache-ttl pruning without materialising Anthropic model params", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {
@@ -74,10 +71,10 @@ describe("config pruning defaults", () => {
     expectAnthropicPruningDefaults(cfg);
     expect(
       cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-5"]?.params?.cacheRetention,
-    ).toBe("short");
+    ).toBeUndefined();
   });
 
-  it("adds cacheRetention defaults for dated Anthropic primary model refs", async () => {
+  it("leaves dated Anthropic primary model params to the provider", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {
@@ -94,10 +91,10 @@ describe("config pruning defaults", () => {
     expectAnthropicPruningDefaults(cfg);
     expect(
       cfg.agents?.defaults?.models?.["anthropic/claude-sonnet-4-20250514"]?.params?.cacheRetention,
-    ).toBe("short");
+    ).toBeUndefined();
   });
 
-  it("adds default cacheRetention for Anthropic Claude models on Bedrock", async () => {
+  it("leaves Bedrock Claude model params to the provider", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {
@@ -114,7 +111,7 @@ describe("config pruning defaults", () => {
     expect(
       cfg.agents?.defaults?.models?.["amazon-bedrock/us.anthropic.claude-opus-4-6-v1"]?.params
         ?.cacheRetention,
-    ).toBe("short");
+    ).toBeUndefined();
   });
 
   it("does not add default cacheRetention for non-Anthropic Bedrock models", async () => {
@@ -135,6 +132,30 @@ describe("config pruning defaults", () => {
       cfg.agents?.defaults?.models?.["amazon-bedrock/amazon.nova-micro-v1:0"]?.params
         ?.cacheRetention,
     ).toBeUndefined();
+  });
+
+  it("preserves an explicit model cache setting", async () => {
+    const cfg = await loadConfigForHome({
+      auth: {
+        profiles: {
+          "anthropic:api": { provider: "anthropic", mode: "api_key" },
+        },
+      },
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-opus-4-8" },
+          models: {
+            "anthropic/claude-opus-4-8": {
+              params: { cacheRetention: "none" },
+            },
+          },
+        },
+      },
+    });
+
+    expect(
+      cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-8"]?.params?.cacheRetention,
+    ).toBe("none");
   });
 
   it("does not override explicit contextPruning mode", async () => {

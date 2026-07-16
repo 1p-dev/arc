@@ -122,7 +122,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       input: 5,
       output: 25,
       cacheRead: 0.5,
-      cacheWrite: 6.25,
+      cacheWrite: 10,
     });
     expect(CURATED.anthropic.find((model) => model.id === "claude-sonnet-5")?.cost).toEqual({
       input: 3,

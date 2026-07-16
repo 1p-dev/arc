@@ -218,6 +218,12 @@ export interface CuratedModel extends CuratedModelMeta {
   provider: string;
   /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
   api?: CuratedModelApi;
+  /**
+   * Opaque provider-native runtime defaults. The owning provider decides which
+   * entries it understands and how they affect its request payload. Absence
+   * leaves that provider's supported caching enabled at its own default.
+   */
+  params?: Record<string, unknown>;
   reasoning: boolean;
   /** Display superset; the dispatch projection strips "document". */
   input: Array<"text" | "image" | "document">;
@@ -345,9 +351,9 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 // Opus 4.8: same pricing + context as 4.6 (cloned from pi-ai's bundled
 // 4-6 row). Sonnet 4.6 and Haiku 4.5 use their published values
 // (https://platform.claude.com/docs/en/about-claude/models/overview). Fable 5
-// (Mythos-class, the tier above Opus) is published at $10/$50 in/out; cache
-// rates follow Anthropic's standard ratios (cacheRead = 0.1x input,
-// cacheWrite = 1.25x input).
+// (Mythos-class, the tier above Opus) is published at $10/$50 in/out. Cache
+// reads are 0.1x input. Standard five-minute writes are 1.25x input; Opus uses
+// the one-hour policy below, whose writes are 2x input.
 // ORDER (operator decision 2026-07-09): Fable leads the curated list (capability
 // first), Opus 4.8 second, then the older Opus tiers, then the Sonnets under the
 // full Opus series, Haiku last. This is PRESENTATION only -- opus-4-8 remains the
@@ -395,9 +401,10 @@ const ANTHROPIC: CuratedModel[] = [
     recommended: true,
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     releasedAt: "2026-05-28",
@@ -435,9 +442,10 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Opus 4.7",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     releasedAt: "2026-04-16",
@@ -459,9 +467,10 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Opus 4.6",
     provider: "anthropic",
     api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     // releasedAt intentionally omitted: 4.6's exact ship date isn't verified
@@ -2055,6 +2064,15 @@ function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undef
     }
   }
   return best;
+}
+
+/** Provider-native runtime defaults for a curated model, including dated snapshots. */
+export function curatedModelParams(
+  provider: string,
+  id: string,
+): Record<string, unknown> | undefined {
+  const params = findCuratedRowFuzzy(provider, id)?.params;
+  return params ? { ...params } : undefined;
 }
 
 /**

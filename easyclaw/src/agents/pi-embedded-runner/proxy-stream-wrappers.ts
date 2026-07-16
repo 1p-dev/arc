@@ -1,5 +1,5 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
-import { streamSimple, type CacheRetention } from "@mariozechner/pi-ai";
+import { streamSimple } from "@mariozechner/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
@@ -74,6 +74,144 @@ function markLastEntryEphemeral(arr: unknown[]): void {
   }
 }
 
+type AnthropicCacheControl = {
+  type: "ephemeral";
+  ttl?: "5m" | "1h";
+};
+
+function normalizeAnthropicCacheControl(value: unknown): AnthropicCacheControl | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const control = value as Record<string, unknown>;
+  if (control.type !== "ephemeral") {
+    return undefined;
+  }
+  if (control.ttl !== undefined && control.ttl !== "5m" && control.ttl !== "1h") {
+    return undefined;
+  }
+  return {
+    type: "ephemeral",
+    ...(control.ttl ? { ttl: control.ttl } : {}),
+  };
+}
+
+function markLastEntryWithAnthropicCacheControl(
+  arr: unknown[],
+  cacheControl: AnthropicCacheControl,
+): void {
+  if (arr.length === 0) {
+    return;
+  }
+  const last = arr[arr.length - 1];
+  if (last && typeof last === "object" && !Array.isArray(last)) {
+    (last as Record<string, unknown>).cache_control = { ...cacheControl };
+  }
+}
+
+function visitAnthropicContentBlocks(
+  payload: Record<string, unknown>,
+  visit: (block: Record<string, unknown>) => void,
+): void {
+  const visitBlocks = (blocks: unknown): void => {
+    if (!Array.isArray(blocks)) {
+      return;
+    }
+    for (const block of blocks) {
+      if (block && typeof block === "object" && !Array.isArray(block)) {
+        visit(block as Record<string, unknown>);
+      }
+    }
+  };
+
+  visitBlocks(payload.system);
+  if (!Array.isArray(payload.messages)) {
+    return;
+  }
+  for (const message of payload.messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      continue;
+    }
+    visitBlocks((message as Record<string, unknown>).content);
+  }
+}
+
+function findAnthropicPayloadCacheControl(
+  payload: Record<string, unknown>,
+): AnthropicCacheControl | undefined {
+  let found: AnthropicCacheControl | undefined;
+  visitAnthropicContentBlocks(payload, (block) => {
+    const control = normalizeAnthropicCacheControl(block.cache_control);
+    if (!control) {
+      return;
+    }
+    if (!found || control.ttl === "1h") {
+      found = control;
+    }
+  });
+  return found;
+}
+
+function replaceAnthropicPayloadCacheControls(
+  payload: Record<string, unknown>,
+  cacheControl: AnthropicCacheControl,
+): void {
+  visitAnthropicContentBlocks(payload, (block) => {
+    if (Object.hasOwn(block, "cache_control")) {
+      block.cache_control = { ...cacheControl };
+    }
+  });
+
+  if (typeof payload.system === "string" && payload.system.length > 0) {
+    payload.system = [
+      {
+        type: "text",
+        text: payload.system,
+        cache_control: { ...cacheControl },
+      },
+    ];
+  } else if (Array.isArray(payload.system)) {
+    markLastEntryWithAnthropicCacheControl(payload.system, cacheControl);
+  }
+
+  if (!Array.isArray(payload.messages)) {
+    return;
+  }
+  for (let index = payload.messages.length - 1; index >= 0; index -= 1) {
+    const candidate = payload.messages[index];
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      continue;
+    }
+    const message = candidate as Record<string, unknown>;
+    if (message.role !== "user") {
+      continue;
+    }
+    if (typeof message.content === "string" && message.content.length > 0) {
+      message.content = [
+        {
+          type: "text",
+          text: message.content,
+          cache_control: { ...cacheControl },
+        },
+      ];
+    } else if (Array.isArray(message.content)) {
+      markLastEntryWithAnthropicCacheControl(message.content, cacheControl);
+    }
+    return;
+  }
+}
+
+function hasExplicitGenericAnthropicCacheSetting(
+  extraParams: Record<string, unknown> | undefined,
+): boolean {
+  const retention = extraParams?.cacheRetention;
+  if (retention === "none" || retention === "short" || retention === "long") {
+    return true;
+  }
+  const legacyTtl = extraParams?.cacheControlTtl;
+  return legacyTtl === "5m" || legacyTtl === "1h";
+}
+
 /**
  * Turn the final agent-specific suffix into its own Anthropic system block.
  * The existing marker stays on the suffix and is copied to the stable prefix,
@@ -86,40 +224,81 @@ function splitFinalSystemContextCacheBlock(
   finalSystemContext: string | undefined,
 ): void {
   const finalText = finalSystemContext?.trim();
-  if (!finalText) return;
+  if (!finalText) {
+    return;
+  }
 
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
     const candidate = blocks[index];
-    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      continue;
+    }
     const block = candidate as Record<string, unknown>;
     if (block.type !== "text" || typeof block.text !== "string" || !block.cache_control) {
       continue;
     }
 
     const text = block.text.trimEnd();
-    if (!text.endsWith(finalText)) continue;
+    if (!text.endsWith(finalText)) {
+      continue;
+    }
     const prefix = text.slice(0, text.length - finalText.length).trimEnd();
-    if (!prefix) return;
+    if (!prefix) {
+      return;
+    }
 
     blocks.splice(index, 1, { ...block, text: prefix }, { ...block, text: finalText });
     return;
   }
 }
 
-function appendBedrockToolsCachePoint(arr: unknown[], cacheRetention?: CacheRetention): void {
-  if (arr.length === 0 || cacheRetention === "none") {
+function findBedrockPayloadCachePoint(
+  payload: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  let found: Record<string, unknown> | undefined;
+  const visitBlocks = (blocks: unknown): void => {
+    if (!Array.isArray(blocks)) {
+      return;
+    }
+    for (const block of blocks) {
+      if (!block || typeof block !== "object" || Array.isArray(block)) {
+        continue;
+      }
+      const cachePoint = (block as Record<string, unknown>).cachePoint;
+      if (!cachePoint || typeof cachePoint !== "object" || Array.isArray(cachePoint)) {
+        continue;
+      }
+      const candidate = { ...(cachePoint as Record<string, unknown>) };
+      if (!found || candidate.ttl === "1h") {
+        found = candidate;
+      }
+    }
+  };
+
+  visitBlocks(payload.system);
+  if (Array.isArray(payload.messages)) {
+    for (const message of payload.messages) {
+      if (message && typeof message === "object" && !Array.isArray(message)) {
+        visitBlocks((message as Record<string, unknown>).content);
+      }
+    }
+  }
+  return found;
+}
+
+function appendBedrockToolsCachePoint(
+  arr: unknown[],
+  cachePoint: Record<string, unknown> | undefined,
+): void {
+  if (arr.length === 0 || !cachePoint) {
     return;
   }
   const last = arr[arr.length - 1];
   if (last && typeof last === "object" && "cachePoint" in last) {
+    (last as Record<string, unknown>).cachePoint = { ...cachePoint };
     return;
   }
-  arr.push({
-    cachePoint: {
-      type: "default",
-      ...(cacheRetention === "long" ? { ttl: "1h" } : {}),
-    },
-  });
+  arr.push({ cachePoint: { ...cachePoint } });
 }
 
 function applyOpenRouterSessionId(payload: unknown, sessionId?: string): void {
@@ -193,13 +372,14 @@ function isDirectAnthropicFamily(provider: string, modelId: string): boolean {
   return false;
 }
 
-// pi-ai's anthropic provider applies cache_control to the system message
-// and the last user message automatically (via the cacheRetention option
-// we set in extra-params), but its `convertTools()` does NOT add
-// cache_control to the tool schema. That leaves ~5-8 KB of stable prefix
-// uncached on every turn. This wrapper plugs the gap using each provider's
-// native payload shape.
-export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+// pi-ai applies each provider's cache marker to the system and last user
+// content, but not to the tool schema. Copy the marker from the generated
+// payload so tools use the exact same TTL and caching remains off when the
+// provider emitted no marker.
+function createAnthropicCacheControlWrapper(
+  baseStreamFn: StreamFn | undefined,
+  nativeCacheControl?: AnthropicCacheControl,
+): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     if (
@@ -214,7 +394,13 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return originalOnPayload?.(payload, model);
+        }
         const payloadObj = payload as Record<string, unknown>;
+        if (nativeCacheControl) {
+          replaceAnthropicPayloadCacheControls(payloadObj, nativeCacheControl);
+        }
         const system = payloadObj?.system;
         if (Array.isArray(system)) {
           splitFinalSystemContextCacheBlock(system, finalSystemContext);
@@ -224,19 +410,41 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
           if (toolConfig && typeof toolConfig === "object" && !Array.isArray(toolConfig)) {
             const tools = (toolConfig as Record<string, unknown>).tools;
             if (Array.isArray(tools)) {
-              appendBedrockToolsCachePoint(tools, options?.cacheRetention);
+              appendBedrockToolsCachePoint(tools, findBedrockPayloadCachePoint(payloadObj));
             }
           }
         } else {
           const tools = payloadObj?.tools;
           if (Array.isArray(tools)) {
-            markLastEntryEphemeral(tools);
+            const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
+            if (cacheControl) {
+              markLastEntryWithAnthropicCacheControl(tools, cacheControl);
+            }
           }
         }
         return originalOnPayload?.(payload, model);
       },
     });
   };
+}
+
+export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  return createAnthropicCacheControlWrapper(baseStreamFn);
+}
+
+/** Apply Anthropic's own cache_control catalogue/config entry without translating it. */
+export function createAnthropicNativeCacheControlWrapper(
+  baseStreamFn: StreamFn | undefined,
+  extraParams: Record<string, unknown> | undefined,
+): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  if (hasExplicitGenericAnthropicCacheSetting(extraParams)) {
+    return underlying;
+  }
+  const nativeCacheControl = normalizeAnthropicCacheControl(extraParams?.cache_control);
+  return nativeCacheControl
+    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl)
+    : underlying;
 }
 
 export function createOpenRouterWrapper(

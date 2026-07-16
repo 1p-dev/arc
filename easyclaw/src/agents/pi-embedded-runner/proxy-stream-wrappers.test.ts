@@ -3,6 +3,7 @@ import type { Context, Model } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
+  createAnthropicNativeCacheControlWrapper,
   createAnthropicToolsCacheWrapper,
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
@@ -213,10 +214,19 @@ describe("proxy stream wrappers", () => {
       expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
     });
 
-    it("marks last tool ephemeral for direct Anthropic models", () => {
+    it("copies the direct Anthropic payload cache control to the last tool", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(
-          { tools: [{ name: "tool_a" }, { name: "tool_b" }] },
+          {
+            system: [
+              {
+                type: "text",
+                text: "you are helpful",
+                cache_control: { type: "ephemeral" },
+              },
+            ],
+            tools: [{ name: "tool_a" }, { name: "tool_b" }],
+          },
           {} as Model<"openai-completions">,
         );
         return createAssistantMessageEventStream();
@@ -244,10 +254,133 @@ describe("proxy stream wrappers", () => {
       expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
     });
 
+    it("copies a direct Anthropic one-hour payload control without reading stream options", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            system: [
+              {
+                type: "text",
+                text: "you are helpful",
+                cache_control: { type: "ephemeral", ttl: "1h" },
+              },
+            ],
+            tools: [{ name: "tool_a" }],
+          },
+          {} as Model<"anthropic">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
+
+      const payload = observed as { tools: Array<{ cache_control?: Record<string, unknown> }> };
+      expect(payload.tools[0]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("applies Anthropic's native one-hour control to every cache breakpoint", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            system: [
+              {
+                type: "text",
+                text: "you are helpful",
+                cache_control: { type: "ephemeral" },
+              },
+            ],
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: "hello",
+                    cache_control: { type: "ephemeral" },
+                  },
+                ],
+              },
+            ],
+            tools: [{ name: "tool_a" }],
+          },
+          {} as Model<"anthropic">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicNativeCacheControlWrapper(baseStreamFn, {
+        cache_control: { type: "ephemeral", ttl: "1h" },
+      });
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
+
+      const payload = observed as {
+        system: Array<{ cache_control?: Record<string, unknown> }>;
+        messages: Array<{ content: Array<{ cache_control?: Record<string, unknown> }> }>;
+        tools: Array<{ cache_control?: Record<string, unknown> }>;
+      };
+      const expected = { type: "ephemeral", ttl: "1h" };
+      expect(payload.system[0]?.cache_control).toEqual(expected);
+      expect(payload.messages[0]?.content[0]?.cache_control).toEqual(expected);
+      expect(payload.tools[0]?.cache_control).toEqual(expected);
+    });
+
+    it("does not invent a direct Anthropic tool marker when caching is disabled", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.({ tools: [{ name: "tool_a" }] }, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-sonnet-4-5",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
+
+      expect(observed).toEqual({ tools: [{ name: "tool_a" }] });
+    });
+
+    it("lets an explicit generic Anthropic cache override suppress the catalogue value", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.({ tools: [{ name: "tool_a" }] }, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicNativeCacheControlWrapper(baseStreamFn, {
+        cache_control: { type: "ephemeral", ttl: "1h" },
+        cacheRetention: "none",
+      });
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
+
+      expect(observed).toEqual({ tools: [{ name: "tool_a" }] });
+    });
+
     it("appends a native cache point after Bedrock Claude tool definitions", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(
           {
+            system: [{ text: "you are helpful" }, { cachePoint: { type: "default" } }],
             toolConfig: {
               tools: [{ toolSpec: { name: "tool_a" } }, { toolSpec: { name: "tool_b" } }],
             },
@@ -287,7 +420,10 @@ describe("proxy stream wrappers", () => {
     it("uses the one-hour Bedrock tool cache point for long retention", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(
-          { toolConfig: { tools: [{ toolSpec: { name: "tool_a" } }] } },
+          {
+            system: [{ text: "you are helpful" }, { cachePoint: { type: "default", ttl: "1h" } }],
+            toolConfig: { tools: [{ toolSpec: { name: "tool_a" } }] },
+          },
           {} as Model<"bedrock-converse-stream">,
         );
         return createAssistantMessageEventStream();
@@ -304,7 +440,6 @@ describe("proxy stream wrappers", () => {
         model,
         { messages: [] },
         {
-          cacheRetention: "long",
           onPayload: (payload) => {
             observed = payload;
           },
@@ -339,7 +474,6 @@ describe("proxy stream wrappers", () => {
         model,
         { messages: [] },
         {
-          cacheRetention: "none",
           onPayload: (payload) => {
             observed = payload;
           },
