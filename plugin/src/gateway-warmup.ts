@@ -9,9 +9,10 @@
  */
 
 import fsSync from "node:fs";
-import * as nodePath from "path";
+import * as nodePath from "node:path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { bootRecord, bootEmitNow } from "./boot/boot-profiler.js";
+import { resolveOpenClawDistDir } from "./openclaw-dist-path.js";
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";
 
@@ -102,8 +103,10 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
     const rss0 = process.memoryUsage().rss;
     api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
     try {
-      const distDir = nodePath.join(nodePath.dirname(require.main?.filename || "/app/openclaw.mjs"), "dist");
-      const chunk = fsSync.readdirSync(distDir).find((f: string) => f.startsWith("model-catalog.runtime"));
+      const distDir = resolveOpenClawDistDir(require.resolve, require.main?.filename);
+      const chunk = fsSync
+        .readdirSync(distDir)
+        .find((f: string) => f.startsWith("model-catalog.runtime"));
       if (!chunk) {
         throw new Error("model-catalog.runtime chunk not found in dist/");
       }
