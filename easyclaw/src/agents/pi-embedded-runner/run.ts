@@ -6,6 +6,7 @@ import {
   ensureContextEnginesInitialized,
   resolveContextEngine,
 } from "../../context-engine/index.js";
+import { emitAgentEvent } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -125,6 +126,74 @@ function scrubAnthropicRefusalMagic(prompt: string): string {
     ANTHROPIC_MAGIC_STRING_TRIGGER_REFUSAL,
     ANTHROPIC_MAGIC_STRING_REPLACEMENT,
   );
+}
+
+function resolveResolvedRunTerminalError(
+  result: EmbeddedPiRunResult,
+  lastAttemptError?: string,
+): string | undefined {
+  const hasTerminalError = result.meta.stopReason === "error" || result.meta.error !== undefined;
+  if (!hasTerminalError) {
+    return undefined;
+  }
+  const payloadError = result.payloads?.find(
+    (payload) => payload.isError === true && payload.text?.trim(),
+  )?.text;
+  return (
+    payloadError?.trim() ||
+    result.meta.error?.message.trim() ||
+    lastAttemptError?.trim() ||
+    "LLM request failed."
+  );
+}
+
+type EmbeddedAgentEventCallback = NonNullable<RunEmbeddedPiAgentParams["onAgentEvent"]>;
+
+function emitResolvedRunTerminalError(
+  params: RunEmbeddedPiAgentParams,
+  error: string,
+  onAgentEvent: EmbeddedAgentEventCallback,
+): void {
+  emitAgentEvent({
+    runId: params.runId,
+    sessionKey: params.sessionKey,
+    stream: "lifecycle",
+    data: {
+      phase: "error",
+      error,
+      endedAt: Date.now(),
+    },
+  });
+  onAgentEvent({
+    stream: "lifecycle",
+    data: {
+      phase: "error",
+      error,
+    },
+  });
+}
+
+function emitResolvedRunTimeoutEnd(
+  params: RunEmbeddedPiAgentParams,
+  result: EmbeddedPiRunResult,
+  onAgentEvent: EmbeddedAgentEventCallback,
+): void {
+  const data = {
+    phase: "end",
+    aborted: result.meta.aborted ?? true,
+    stopReason: "timeout",
+    abortReason: result.meta.abortReason ?? "request_timeout",
+  } as const;
+  emitAgentEvent({
+    runId: params.runId,
+    sessionKey: params.sessionKey,
+    stream: "lifecycle",
+    data: {
+      ...data,
+      endedAt: Date.now(),
+    },
+  });
+  onAgentEvent({ stream: "lifecycle", data });
 }
 
 type UsageAccumulator = {
@@ -276,6 +345,26 @@ function buildErrorAgentMeta(params: {
 export async function runEmbeddedPiAgent(
   params: RunEmbeddedPiAgentParams,
 ): Promise<EmbeddedPiRunResult> {
+  let terminalLifecycleObserved = false;
+  let lastAttemptError: string | undefined;
+  const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
+    if (event.stream === "lifecycle" && event.data.phase === "start") {
+      lastAttemptError = undefined;
+    } else if (
+      event.stream === "lifecycle" &&
+      event.data.phase === "attempt_error" &&
+      typeof event.data.error === "string"
+    ) {
+      lastAttemptError = event.data.error.trim() || undefined;
+    }
+    if (
+      event.stream === "lifecycle" &&
+      (event.data.phase === "end" || event.data.phase === "error")
+    ) {
+      terminalLifecycleObserved = true;
+    }
+    params.onAgentEvent?.(event);
+  };
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
   const globalLane = resolveGlobalLane(params.lane);
   const enqueueGlobal =
@@ -296,8 +385,8 @@ export async function runEmbeddedPiAgent(
   // session/global lanes before it actually starts.
   markRunEnqueued(params.sessionKey);
 
-  return enqueueSession(() =>
-    enqueueGlobal(async () => {
+  const result = await enqueueSession(async () => {
+    const queuedResult = await enqueueGlobal(async (): Promise<EmbeddedPiRunResult> => {
       const started = Date.now();
       markLaneAcquired(params.sessionKey);
       const workspaceResolution = resolveRunWorkspaceDir({
@@ -1118,7 +1207,7 @@ export async function runEmbeddedPiAgent(
             onReasoningStream: params.onReasoningStream,
             onReasoningEnd: params.onReasoningEnd,
             onToolResult: params.onToolResult,
-            onAgentEvent: params.onAgentEvent,
+            onAgentEvent: trackedOnAgentEvent,
             extraSystemPrompt: params.extraSystemPrompt,
             inputProvenance: params.inputProvenance,
             inboundSystemContext: params.inboundSystemContext,
@@ -1907,10 +1996,10 @@ export async function runEmbeddedPiAgent(
               durationMs: Date.now() - started,
               agentMeta,
               aborted,
-              abortReason:
-                timedOut && !timedOutDuringCompaction
-                  ? (abortReason ?? "request_timeout")
-                  : undefined,
+              abortReason: aborted
+                ? (abortReason ??
+                  (timedOut && !timedOutDuringCompaction ? "request_timeout" : undefined))
+                : undefined,
               systemPromptReport: attempt.systemPromptReport,
               // Handle client tool calls (OpenResponses hosted tools)
               // Propagate the LLM stop reason so callers (lifecycle events,
@@ -1945,6 +2034,26 @@ export async function runEmbeddedPiAgent(
         await contextEngine.dispose?.();
         stopRuntimeAuthRefreshTimer();
       }
-    }),
-  );
+    });
+    if (!terminalLifecycleObserved) {
+      const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
+      if (terminalError) {
+        // `agent_end` belongs to an individual embedded attempt. This is the first
+        // boundary that knows OAuth/account/thinking/overflow retries are exhausted
+        // for the model. Throws stay non-terminal because the outer model-fallback
+        // or caller recovery loop may still continue under the same runId.
+        emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent);
+      } else if (
+        queuedResult.meta.stopReason === "timeout" &&
+        !(
+          params.deferAttemptTimeoutLifecycle === true &&
+          queuedResult.meta.abortReason === "candidate_timeout"
+        )
+      ) {
+        emitResolvedRunTimeoutEnd(params, queuedResult, trackedOnAgentEvent);
+      }
+    }
+    return queuedResult;
+  });
+  return result;
 }

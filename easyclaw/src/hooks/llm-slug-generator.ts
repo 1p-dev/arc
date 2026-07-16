@@ -15,6 +15,7 @@ import { DEFAULT_PROVIDER, DEFAULT_MODEL } from "../agents/defaults.js";
 import { parseModelRef } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import type { OpenClawConfig } from "../config/config.js";
+import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("llm-slug-generator");
@@ -27,6 +28,8 @@ export async function generateSlugViaLLM(params: {
   cfg: OpenClawConfig;
 }): Promise<string | null> {
   let tempSessionFile: string | null = null;
+  const runId = `slug-gen-${Date.now()}`;
+  const lifecycleOwner = createAgentRunLifecycleOwner({ runId });
 
   try {
     const agentId = resolveDefaultAgentId(params.cfg);
@@ -62,8 +65,11 @@ Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", 
       provider,
       model,
       timeoutMs: 15_000, // 15 second timeout
-      runId: `slug-gen-${Date.now()}`,
+      runId,
+      onAgentEvent: lifecycleOwner.observe,
     });
+
+    lifecycleOwner.end();
 
     // Extract text from payloads
     if (result.payloads && result.payloads.length > 0) {
@@ -84,6 +90,7 @@ Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", 
 
     return null;
   } catch (err) {
+    lifecycleOwner.error("Slug generation failed.");
     const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
     log.error(`Failed to generate slug: ${message}`);
     return null;

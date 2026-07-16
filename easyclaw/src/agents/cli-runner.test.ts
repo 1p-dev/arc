@@ -3,14 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
-import { runCliAgent } from "./cli-runner.js";
-import { resolveCliNoOutputTimeoutMs } from "./cli-runner/helpers.js";
+import { makeAbortReason } from "./abort-reason.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
 
-const supervisorSpawnMock = vi.fn();
-const enqueueSystemEventMock = vi.fn();
-const requestHeartbeatNowMock = vi.fn();
+let runCliAgent: typeof import("./cli-runner.js").runCliAgent;
+let resolveCliNoOutputTimeoutMs: typeof import("./cli-runner/helpers.js").resolveCliNoOutputTimeoutMs;
+
 const hoisted = vi.hoisted(() => {
   type BootstrapContext = {
     bootstrapFiles: WorkspaceBootstrapFile[];
@@ -18,16 +17,20 @@ const hoisted = vi.hoisted(() => {
   };
 
   return {
+    supervisorSpawnMock: vi.fn(),
+    enqueueSystemEventMock: vi.fn(),
+    requestHeartbeatNowMock: vi.fn(),
     resolveBootstrapContextForRunMock: vi.fn<() => Promise<BootstrapContext>>(async () => ({
       bootstrapFiles: [],
       contextFiles: [],
     })),
   };
 });
+const { supervisorSpawnMock, enqueueSystemEventMock, requestHeartbeatNowMock } = hoisted;
 
 vi.mock("../process/supervisor/index.js", () => ({
   getProcessSupervisor: () => ({
-    spawn: (...args: unknown[]) => supervisorSpawnMock(...args),
+    spawn: (...args: unknown[]) => hoisted.supervisorSpawnMock(...args),
     cancel: vi.fn(),
     cancelScope: vi.fn(),
     reconcileOrphans: vi.fn(),
@@ -36,11 +39,11 @@ vi.mock("../process/supervisor/index.js", () => ({
 }));
 
 vi.mock("../infra/system-events.js", () => ({
-  enqueueSystemEvent: (...args: unknown[]) => enqueueSystemEventMock(...args),
+  enqueueSystemEvent: (...args: unknown[]) => hoisted.enqueueSystemEventMock(...args),
 }));
 
 vi.mock("../infra/sentry-wake.js", () => ({
-  requestSentryNow: (...args: unknown[]) => requestHeartbeatNowMock(...args),
+  requestSentryNow: (...args: unknown[]) => hoisted.requestHeartbeatNowMock(...args),
 }));
 
 vi.mock("./bootstrap-files.js", () => ({
@@ -65,6 +68,14 @@ type MockRunExit = {
   noOutputTimedOut: boolean;
 };
 
+function createDeferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function createManagedRun(exit: MockRunExit, pid = 1234) {
   return {
     runId: "run-supervisor",
@@ -77,14 +88,17 @@ function createManagedRun(exit: MockRunExit, pid = 1234) {
 }
 
 describe("runCliAgent with process supervisor", () => {
-  beforeEach(() => {
-    supervisorSpawnMock.mockClear();
-    enqueueSystemEventMock.mockClear();
-    requestHeartbeatNowMock.mockClear();
+  beforeEach(async () => {
+    vi.resetModules();
+    hoisted.supervisorSpawnMock.mockReset();
+    hoisted.enqueueSystemEventMock.mockReset();
+    hoisted.requestHeartbeatNowMock.mockReset();
     hoisted.resolveBootstrapContextForRunMock.mockReset().mockResolvedValue({
       bootstrapFiles: [],
       contextFiles: [],
     });
+    ({ runCliAgent } = await import("./cli-runner.js"));
+    ({ resolveCliNoOutputTimeoutMs } = await import("./cli-runner/helpers.js"));
   });
 
   it("runs CLI through supervisor and returns payload", async () => {
@@ -283,6 +297,131 @@ describe("runCliAgent with process supervisor", () => {
         cliSessionId: "thread-123",
       }),
     ).rejects.toThrow("exceeded timeout");
+  });
+
+  it("cancels a running CLI process and preserves the structured abort reason", async () => {
+    const exit = createDeferred<MockRunExit>();
+    const cancel = vi.fn(() => {
+      exit.resolve({
+        reason: "manual-cancel",
+        exitCode: null,
+        exitSignal: "SIGKILL",
+        durationMs: 50,
+        stdout: "",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      });
+    });
+    supervisorSpawnMock.mockResolvedValueOnce({
+      ...createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 50,
+        stdout: "unused",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      }),
+      wait: vi.fn(async () => await exit.promise),
+      cancel,
+    });
+    const controller = new AbortController();
+    const reason = makeAbortReason("candidate_timeout", "test candidate bound");
+
+    const run = runCliAgent({
+      sessionId: "s1",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      prompt: "hi",
+      provider: "codex-cli",
+      model: "gpt-5.2-codex",
+      timeoutMs: 10_000,
+      abortSignal: controller.signal,
+      runId: "run-abort-running",
+    });
+    await vi.waitFor(() => expect(supervisorSpawnMock).toHaveBeenCalledTimes(1));
+    controller.abort(reason);
+
+    await expect(run).rejects.toBe(reason);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledWith("manual-cancel");
+  });
+
+  it("rejects an aborted serialized CLI run before it reaches the process supervisor", async () => {
+    const firstExit = createDeferred<MockRunExit>();
+    supervisorSpawnMock.mockResolvedValueOnce({
+      ...createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 50,
+        stdout: "unused",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      }),
+      wait: vi.fn(async () => await firstExit.promise),
+    });
+    const firstRun = runCliAgent({
+      sessionId: "s1",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      prompt: "first",
+      provider: "codex-cli",
+      model: "gpt-5.2-codex",
+      timeoutMs: 10_000,
+      runId: "run-queue-first",
+    });
+    await vi.waitFor(() => expect(supervisorSpawnMock).toHaveBeenCalledTimes(1));
+
+    const controller = new AbortController();
+    const reason = makeAbortReason("candidate_timeout", "queued candidate bound");
+    const secondRun = runCliAgent({
+      sessionId: "s2",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      prompt: "second",
+      provider: "codex-cli",
+      model: "gpt-5.2-codex",
+      timeoutMs: 10_000,
+      abortSignal: controller.signal,
+      runId: "run-queue-second",
+    });
+    controller.abort(reason);
+
+    let rejectionTimer: NodeJS.Timeout | undefined;
+    try {
+      const queuedOutcome = await Promise.race([
+        secondRun.then(
+          () => undefined,
+          (error: unknown) => error,
+        ),
+        new Promise<symbol>((resolve) => {
+          rejectionTimer = setTimeout(() => resolve(Symbol("timeout")), 2_000);
+        }),
+      ]);
+      expect(queuedOutcome).toBe(reason);
+      expect(supervisorSpawnMock).toHaveBeenCalledTimes(1);
+    } finally {
+      if (rejectionTimer) {
+        clearTimeout(rejectionTimer);
+      }
+      firstExit.resolve({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 50,
+        stdout: "first complete",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      });
+      await firstRun;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(supervisorSpawnMock).toHaveBeenCalledTimes(1);
   });
 
   it("rethrows the retry failure when session-expired recovery retry also fails", async () => {

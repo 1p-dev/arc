@@ -672,6 +672,71 @@ describe("agentCommand", () => {
     });
   });
 
+  it("forwards the fallback candidate timeout signal into the live embedded attempt", async () => {
+    await withTempHome(async (home) => {
+      const previousTimeout = process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
+      const store = path.join(home, "sessions.json");
+      const chain = ["xai/primary", "anthropic/bounded", "openai/final"];
+      seedRoutingDefaultChain(chain);
+      mockConfig(home, store, {
+        models: Object.fromEntries(chain.map((model) => [model, {}])),
+      });
+      process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = "10";
+      vi.mocked(runEmbeddedPiAgent).mockReset();
+      let boundedSignal: AbortSignal | undefined;
+      vi.mocked(runEmbeddedPiAgent)
+        .mockRejectedValueOnce(
+          new FailoverError("primary rate limited", {
+            reason: "rate_limit",
+            provider: "xai",
+            status: 429,
+          }) as never,
+        )
+        .mockImplementationOnce(async (params) => {
+          boundedSignal = params.abortSignal;
+          if (!boundedSignal) {
+            throw new Error("candidate timeout signal was not forwarded");
+          }
+          await new Promise<void>((resolve) => {
+            boundedSignal?.addEventListener("abort", () => resolve(), { once: true });
+          });
+          return {
+            payloads: [{ text: "candidate timed out", isError: true }],
+            meta: {
+              aborted: true,
+              stopReason: "timeout",
+              abortReason: "candidate_timeout",
+              agentMeta: { provider: "anthropic", model: "bounded" },
+            },
+          } as never;
+        })
+        .mockResolvedValueOnce({
+          payloads: [{ text: "fallback answered" }],
+          meta: {
+            durationMs: 5,
+            agentMeta: { sessionId: "session-bounded", provider: "openai", model: "final" },
+          },
+        });
+
+      try {
+        await agentCommand(
+          { message: "test bounded fallback", sessionKey: "agent:main:subagent:bounded" },
+          runtime,
+        );
+        expect(runEmbeddedPiAgent).toHaveBeenCalledTimes(3);
+        expect(boundedSignal?.aborted).toBe(true);
+        expect(boundedSignal?.reason?.abortReason).toBe("candidate_timeout");
+      } finally {
+        if (previousTimeout === undefined) {
+          delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
+        } else {
+          process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = previousTimeout;
+        }
+        resetModelFallbackFixture();
+      }
+    });
+  });
+
   it("persists a pre-prompt failed user turn before the terminal lifecycle error", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

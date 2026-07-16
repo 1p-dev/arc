@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
   clearAgentRunContext,
+  createAgentRunLifecycleOwner,
+  deferAgentTerminalError,
   emitAgentEvent,
   getAgentRunContext,
   onAgentEvent,
   registerAgentRunContext,
+  resetAgentEventsForTest,
   resetAgentRunContextForTest,
 } from "./agent-events.js";
 
@@ -177,6 +180,102 @@ describe("agent-events sequencing", () => {
     stopBad();
 
     expect(seen).toEqual(["run-safe"]);
+  });
+
+  test("defers only terminal errors and flushes the latest one once", () => {
+    resetAgentEventsForTest();
+    const seen: Array<{ phase?: unknown; error?: unknown; seq: number }> = [];
+    const stop = onAgentEvent((event) => {
+      if (event.runId === "run-deferred") {
+        seen.push({ phase: event.data.phase, error: event.data.error, seq: event.seq });
+      }
+    });
+    const deferred = deferAgentTerminalError("run-deferred");
+
+    emitAgentEvent({
+      runId: "run-deferred",
+      stream: "lifecycle",
+      data: { phase: "attempt_error", error: "candidate one" },
+    });
+    emitAgentEvent({
+      runId: "run-deferred",
+      stream: "lifecycle",
+      data: { phase: "error", error: "first summary" },
+    });
+    emitAgentEvent({
+      runId: "run-deferred",
+      stream: "assistant",
+      data: { text: "still running" },
+    });
+    emitAgentEvent({
+      runId: "run-deferred",
+      stream: "lifecycle",
+      data: { phase: "error", error: "final summary" },
+    });
+
+    expect(seen).toEqual([
+      { phase: "attempt_error", error: "candidate one", seq: 1 },
+      { phase: undefined, error: undefined, seq: 2 },
+    ]);
+    expect(deferred.hasPending()).toBe(true);
+    expect(deferred.flush()).toBe(true);
+    expect(deferred.flush()).toBe(false);
+    expect(seen.at(-1)).toEqual({ phase: "error", error: "final summary", seq: 3 });
+    stop();
+    resetAgentEventsForTest();
+  });
+
+  test("drops a deferred terminal error when recovery succeeds", () => {
+    resetAgentEventsForTest();
+    const phases: unknown[] = [];
+    const stop = onAgentEvent((event) => {
+      if (event.runId === "run-recovered") {
+        phases.push(event.data.phase);
+      }
+    });
+    const deferred = deferAgentTerminalError("run-recovered");
+    emitAgentEvent({
+      runId: "run-recovered",
+      stream: "lifecycle",
+      data: { phase: "error", error: "transient" },
+    });
+
+    deferred.cancel();
+    expect(deferred.hasPending()).toBe(false);
+    expect(deferred.flush()).toBe(false);
+    expect(phases).toEqual([]);
+
+    emitAgentEvent({
+      runId: "run-recovered",
+      stream: "lifecycle",
+      data: { phase: "end" },
+    });
+    expect(phases).toEqual(["end"]);
+    stop();
+    resetAgentEventsForTest();
+  });
+
+  test("lets a direct run owner close missing terminal lifecycle exactly once", () => {
+    resetAgentEventsForTest();
+    const phases: unknown[] = [];
+    const stop = onAgentEvent((event) => {
+      if (event.runId === "run-direct") {
+        phases.push(event.data.phase);
+      }
+    });
+    const owner = createAgentRunLifecycleOwner({ runId: "run-direct" });
+
+    owner.observe({ stream: "lifecycle", data: { phase: "attempt_error" } });
+    expect(owner.error("failed")).toBe(true);
+    expect(owner.end()).toBe(false);
+
+    const completedOwner = createAgentRunLifecycleOwner({ runId: "run-completed" });
+    completedOwner.observe({ stream: "lifecycle", data: { phase: "end" } });
+    expect(completedOwner.error("late failure")).toBe(false);
+
+    expect(phases).toEqual(["error"]);
+    stop();
+    resetAgentEventsForTest();
   });
 
   test("shares run context, listeners, and sequence state across duplicate module instances", async () => {

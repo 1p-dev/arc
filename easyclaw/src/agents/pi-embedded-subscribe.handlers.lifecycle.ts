@@ -1,7 +1,6 @@
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { readAbortReason } from "./abort-reason.js";
-import { hasConfiguredModelFallbacks } from "./agent-scope.js";
 import {
   buildApiErrorObservationFields,
   buildTextObservationFields,
@@ -36,6 +35,28 @@ export function handleAgentStart(ctx: EmbeddedPiSubscribeContext) {
   });
 }
 
+function emitAssistantAttemptErrorLifecycle(
+  ctx: EmbeddedPiSubscribeContext,
+  error: { error: string; endedAt: number },
+) {
+  emitAgentEvent({
+    runId: ctx.params.runId,
+    stream: "lifecycle",
+    data: {
+      phase: "attempt_error",
+      error: error.error,
+      endedAt: error.endedAt,
+    },
+  });
+  void ctx.params.onAgentEvent?.({
+    stream: "lifecycle",
+    data: {
+      phase: "attempt_error",
+      error: error.error,
+    },
+  });
+}
+
 export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
   const lastAssistant = ctx.state.lastAssistant;
   const isError = isAssistantMessage(lastAssistant) && lastAssistant.stopReason === "error";
@@ -55,21 +76,6 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
     });
     const rawError = lastAssistant.errorMessage?.trim();
     const failoverReason = classifyFailoverReason(rawError ?? "");
-    // A classified failover with fallbacks configured is an ATTEMPT-level
-    // failure, not the run's outcome: the runner rotates auth profiles in
-    // place or throws to the outer model-fallback loop, which retries under
-    // the SAME runId. Tag the lifecycle error so downstream surfaces
-    // (server-chat) neither finalize the run nor write the durable
-    // system-error entry for it -- the run's true terminal event follows
-    // (a clean end on a fallback candidate, or the fallback loop's run-level
-    // error when every candidate failed).
-    const fallbackPending =
-      failoverReason !== null &&
-      hasConfiguredModelFallbacks({
-        cfg: ctx.params.config,
-        agentId: ctx.params.agentId,
-        sessionKey: ctx.params.sessionKey,
-      });
     const errorText = (friendlyError || lastAssistant.errorMessage || "LLM request failed.").trim();
     const observedError = buildApiErrorObservationFields(rawError);
     const safeErrorText =
@@ -91,24 +97,15 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
       ...observedError,
       consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} error=${safeErrorText}${rawErrorConsoleSuffix}`,
     });
-    emitAgentEvent({
-      runId: ctx.params.runId,
-      stream: "lifecycle",
-      data: {
-        phase: "error",
-        error: safeErrorText,
-        endedAt: Date.now(),
-        ...(fallbackPending ? { fallbackPending: true } : {}),
-      },
-    });
-    void ctx.params.onAgentEvent?.({
-      stream: "lifecycle",
-      data: {
-        phase: "error",
-        error: safeErrorText,
-        ...(fallbackPending ? { fallbackPending: true } : {}),
-      },
-    });
+    const lifecycleError = {
+      error: safeErrorText,
+      endedAt: Date.now(),
+    };
+    // An assistant `agent_end` belongs to one embedded attempt, not the whole
+    // run. The runner may still retry in Pi, refresh OAuth, rotate accounts,
+    // downgrade thinking, compact overflow, or move to a fallback model under
+    // the same runId. Only the run-level owner may emit terminal `error`.
+    emitAssistantAttemptErrorLifecycle(ctx, lifecycleError);
   } else if (deferTimeout) {
     const data = {
       phase: "attempt_timeout",

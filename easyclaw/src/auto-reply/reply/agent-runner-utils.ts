@@ -152,6 +152,10 @@ export function buildEmbeddedRunBaseParams(params: {
     bashElevated: params.run.bashElevated,
     timeoutMs: params.run.timeoutMs,
     runId: params.runId,
+    // A candidate timeout is attempt-level while the model fallback wrapper
+    // still owns the run. The resolved run boundary emits the one terminal
+    // timeout only when no candidate can continue.
+    deferAttemptTimeoutLifecycle: true,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
   };
 }

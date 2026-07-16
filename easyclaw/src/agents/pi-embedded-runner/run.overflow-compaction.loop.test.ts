@@ -10,9 +10,11 @@ import {
   loadRunOverflowCompactionHarness,
   mockedContextEngine,
   mockedCompactDirect,
+  mockedEnqueueCommandInLane,
   mockedIsCompactionFailureError,
   mockedIsLikelyContextOverflowError,
   mockedLog,
+  mockedPickFallbackThinkingLevel,
   mockedRunEmbeddedAttempt,
   mockedSessionLikelyHasOversizedToolResults,
   mockedTruncateOversizedToolResultsInSession,
@@ -22,6 +24,14 @@ import type { EmbeddedRunAttemptResult } from "./run/types.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 
+type AttemptParamsWithAgentEvent = {
+  onAgentEvent?: (event: { stream: string; data: Record<string, unknown> }) => void;
+};
+
+function emitAttemptLifecycle(params: unknown, data: Record<string, unknown>): void {
+  (params as AttemptParamsWithAgentEvent).onAgentEvent?.({ stream: "lifecycle", data });
+}
+
 describe("overflow compaction in run loop", () => {
   beforeAll(async () => {
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
@@ -29,6 +39,8 @@ describe("overflow compaction in run loop", () => {
 
   beforeEach(() => {
     mockedRunEmbeddedAttempt.mockReset();
+    mockedEnqueueCommandInLane.mockReset();
+    mockedEnqueueCommandInLane.mockImplementation((_lane, task) => task());
     mockedCompactDirect.mockReset();
     mockedSessionLikelyHasOversizedToolResults.mockReset();
     mockedTruncateOversizedToolResultsInSession.mockReset();
@@ -123,6 +135,15 @@ describe("overflow compaction in run loop", () => {
 
   it("returns error if compaction fails", async () => {
     const overflowError = makeOverflowError();
+    const runId = "run-resolved-terminal-error";
+    const callbackEvents: Array<Record<string, unknown>> = [];
+    const globalEvents: Array<Record<string, unknown>> = [];
+    const { onAgentEvent } = await import("../../infra/agent-events.js");
+    const stop = onAgentEvent((event) => {
+      if (event.runId === runId && event.stream === "lifecycle") {
+        globalEvents.push(event.data);
+      }
+    });
 
     mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult({ promptError: overflowError }));
 
@@ -132,13 +153,36 @@ describe("overflow compaction in run loop", () => {
       reason: "nothing to compact",
     });
 
-    const result = await runEmbeddedPiAgent(baseParams);
+    const result = await (async () => {
+      try {
+        return await runEmbeddedPiAgent({
+          ...baseParams,
+          runId,
+          onAgentEvent: (event) => callbackEvents.push(event.data),
+        });
+      } finally {
+        stop();
+      }
+    })();
 
     expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
     expect(result.meta.error?.kind).toBe("context_overflow");
     expect(result.payloads?.[0]?.isError).toBe(true);
     expect(mockedLog.warn).toHaveBeenCalledWith(expect.stringContaining("auto-compaction failed"));
+    expect(callbackEvents).toEqual([
+      expect.objectContaining({
+        phase: "error",
+        error: result.payloads?.[0]?.text,
+      }),
+    ]);
+    expect(globalEvents).toEqual([
+      expect.objectContaining({
+        phase: "error",
+        error: result.payloads?.[0]?.text,
+        endedAt: expect.any(Number),
+      }),
+    ]);
   });
 
   it("falls back to tool-result truncation and retries when oversized results are detected", async () => {
@@ -263,17 +307,25 @@ describe("overflow compaction in run loop", () => {
   });
 
   it("retries after successful compaction on assistant context overflow errors", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
     mockedRunEmbeddedAttempt
-      .mockResolvedValueOnce(
-        makeAttemptResult({
+      .mockImplementationOnce(async (params) => {
+        emitAttemptLifecycle(params, {
+          phase: "attempt_error",
+          error: "Context window exceeded.",
+        });
+        return makeAttemptResult({
           promptError: null,
           lastAssistant: {
             stopReason: "error",
             errorMessage: "request_too_large: Request size exceeds model context window",
           } as EmbeddedRunAttemptResult["lastAssistant"],
-        }),
-      )
-      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+        });
+      })
+      .mockImplementationOnce(async (params) => {
+        emitAttemptLifecycle(params, { phase: "end" });
+        return makeAttemptResult({ promptError: null });
+      });
 
     mockedCompactDirect.mockResolvedValueOnce(
       makeCompactionSuccess({
@@ -283,15 +335,135 @@ describe("overflow compaction in run loop", () => {
       }),
     );
 
-    const result = await runEmbeddedPiAgent(baseParams);
+    const result = await runEmbeddedPiAgent({
+      ...baseParams,
+      onAgentEvent: (event) => lifecycle.push(event.data),
+    });
 
     expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
     expect(mockedLog.warn).toHaveBeenCalledWith(expect.stringContaining("source=assistantError"));
     expect(result.meta.error).toBeUndefined();
+    expect(lifecycle).toEqual([
+      { phase: "attempt_error", error: "Context window exceeded." },
+      { phase: "end" },
+    ]);
+  });
+
+  it("keeps a thinking downgrade attempt error non-terminal", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
+    mockedPickFallbackThinkingLevel.mockReturnValueOnce("low").mockReturnValue(null);
+    mockedRunEmbeddedAttempt
+      .mockImplementationOnce(async (params) => {
+        emitAttemptLifecycle(params, {
+          phase: "attempt_error",
+          error: "Thinking level unsupported.",
+        });
+        return makeAttemptResult({
+          lastAssistant: {
+            stopReason: "error",
+            errorMessage: "thinking level is not supported",
+          } as EmbeddedRunAttemptResult["lastAssistant"],
+        });
+      })
+      .mockImplementationOnce(async (params) => {
+        emitAttemptLifecycle(params, { phase: "end" });
+        return makeAttemptResult({ promptError: null });
+      });
+
+    const result = await runEmbeddedPiAgent({
+      ...baseParams,
+      onAgentEvent: (event) => lifecycle.push(event.data),
+    });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(result.meta.error).toBeUndefined();
+    expect(lifecycle).toEqual([
+      { phase: "attempt_error", error: "Thinking level unsupported." },
+      { phase: "end" },
+    ]);
+  });
+
+  it("terminalises a resolved no-fallback assistant error at the run boundary", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async (params) => {
+      emitAttemptLifecycle(params, {
+        phase: "attempt_error",
+        error: "Provider request failed.",
+      });
+      return makeAttemptResult({
+        assistantTexts: [],
+        lastAssistant: {
+          stopReason: "error",
+          errorMessage: "provider request failed",
+        } as EmbeddedRunAttemptResult["lastAssistant"],
+      });
+    });
+
+    const result = await runEmbeddedPiAgent({
+      ...baseParams,
+      onAgentEvent: (event) => lifecycle.push(event.data),
+    });
+
+    expect(result.meta.stopReason).toBe("error");
+    expect(lifecycle).toEqual([
+      { phase: "attempt_error", error: "Provider request failed." },
+      { phase: "error", error: "Provider request failed." },
+    ]);
+  });
+
+  it("terminalises a resolved run before the session lane starts the next run", async () => {
+    const order: string[] = [];
+    const laneTails = new Map<string, Promise<unknown>>();
+    mockedEnqueueCommandInLane.mockImplementation((lane, task) => {
+      const previous = laneTails.get(lane) ?? Promise.resolve();
+      const queued = previous.then(task);
+      laneTails.set(
+        lane,
+        queued.then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return queued;
+    });
+    mockedRunEmbeddedAttempt
+      .mockImplementationOnce(async () => {
+        order.push("first_attempt");
+        return makeAttemptResult({
+          assistantTexts: [],
+          lastAssistant: {
+            stopReason: "error",
+            errorMessage: "provider request failed",
+          } as EmbeddedRunAttemptResult["lastAssistant"],
+        });
+      })
+      .mockImplementationOnce(async () => {
+        order.push("second_attempt");
+        return makeAttemptResult({ promptError: null });
+      });
+
+    const firstRun = runEmbeddedPiAgent({
+      ...baseParams,
+      runId: "run-first",
+      onAgentEvent: (event) => {
+        if (event.stream === "lifecycle" && event.data.phase === "error") {
+          order.push("first_terminal");
+        }
+      },
+    });
+    const secondRun = runEmbeddedPiAgent({
+      ...baseParams,
+      runId: "run-second",
+    });
+
+    await Promise.all([firstRun, secondRun]);
+
+    expect(order).toEqual(["first_attempt", "first_terminal", "second_attempt"]);
   });
 
   it("does not treat stale assistant overflow as current-attempt overflow when promptError is non-overflow", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
     mockedRunEmbeddedAttempt.mockResolvedValue(
       makeAttemptResult({
         promptError: new Error("transport disconnected"),
@@ -302,28 +474,104 @@ describe("overflow compaction in run loop", () => {
       }),
     );
 
-    await expect(runEmbeddedPiAgent(baseParams)).rejects.toThrow("transport disconnected");
+    await expect(
+      runEmbeddedPiAgent({
+        ...baseParams,
+        onAgentEvent: (event) => lifecycle.push(event.data),
+      }),
+    ).rejects.toThrow("transport disconnected");
 
     expect(mockedCompactDirect).not.toHaveBeenCalled();
     expect(mockedLog.warn).not.toHaveBeenCalledWith(
       expect.stringContaining("source=assistantError"),
     );
+    expect(lifecycle).toEqual([]);
   });
 
   it("returns an explicit timeout payload when the run times out before producing any reply", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
     mockedRunEmbeddedAttempt.mockResolvedValue(
       makeAttemptResult({
         aborted: true,
         timedOut: true,
+        abortReason: "request_timeout",
         timedOutDuringCompaction: false,
+        assistantTexts: [],
+      }),
+    );
+
+    const result = await runEmbeddedPiAgent({
+      ...baseParams,
+      onAgentEvent: (event) => lifecycle.push(event.data),
+    });
+
+    expect(result.payloads?.[0]?.isError).toBe(true);
+    expect(result.payloads?.[0]?.text).toContain("timed out");
+    expect(lifecycle).toEqual([
+      {
+        phase: "end",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "request_timeout",
+      },
+    ]);
+  });
+
+  it("leaves a deferred candidate timeout non-terminal for model fallback", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async (params) => {
+      emitAttemptLifecycle(params, {
+        phase: "attempt_timeout",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "candidate_timeout",
+      });
+      return makeAttemptResult({
+        aborted: true,
+        timedOut: true,
+        abortReason: "candidate_timeout",
+        timedOutDuringCompaction: false,
+        assistantTexts: [],
+      });
+    });
+
+    const result = await runEmbeddedPiAgent({
+      ...baseParams,
+      deferAttemptTimeoutLifecycle: true,
+      onAgentEvent: (event) => lifecycle.push(event.data),
+    });
+
+    expect(result.meta).toMatchObject({
+      stopReason: "timeout",
+      abortReason: "candidate_timeout",
+    });
+    expect(lifecycle).toEqual([
+      {
+        phase: "attempt_timeout",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "candidate_timeout",
+      },
+    ]);
+  });
+
+  it("preserves the controlled sessions_yield reason through the run outcome", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({
+        aborted: true,
+        abortReason: "sessions_yield",
+        yieldDetected: true,
         assistantTexts: [],
       }),
     );
 
     const result = await runEmbeddedPiAgent(baseParams);
 
-    expect(result.payloads?.[0]?.isError).toBe(true);
-    expect(result.payloads?.[0]?.text).toContain("timed out");
+    expect(result.meta).toMatchObject({
+      aborted: true,
+      abortReason: "sessions_yield",
+      stopReason: "end_turn",
+    });
   });
 
   it("sets promptTokens from the latest model call usage, not accumulated attempt usage", async () => {

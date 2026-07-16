@@ -5,6 +5,7 @@ import {
   resolveSessionTranscriptPath,
   resolveSessionTranscriptsDirForAgent,
 } from "../../config/sessions/paths.js";
+import { createAgentRunLifecycleOwner } from "../../infra/agent-events.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
@@ -85,6 +86,8 @@ export async function probeProviderAccount(params: {
     resolveAgentWorkspaceDir(params.config, agentId) ?? resolveDefaultAgentWorkspaceDir();
   const sessionDir = resolveSessionTranscriptsDirForAgent(agentId);
   const sessionId = `probe-${params.provider}-${crypto.randomUUID()}`;
+  const runId = `probe-${crypto.randomUUID()}`;
+  const lifecycleOwner = createAgentRunLifecycleOwner({ runId });
   const sessionFile = resolveSessionTranscriptPath(sessionId, agentId);
   await Promise.all([
     fs.mkdir(workspaceDir, { recursive: true }),
@@ -136,12 +139,13 @@ export async function probeProviderAccount(params: {
       // env/config auth and therefore has no profile id to isolate.
       authProfileProbe: true,
       timeoutMs: params.timeoutMs,
-      runId: `probe-${crypto.randomUUID()}`,
+      runId,
       lane: `auth-probe:${params.provider}:${params.profileId ?? "provider"}`,
       thinkLevel: "off",
       reasoningLevel: "off",
       verboseLevel: "off",
       streamParams: { maxTokens }, // secret-scan-ok -- token count, not a token value
+      onAgentEvent: lifecycleOwner.observe,
     });
     // Most provider failures throw in probe mode. Keep this final guard because
     // bounded runner failures (for example retry-limit or timeout completion)
@@ -150,13 +154,18 @@ export async function probeProviderAccount(params: {
     const runError = run.meta?.error;
     const timedOut = run.meta?.stopReason === "timeout";
     if (errorPayload || runError || timedOut) {
-      return buildFailure(
+      const failure = buildFailure(
         errorPayload?.text || runError?.message || "LLM request timed out.",
         timedOut ? "timeout" : undefined,
       );
+      lifecycleOwner.error("Provider account probe failed.");
+      return failure;
     }
+    lifecycleOwner.end();
     return buildResult("ok");
   } catch (error) {
-    return buildFailure(error);
+    const failure = buildFailure(error);
+    lifecycleOwner.error("Provider account probe failed.");
+    return failure;
   }
 }

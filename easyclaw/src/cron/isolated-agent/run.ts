@@ -15,8 +15,12 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveNestedAgentLane } from "../../agents/lanes.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
+import {
+  combineModelFallbackAbortSignals,
+  runWithModelFallback,
+} from "../../agents/model-fallback.js";
 import { isCliProvider, resolveThinkingDefault } from "../../agents/model-selection.js";
+import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   countActiveDescendantRunsSince,
@@ -37,7 +41,12 @@ import {
   setSessionRuntimeModel,
   upsertSessionStoreEntry,
 } from "../../config/sessions.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  clearAgentRunContext,
+  deferAgentTerminalError,
+  emitAgentEvent,
+  registerAgentRunContext,
+} from "../../infra/agent-events.js";
 import { logWarn } from "../../logger.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import {
@@ -451,13 +460,36 @@ export async function runCronIsolatedAgentTurn(params: {
   let fallbackModel = model;
   const runStartedAt = Date.now();
   let runEndedAt = runStartedAt;
+  const runId = cronSession.sessionEntry.sessionId;
+  let lifecycleStarted = false;
+  let lifecycleEnded = false;
+  const terminalError = deferAgentTerminalError(runId);
+  const releaseTerminalFailure = (error: unknown): void => {
+    const emittedDeferredError = terminalError.flush();
+    if (!emittedDeferredError && !lifecycleEnded) {
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: {
+          phase: "error",
+          endedAt: Date.now(),
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+    lifecycleEnded = true;
+  };
+  const closeLifecycleContext = (): void => {
+    terminalError.cancel();
+    clearAgentRunContext(runId);
+  };
   try {
     const sessionFile = resolveSessionTranscriptPath(cronSession.sessionEntry.sessionId, agentId);
     const resolvedVerboseLevel =
       normalizeVerboseLevel(cronSession.sessionEntry.verboseLevel) ??
       normalizeVerboseLevel(agentCfg?.verboseDefault) ??
       "off";
-    registerAgentRunContext(cronSession.sessionEntry.sessionId, {
+    registerAgentRunContext(runId, {
       sessionKey: agentSessionKey,
       verboseLevel: resolvedVerboseLevel,
     });
@@ -504,6 +536,14 @@ export async function runCronIsolatedAgentTurn(params: {
             const cliSessionId = cronSession.isNewSession
               ? undefined
               : getCliSessionId(cronSession.sessionEntry, providerOverride);
+            if (!lifecycleStarted) {
+              lifecycleStarted = true;
+              emitAgentEvent({
+                runId,
+                stream: "lifecycle",
+                data: { phase: "start", startedAt: Date.now() },
+              });
+            }
             const result = await runCliAgent({
               sessionId: cronSession.sessionEntry.sessionId,
               sessionKey: agentSessionKey,
@@ -516,7 +556,8 @@ export async function runCronIsolatedAgentTurn(params: {
               model: modelOverride,
               thinkLevel,
               timeoutMs,
-              runId: cronSession.sessionEntry.sessionId,
+              abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
+              runId,
               cliSessionId,
               bootstrapPromptWarningSignaturesSeen,
               bootstrapPromptWarningSignature,
@@ -568,13 +609,25 @@ export async function runCronIsolatedAgentTurn(params: {
             timeoutMs,
             bootstrapContextMode: agentPayload?.lightContext ? "lightweight" : undefined,
             bootstrapContextRunKind: "cron",
-            runId: cronSession.sessionEntry.sessionId,
+            runId,
+            deferAttemptTimeoutLifecycle: true,
             requireExplicitMessageTarget: toolPolicy.requireExplicitMessageTarget,
             disableMessageTool: toolPolicy.disableMessageTool,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-            abortSignal,
+            abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
             bootstrapPromptWarningSignaturesSeen,
             bootstrapPromptWarningSignature,
+            onAgentEvent: (event) => {
+              if (event.stream !== "lifecycle") {
+                return;
+              }
+              if (event.data.phase === "start") {
+                lifecycleStarted = true;
+              }
+              if (event.data.phase === "end" || event.data.phase === "error") {
+                lifecycleEnded = true;
+              }
+            },
           });
           bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
             result.meta?.systemPromptReport,
@@ -636,16 +689,39 @@ export async function runCronIsolatedAgentTurn(params: {
       }
     }
   } catch (err) {
+    releaseTerminalFailure(err);
+    closeLifecycleContext();
     return withRunSession({ status: "error", error: String(err) });
   }
 
   if (isAborted()) {
+    releaseTerminalFailure(abortReason());
+    closeLifecycleContext();
     return withRunSession({ status: "error", error: abortReason() });
   }
   if (!runResult) {
+    releaseTerminalFailure("cron isolated run returned no result");
+    closeLifecycleContext();
     return withRunSession({ status: "error", error: "cron isolated run returned no result" });
   }
   const finalRunResult = runResult;
+  if (didAgentRunAnswerSuccessfully(finalRunResult)) {
+    if (!lifecycleEnded) {
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: { phase: "end", startedAt: runStartedAt, endedAt: Date.now() },
+      });
+      lifecycleEnded = true;
+    }
+  } else {
+    releaseTerminalFailure(
+      finalRunResult.meta.error?.message ??
+        finalRunResult.payloads?.find((payload) => payload.isError)?.text ??
+        "LLM request failed.",
+    );
+  }
+  closeLifecycleContext();
   const payloads = finalRunResult.payloads ?? [];
 
   // Update token+model fields in the session store.

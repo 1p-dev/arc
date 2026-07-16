@@ -132,6 +132,47 @@ export function deferAgentTerminalError(runId: string): {
   };
 }
 
+/**
+ * Own the terminal lifecycle boundary for a direct embedded run. This is for
+ * callers such as provider probes that handle errors themselves instead of
+ * delegating terminal ownership to model fallback.
+ */
+export function createAgentRunLifecycleOwner(params: { runId: string; sessionKey?: string }): {
+  observe: (event: { stream: string; data: Record<string, unknown> }) => void;
+  end: () => boolean;
+  error: (error: string) => boolean;
+} {
+  let terminalObserved = false;
+
+  const close = (data: Record<string, unknown>): boolean => {
+    if (terminalObserved) {
+      return false;
+    }
+    terminalObserved = true;
+    emitAgentEvent({
+      runId: params.runId,
+      sessionKey: params.sessionKey,
+      stream: "lifecycle",
+      data: { ...data, endedAt: Date.now() },
+    });
+    return true;
+  };
+
+  return {
+    observe: (event) => {
+      if (event.stream !== "lifecycle") {
+        return;
+      }
+      const phase = event.data.phase;
+      if (phase === "end" || (phase === "error" && event.data.fallbackPending !== true)) {
+        terminalObserved = true;
+      }
+    },
+    end: () => close({ phase: "end" }),
+    error: (error) => close({ phase: "error", error }),
+  };
+}
+
 export function emitAgentEvent(event: AgentEventInput) {
   const deferred = state.deferredTerminalEvents.get(event.runId);
   if (deferred && isTerminalErrorEvent(event)) {

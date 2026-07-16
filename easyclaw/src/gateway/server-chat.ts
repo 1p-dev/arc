@@ -905,15 +905,14 @@ export function createAgentEventHandler({
         }`,
       );
     }
-    // Attempt-level failover error while the model-fallback loop still owns the
-    // run: auth-profile rotation or another candidate is about to retry under
-    // this SAME runId, so this is not the run's outcome. Keep the chat link, run
-    // context, and accept marker intact and write no error frame or durable
-    // system-error entry -- the run's true terminal event follows (a clean "end"
-    // on the fallback candidate, or the fallback loop's run-level error after
-    // every candidate failed). Recovery is announced by the "fallback" phase +
-    // durable model-fallback entry instead of a scary error card.
-    if (lifecyclePhase === "error" && evt.data?.fallbackPending === true) {
+    // An attempt ended while retry/account/model recovery still owns the run.
+    // Keep the chat link, context and accept marker intact, and write no error
+    // frame or durable system-error entry. `fallbackPending` is retained for
+    // compatibility with older runners; new runners use the explicit phase.
+    if (
+      lifecyclePhase === "attempt_error" ||
+      (lifecyclePhase === "error" && evt.data?.fallbackPending === true)
+    ) {
       return;
     }
 

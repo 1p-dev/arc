@@ -44,6 +44,7 @@ import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js
 import { AGENT_LANE_SUBAGENT } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
+  combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
   runWithModelFallback,
   shouldPromoteFallback,
@@ -59,6 +60,7 @@ import {
   resolveModelRefFromString,
   resolveThinkingDefault,
 } from "../agents/model-selection.js";
+import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
@@ -125,7 +127,11 @@ import { resolveMessageChannel } from "../utils/message-channel.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
-import { updateSessionStoreAfterAgentRun } from "./agent/session-store.js";
+import {
+  captureSessionSelectionSnapshot,
+  promoteSessionFallbackModel,
+  updateSessionStoreAfterAgentRun,
+} from "./agent/session-store.js";
 import { resolveSession } from "./agent/session.js";
 import type { AgentCommandIngressOpts, AgentCommandOpts } from "./agent/types.js";
 
@@ -384,6 +390,7 @@ async function persistExternalTurnTranscript(params: {
 function runAgentAttempt(params: {
   providerOverride: string;
   modelOverride: string;
+  candidateAbortSignal?: AbortSignal;
   cfg: ReturnType<typeof loadConfig>;
   sessionEntry: SessionEntry | undefined;
   sessionId: string;
@@ -448,6 +455,10 @@ function runAgentAttempt(params: {
         model: params.modelOverride,
         thinkLevel: params.resolvedThinkLevel,
         timeoutMs: params.timeoutMs,
+        abortSignal: combineModelFallbackAbortSignals(
+          params.opts.abortSignal,
+          params.candidateAbortSignal,
+        ),
         runId: params.runId,
         extraSystemPrompt: params.opts.extraSystemPrompt,
         cliSessionId: nextCliSessionId,
@@ -607,7 +618,10 @@ function runAgentAttempt(params: {
     timeoutMs: params.timeoutMs,
     runId: params.runId,
     lane: params.opts.lane,
-    abortSignal: params.opts.abortSignal,
+    abortSignal: combineModelFallbackAbortSignals(
+      params.opts.abortSignal,
+      params.candidateAbortSignal,
+    ),
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     inputProvenance: params.opts.inputProvenance,
@@ -1423,6 +1437,8 @@ async function agentCommandInternal(
       sessionEntry = resolvedSessionFile.sessionEntry;
     }
 
+    const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
+    let postRunExpectedSelection = fallbackPromotionExpectedSelection;
     const startedAt = Date.now();
     let lifecycleEnded = false;
 
@@ -1486,6 +1502,7 @@ async function agentCommandInternal(
           return runAgentAttempt({
             providerOverride,
             modelOverride,
+            candidateAbortSignal: runOptions?.signal,
             cfg,
             sessionEntry: sessionEntryForRun,
             sessionId,
@@ -1531,8 +1548,8 @@ async function agentCommandInternal(
       result = fallbackResult.result;
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
+      const resolvedTerminalFailure = !didAgentRunAnswerSuccessfully(result);
       if (terminalError.hasPending()) {
-        const resolvedTerminalFailure = result.meta.stopReason === "error" || result.meta.error;
         if (resolvedTerminalFailure) {
           try {
             await ensureFailedTurnPersisted();
@@ -1561,23 +1578,24 @@ async function agentCommandInternal(
         sessionStore &&
         sessionKey &&
         sessionEntry &&
+        !resolvedTerminalFailure &&
         (fallbackProvider !== provider || fallbackModel !== model) &&
         shouldPromoteFallback(fallbackResult.attempts)
       ) {
-        const { updated } = applyModelOverrideToSessionEntry({
-          entry: sessionEntry,
-          selection: { provider: fallbackProvider, model: fallbackModel },
-          profileOverrideSource: "auto",
+        const promotion = await promoteSessionFallbackModel({
+          sessionKey,
+          storePath,
+          sessionStore,
+          expectedSelection: fallbackPromotionExpectedSelection,
+          provider: fallbackProvider,
+          model: fallbackModel,
         });
-        if (updated) {
-          fallbackPromoted = true;
-          sessionStore[sessionKey] = sessionEntry;
-          await persistSessionEntry({
-            sessionStore,
-            sessionKey,
-            storePath,
-            entry: sessionEntry,
-          });
+        fallbackPromoted = promotion.promoted;
+        if (promotion.entry) {
+          sessionEntry = promotion.entry;
+          if (promotion.promoted) {
+            postRunExpectedSelection = captureSessionSelectionSnapshot(promotion.entry);
+          }
         }
       }
       // The run recovered on a fallback candidate: emit the "fallback"
@@ -1588,6 +1606,7 @@ async function agentCommandInternal(
       // withheld. The auto-reply runner (agent-runner.ts) emits the same
       // event for channel turns; this is the webchat/agent-RPC leg.
       if (
+        !resolvedTerminalFailure &&
         (fallbackProvider !== provider || fallbackModel !== model) &&
         fallbackResult.attempts.length > 0
       ) {
@@ -1661,6 +1680,7 @@ async function agentCommandInternal(
         sessionKey,
         storePath,
         sessionStore,
+        expectedSelection: postRunExpectedSelection,
         defaultProvider: provider,
         defaultModel: model,
         fallbackProvider,

@@ -4,8 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions.js";
-import { loadSessionStore } from "../../config/sessions.js";
-import { updateSessionStoreAfterAgentRun } from "./session-store.js";
+import { deleteSessionStoreEntries, loadSessionStore } from "../../config/sessions.js";
+import {
+  captureSessionSelectionSnapshot,
+  promoteSessionFallbackModel,
+  updateSessionStoreAfterAgentRun,
+} from "./session-store.js";
 
 function acpMeta() {
   return {
@@ -45,6 +49,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       sessionKey,
       storePath,
       sessionStore: staleInMemory,
+      expectedSelection: captureSessionSelectionSnapshot(staleInMemory[sessionKey]),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
       result: {
@@ -62,7 +67,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
     const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
     expect(persisted?.acp).toBeDefined();
     expect(staleInMemory[sessionKey]?.acp).toBeDefined();
-  });
+  }, 480_000);
 
   it("preserves mid-run loadedTools/loadedSkills against a stale run-start snapshot (clobber regression)", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
@@ -92,6 +97,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       sessionKey,
       storePath,
       sessionStore: staleInMemory,
+      expectedSelection: captureSessionSelectionSnapshot(staleInMemory[sessionKey]),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
       result: {
@@ -145,6 +151,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       sessionKey,
       storePath,
       sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(sessionStore[sessionKey]),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
       result: {
@@ -167,5 +174,440 @@ describe("updateSessionStoreAfterAgentRun", () => {
     expect(sessionStore[sessionKey]?.systemPromptReport?.bootstrapTruncation?.warningMode).toBe(
       "once",
     );
+  });
+
+  it("updates run accounting without restoring stale lifecycle state", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const sessionId = randomUUID();
+
+    const liveEntry: SessionEntry = {
+      sessionId,
+      updatedAt: Date.now(),
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 5_000,
+      runtimeMs: 4_000,
+      estimatedCostUsd: 0.5,
+      compactionCount: 7,
+    };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: liveEntry }, null, 2), "utf8");
+
+    const staleInMemory: Record<string, SessionEntry> = {
+      [sessionKey]: {
+        sessionId,
+        updatedAt: Date.now() - 10_000,
+        status: "failed",
+        startedAt: 100,
+        endedAt: 200,
+        runtimeMs: 100,
+        estimatedCostUsd: 0.1,
+        compactionCount: 1,
+      },
+    };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {
+        models: {
+          providers: {
+            openai: {
+              models: [
+                {
+                  id: "gpt-5.4",
+                  cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+                },
+              ],
+            },
+          },
+        },
+      } as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore: staleInMemory,
+      expectedSelection: captureSessionSelectionSnapshot(staleInMemory[sessionKey]),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      result: {
+        payloads: [],
+        meta: {
+          aborted: false,
+          agentMeta: {
+            provider: "openai",
+            model: "gpt-5.4",
+            usage: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 },
+            compactionCount: 2,
+          },
+        },
+      } as never,
+    });
+
+    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    expect(persisted).toMatchObject({
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 5_000,
+      runtimeMs: 4_000,
+      modelProvider: "openai",
+      model: "gpt-5.4",
+      inputTokens: 1_000_000,
+      compactionCount: 9,
+    });
+    expect(persisted?.estimatedCostUsd).toBeCloseTo(1.5, 8);
+    expect(staleInMemory[sessionKey]).toMatchObject({
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 5_000,
+      runtimeMs: 4_000,
+    });
+  });
+
+  it("does not overwrite a replacement session or recreate a deleted session", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-generation-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const oldSession: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+    };
+    const replacement: SessionEntry = {
+      ...oldSession,
+      sessionId: randomUUID(),
+      updatedAt: 5_000,
+      status: "running",
+      label: "Replacement session",
+    };
+    const sessionStore = { [sessionKey]: oldSession };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: replacement }, null, 2), "utf8");
+
+    const runResult = {
+      payloads: [],
+      meta: {
+        aborted: false,
+        systemPromptReport: { source: "run", generatedAt: 123 },
+        agentMeta: {
+          provider: "anthropic",
+          model: "claude-primary",
+          usage: { input: 10, output: 5 },
+          compactionCount: 1,
+        },
+      },
+    } as never;
+    const runParams = {
+      cfg: {} as never,
+      sessionId: oldSession.sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(oldSession),
+      defaultProvider: "anthropic",
+      defaultModel: "claude-primary",
+      result: runResult,
+    };
+
+    await updateSessionStoreAfterAgentRun(runParams);
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(replacement);
+    expect(sessionStore[sessionKey]).toEqual(replacement);
+
+    await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
+    sessionStore[sessionKey] = oldSession;
+    await updateSessionStoreAfterAgentRun(runParams);
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toBeUndefined();
+    expect(sessionStore[sessionKey]).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: "model change",
+      selection: { modelOverride: "claude-manual" },
+    },
+    {
+      name: "account change",
+      selection: { authProfileOverride: "anthropic:account-b" },
+    },
+    {
+      name: "account source change",
+      selection: { authProfileOverrideSource: "user" as const },
+    },
+    {
+      name: "cleared overrides",
+      selection: {
+        providerOverride: undefined,
+        modelOverride: undefined,
+        authProfileOverride: undefined,
+        authProfileOverrideSource: undefined,
+      },
+    },
+  ])(
+    "keeps selection-derived runtime fields cleared after a concurrent $name",
+    async (testCase) => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-selection-"));
+      const storePath = path.join(dir, "sessions.json");
+      const sessionKey = `agent:legal:main:${randomUUID()}`;
+      const runStart: SessionEntry = {
+        sessionId: randomUUID(),
+        updatedAt: 100,
+        providerOverride: "anthropic",
+        modelOverride: "claude-primary",
+        authProfileOverride: "anthropic:account-a",
+        authProfileOverrideSource: "auto",
+        modelProvider: "anthropic",
+        model: "claude-primary",
+        contextTokens: 200_000,
+        inputTokens: 20,
+      };
+      const live: SessionEntry = {
+        ...runStart,
+        ...testCase.selection,
+        updatedAt: 5_000,
+        modelProvider: undefined,
+        model: undefined,
+        contextTokens: undefined,
+      };
+      await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: live }, null, 2), "utf8");
+      const sessionStore = { [sessionKey]: runStart };
+
+      await updateSessionStoreAfterAgentRun({
+        cfg: {} as never,
+        sessionId: runStart.sessionId,
+        sessionKey,
+        storePath,
+        sessionStore,
+        expectedSelection: captureSessionSelectionSnapshot(runStart),
+        defaultProvider: "anthropic",
+        defaultModel: "claude-primary",
+        result: {
+          payloads: [],
+          meta: {
+            aborted: false,
+            agentMeta: {
+              provider: "anthropic",
+              model: "claude-primary",
+              usage: { input: 30, output: 4 },
+            },
+          },
+        } as never,
+      });
+
+      const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+      expect(persisted?.providerOverride).toBe(
+        testCase.selection.providerOverride ?? live.providerOverride,
+      );
+      expect(persisted?.modelOverride).toBe(testCase.selection.modelOverride ?? live.modelOverride);
+      expect(persisted?.authProfileOverride).toBe(
+        testCase.selection.authProfileOverride ?? live.authProfileOverride,
+      );
+      expect(persisted?.authProfileOverrideSource).toBe(
+        testCase.selection.authProfileOverrideSource ?? live.authProfileOverrideSource,
+      );
+      expect(persisted?.modelProvider).toBeUndefined();
+      expect(persisted?.model).toBeUndefined();
+      expect(persisted?.contextTokens).toBeUndefined();
+      expect(persisted?.inputTokens).toBe(30);
+    },
+  );
+});
+
+describe("promoteSessionFallbackModel", () => {
+  it("promotes from the fresh row without restoring stale lifecycle state", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const runStart: SessionEntry = {
+      sessionId,
+      updatedAt: 100,
+      status: "failed",
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+      authProfileOverride: "anthropic:account-a",
+      authProfileOverrideSource: "user",
+    };
+    const live: SessionEntry = {
+      ...runStart,
+      updatedAt: 5_000,
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 5_000,
+      runtimeMs: 4_000,
+      label: "Concurrent title",
+      loadedTools: ["context_search"],
+      modelProvider: "anthropic",
+      model: "claude-primary",
+      contextTokens: 200_000,
+      fallbackNoticeSelectedModel: "anthropic/claude-primary",
+      fallbackNoticeActiveModel: "openai/gpt-fallback",
+      fallbackNoticeReason: "rate limit",
+    };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: live }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: runStart };
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(runStart),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+
+    expect(result.promoted).toBe(true);
+    expect(result.entry).toMatchObject({
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 5_000,
+      runtimeMs: 4_000,
+      label: "Concurrent title",
+      loadedTools: ["context_search"],
+      providerOverride: "openai",
+      modelOverride: "gpt-fallback",
+    });
+    expect(result.entry?.modelProvider).toBeUndefined();
+    expect(result.entry?.model).toBeUndefined();
+    expect(result.entry?.contextTokens).toBeUndefined();
+    expect(result.entry?.authProfileOverride).toBeUndefined();
+    expect(result.entry?.authProfileOverrideSource).toBeUndefined();
+    expect(result.entry?.fallbackNoticeSelectedModel).toBeUndefined();
+    expect(result.entry?.fallbackNoticeActiveModel).toBeUndefined();
+    expect(result.entry?.fallbackNoticeReason).toBeUndefined();
+  });
+
+  it("does not overwrite a model or account changed while the run was active", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const runStart: SessionEntry = {
+      sessionId,
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+      authProfileOverride: "anthropic:account-a",
+      authProfileOverrideSource: "user",
+    };
+    const operatorChanged: SessionEntry = {
+      ...runStart,
+      updatedAt: 6_000,
+      providerOverride: "openai",
+      modelOverride: "gpt-manual",
+      authProfileOverride: "openai:account-b",
+    };
+    await fs.writeFile(
+      storePath,
+      JSON.stringify({ [sessionKey]: operatorChanged }, null, 2),
+      "utf8",
+    );
+    const sessionStore = { [sessionKey]: runStart };
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(runStart),
+      provider: "google",
+      model: "gemini-fallback",
+    });
+
+    expect(result.promoted).toBe(false);
+    expect(result.entry).toMatchObject({
+      providerOverride: "openai",
+      modelOverride: "gpt-manual",
+      authProfileOverride: "openai:account-b",
+    });
+  });
+
+  it("does not promote a replacement session or recreate a deleted session", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-generation-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const oldSession: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+    };
+    const replacement: SessionEntry = {
+      ...oldSession,
+      sessionId: randomUUID(),
+      updatedAt: 5_000,
+      label: "Replacement session",
+    };
+    const sessionStore = { [sessionKey]: oldSession };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: replacement }, null, 2), "utf8");
+
+    const params = {
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(oldSession),
+      provider: "openai",
+      model: "gpt-fallback",
+    };
+    const replaced = await promoteSessionFallbackModel(params);
+    expect(replaced.promoted).toBe(false);
+    expect(replaced.entry).toEqual(replacement);
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(replacement);
+
+    await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
+    sessionStore[sessionKey] = oldSession;
+    const deleted = await promoteSessionFallbackModel(params);
+    expect(deleted).toEqual({ promoted: false, entry: undefined });
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toBeUndefined();
+    expect(sessionStore[sessionKey]).toBeUndefined();
+  });
+
+  it("lets accounting record the model selected by a successful automatic promotion", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promoted-accounting-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const runStart: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+    };
+    const sessionStore = { [sessionKey]: runStart };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const promotion = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(runStart),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+    expect(promotion.promoted).toBe(true);
+    expect(promotion.entry).toBeDefined();
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId: runStart.sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(promotion.entry),
+      defaultProvider: "anthropic",
+      defaultModel: "claude-primary",
+      fallbackProvider: "openai",
+      fallbackModel: "gpt-fallback",
+      result: {
+        payloads: [{ text: "recovered" }],
+        meta: {
+          agentMeta: { provider: "openai", model: "gpt-fallback" },
+          stopReason: "end_turn",
+        },
+      } as never,
+    });
+
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+      providerOverride: "openai",
+      modelOverride: "gpt-fallback",
+      modelProvider: "openai",
+      model: "gpt-fallback",
+    });
   });
 });

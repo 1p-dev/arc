@@ -63,4 +63,25 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(toolNames).toContain("oc_cron");
     expect(toolNames).toContain("gateway");
   });
+
+  it("combines the cron abort with the fallback candidate timeout signal", async () => {
+    const caller = new AbortController();
+    const candidate = new AbortController();
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run }) => {
+      const result = await run(provider, model, { signal: candidate.signal });
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn({ ...makeParams(), abortSignal: caller.signal });
+    const embeddedSignal = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.abortSignal as
+      | AbortSignal
+      | undefined;
+    candidate.abort("candidate_timeout");
+
+    expect(embeddedSignal).toBeDefined();
+    expect(embeddedSignal).not.toBe(caller.signal);
+    expect(embeddedSignal?.aborted).toBe(true);
+    expect(embeddedSignal?.reason).toBe("candidate_timeout");
+    expect(caller.signal.aborted).toBe(false);
+  });
 });

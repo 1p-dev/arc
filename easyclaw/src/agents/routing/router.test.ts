@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
-import { buildMigratedRoutingTable, migrateLegacyRoutingIntoStore } from "./migrate.js";
+import {
+  buildMigratedRoutingTable,
+  hasLegacyModelConfig,
+  migrateLegacyRoutingIntoStore,
+} from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
 import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
 import {
@@ -33,6 +37,7 @@ import {
 
 const SONNET = "anthropic/claude-sonnet-4-6";
 const GPT = "openai/gpt-5.4";
+const CODEX_GPT = "openai-codex/gpt-5.4";
 const HAIKU = "anthropic/claude-haiku-4-5-20251001";
 
 function freshStore(): void {
@@ -592,9 +597,21 @@ describe("legacy migration", () => {
         { id: "main" },
         { id: "linus", model: { primary: GPT, fallbacks: [HAIKU] } },
         { id: "quiet", model: { primary: HAIKU, fallbacks: [] } },
+        { id: "string-primary", model: HAIKU },
+        { id: "object-primary", model: { primary: HAIKU } },
+        { id: "disable-only", model: { fallbacks: [] } },
+        { id: "fallback-only", model: { fallbacks: [HAIKU] } },
       ],
     },
   } as unknown as OpenClawConfig;
+
+  it("detects an explicit empty per-agent fallback override on its own", () => {
+    expect(
+      hasLegacyModelConfig({
+        agents: { list: [{ id: "strict", model: { fallbacks: [] } }] },
+      } as unknown as OpenClawConfig),
+    ).toBe(true);
+  });
 
   it("converts the legacy chain + per-agent models, preserving effective resolution", () => {
     freshStore();
@@ -615,9 +632,85 @@ describe("legacy migration", () => {
     expect(quiet.source).toBe("rule");
     expect(quiet.fallbacks).toEqual([]);
 
+    // A legacy primary without its own `fallbacks` property inherited the
+    // global fallback chain. Migration must preserve the distinction from an
+    // explicit empty array above.
+    for (const agentId of ["string-primary", "object-primary"]) {
+      const inherited = resolveRoute({ cfg: legacyCfg, context: { agentId } });
+      expect(inherited.source).toBe("rule");
+      expect(`${inherited.primary.provider}/${inherited.primary.model}`).toBe(HAIKU);
+      expect(inherited.fallbacks).toEqual([GPT]);
+    }
+
+    const disableOnly = resolveRoute({ cfg: legacyCfg, context: { agentId: "disable-only" } });
+    expect(disableOnly.source).toBe("rule");
+    expect(`${disableOnly.primary.provider}/${disableOnly.primary.model}`).toBe(SONNET);
+    expect(disableOnly.fallbacks).toEqual([]);
+
+    const fallbackOnly = resolveRoute({ cfg: legacyCfg, context: { agentId: "fallback-only" } });
+    expect(fallbackOnly.source).toBe("rule");
+    expect(`${fallbackOnly.primary.provider}/${fallbackOnly.primary.model}`).toBe(SONNET);
+    expect(fallbackOnly.fallbacks).toEqual([HAIKU]);
+
     // Idempotent: second run is a no-op (migratedFrom is stamped).
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
     expect(readRoutingTable().migratedFrom).toBe("agents.defaults.model");
+  });
+
+  it("preserves fallback-only and explicit-empty legacy chains without a configured primary", () => {
+    const fallbackOnlyCfg = {
+      models: {
+        providers: {
+          "openai-codex": { models: [{ id: "gpt-5.4" }] },
+        },
+      },
+      agents: {
+        defaults: { model: { fallbacks: [HAIKU] } },
+        list: [
+          { id: "primary-only", model: { primary: SONNET } },
+          { id: "disable-only", model: { fallbacks: [] } },
+          { id: "fallback-only", model: { fallbacks: [SONNET] } },
+        ],
+      },
+    } as unknown as OpenClawConfig;
+
+    freshStore();
+    expect(migrateLegacyRoutingIntoStore(fallbackOnlyCfg)).toBe(true);
+
+    const defaults = resolveRoute({ cfg: fallbackOnlyCfg, context: { agentId: "main" } });
+    expect(`${defaults.primary.provider}/${defaults.primary.model}`).toBe(CODEX_GPT);
+    expect(defaults.fallbacks).toEqual([HAIKU]);
+
+    const primaryOnly = resolveRoute({
+      cfg: fallbackOnlyCfg,
+      context: { agentId: "primary-only" },
+    });
+    expect(`${primaryOnly.primary.provider}/${primaryOnly.primary.model}`).toBe(SONNET);
+    expect(primaryOnly.fallbacks).toEqual([HAIKU]);
+
+    const disableOnly = resolveRoute({
+      cfg: fallbackOnlyCfg,
+      context: { agentId: "disable-only" },
+    });
+    expect(`${disableOnly.primary.provider}/${disableOnly.primary.model}`).toBe(CODEX_GPT);
+    expect(disableOnly.fallbacks).toEqual([]);
+
+    const fallbackOnly = resolveRoute({
+      cfg: fallbackOnlyCfg,
+      context: { agentId: "fallback-only" },
+    });
+    expect(`${fallbackOnly.primary.provider}/${fallbackOnly.primary.model}`).toBe(CODEX_GPT);
+    expect(fallbackOnly.fallbacks).toEqual([SONNET]);
+
+    freshStore();
+    const emptyFallbackCfg = {
+      ...fallbackOnlyCfg,
+      agents: { defaults: { model: { fallbacks: [] } } },
+    } as unknown as OpenClawConfig;
+    expect(migrateLegacyRoutingIntoStore(emptyFallbackCfg)).toBe(true);
+    const strictDefault = resolveRoute({ cfg: emptyFallbackCfg, context: {} });
+    expect(`${strictDefault.primary.provider}/${strictDefault.primary.model}`).toBe(CODEX_GPT);
+    expect(strictDefault.fallbacks).toEqual([]);
   });
 
   it("never overwrites operator-configured routing", () => {
@@ -626,6 +719,19 @@ describe("legacy migration", () => {
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
     const route = resolveRoute({ cfg: legacyCfg, context: {} });
     expect(route.primary.model).toBe("claude-haiku-4-5-20251001");
+  });
+
+  it("never overwrites an operator-configured provider order", () => {
+    freshStore();
+    const providerOrder = ["openai-codex", "anthropic"];
+    writeRoutingTable({ providerOrder });
+
+    expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
+    expect(readRoutingTable()).toMatchObject({ providerOrder });
+    expect(readRoutingTable().default).toBeUndefined();
+    expect(readRoutingTable().rules).toEqual([]);
+    expect(readRoutingTable().lists).toEqual({});
+    expect(readRoutingTable().migratedFrom).toBeUndefined();
   });
 
   it("builds a table only from what the legacy config carries", () => {

@@ -510,6 +510,7 @@ export async function runMemoryFlushIfNeeded(params: {
             turnPersisted = true;
           },
           fallbackTransition: runOptions?.fallbackTransition,
+          abortSignal: runOptions?.signal,
           prompt: resolveMemoryFlushPromptForRun({
             prompt: memoryFlushSettings.prompt,
             cfg: params.cfg,

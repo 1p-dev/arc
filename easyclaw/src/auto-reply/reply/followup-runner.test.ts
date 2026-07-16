@@ -4,6 +4,10 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionStore, saveSessionStore, type SessionEntry } from "../../config/sessions.js";
 import {
+  resetModelFallbackMockForTest,
+  setNextModelFallbackRunOptionsForTest,
+} from "../../test-utils/model-fallback.mock.js";
+import {
   clearFollowupQueue,
   enqueueFollowupRun,
   type FollowupRun,
@@ -47,6 +51,7 @@ const ROUTABLE_TEST_CHANNELS = new Set([
 ]);
 
 beforeEach(() => {
+  resetModelFallbackMockForTest();
   routeReplyMock.mockReset();
   routeReplyMock.mockResolvedValue({ ok: true });
   isRoutableChannelMock.mockReset();
@@ -130,6 +135,38 @@ describe("createFollowupRunner deferred dispatch", () => {
     );
     expect(onBlockReply).toHaveBeenCalledWith(expect.objectContaining({ text: "handled" }));
     expect(settle).toHaveBeenCalledWith(undefined);
+  });
+
+  it("combines the client abort with the fallback candidate timeout signal", async () => {
+    const caller = new AbortController();
+    const candidate = new AbortController();
+    let embeddedSignal: AbortSignal | undefined;
+    setNextModelFallbackRunOptionsForTest({ signal: candidate.signal });
+    runEmbeddedPiAgentMock.mockImplementationOnce(async (params: { abortSignal?: AbortSignal }) => {
+      embeddedSignal = params.abortSignal;
+      return { payloads: [{ text: "handled" }], meta: { agentMeta: {} } };
+    });
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+    const queued = createQueuedRun({
+      deferredDispatch: {
+        abortSignal: caller.signal,
+        settle: vi.fn(),
+      },
+    });
+
+    await runner(queued);
+    candidate.abort("candidate_timeout");
+
+    expect(embeddedSignal).toBeDefined();
+    expect(embeddedSignal).not.toBe(caller.signal);
+    expect(embeddedSignal?.aborted).toBe(true);
+    expect(embeddedSignal?.reason).toBe("candidate_timeout");
+    expect(caller.signal.aborted).toBe(false);
   });
 });
 

@@ -72,7 +72,7 @@ describe("handleAgentEnd", () => {
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
       data: {
-        phase: "error",
+        phase: "attempt_error",
         error: "LLM request failed: connection refused by the provider endpoint.",
       },
     });
@@ -151,7 +151,7 @@ describe("handleAgentEnd", () => {
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
       data: {
-        phase: "error",
+        phase: "attempt_error",
         error: "x-api-key: ***",
       },
     });
@@ -164,6 +164,40 @@ describe("handleAgentEnd", () => {
 
     expect(ctx.log.warn).not.toHaveBeenCalled();
     expect(ctx.log.debug).toHaveBeenCalledWith("embedded run agent end: runId=run-1 isError=false");
+  });
+
+  it("keeps a no-fallback Pi retry non-terminal until a later successful agent end", () => {
+    const onAgentEvent = vi.fn();
+    const ctx = createContext(
+      {
+        role: "assistant",
+        stopReason: "error",
+        provider: "anthropic",
+        model: "claude-test",
+        errorMessage: "429 rate limit reached",
+        content: [{ type: "text", text: "" }],
+      },
+      { onAgentEvent },
+    );
+
+    handleAgentEnd(ctx);
+    ctx.state.lastAssistant = {
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "ok" }],
+    } as EmbeddedPiSubscribeContext["state"]["lastAssistant"];
+    handleAgentEnd(ctx);
+
+    expect(onAgentEvent.mock.calls.map(([event]) => event)).toEqual([
+      {
+        stream: "lifecycle",
+        data: {
+          phase: "attempt_error",
+          error: "⚠️ API rate limit reached. Please try again later.",
+        },
+      },
+      { stream: "lifecycle", data: { phase: "end" } },
+    ]);
   });
 
   it("defers a structured request timeout to the run-level lifecycle owner", () => {

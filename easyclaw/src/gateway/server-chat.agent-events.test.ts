@@ -260,6 +260,24 @@ describe("agent event handler", () => {
     expect(clearAgentRunContext).not.toHaveBeenCalled();
   });
 
+  it("keeps the run open for a structured attempt error", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { clearAgentRunContext, handler } = createHarness({ onTeamChatTerminalFailure });
+    registerTeamChatRun("run-team-retry");
+
+    handler({
+      runId: "run-team-retry",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "attempt_error", error: "candidate failed" },
+    });
+
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+    expect(clearAgentRunContext).not.toHaveBeenCalled();
+    expect(persistGatewaySessionLifecycleEventMock).not.toHaveBeenCalled();
+  });
+
   it("does not report an error while an internal continuation is pending", () => {
     const onTeamChatTerminalFailure = vi.fn();
     const { handler } = createHarness({ onTeamChatTerminalFailure });

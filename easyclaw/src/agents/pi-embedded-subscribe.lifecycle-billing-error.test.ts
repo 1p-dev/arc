@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSubscribedSessionHarness,
   emitAssistantLifecycleErrorAndEnd,
-  findLifecycleErrorAgentEvent,
+  findLifecycleAttemptErrorAgentEvent,
 } from "./pi-embedded-subscribe.e2e-harness.js";
 
 describe("subscribeEmbeddedPiSession lifecycle billing errors", () => {
@@ -29,8 +29,8 @@ describe("subscribeEmbeddedPiSession lifecycle billing errors", () => {
       model: "claude-3-5-sonnet",
     });
 
-    const lifecycleError = findLifecycleErrorAgentEvent(onAgentEvent.mock.calls);
-    expect(lifecycleError).toBeDefined();
-    expect(lifecycleError?.data?.error).toContain("Anthropic (claude-3-5-sonnet)");
+    const attemptError = findLifecycleAttemptErrorAgentEvent(onAgentEvent.mock.calls);
+    expect(attemptError).toBeDefined();
+    expect(attemptError?.data?.error).toContain("Anthropic (claude-3-5-sonnet)");
   });
 });

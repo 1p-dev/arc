@@ -2,6 +2,7 @@ import type { OpenClawConfig } from "../../config/config.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import type { ModelRoutingConfig, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { emitRouteEvent } from "./events.js";
 import { readRoutingTable, writeRoutingTable } from "./store.js";
 
@@ -39,21 +40,53 @@ function legacyFallbacks(model: AgentModelConfig | undefined): string[] {
   return Array.isArray(model.fallbacks) ? model.fallbacks.filter(Boolean) : [];
 }
 
+function hasLegacyFallbackOverride(model: AgentModelConfig | undefined): boolean {
+  return Boolean(model && typeof model !== "string" && Object.hasOwn(model, "fallbacks"));
+}
+
+const LEGACY_IMPLICIT_SAFE_PROVIDERS = new Set(["anthropic", "openai-codex"]);
+
+/** Reproduce the pre-router primary when legacy config supplied no primary. */
+function legacyImplicitPrimary(cfg: OpenClawConfig): string {
+  const providers = cfg.models?.providers;
+  if (providers && typeof providers === "object" && !providers[DEFAULT_PROVIDER]) {
+    const safeProvider = Object.entries(providers).find(
+      ([providerId, providerCfg]) =>
+        LEGACY_IMPLICIT_SAFE_PROVIDERS.has(providerId) &&
+        Array.isArray(providerCfg?.models) &&
+        typeof providerCfg.models[0]?.id === "string" &&
+        providerCfg.models[0].id.trim(),
+    );
+    if (safeProvider) {
+      return `${safeProvider[0]}/${safeProvider[1].models[0].id.trim()}`;
+    }
+  }
+  return `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+}
+
 /** True when the config still carries any legacy model keys worth migrating. */
 export function hasLegacyModelConfig(cfg: OpenClawConfig): boolean {
-  if (legacyPrimary(cfg.agents?.defaults?.model) || legacyFallbacks(cfg.agents?.defaults?.model).length > 0) {
+  if (
+    legacyPrimary(cfg.agents?.defaults?.model) ||
+    hasLegacyFallbackOverride(cfg.agents?.defaults?.model)
+  ) {
     return true;
   }
   return (cfg.agents?.list ?? []).some(
-    (entry) => legacyPrimary(entry.model) || legacyFallbacks(entry.model).length > 0,
+    (entry) => legacyPrimary(entry.model) || hasLegacyFallbackOverride(entry.model),
   );
 }
 
 export function buildMigratedRoutingTable(cfg: OpenClawConfig): ModelRoutingConfig {
   const defaults = cfg.agents?.defaults?.model;
-  const defaultChain = [legacyPrimary(defaults), ...legacyFallbacks(defaults)].filter(
-    (value): value is string => Boolean(value),
-  );
+  const carriesLegacyConfig = hasLegacyModelConfig(cfg);
+  const effectiveDefaultPrimary = carriesLegacyConfig
+    ? (legacyPrimary(defaults) ?? legacyImplicitPrimary(cfg))
+    : undefined;
+  const defaultFallbacks = legacyFallbacks(defaults);
+  const defaultChain = effectiveDefaultPrimary
+    ? [effectiveDefaultPrimary, ...defaultFallbacks]
+    : [];
 
   const rules: RoutingRule[] = [];
   for (const entry of cfg.agents?.list ?? []) {
@@ -62,15 +95,21 @@ export function buildMigratedRoutingTable(cfg: OpenClawConfig): ModelRoutingConf
       continue;
     }
     const primary = legacyPrimary(entry.model);
-    const fallbacks = legacyFallbacks(entry.model);
-    if (!primary && fallbacks.length === 0) {
+    const hasFallbackOverride = hasLegacyFallbackOverride(entry.model);
+    if (!primary && !hasFallbackOverride) {
+      // No per-agent model setting existed, so this agent used the global
+      // chain directly and needs no migrated rule.
       continue;
     }
+    // Legacy string / primary-only agent models inherited the global fallback
+    // list. Only an object with its own `fallbacks` property replaced that
+    // list, including an explicit empty array which disabled fallback.
+    const fallbacks = hasFallbackOverride ? legacyFallbacks(entry.model) : defaultFallbacks;
     // Preserve the old effective resolution: agent primary (or the global
     // primary when only fallbacks were overridden), then the agent fallbacks
     // (an explicit empty fallbacks array used to disable global fallbacks --
     // a single-model chain preserves that).
-    const chain = [primary ?? defaultChain[0], ...fallbacks].filter(
+    const chain = [primary ?? effectiveDefaultPrimary, ...fallbacks].filter(
       (value): value is string => Boolean(value),
     );
     if (chain.length === 0) {
@@ -104,7 +143,8 @@ export function migrateLegacyRoutingIntoStore(cfg: OpenClawConfig): boolean {
     const hasExistingRouting =
       (table.rules?.length ?? 0) > 0 ||
       Object.keys(table.lists ?? {}).length > 0 ||
-      table.default !== undefined;
+      table.default !== undefined ||
+      (table.providerOrder?.length ?? 0) > 0;
     if (hasExistingRouting) {
       // Operator already configured routing directly; never overwrite it.
       return false;

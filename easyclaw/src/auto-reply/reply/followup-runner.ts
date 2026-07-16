@@ -7,12 +7,21 @@ import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
+import {
+  combineModelFallbackAbortSignals,
+  runWithModelFallback,
+} from "../../agents/model-fallback.js";
+import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  clearAgentRunContext,
+  deferAgentTerminalError,
+  emitAgentEvent,
+  registerAgentRunContext,
+} from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
@@ -134,8 +143,25 @@ export function createFollowupRunner(params: {
 
   return async (queued: FollowupRun) => {
     let deferredError: unknown;
+    const runId = queued.deferredDispatch?.runId ?? crypto.randomUUID();
+    let lifecycleEnded = false;
+    const terminalError = deferAgentTerminalError(runId);
+    const releaseTerminalFailure = (error: unknown): void => {
+      const emittedDeferredError = terminalError.flush();
+      if (!emittedDeferredError && !lifecycleEnded) {
+        emitAgentEvent({
+          runId,
+          stream: "lifecycle",
+          data: {
+            phase: "error",
+            endedAt: Date.now(),
+            error: error instanceof Error ? error.message : String(error),
+          },
+        });
+      }
+      lifecycleEnded = true;
+    };
     try {
-      const runId = queued.deferredDispatch?.runId ?? crypto.randomUUID();
       const shouldSurfaceToControlUi = isInternalMessageChannel(
         resolveOriginMessageProvider({
           originatingChannel: queued.originatingChannel,
@@ -244,7 +270,11 @@ export function createFollowupRunner(params: {
                 bashElevated: queued.run.bashElevated,
                 timeoutMs: queued.run.timeoutMs,
                 runId,
-                abortSignal: queued.deferredDispatch?.abortSignal,
+                deferAttemptTimeoutLifecycle: true,
+                abortSignal: combineModelFallbackAbortSignals(
+                  queued.deferredDispatch?.abortSignal,
+                  runOptions?.signal,
+                ),
                 allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
                 blockReplyBreak: queued.run.blockReplyBreak,
                 bootstrapPromptWarningSignaturesSeen,
@@ -253,6 +283,12 @@ export function createFollowupRunner(params: {
                     bootstrapPromptWarningSignaturesSeen.length - 1
                   ],
                 onAgentEvent: (evt) => {
+                  if (
+                    evt.stream === "lifecycle" &&
+                    (evt.data.phase === "end" || evt.data.phase === "error")
+                  ) {
+                    lifecycleEnded = true;
+                  }
                   if (evt.stream !== "compaction") {
                     return;
                   }
@@ -280,7 +316,17 @@ export function createFollowupRunner(params: {
         runResult = fallbackResult.result;
         fallbackProvider = fallbackResult.provider;
         fallbackModel = fallbackResult.model;
+        if (didAgentRunAnswerSuccessfully(runResult)) {
+          terminalError.cancel();
+        } else {
+          releaseTerminalFailure(
+            runResult.meta.error?.message ??
+              runResult.payloads?.find((payload) => payload.isError)?.text ??
+              "LLM request failed.",
+          );
+        }
       } catch (err) {
+        releaseTerminalFailure(err);
         const message = err instanceof Error ? err.message : String(err);
         defaultRuntime.error?.(`Followup agent failed before reply: ${message}`);
         if (queued.deferredDispatch) {
@@ -411,11 +457,14 @@ export function createFollowupRunner(params: {
 
       await sendFollowupPayloads(finalPayloads, queued);
     } catch (err) {
+      releaseTerminalFailure(err);
       deferredError = err;
       if (!queued.deferredDispatch) {
         throw err;
       }
     } finally {
+      terminalError.cancel();
+      clearAgentRunContext(runId);
       // Both signals are required for the typing controller to clean up.
       // The main inbound dispatch path calls markDispatchIdle() from the
       // buffered dispatcher's finally block, but followup turns bypass the

@@ -62,6 +62,7 @@ export {
 } from "./pi-embedded-helpers/messaging-dedupe.js";
 
 export { pickFallbackThinkingLevel } from "./pi-embedded-helpers/thinking.js";
+export { didAgentRunAnswerSuccessfully } from "./pi-embedded-helpers/result.js";
 
 export {
   mergeConsecutiveUserTurns,

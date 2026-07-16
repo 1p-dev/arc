@@ -28,13 +28,15 @@ describe("model fallback per-candidate timeout (#43)", () => {
   it("bounds a hanging NON-primary candidate and moves to the next", async () => {
     process.env[ENV] = "20"; // 20ms bound for the test
     const seen: string[] = [];
-    const run = vi.fn(async (provider: string, model: string, options?: { signal?: AbortSignal }) => {
-      seen.push(`${provider}/${model}`);
-      if (provider === "p1") throw new Error("primary down"); // generic -> continue
-      if (provider === "p2") return hangingRun(options); // hangs -> bounded -> abort
-      if (provider === "p3") return "ok-p3";
-      throw new Error(`unexpected ${provider}/${model}`);
-    });
+    const run = vi.fn(
+      async (provider: string, model: string, options?: { signal?: AbortSignal }) => {
+        seen.push(`${provider}/${model}`);
+        if (provider === "p1") throw new Error("primary down"); // generic -> continue
+        if (provider === "p2") return hangingRun(options); // hangs -> bounded -> abort
+        if (provider === "p3") return "ok-p3";
+        throw new Error(`unexpected ${provider}/${model}`);
+      },
+    );
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),
@@ -48,16 +50,48 @@ describe("model fallback per-candidate timeout (#43)", () => {
     expect(seen).toEqual(["p1/m1", "p2/m2", "p3/m3"]);
   });
 
+  it("moves on when an aborted candidate resolves with a timeout result", async () => {
+    process.env[ENV] = "20";
+    const seen: string[] = [];
+    const run = vi.fn(
+      async (provider: string, model: string, options?: { signal?: AbortSignal }) => {
+        seen.push(`${provider}/${model}`);
+        if (provider === "p1") throw new Error("primary down");
+        if (provider === "p2") {
+          return await new Promise<{ model: string; stopReason?: string }>((resolve) => {
+            options?.signal?.addEventListener("abort", () => {
+              resolve({ model: "timed-out-p2", stopReason: "timeout" });
+            });
+          });
+        }
+        return { model: "answered-p3" };
+      },
+    );
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "p1",
+      model: "m1",
+      fallbacksOverride: ["p2/m2", "p3/m3"],
+      run,
+    });
+
+    expect(result.result).toEqual({ model: "answered-p3" });
+    expect(seen).toEqual(["p1/m1", "p2/m2", "p3/m3"]);
+  });
+
   it("does NOT pass a candidate-timeout signal to the primary candidate", async () => {
     process.env[ENV] = "20";
     let primaryGotSignal: boolean | undefined;
-    const run = vi.fn(async (provider: string, _model: string, options?: { signal?: AbortSignal }) => {
-      if (provider === "p1") {
-        primaryGotSignal = Boolean(options?.signal);
-        return "ok-primary";
-      }
-      throw new Error(`unexpected ${provider}`);
-    });
+    const run = vi.fn(
+      async (provider: string, _model: string, options?: { signal?: AbortSignal }) => {
+        if (provider === "p1") {
+          primaryGotSignal = Boolean(options?.signal);
+          return "ok-primary";
+        }
+        throw new Error(`unexpected ${provider}`);
+      },
+    );
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),
@@ -97,11 +131,13 @@ describe("model fallback per-candidate timeout (#43)", () => {
   it("disables the bound when set to 0", async () => {
     process.env[ENV] = "0";
     let secondGotSignal: boolean | undefined;
-    const run = vi.fn(async (provider: string, _model: string, options?: { signal?: AbortSignal }) => {
-      if (provider === "p1") throw new Error("primary down");
-      secondGotSignal = Boolean(options?.signal);
-      return "ok-p2";
-    });
+    const run = vi.fn(
+      async (provider: string, _model: string, options?: { signal?: AbortSignal }) => {
+        if (provider === "p1") throw new Error("primary down");
+        secondGotSignal = Boolean(options?.signal);
+        return "ok-p2";
+      },
+    );
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),

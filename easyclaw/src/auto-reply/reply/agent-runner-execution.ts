@@ -4,10 +4,14 @@ import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-pay
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
+import {
+  combineModelFallbackAbortSignals,
+  runWithModelFallback,
+} from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import {
   BILLING_ERROR_USER_MESSAGE,
+  didAgentRunAnswerSuccessfully,
   isCompactionFailureError,
   isContextOverflowError,
   isBillingErrorMessage,
@@ -23,7 +27,11 @@ import {
   type SessionEntry,
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
-import { emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  deferAgentTerminalError,
+  emitAgentEvent,
+  registerAgentRunContext,
+} from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
   isMarkdownCapableMessageChannel,
@@ -74,34 +82,42 @@ export type AgentRunLoopResult =
     }
   | { kind: "final"; payload: ReplyPayload };
 
-export async function runAgentTurnWithFallback(params: {
-  commandBody: string;
-  followupRun: FollowupRun;
-  sessionCtx: TemplateContext;
-  opts?: GetReplyOptions;
-  typingSignals: TypingSignaler;
-  blockReplyPipeline: BlockReplyPipeline | null;
-  blockStreamingEnabled: boolean;
-  blockReplyChunking?: {
-    minChars: number;
-    maxChars: number;
-    breakPreference: "paragraph" | "newline" | "sentence";
-    flushOnParagraph?: boolean;
-  };
-  resolvedBlockStreamingBreak: "text_end" | "message_end";
-  applyReplyToMode: (payload: ReplyPayload) => ReplyPayload;
-  shouldEmitToolResult: () => boolean;
-  shouldEmitToolOutput: () => boolean;
-  pendingToolTasks: Set<Promise<void>>;
-  resetSessionAfterCompactionFailure: (reason: string) => Promise<boolean>;
-  resetSessionAfterRoleOrderingConflict: (reason: string) => Promise<boolean>;
-  isSentry: boolean;
-  sessionKey?: string;
-  getActiveSessionEntry: () => SessionEntry | undefined;
-  activeSessionStore?: Record<string, SessionEntry>;
-  storePath?: string;
-  resolvedVerboseLevel: VerboseLevel;
-}): Promise<AgentRunLoopResult> {
+type AgentTurnTerminalScope = {
+  release: (error: unknown) => void;
+  cancel: () => void;
+};
+
+async function runAgentTurnWithFallbackUnchecked(
+  params: {
+    commandBody: string;
+    followupRun: FollowupRun;
+    sessionCtx: TemplateContext;
+    opts?: GetReplyOptions;
+    typingSignals: TypingSignaler;
+    blockReplyPipeline: BlockReplyPipeline | null;
+    blockStreamingEnabled: boolean;
+    blockReplyChunking?: {
+      minChars: number;
+      maxChars: number;
+      breakPreference: "paragraph" | "newline" | "sentence";
+      flushOnParagraph?: boolean;
+    };
+    resolvedBlockStreamingBreak: "text_end" | "message_end";
+    applyReplyToMode: (payload: ReplyPayload) => ReplyPayload;
+    shouldEmitToolResult: () => boolean;
+    shouldEmitToolOutput: () => boolean;
+    pendingToolTasks: Set<Promise<void>>;
+    resetSessionAfterCompactionFailure: (reason: string) => Promise<boolean>;
+    resetSessionAfterRoleOrderingConflict: (reason: string) => Promise<boolean>;
+    isSentry: boolean;
+    sessionKey?: string;
+    getActiveSessionEntry: () => SessionEntry | undefined;
+    activeSessionStore?: Record<string, SessionEntry>;
+    storePath?: string;
+    resolvedVerboseLevel: VerboseLevel;
+  },
+  registerTerminalScope: (scope: AgentTurnTerminalScope) => void,
+): Promise<AgentRunLoopResult> {
   const TRANSIENT_HTTP_RETRY_DELAY_MS = 2_500;
   let didLogSentryStrip = false;
   let autoCompactionCount = 0;
@@ -148,6 +164,27 @@ export async function runAgentTurnWithFallback(params: {
   // one fallback cycle. Once the input is durable, no later retry may submit it
   // again, even when the whole primary-to-fallback chain restarts.
   let turnPersisted = false;
+  let lifecycleEnded = false;
+  let terminalError = deferAgentTerminalError(runId);
+  const releaseTerminalFailure = (error: unknown): void => {
+    const emittedDeferredError = terminalError.flush();
+    if (!emittedDeferredError && !lifecycleEnded) {
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: {
+          phase: "error",
+          endedAt: Date.now(),
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+    lifecycleEnded = true;
+  };
+  registerTerminalScope({
+    release: releaseTerminalFailure,
+    cancel: () => terminalError.cancel(),
+  });
 
   while (true) {
     try {
@@ -262,7 +299,6 @@ export async function runAgentTurnWithFallback(params: {
             });
             const cliSessionId = getCliSessionId(params.getActiveSessionEntry(), provider);
             return (async () => {
-              let lifecycleTerminalEmitted = false;
               try {
                 const result = await runCliAgent({
                   sessionId: params.followupRun.run.sessionId,
@@ -282,6 +318,10 @@ export async function runAgentTurnWithFallback(params: {
                   model,
                   thinkLevel: params.followupRun.run.thinkLevel,
                   timeoutMs: params.followupRun.run.timeoutMs,
+                  abortSignal: combineModelFallbackAbortSignals(
+                    params.opts?.abortSignal,
+                    runOptions?.signal,
+                  ),
                   runId,
                   extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                   ownerNumbers: params.followupRun.run.ownerNumbers,
@@ -318,7 +358,7 @@ export async function runAgentTurnWithFallback(params: {
                     endedAt: Date.now(),
                   },
                 });
-                lifecycleTerminalEmitted = true;
+                lifecycleEnded = true;
 
                 return result;
               } catch (err) {
@@ -326,29 +366,13 @@ export async function runAgentTurnWithFallback(params: {
                   runId,
                   stream: "lifecycle",
                   data: {
-                    phase: "error",
+                    phase: "attempt_error",
                     startedAt,
                     endedAt: Date.now(),
                     error: String(err),
                   },
                 });
-                lifecycleTerminalEmitted = true;
                 throw err;
-              } finally {
-                // Defensive backstop: never let a CLI run complete without a terminal
-                // lifecycle event, otherwise downstream consumers can hang.
-                if (!lifecycleTerminalEmitted) {
-                  emitAgentEvent({
-                    runId,
-                    stream: "lifecycle",
-                    data: {
-                      phase: "error",
-                      startedAt,
-                      endedAt: Date.now(),
-                      error: "CLI run completed without lifecycle terminal event",
-                    },
-                  });
-                }
               }
             })();
           }
@@ -401,7 +425,10 @@ export async function runAgentTurnWithFallback(params: {
                 bootstrapContextMode: params.opts?.bootstrapContextMode,
                 bootstrapContextRunKind: params.opts?.isSentry ? "heartbeat" : "default",
                 images: attemptImages,
-                abortSignal: params.opts?.abortSignal,
+                abortSignal: combineModelFallbackAbortSignals(
+                  params.opts?.abortSignal,
+                  runOptions?.signal,
+                ),
                 blockReplyBreak: params.resolvedBlockStreamingBreak,
                 blockReplyChunking: params.blockReplyChunking,
                 onPartialReply: async (payload) => {
@@ -430,6 +457,12 @@ export async function runAgentTurnWithFallback(params: {
                     : undefined,
                 onReasoningEnd: params.opts?.onReasoningEnd,
                 onAgentEvent: async (evt) => {
+                  if (
+                    evt.stream === "lifecycle" &&
+                    (evt.data.phase === "end" || evt.data.phase === "error")
+                  ) {
+                    lifecycleEnded = true;
+                  }
                   // Signal run start only after the embedded agent emits real activity.
                   const hasLifecyclePhase =
                     evt.stream === "lifecycle" && typeof evt.data.phase === "string";
@@ -570,6 +603,7 @@ export async function runAgentTurnWithFallback(params: {
         (await params.resetSessionAfterCompactionFailure(embeddedError.message))
       ) {
         didResetAfterCompactionFailure = true;
+        releaseTerminalFailure(embeddedError.message);
         return {
           kind: "final",
           payload: {
@@ -580,6 +614,7 @@ export async function runAgentTurnWithFallback(params: {
       if (embeddedError?.kind === "role_ordering") {
         const didReset = await params.resetSessionAfterRoleOrderingConflict(embeddedError.message);
         if (didReset) {
+          releaseTerminalFailure(embeddedError.message);
           return {
             kind: "final",
             payload: {
@@ -605,6 +640,7 @@ export async function runAgentTurnWithFallback(params: {
         (await params.resetSessionAfterCompactionFailure(message))
       ) {
         didResetAfterCompactionFailure = true;
+        releaseTerminalFailure(err);
         return {
           kind: "final",
           payload: {
@@ -615,6 +651,7 @@ export async function runAgentTurnWithFallback(params: {
       if (isRoleOrderingError) {
         const didReset = await params.resetSessionAfterRoleOrderingConflict(message);
         if (didReset) {
+          releaseTerminalFailure(err);
           return {
             kind: "final",
             payload: {
@@ -662,6 +699,7 @@ export async function runAgentTurnWithFallback(params: {
           );
         }
 
+        releaseTerminalFailure(err);
         return {
           kind: "final",
           payload: {
@@ -672,6 +710,12 @@ export async function runAgentTurnWithFallback(params: {
 
       if (isTransientHttp && !didRetryTransientHttpError) {
         didRetryTransientHttpError = true;
+        // This exhausted fallback cycle is being retried, so its held terminal
+        // error is not the run outcome. Start a fresh deferral slot for the
+        // second cycle; otherwise a later raw failure could flush stale text
+        // from the first cycle.
+        terminalError.cancel();
+        terminalError = deferAgentTerminalError(runId);
         // Retry the full runWithModelFallback() cycle — transient errors
         // (502/521/etc.) typically affect the whole provider, so falling
         // back to an alternate model first would not help. Instead we wait
@@ -698,6 +742,7 @@ export async function runAgentTurnWithFallback(params: {
             ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
             : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
 
+      releaseTerminalFailure(err);
       return {
         kind: "final",
         payload: {
@@ -715,12 +760,21 @@ export async function runAgentTurnWithFallback(params: {
   const finalEmbeddedError = runResult?.meta?.error;
   const hasPayloadText = runResult?.payloads?.some((p) => p.text?.trim());
   if (finalEmbeddedError && isContextOverflowError(finalEmbeddedError.message) && !hasPayloadText) {
+    releaseTerminalFailure(finalEmbeddedError.message);
     return {
       kind: "final",
       payload: {
         text: "⚠️ Context overflow — this conversation is too large for the model. Use /new to start a fresh session.",
       },
     };
+  }
+
+  if (!didAgentRunAnswerSuccessfully(runResult)) {
+    releaseTerminalFailure(
+      runResult.meta.error?.message ??
+        runResult.payloads?.find((payload) => payload.isError)?.text ??
+        "LLM request failed.",
+    );
   }
 
   return {
@@ -734,4 +788,20 @@ export async function runAgentTurnWithFallback(params: {
     autoCompactionCount,
     directlySentBlockKeys: directlySentBlockKeys.size > 0 ? directlySentBlockKeys : undefined,
   };
+}
+
+export async function runAgentTurnWithFallback(
+  params: Parameters<typeof runAgentTurnWithFallbackUnchecked>[0],
+): Promise<AgentRunLoopResult> {
+  let terminalScope: AgentTurnTerminalScope | undefined;
+  try {
+    return await runAgentTurnWithFallbackUnchecked(params, (scope) => {
+      terminalScope = scope;
+    });
+  } catch (error) {
+    terminalScope?.release(error);
+    throw error;
+  } finally {
+    terminalScope?.cancel();
+  }
 }

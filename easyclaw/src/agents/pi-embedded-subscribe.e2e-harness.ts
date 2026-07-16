@@ -192,7 +192,7 @@ export function createReasoningFinalAnswerMessage(): AssistantMessage {
   } as AssistantMessage;
 }
 
-type LifecycleErrorAgentEvent = {
+type LifecycleAttemptErrorAgentEvent = {
   stream?: unknown;
   data?: {
     phase?: unknown;
@@ -200,12 +200,12 @@ type LifecycleErrorAgentEvent = {
   };
 };
 
-export function findLifecycleErrorAgentEvent(
+export function findLifecycleAttemptErrorAgentEvent(
   calls: Array<unknown[]>,
-): LifecycleErrorAgentEvent | undefined {
+): LifecycleAttemptErrorAgentEvent | undefined {
   for (const call of calls) {
-    const event = call?.[0] as LifecycleErrorAgentEvent | undefined;
-    if (event?.stream === "lifecycle" && event?.data?.phase === "error") {
+    const event = call?.[0] as LifecycleAttemptErrorAgentEvent | undefined;
+    if (event?.stream === "lifecycle" && event?.data?.phase === "attempt_error") {
       return event;
     }
   }

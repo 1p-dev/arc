@@ -13,6 +13,7 @@ import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
 import { FailoverError } from "./failover-error.js";
 import { isAnthropicBillingError } from "./live-auth-keys.js";
 import {
+  combineModelFallbackAbortSignals,
   runWithImageModelFallback,
   runWithModelFallback,
   shouldPromoteFallback,
@@ -27,6 +28,23 @@ const makeCfg = makeModelFallbackCfg;
 
 afterEach(() => {
   resetModelFallbackFixture();
+});
+
+describe("combineModelFallbackAbortSignals", () => {
+  it("preserves either signal unchanged and relays the first structured abort reason", () => {
+    const caller = new AbortController();
+    const candidate = new AbortController();
+
+    expect(combineModelFallbackAbortSignals(caller.signal, undefined)).toBe(caller.signal);
+    expect(combineModelFallbackAbortSignals(undefined, candidate.signal)).toBe(candidate.signal);
+
+    const combined = combineModelFallbackAbortSignals(caller.signal, candidate.signal);
+    candidate.abort("candidate_timeout");
+
+    expect(combined?.aborted).toBe(true);
+    expect(combined?.reason).toBe("candidate_timeout");
+    expect(caller.signal.aborted).toBe(false);
+  });
 });
 
 describe("shouldPromoteFallback", () => {
@@ -95,6 +113,41 @@ describe("run-level fallback failure event", () => {
       expect(message).toContain("openai/gpt-5.2");
       expect(message).toContain("rate limit");
     } finally {
+      resetAgentEventsForTest();
+    }
+  });
+
+  it("emits one terminal event for an unclassified exhausted error", async () => {
+    const events: AgentEventPayload[] = [];
+    const stop = onAgentEvent((event) => events.push(event));
+    try {
+      await expect(
+        runWithModelFallback({
+          cfg: makeCfg(),
+          provider: "unknown-provider",
+          model: "unknown-model",
+          fallbacksOverride: [],
+          runId: "run-raw-error",
+          run: async () => {
+            throw new Error("transport disconnected unexpectedly");
+          },
+        }),
+      ).rejects.toThrow("transport disconnected unexpectedly");
+
+      expect(
+        events.filter(
+          (event) =>
+            event.runId === "run-raw-error" &&
+            event.stream === "lifecycle" &&
+            event.data.phase === "error",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({ error: "transport disconnected unexpectedly" }),
+        }),
+      ]);
+    } finally {
+      stop();
       resetAgentEventsForTest();
     }
   });

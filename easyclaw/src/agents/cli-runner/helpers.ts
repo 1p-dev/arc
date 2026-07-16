@@ -20,8 +20,55 @@ import { buildAgentSystemPrompt } from "../system-prompt.js";
 export { buildCliSupervisorScopeKey, resolveCliNoOutputTimeoutMs } from "./reliability.js";
 
 const CLI_RUN_QUEUE = new KeyedAsyncQueue();
-export function enqueueCliRun<T>(key: string, task: () => Promise<T>): Promise<T> {
-  return CLI_RUN_QUEUE.enqueue(key, task);
+export function enqueueCliRun<T>(
+  key: string,
+  task: () => Promise<T>,
+  abortSignal?: AbortSignal,
+): Promise<T> {
+  if (!abortSignal) {
+    return CLI_RUN_QUEUE.enqueue(key, task);
+  }
+
+  abortSignal.throwIfAborted();
+  let taskStarted = false;
+  const queued = CLI_RUN_QUEUE.enqueue(key, async () => {
+    taskStarted = true;
+    abortSignal.throwIfAborted();
+    return await task();
+  });
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => abortSignal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      if (taskStarted || settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(abortSignal.reason);
+    };
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+    if (abortSignal.aborted) {
+      onAbort();
+    }
+    void queued.then(
+      (value) => {
+        cleanup();
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      },
+      (error: unknown) => {
+        cleanup();
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      },
+    );
+  });
 }
 
 type CliUsage = {

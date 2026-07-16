@@ -3,6 +3,7 @@ import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
+import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
 import {
@@ -604,6 +605,7 @@ export async function runReplyAgent(params: {
     }
 
     const payloadArray = runResult.payloads ?? [];
+    const runAnsweredSuccessfully = didAgentRunAnswerSuccessfully(runResult);
 
     if (blockReplyPipeline) {
       await blockReplyPipeline.flush({ force: true });
@@ -631,7 +633,7 @@ export async function runReplyAgent(params: {
       attempts: fallbackAttempts,
       state: fallbackStateEntry,
     });
-    if (fallbackTransition.stateChanged) {
+    if (runAnsweredSuccessfully && fallbackTransition.stateChanged) {
       if (fallbackStateEntry) {
         fallbackStateEntry.fallbackNoticeSelectedModel = fallbackTransition.nextState.selectedModel;
         fallbackStateEntry.fallbackNoticeActiveModel = fallbackTransition.nextState.activeModel;
@@ -667,6 +669,7 @@ export async function runReplyAgent(params: {
     // this turn is still emitted below (it reads the pre-promotion transition).
     let fallbackPromoted = false;
     if (
+      runAnsweredSuccessfully &&
       fallbackTransition.fallbackActive &&
       fallbackStateEntry &&
       shouldPromoteFallback(fallbackAttempts)
@@ -857,7 +860,7 @@ export async function runReplyAgent(params: {
       verboseNotices.push({ text: `🧭 New session: ${followupRun.run.sessionId}` });
     }
 
-    if (fallbackTransition.fallbackTransitioned) {
+    if (runAnsweredSuccessfully && fallbackTransition.fallbackTransitioned) {
       emitAgentEvent({
         runId,
         sessionKey,
@@ -890,7 +893,7 @@ export async function runReplyAgent(params: {
         }
       }
     }
-    if (fallbackTransition.fallbackCleared) {
+    if (runAnsweredSuccessfully && fallbackTransition.fallbackCleared) {
       emitAgentEvent({
         runId,
         sessionKey,

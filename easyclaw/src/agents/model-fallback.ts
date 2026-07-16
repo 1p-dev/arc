@@ -140,6 +140,25 @@ export type ModelFallbackRunOptions = {
   signal?: AbortSignal;
 };
 
+/**
+ * Preserve the caller-owned abort while adding a per-candidate fallback bound.
+ * Returning either input unchanged on the common one-signal paths keeps its
+ * structured abort reason intact; `AbortSignal.any` preserves the first reason
+ * when both signals are present.
+ */
+export function combineModelFallbackAbortSignals(
+  callerSignal: AbortSignal | undefined,
+  candidateSignal: AbortSignal | undefined,
+): AbortSignal | undefined {
+  if (!candidateSignal) {
+    return callerSignal;
+  }
+  if (!callerSignal) {
+    return candidateSignal;
+  }
+  return AbortSignal.any([callerSignal, candidateSignal]);
+}
+
 export function formatFallbackAttemptReason(attempt?: {
   error?: string;
   reason?: string;
@@ -930,6 +949,43 @@ export async function runWithModelFallback<T>(params: {
       options: runOptions,
     });
     if (candidateTimer) clearTimeout(candidateTimer);
+    if (candidateTimedOut) {
+      // The abort can settle as either a rejection or a resolved timeout
+      // result. Check our timer before treating a resolved value as candidate
+      // success, otherwise the opt-in bound silently stops the fallback chain.
+      const timeoutMsg = `Fallback candidate ${candidate.provider}/${candidate.model} exceeded ${candidateTimeoutMs}ms; moving to next candidate`;
+      const timeoutError = "error" in attemptRun ? attemptRun.error : new Error(timeoutMsg);
+      lastError = timeoutError;
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        error: timeoutMsg,
+        reason: "timeout",
+      });
+      logModelFallbackDecision({
+        decision: "candidate_failed",
+        runId: params.runId,
+        requestedProvider: params.provider,
+        requestedModel: params.model,
+        candidate,
+        attempt: i + 1,
+        total: candidates.length,
+        reason: "timeout",
+        error: timeoutMsg,
+        nextCandidate: candidates[i + 1],
+        isPrimary,
+        requestedModelMatched: requestedModel,
+        fallbackConfigured: hasFallbackCandidates,
+      });
+      await params.onError?.({
+        provider: candidate.provider,
+        model: candidate.model,
+        error: timeoutError,
+        attempt: i + 1,
+        total: candidates.length,
+      });
+      continue;
+    }
     if ("success" in attemptRun) {
       if (i > 0 || attempts.length > 0 || attemptedDuringCooldown) {
         logModelFallbackDecision({
@@ -956,42 +1012,6 @@ export async function runWithModelFallback<T>(params: {
       return attemptRun.success;
     }
     const err = attemptRun.error;
-    if (candidateTimedOut) {
-      // Our wall-clock bound fired for this non-primary candidate. Treat as a
-      // timeout failover (retryable) and move on, regardless of how the aborted
-      // run rejected -- never let it surface as a user-abort that stops fallback.
-      const timeoutMsg = `Fallback candidate ${candidate.provider}/${candidate.model} exceeded ${candidateTimeoutMs}ms; moving to next candidate`;
-      lastError = err;
-      attempts.push({
-        provider: candidate.provider,
-        model: candidate.model,
-        error: timeoutMsg,
-        reason: "timeout",
-      });
-      logModelFallbackDecision({
-        decision: "candidate_failed",
-        runId: params.runId,
-        requestedProvider: params.provider,
-        requestedModel: params.model,
-        candidate,
-        attempt: i + 1,
-        total: candidates.length,
-        reason: "timeout",
-        error: timeoutMsg,
-        nextCandidate: candidates[i + 1],
-        isPrimary,
-        requestedModelMatched: requestedModel,
-        fallbackConfigured: hasFallbackCandidates,
-      });
-      await params.onError?.({
-        provider: candidate.provider,
-        model: candidate.model,
-        error: err,
-        attempt: i + 1,
-        total: candidates.length,
-      });
-      continue;
-    }
     {
       if (transientProbeProviderForAttempt) {
         const probeFailureReason = describeFailoverError(err).reason;
@@ -1005,7 +1025,14 @@ export async function runWithModelFallback<T>(params: {
       // that may have a smaller context window and fail worse.
       const errMessage = err instanceof Error ? err.message : String(err);
       if (isLikelyContextOverflowError(errMessage)) {
-        throw err;
+        lastError = err;
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error: errMessage,
+          reason: "unknown",
+        });
+        break;
       }
       const normalized =
         coerceToFailoverError(err, {
@@ -1017,10 +1044,6 @@ export async function runWithModelFallback<T>(params: {
       // there are remaining candidates.  Only abort/context-overflow errors
       // (handled above) are truly non-retryable.
       const isKnownFailover = isFailoverError(normalized);
-      if (!isKnownFailover && i === candidates.length - 1) {
-        throw err;
-      }
-
       lastError = isKnownFailover ? normalized : err;
       const described = describeFailoverError(normalized);
       if (described.reason === "model_not_found") {
@@ -1063,33 +1086,32 @@ export async function runWithModelFallback<T>(params: {
     }
   }
 
-  // Terminal run failure: every candidate failed or was skipped. When the last
-  // failure was a classified failover, the attempt-level lifecycle error was
-  // tagged fallbackPending (pi-embedded-subscribe) and deliberately NOT treated
-  // as the run's outcome -- emit the run-level lifecycle error here, in the one
-  // exit every caller shares, so the chat error frame and the durable
-  // system-error entry still land for a run that ultimately failed.
-  // Unclassified failures were never tagged, so their attempt event already
-  // surfaced as final; skip the duplicate.
+  // Terminal run failure: every candidate failed, was skipped, or the current
+  // candidate hit a non-retryable context overflow. Assistant agent_end errors
+  // are attempt-level, so this shared exhausted boundary emits the one run-level
+  // error. Command/auto-reply boundaries may defer its delivery while they
+  // persist the input or retry a complete fallback cycle.
   const formatModelAttempt = (attempt: FallbackAttempt) =>
     `${attempt.provider}/${attempt.model}: ${attempt.error}${
       attempt.reason ? ` (${attempt.reason})` : ""
     }`;
-  if (params.runId && isFailoverError(lastError)) {
+  if (params.runId) {
     // Multi-attempt failures emit the same aggregated summary the thrown error
     // carries, so the chat error frame and the durable system entry name EVERY
     // failed candidate instead of masking the primary model's failure behind
     // the last fallback's (live hit 2026-07-10: a region-gated primary was
     // reported only as the fallback's quota error).
     const errorMessage =
-      attempts.length > 1
+      attempts.length > 1 || lastError === undefined
         ? buildFallbackFailureSummaryText({
             attempts,
             candidates,
             label: "models",
             formatAttempt: formatModelAttempt,
           })
-        : lastError.message;
+        : lastError instanceof Error
+          ? lastError.message
+          : String(lastError);
     emitAgentEvent({
       runId: params.runId,
       stream: "lifecycle",

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onAgentEvent, resetAgentEventsForTest } from "../../infra/agent-events.js";
 import { FailoverError } from "../failover-error.js";
 
 const mocks = vi.hoisted(() => ({
@@ -31,12 +32,14 @@ vi.mock("../pi-embedded.js", () => ({
 import { probeProviderAccount } from "./account-probe.js";
 
 beforeEach(() => {
+  resetAgentEventsForTest();
   mocks.root = fs.mkdtempSync(path.join(os.tmpdir(), "provider-account-probe-"));
   mocks.runEmbeddedPiAgent.mockReset();
   mocks.runEmbeddedPiAgent.mockResolvedValue({});
 });
 
 afterEach(() => {
+  resetAgentEventsForTest();
   fs.rmSync(mocks.root, { recursive: true, force: true });
 });
 
@@ -87,6 +90,33 @@ describe("probeProviderAccount", () => {
       reason: "billing",
       error: "429 Insufficient balance. Please recharge.",
     });
+  });
+
+  it("closes lifecycle when a directly owned probe handles a thrown failure", async () => {
+    const phases: unknown[] = [];
+    const stop = onAgentEvent((event) => {
+      if (event.runId.startsWith("probe-")) {
+        phases.push(event.data.phase);
+      }
+    });
+    mocks.runEmbeddedPiAgent.mockRejectedValue(
+      new FailoverError("request failed", {
+        reason: "rate_limit",
+        provider: "zai",
+        model: "glm-5.2",
+      }),
+    );
+
+    await probeProviderAccount({
+      config: {},
+      provider: "zai",
+      model: "glm-5.2",
+      timeoutMs: 5_000,
+      maxTokens: 16,
+    });
+    stop();
+
+    expect(phases).toEqual(["error"]);
   });
 
   it("fails closed when the runner resolves with an error payload", async () => {

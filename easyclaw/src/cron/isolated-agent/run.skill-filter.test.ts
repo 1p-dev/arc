@@ -41,10 +41,16 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
     expect(model?.fallbacks).toEqual(params.fallbacks);
   }
 
-  function mockCliFallbackInvocation() {
+  function mockCliFallbackInvocation(runOptions?: { signal?: AbortSignal }) {
     runWithModelFallbackMock.mockImplementationOnce(
-      async (params: { run: (provider: string, model: string) => Promise<unknown> }) => {
-        const result = await params.run("claude-cli", "claude-opus-4-6");
+      async (params: {
+        run: (
+          provider: string,
+          model: string,
+          options?: { signal?: AbortSignal },
+        ) => Promise<unknown>;
+      }) => {
+        const result = await params.run("claude-cli", "claude-opus-4-6", runOptions);
         return { result, provider: "claude-cli", model: "claude-opus-4-6", attempts: [] };
       },
     );
@@ -254,6 +260,29 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
   });
 
   describe("CLI session handoff (issue #29774)", () => {
+    it("combines the cron abort with the fallback candidate signal for CLI runs", async () => {
+      const caller = new AbortController();
+      const candidate = new AbortController();
+      getCliSessionIdMock.mockReturnValue(undefined);
+      isCliProviderMock.mockReturnValue(true);
+      runCliAgentMock.mockResolvedValue({
+        payloads: [{ text: "output" }],
+        meta: { agentMeta: { sessionId: "new-cli-session", usage: { input: 5, output: 10 } } },
+      });
+      mockCliFallbackInvocation({ signal: candidate.signal });
+
+      await runCronIsolatedAgentTurn(makeSkillParams({ abortSignal: caller.signal }));
+
+      const cliSignal = (runCliAgentMock.mock.calls[0]?.[0] as { abortSignal?: AbortSignal })
+        ?.abortSignal;
+      candidate.abort("candidate_timeout");
+      expect(cliSignal).toBeDefined();
+      expect(cliSignal).not.toBe(caller.signal);
+      expect(cliSignal?.aborted).toBe(true);
+      expect(cliSignal?.reason).toBe("candidate_timeout");
+      expect(caller.signal.aborted).toBe(false);
+    });
+
     it("does not pass stored cliSessionId on fresh isolated runs (isNewSession=true)", async () => {
       // Simulate a persisted CLI session ID from a previous run.
       getCliSessionIdMock.mockReturnValue("prev-cli-session-abc");
