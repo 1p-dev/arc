@@ -64,11 +64,11 @@ import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
-  CLIPBOARD_PASTE_CHAR_THRESHOLD,
-  CLIPBOARD_PASTE_LINE_THRESHOLD,
   ClipboardPreviewDialog,
   isClipboardPasteAttachment,
   makeClipboardPasteFileName,
+  moveClipboardPasteIntoInput,
+  shouldConvertClipboardPasteToAttachment,
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
@@ -112,23 +112,35 @@ const ComposerAttachmentItem = () => {
   const aui = useAui();
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
   const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
-  const composerText = useAuiState((s) => s.composer.text);
   const preview = useFilePreview(file);
   const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
   const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
   const pastedText = useFileText(isPaste ? file : undefined);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const expandingPasteRef = useRef(false);
 
   // Escape hatch from the paste-as-card flow: move the pasted text INTO the
   // input (appended after whatever is already typed) and drop the card, so
   // long pastes can be edited in place instead of round-tripping through
   // copy -> re-paste (which would just mint another card).
-  const expandIntoInput = useCallback(() => {
-    if (!pastedText) return;
-    const existing = composerText.trim();
-    aui.composer().setText(existing ? `${existing}\n\n${pastedText}` : pastedText);
-    aui.attachment().remove();
-  }, [aui, composerText, pastedText]);
+  const expandIntoInput = useCallback(async () => {
+    if (!pastedText || expandingPasteRef.current) return;
+    expandingPasteRef.current = true;
+    const composer = aui.composer();
+    const attachmentRuntime = aui.attachment();
+    try {
+      await moveClipboardPasteIntoInput({
+        pastedText,
+        getInputText: () => composer.getState().text,
+        setInputText: (text) => composer.setText(text),
+        removeAttachment: () => attachmentRuntime.remove(),
+      });
+    } catch {
+      toast.error("Could not move the pasted text into the input. Try again.");
+    } finally {
+      expandingPasteRef.current = false;
+    }
+  }, [aui, pastedText]);
 
   if (isPaste) {
     const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
@@ -172,7 +184,7 @@ const ComposerAttachmentItem = () => {
           >
             <button
               type="button"
-              onClick={expandIntoInput}
+              onClick={() => void expandIntoInput()}
               aria-label="Move pasted text into the input for editing"
               className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
             >
@@ -185,10 +197,7 @@ const ComposerAttachmentItem = () => {
           onOpenChange={setPreviewOpen}
           text={pastedText}
           fileName={fileLabel}
-          onEditAsText={() => {
-            setPreviewOpen(false);
-            expandIntoInput();
-          }}
+          onEditAsText={() => void expandIntoInput()}
         />
       </AttachmentPrimitive.Root>
     );
@@ -776,7 +785,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     if (dt.files && dt.files.length > 0) return;
     const text = dt.getData("text/plain");
     if (!text) return;
-    if (text.length < CLIPBOARD_PASTE_CHAR_THRESHOLD && text.split("\n").length < CLIPBOARD_PASTE_LINE_THRESHOLD) return;
+    if (!shouldConvertClipboardPasteToAttachment(text)) return;
 
     e.preventDefault();
     const fileName = makeClipboardPasteFileName();

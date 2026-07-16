@@ -38,6 +38,28 @@ export function summariseClipboardText(text: string): { lines: number; chars: nu
   return { lines, chars, preview };
 }
 
+export function shouldConvertClipboardPasteToAttachment(text: string): boolean {
+  if (!text) return false;
+  const lines = text.split(/\r\n|\r|\n/).length;
+  return text.length >= CLIPBOARD_PASTE_CHAR_THRESHOLD || lines >= CLIPBOARD_PASTE_LINE_THRESHOLD;
+}
+
+export async function moveClipboardPasteIntoInput({
+  pastedText,
+  getInputText,
+  setInputText,
+  removeAttachment,
+}: {
+  pastedText: string;
+  getInputText: () => string;
+  setInputText: (text: string) => void;
+  removeAttachment: () => Promise<void>;
+}): Promise<void> {
+  await removeAttachment();
+  const existing = getInputText().trim();
+  setInputText(existing ? `${existing}\n\n${pastedText}` : pastedText);
+}
+
 /** Modal showing the full pasted text. Used by both composer and sent-message clipboard cards. */
 export const ClipboardPreviewDialog = ({
   open,
