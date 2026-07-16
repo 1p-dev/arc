@@ -1,4 +1,4 @@
-import { Loader2, Volume2 } from "lucide-react";
+import { Loader2, Speech } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { ComposerActionTooltip } from "./ComposerActionTooltip";
@@ -13,7 +13,7 @@ interface SpeakBackButtonProps {
 export function SpeakBackButton({ enabled, pending, onChange }: SpeakBackButtonProps) {
   return (
     <ComposerActionTooltip
-      icon={<Volume2 className="h-4 w-4" />}
+      icon={<Speech className="h-4 w-4" />}
       title="Speak back"
       description="Have the agent read back replies automatically"
     >
@@ -34,7 +34,7 @@ export function SpeakBackButton({ enabled, pending, onChange }: SpeakBackButtonP
         {pending ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
-          <Volume2 className="h-4 w-4" />
+          <Speech className="h-4 w-4" />
         )}
       </button>
     </ComposerActionTooltip>

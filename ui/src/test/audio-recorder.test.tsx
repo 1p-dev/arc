@@ -313,6 +313,7 @@ describe("SpeakBackButton", () => {
     const button = screen.getByRole("button", { name: "Speak back" });
     expect(button).toHaveAttribute("aria-pressed", "true");
     expect(button).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(button.querySelector(".lucide-speech")).not.toBeNull();
 
     fireEvent.focus(button);
     await waitFor(() => {

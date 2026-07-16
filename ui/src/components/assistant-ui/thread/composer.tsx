@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Square, Volume2, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Speech, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -1335,7 +1335,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                               {speakBackPending ? (
                                 <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
                               ) : (
-                                <Volume2 className="h-5 w-5 shrink-0 text-muted-foreground" />
+                                <Speech className="h-5 w-5 shrink-0 text-muted-foreground" />
                               )}
                               <span>Speak back</span>
                               <span className="ml-auto text-xs text-muted-foreground">
