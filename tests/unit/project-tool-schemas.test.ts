@@ -7,8 +7,9 @@ import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-crea
 function expectProjectSelector(schema: { properties?: Record<string, unknown> }): void {
   expect(schema.properties).toHaveProperty("project_id");
   expect(schema.properties?.project_id).toMatchObject({ type: "string" });
-  expect(JSON.stringify(schema.properties?.project_id)).toContain("current chat's project");
-  expect(JSON.stringify(schema.properties?.project_id)).toContain("project_list");
+  const description = JSON.stringify(schema.properties?.project_id);
+  expect(description).toMatch(/current chat(?:'s)? project/);
+  expect(description).toContain("project_list");
 }
 
 describe("project-aware creation tool schemas", () => {

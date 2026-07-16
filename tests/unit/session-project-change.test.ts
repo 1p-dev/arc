@@ -25,6 +25,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject, getSessionProjectId } from "../../plugin/src/projects.js";
 import {
@@ -77,12 +78,12 @@ describe("session project changes", () => {
     });
     expect(mocks.entries.get(sessionKey)).not.toHaveProperty("loadedSkills");
     expect(mocks.entries.get(sessionKey)).not.toHaveProperty("skillsSnapshot");
+    expect(systemForwardingPolicy("system-notice").forwardToModel).toBe(true);
     expect(mocks.appendSystemEntry).toHaveBeenCalledTimes(1);
     expect(mocks.appendSystemEntry).toHaveBeenCalledWith(expect.objectContaining({
       sessionKey,
       type: "system-notice",
       severity: "info",
-      forwardToModel: true,
       rollupKey: "project-assignment",
       text: expect.stringContaining("reload any task-specific skills"),
     }));
@@ -103,7 +104,7 @@ describe("session project changes", () => {
     expect(mocks.appendSystemEntry).toHaveBeenCalledTimes(1);
     expect(mocks.appendSystemEntry).toHaveBeenCalledWith(expect.objectContaining({
       sessionKey: second,
-      forwardToModel: true,
+      type: "system-notice",
     }));
   });
 });

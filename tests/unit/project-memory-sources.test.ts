@@ -12,7 +12,11 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   }),
   shouldFallbackToLoopbackSubagent: () => false,
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  closeEasyDb,
+  getEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
@@ -89,9 +93,17 @@ describe("project-aware memory source fan-out", () => {
     expect(getAgentMemorySystemSourceIds("main", one.id)).toEqual(["fold:memory-one"]);
     expect(getAgentMemorySystemSourceIds("main", two.id)).toEqual(["fold:memory-two"]);
 
-    // A migrated/stale ordinary connection cannot reintroduce a Memory Space
-    // from another project: resource classification wins over the connection.
-    setProjectSources(one.id, ["fold:memory-two"]);
+    // The public API rejects derived sources. Simulate a stale persisted edge
+    // directly to prove resource classification still wins at resolution time.
+    expect(() => setProjectSources(one.id, ["fold:memory-two"])).toThrow(
+      "fold_source_not_manual",
+    );
+    getEasyDb()
+      .prepare(
+        `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+         VALUES (?, ?, 0, ?)`,
+      )
+      .run(one.id, "fold:memory-two", now);
     const sources = listSources();
     const bindings = getContextSourceResourceBindings(
       "main",

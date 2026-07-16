@@ -195,7 +195,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         project_id: {
           type: "string",
           description:
-            "Project id or exact name for project-scoped shared Memory. Defaults to the current chat project. Not valid for global or primary Memory.",
+            "Project id or exact name for project-scoped shared Memory. Defaults to the current chat project. Use project_list to choose another. Not valid for global or primary Memory.",
         },
       },
     },

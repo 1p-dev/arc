@@ -26,7 +26,9 @@ const state = vi.hoisted(() => ({
   selectProject: vi.fn(),
   createProject: vi.fn(),
   refreshProjects: vi.fn(),
+  setProjectPinned: vi.fn(),
   projects: [] as Array<Record<string, unknown>>,
+  pinnedProjectIds: new Set<string>(),
   gateway: { status: "connected" },
 }));
 
@@ -43,6 +45,9 @@ vi.mock("@/contexts/ProjectContext", () => ({
     projects: state.projects,
     selectedProject: project,
     selectedProjectId: project.id,
+    pinnedProjectIds: state.pinnedProjectIds,
+    canPinProjects: true,
+    setProjectPinned: state.setProjectPinned,
     setSelectedProjectId: state.selectProject,
   }),
 }));
@@ -81,6 +86,7 @@ beforeEach(() => {
   });
   state.refreshProjects.mockResolvedValue(undefined);
   state.projects = [project];
+  state.pinnedProjectIds = new Set();
 });
 
 describe("Project selector actions", () => {
@@ -135,7 +141,7 @@ describe("Project selector actions", () => {
     );
 
     expect(state.selectProject).toHaveBeenCalledWith(secondProject.id);
-    expect(state.navigate).toHaveBeenCalledWith("/project/manage");
+    expect(state.navigate).toHaveBeenCalledWith("/project");
   });
 
   it("prevents creating a project with a duplicate title", async () => {

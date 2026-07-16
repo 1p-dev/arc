@@ -104,7 +104,7 @@ describe("project schema and data layer", () => {
     expect(created.name).toBe("Launch");
     expect(created.description).toBe("First release");
     expect(getProject(created.id)?.counts).toEqual({
-      agent: 0, workspace: 0, memory: 0, job: 0,
+      agent: 2, workspace: 0, memory: 0, job: 0,
       flow: 0, scheduled_task: 0, contact_list: 0,
     });
 
@@ -141,7 +141,7 @@ describe("project schema and data layer", () => {
       zebra.id,
     ]);
     expect(getProject(alpha.id)?.counts).toEqual({
-      agent: 1, workspace: 1, memory: 1, job: 1,
+      agent: 3, workspace: 1, memory: 1, job: 1,
       flow: 1, scheduled_task: 1, contact_list: 1,
     });
     expect(getProject(zebra.id)?.counts.job).toBe(1);
@@ -186,11 +186,19 @@ describe("project schema and data layer", () => {
     linkEntity("workspace", "workspace-1", project.id);
 
     expect(listLinksForProject(project.id).map(({ entityType, entityId }) => [entityType, entityId])).toEqual([
+      ["agent", "general"],
+      ["agent", "main"],
       ["agent", "agent-1"],
       ["workspace", "workspace-1"],
     ]);
-    expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).toEqual(["agent-1"]);
-    expect(projectMembershipSet(project.id, "agent")).toEqual(new Set(["agent-1"]));
+    expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).toEqual([
+      "general",
+      "main",
+      "agent-1",
+    ]);
+    expect(projectMembershipSet(project.id, "agent")).toEqual(
+      new Set(["general", "main", "agent-1"]),
+    );
     expect(deleteLinksForEntity("agent", "agent-1")).toBe(1);
     expect(deleteLinksForEntity("agent", "agent-1")).toBe(0);
     expect(() => listLinksForProject("missing")).toThrow("project_not_found");
@@ -217,6 +225,8 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("agent")).toEqual({
       "agent-1": [DEFAULT_PROJECT_ID],
       "agent-2": [DEFAULT_PROJECT_ID],
+      general: [DEFAULT_PROJECT_ID],
+      main: [DEFAULT_PROJECT_ID],
       passthrough: [DEFAULT_PROJECT_ID],
     });
   });
