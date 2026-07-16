@@ -7,10 +7,15 @@
 // "unknown", never "healthy"; subscriber errors are isolated by the emitter.
 
 export {
+  getDiskSafeguardStatus,
   getResourceMonitorSnapshot,
+  isDiskSafeguardActive,
   isResourceAlertingEnabled,
   isResourceSnapshotStale,
+  onDiskSafeguardChange,
   onResourcePressureAlert,
+  requestResourceDiskRefresh,
+  type DiskSafeguardChangeEvent,
   type ResourcePressureAlertEvent,
   type ResourceSnapshot,
 } from "../infra/resource-monitor.js";
@@ -48,4 +53,9 @@ export {
 // memory wording, so disk alerts ride an export they never import.
 // Feature-detect at runtime: older gateways ship this subpath without it.
 export { onResourceDiskAlert, type ResourceDiskAlertEvent } from "../infra/resource-monitor.js";
-export type { DiskMountSample, DiskSnapshot, DiskUsageEntry } from "../infra/resource-disk.js";
+export type {
+  DiskMountSample,
+  DiskSafeguardStatus,
+  DiskSnapshot,
+  DiskUsageEntry,
+} from "../infra/resource-disk.js";

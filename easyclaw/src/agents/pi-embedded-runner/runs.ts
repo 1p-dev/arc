@@ -3,6 +3,7 @@ import {
   logMessageQueued,
   logSessionStateChange,
 } from "../../logging/diagnostic.js";
+import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // A mid-run custom injection. It reaches the LLM because pi converts role
@@ -44,6 +45,14 @@ export type ActiveEmbeddedRunSnapshot = {
   inFlightPrompt?: string;
 };
 
+export type ActiveEmbeddedRunInfo = {
+  sessionId: string;
+  sessionKey?: string;
+  agentId: string;
+};
+
+type ActiveEmbeddedRunSubscriber = (info: ActiveEmbeddedRunInfo) => void;
+
 type EmbeddedRunWaiter = {
   resolve: (ended: boolean) => void;
   timer: NodeJS.Timeout;
@@ -57,10 +66,14 @@ const EMBEDDED_RUN_STATE_KEY = Symbol.for("openclaw.embeddedRunState");
 
 const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   activeRuns: new Map<string, EmbeddedPiQueueHandle>(),
+  runInfo: new Map<string, ActiveEmbeddedRunInfo>(),
+  runSubscribers: new Set<ActiveEmbeddedRunSubscriber>(),
   snapshots: new Map<string, ActiveEmbeddedRunSnapshot>(),
   waiters: new Map<string, Set<EmbeddedRunWaiter>>(),
 }));
 const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
+const ACTIVE_EMBEDDED_RUN_INFO = embeddedRunState.runInfo;
+const ACTIVE_EMBEDDED_RUN_SUBSCRIBERS = embeddedRunState.runSubscribers;
 const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
 
@@ -254,6 +267,45 @@ export function getActiveEmbeddedRunCount(): number {
   return ACTIVE_EMBEDDED_RUNS.size;
 }
 
+export function listActiveEmbeddedRuns(): ActiveEmbeddedRunInfo[] {
+  return [...ACTIVE_EMBEDDED_RUNS.keys()].map((sessionId) => {
+    const info = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId);
+    return info
+      ? { ...info }
+      : {
+          sessionId,
+          agentId: sessionId.startsWith("probe-") ? "probe" : "unknown",
+        };
+  });
+}
+
+/** Observe runs at the moment their live steer/abort handle becomes available. */
+export function onActiveEmbeddedRunStarted(cb: ActiveEmbeddedRunSubscriber): () => void {
+  ACTIVE_EMBEDDED_RUN_SUBSCRIBERS.add(cb);
+  return () => {
+    ACTIVE_EMBEDDED_RUN_SUBSCRIBERS.delete(cb);
+  };
+}
+
+/** Abort every active embedded run except those owned by one agent. */
+export function abortEmbeddedPiRunsExceptAgent(allowedAgentId: string): string[] {
+  const allowed = normalizeAgentId(allowedAgentId);
+  const abortedSessionIds: string[] = [];
+  for (const [sessionId, handle] of ACTIVE_EMBEDDED_RUNS) {
+    const info = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId);
+    if (info && normalizeAgentId(info.agentId) === allowed) {
+      continue;
+    }
+    try {
+      handle.abort();
+      abortedSessionIds.push(sessionId);
+    } catch (err) {
+      diag.warn(`abort failed: sessionId=${sessionId} err=${String(err)}`);
+    }
+  }
+  return abortedSessionIds;
+}
+
 export function getActiveEmbeddedRunSnapshot(
   sessionId: string,
 ): ActiveEmbeddedRunSnapshot | undefined {
@@ -341,9 +393,27 @@ export function setActiveEmbeddedRun(
   sessionId: string,
   handle: EmbeddedPiQueueHandle,
   sessionKey?: string,
+  agentId?: string,
 ) {
   const wasActive = ACTIVE_EMBEDDED_RUNS.has(sessionId);
   ACTIVE_EMBEDDED_RUNS.set(sessionId, handle);
+  ACTIVE_EMBEDDED_RUN_INFO.set(sessionId, {
+    sessionId,
+    ...(sessionKey ? { sessionKey } : {}),
+    agentId: normalizeAgentId(
+      agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "unknown"),
+    ),
+  });
+  const info = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId);
+  if (info) {
+    for (const subscriber of ACTIVE_EMBEDDED_RUN_SUBSCRIBERS) {
+      try {
+        subscriber({ ...info });
+      } catch (err) {
+        diag.warn(`active run subscriber failed: sessionId=${sessionId} err=${String(err)}`);
+      }
+    }
+  }
   logSessionStateChange({
     sessionId,
     sessionKey,
@@ -372,6 +442,7 @@ export function clearActiveEmbeddedRun(
 ) {
   if (ACTIVE_EMBEDDED_RUNS.get(sessionId) === handle) {
     ACTIVE_EMBEDDED_RUNS.delete(sessionId);
+    ACTIVE_EMBEDDED_RUN_INFO.delete(sessionId);
     ACTIVE_EMBEDDED_RUN_SNAPSHOTS.delete(sessionId);
     logSessionStateChange({ sessionId, sessionKey, state: "idle", reason: "run_completed" });
     if (!sessionId.startsWith("probe-")) {
@@ -393,6 +464,8 @@ export const __testing = {
     }
     EMBEDDED_RUN_WAITERS.clear();
     ACTIVE_EMBEDDED_RUNS.clear();
+    ACTIVE_EMBEDDED_RUN_INFO.clear();
+    ACTIVE_EMBEDDED_RUN_SUBSCRIBERS.clear();
     ACTIVE_EMBEDDED_RUN_SNAPSHOTS.clear();
   },
 };

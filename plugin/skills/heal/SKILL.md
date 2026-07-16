@@ -11,13 +11,14 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 
 ## Order of operations
 
-1. **Read `heal-scan-evidence` first.** Read-only; it inspects gateway logs, session JSONL, indexes, fold state, and workspace size to identify which fault pattern matches the symptom. It tells you which heal-* skill to load next, with the IDs and paths you need.
-2. **Load the relevant knowledge / recovery skill** for the area:
+1. **Low-disk safeguard is the special case.** Load `heal-diskspace` directly. Its first step is an operator gate, so do not run the general evidence scan or inspect files first.
+2. **For every other fault, read `heal-scan-evidence` first.** Read-only; it inspects gateway logs, session JSONL, indexes, fold state, and workspace size to identify which fault pattern matches the symptom. It tells you which heal-* skill to load next, with the IDs and paths you need.
+3. **Load the relevant knowledge / recovery skill** for the area:
    - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, sidebar recents empty while search still finds chats, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the session storage surfaces, display/index surfaces, and common-problems → solution-path table.
    - **Model / provider problems** (retired or removed model still in the picker, `Unknown model: <provider>/<id>`, a just-refreshed or just-connected credential not taking effect, a catalogue/config edit not visible, a provider that won't disconnect, or a whole provider's models failing / "is the LLM down?") → `heal-models-providers`. Knowledge skill describing the model/provider sources of truth, the caches in front of them, the non-destructive `oc_flush_model_caches` flush, and the per-provider status pages for telling an upstream outage apart from a local fault.
    - **Hosting / hosted-site problems** (a permanently-hosted site is down or unreachable, its public link 404s or changed after a restart, or it keeps crashing / won't stay up) → `heal-hosting`. Knowledge skill on the four hosting surfaces (the host_site registry, the autostart/respawn supervisor, the local port, the sidecar URL binding) and how to recover with the host_site tool.
    - **Job / worker orchestration problems** (job says complete while workers still run, stop/cancel did not stop work, duplicate workers, worker lost after gateway restart) → the `job-debugger` skill plus the `job-debug` and `coordinator-control` toolsets, then use `job_status({jobId})` plus `worker_list({jobId, includeTerminal: true})`. Cancel live work with `job_cancel` or `worker_cancel`; never delete sessions as a recovery step.
-3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
+4. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
 
 Reports made from the web UI often come with page context: site-assist messages carry a location marker, and covered pages have `ui-*` skills describing what the operator is looking at and how that page behaves (see `ui-assistant`, force-loaded on webchat sessions). Load the page's skill alongside the heal skill — it tells you what the operator can see, which live-update behaviour to expect, and where to send them on screen.
 
@@ -25,7 +26,8 @@ Reports made from the web UI often come with page context: site-assist messages 
 
 | When | Load |
 | --- | --- |
-| First contact with any reported fault | `heal-scan-evidence` |
+| Low-disk safeguard, disk critically full, operator-led disk recovery | `heal-diskspace` |
+| First contact with any other reported fault | `heal-scan-evidence` |
 | Chat / transcript / session-history issues | `heal-chat-history` |
 | Model / provider stale-view issues (wrong/retired model, `Unknown model`, refreshed creds not applied, catalogue edit not showing) | `heal-models-providers` |
 | "Is the LLM/provider down?" — a whole provider's models failing (5xx/timeouts); check upstream status before flushing | `heal-models-providers` |

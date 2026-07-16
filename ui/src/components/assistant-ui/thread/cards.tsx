@@ -675,6 +675,10 @@ type SystemNoticeMeta = {
   data?: Record<string, unknown>;
 };
 
+const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";
+const DISK_SAFEGUARD_NOTICE_BODY =
+  "Agent-owned work has stopped to protect the remaining disk space. Use one main agent to coordinate recovery; main chats remain available for that purpose. Other sessions can continue after the safeguard clears.";
+
 type ModelFallbackNoticeParts = { transition: string; reason: string };
 
 const MODEL_FALLBACK_ATTEMPT_PREFIX = "Attempting model fallback from ";
@@ -729,10 +733,14 @@ const SystemNoticeStrip = ({
   severity,
   text,
   detail,
+  headline = false,
+  role,
 }: {
   severity: "info" | "warn" | "error";
   text: string;
   detail?: string;
+  headline?: boolean;
+  role?: "status";
 }) => {
   // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
   // anything that needs attention, the solid WarningSign instead of a thin
@@ -740,7 +748,10 @@ const SystemNoticeStrip = ({
   const accent =
     severity === "info" ? "border-l-2 border-l-border" : "border-l-4 border-l-amber-400 dark:border-l-amber-500";
   return (
-    <div className={`my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 ${accent}`}>
+    <div
+      className={`my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 ${accent}`}
+      role={role}
+    >
       {severity === "info" ? (
         <Bell className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
       ) : (
@@ -748,7 +759,14 @@ const SystemNoticeStrip = ({
       )}
       {detail ? (
         <div className="min-w-0">
-          <div className="break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
+          <div
+            className={cn(
+              "break-words whitespace-pre-wrap",
+              headline ? "font-medium text-foreground/90" : "text-foreground/80",
+            )}
+          >
+            {stripLeadingWarningEmoji(text)}
+          </div>
           <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
             {stripLeadingWarningEmoji(detail)}
           </div>
@@ -835,6 +853,17 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;
+  }
+  if (system.type === "disk-safeguard") {
+    return (
+      <SystemNoticeStrip
+        severity="warn"
+        text={DISK_SAFEGUARD_NOTICE_TITLE}
+        detail={DISK_SAFEGUARD_NOTICE_BODY}
+        headline
+        role="status"
+      />
+    );
   }
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;

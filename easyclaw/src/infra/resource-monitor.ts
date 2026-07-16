@@ -12,14 +12,26 @@ import { writeJsonAtomic } from "./json-files.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
 import {
+  DISK_TEST_OVERRIDE_MOUNT_PATH,
+  completeDiskTestOverrideRecovery,
+  getDiskTestOverrideMount,
+  getDiskTestOverrideStatus,
+  loadDiskTestOverrideSync,
+  resetDiskTestOverrideForTests,
+  type DiskTestOverrideStatus,
+} from "./resource-disk-test-override.js";
+import {
   DEFAULT_DISK_THRESHOLDS,
   DiskPressureTracker,
+  DiskSafeguardTracker,
   measureDiskAttribution,
   resolveDefaultDiskTargets,
   runDiskSelfHelp,
   sampleDiskMounts,
   worstDiskFraction,
   type DiskSelfHelpResult,
+  type DiskSafeguardStatus,
+  type DiskSafeguardUpdate,
   type DiskSnapshot,
   type DiskUsageEntry,
   type StatfsFn,
@@ -100,6 +112,10 @@ export interface ResourceSnapshot {
    * ignore it; absent means disk is unknown, never "full".
    */
   disk?: DiskSnapshot;
+  /** Hard final-capacity latch. Present while agent work is blocked. */
+  diskSafeguard?: DiskSafeguardStatus;
+  /** Active Development Testing injection, if any. */
+  diskTestOverride?: DiskTestOverrideStatus;
 }
 
 export interface ResolvedResourcesConfig {
@@ -114,7 +130,7 @@ export interface ResolvedResourcesConfig {
   };
   disk: {
     enabled: boolean;
-    /** Disk moves slowly: statfs every Nth monitor tick (default 6). */
+    /** Disk statfs cadence in normal operation (default every monitor tick). */
     sampleEveryTicks: number;
     thresholds: PressureThresholds;
     /** Extra mounts to watch; the state dir + workspace root are implicit. */
@@ -196,6 +212,9 @@ const DISK_ATTRIBUTION_TTL_MS = 10 * 60 * 1000;
  */
 const DISK_SAMPLE_TIMEOUT_MS = 30_000;
 
+/** Re-sample aggressively after the disk reaches critical capacity. */
+const DISK_EMERGENCY_SAMPLE_INTERVAL_MS = 2_000;
+
 export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesConfig {
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const thresholds = (raw.thresholds ?? {}) as Partial<PressureThresholds>;
@@ -215,7 +234,7 @@ export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesC
   const sampleEveryTicks =
     typeof diskRaw.sampleEveryTicks === "number" && Number.isFinite(diskRaw.sampleEveryTicks)
       ? Math.min(Math.max(Math.floor(diskRaw.sampleEveryTicks), 1), 360)
-      : 6;
+      : 1;
   const diskPaths = Array.isArray(diskRaw.paths)
     ? diskRaw.paths
         .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
@@ -274,6 +293,15 @@ export interface ResourceDiskAlertEvent {
 
 type DiskAlertSubscriber = (event: ResourceDiskAlertEvent) => void;
 
+export interface DiskSafeguardChangeEvent {
+  transition: "entered" | "cleared";
+  episodeId: string;
+  status: DiskSafeguardStatus;
+  previous: DiskSafeguardStatus;
+}
+
+type DiskSafeguardSubscriber = (event: DiskSafeguardChangeEvent) => void;
+
 const RESOURCE_MONITOR_STATE_KEY = Symbol.for("openclaw.resourceMonitorState");
 
 const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
@@ -281,6 +309,9 @@ const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
   alertSubscribers: new Set<AlertSubscriber>(),
   pressureChangeSubscribers: new Set<PressureChangeSubscriber>(),
   diskAlertSubscribers: new Set<DiskAlertSubscriber>(),
+  diskSafeguardSubscribers: new Set<DiskSafeguardSubscriber>(),
+  diskSafeguard: new DiskSafeguardTracker().current,
+  requestDiskRefresh: null as (() => Promise<DiskSnapshot | null>) | null,
   alertingEnabled: true,
 }));
 
@@ -291,6 +322,30 @@ export function getResourceMonitorSnapshot(): ResourceSnapshot | null {
 /** Whether pressure alerting (notices, prompt section, open-chat) is on. */
 export function isResourceAlertingEnabled(): boolean {
   return sharedState.alertingEnabled;
+}
+
+export function getDiskSafeguardStatus(): DiskSafeguardStatus {
+  const status = sharedState.diskSafeguard;
+  return {
+    ...status,
+    triggerMounts: status.triggerMounts.map((mount) => ({ ...mount })),
+  };
+}
+
+export function isDiskSafeguardActive(): boolean {
+  return sharedState.diskSafeguard.active;
+}
+
+/**
+ * Request one fresh disk sample. Concurrent callers share the same in-flight
+ * sample; ordinary status reads should use the cached snapshot instead.
+ */
+export async function requestResourceDiskRefresh(): Promise<DiskSnapshot | null> {
+  const refresh = sharedState.requestDiskRefresh;
+  if (!refresh) {
+    return sharedState.lastSnapshot?.disk ?? null;
+  }
+  return refresh();
 }
 
 /**
@@ -353,6 +408,23 @@ export function onResourceDiskAlert(cb: DiskAlertSubscriber): () => void {
   };
 }
 
+export function onDiskSafeguardChange(cb: DiskSafeguardSubscriber): () => void {
+  sharedState.diskSafeguardSubscribers.add(cb);
+  return () => {
+    sharedState.diskSafeguardSubscribers.delete(cb);
+  };
+}
+
+function emitDiskSafeguardChange(event: DiskSafeguardChangeEvent): void {
+  for (const subscriber of sharedState.diskSafeguardSubscribers) {
+    try {
+      subscriber(event);
+    } catch (err) {
+      log.warn(`disk safeguard subscriber failed: ${String(err)}`);
+    }
+  }
+}
+
 function emitResourceDiskAlert(event: ResourceDiskAlertEvent): void {
   for (const subscriber of sharedState.diskAlertSubscribers) {
     try {
@@ -382,12 +454,24 @@ export function resetResourceMonitorForTests(): void {
   sharedState.alertSubscribers.clear();
   sharedState.pressureChangeSubscribers.clear();
   sharedState.diskAlertSubscribers.clear();
+  sharedState.diskSafeguardSubscribers.clear();
+  sharedState.diskSafeguard = new DiskSafeguardTracker().current;
+  sharedState.requestDiskRefresh = null;
   sharedState.alertingEnabled = true;
+  resetDiskTestOverrideForTests();
 }
 
 /** Test hook: force a snapshot so prompt/tool surfaces can be exercised. */
 export function setResourceMonitorSnapshotForTests(snapshot: ResourceSnapshot | null): void {
   sharedState.lastSnapshot = snapshot;
+}
+
+/** Test hook: force the hard disk latch without starting a monitor. */
+export function setDiskSafeguardStatusForTests(status: DiskSafeguardStatus): void {
+  sharedState.diskSafeguard = {
+    ...status,
+    triggerMounts: status.triggerMounts.map((mount) => ({ ...mount })),
+  };
 }
 
 // ── The runner ──────────────────────────────────────────────────────────────
@@ -402,6 +486,8 @@ export function startResourceMonitor(opts: {
   onPressureChange?: (snapshot: ResourceSnapshot, previous: PressureState) => void;
   /** Fired on disk-state transitions (#138 Phase 5); NOT wired to the governor. */
   onDiskStateChange?: (snapshot: ResourceSnapshot, previousDisk: PressureState) => void;
+  /** Fired synchronously after the hard disk latch commits. */
+  onDiskSafeguardChange?: (event: DiskSafeguardChangeEvent) => void;
   /** Test hooks. */
   reader?: CgroupReader;
   markerPath?: string;
@@ -409,6 +495,8 @@ export function startResourceMonitor(opts: {
   diskTargets?: typeof resolveDefaultDiskTargets;
   diskSelfHelp?: typeof runDiskSelfHelp;
   diskAttribution?: typeof measureDiskAttribution;
+  /** Test hook for loading a persisted Development Testing override. */
+  diskTestOverrideStateDir?: string;
 }): ResourceMonitor {
   let resolved = resolveResourcesConfig(opts.cfg ?? safeLoadConfig());
   let reader: CgroupReader;
@@ -421,8 +509,10 @@ export function startResourceMonitor(opts: {
   let tracker = new PressureTracker(resolved.thresholds);
   let alertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let diskTracker = new DiskPressureTracker(resolved.disk.thresholds);
+  const diskSafeguardTracker = new DiskSafeguardTracker();
   let diskAlertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let timer: NodeJS.Timeout | null = null;
+  let rescheduleForUrgentDisk: (() => void) | null = null;
   let stopped = false;
   let consecutiveFailures = 0;
   let lastCpu: { atMs: number; usageUsec: number; throttledUsec: number } | null = null;
@@ -431,6 +521,10 @@ export function startResourceMonitor(opts: {
   let lastDisk: DiskSnapshot | null = null;
   let recentPressurePeak: RecentPressurePeak | null = null;
   let lastSelfHelpMs = 0;
+  if (!process.env.VITEST || opts.diskTestOverrideStateDir) {
+    loadDiskTestOverrideSync(opts.diskTestOverrideStateDir);
+  }
+  sharedState.diskSafeguard = diskSafeguardTracker.current;
   sharedState.alertingEnabled = resolved.alerts.enabled;
 
   // Under vitest the implicit levers would touch real mounts and the real
@@ -476,6 +570,60 @@ export function startResourceMonitor(opts: {
    */
   let diskSampleToken = 0;
 
+  const commitDiskSafeguardSample = (
+    mounts: ReadonlyArray<DiskSnapshot["mounts"][number]>,
+    atMs: number,
+  ): DiskSafeguardUpdate => {
+    const previous = getDiskSafeguardStatus();
+    const update = diskSafeguardTracker.update(mounts, atMs);
+    sharedState.diskSafeguard = update.status;
+
+    const currentSnapshot = sharedState.lastSnapshot;
+    if (currentSnapshot) {
+      if (update.status.active) {
+        sharedState.lastSnapshot = { ...currentSnapshot, diskSafeguard: update.status };
+      } else if (currentSnapshot.diskSafeguard) {
+        const nextSnapshot = { ...currentSnapshot };
+        delete nextSnapshot.diskSafeguard;
+        sharedState.lastSnapshot = nextSnapshot;
+      }
+    }
+
+    if (update.transition && update.episodeId) {
+      if (update.transition === "cleared") {
+        completeDiskTestOverrideRecovery();
+      }
+      recordResourceEvent("disk-safeguard", {
+        transition: update.transition,
+        episodeId: update.episodeId,
+        triggerMounts: update.status.triggerMounts.map((mount) => ({
+          label: mount.label,
+          path: mount.path,
+          totalBytes: mount.totalBytes,
+          freeBytes: mount.freeBytes,
+        })),
+      });
+      log.warn(
+        update.transition === "entered"
+          ? `disk safeguard entered (episode ${update.episodeId})`
+          : `disk safeguard cleared (episode ${update.episodeId})`,
+      );
+      const event: DiskSafeguardChangeEvent = {
+        transition: update.transition,
+        episodeId: update.episodeId,
+        status: update.status,
+        previous,
+      };
+      try {
+        opts.onDiskSafeguardChange?.(event);
+      } catch (err) {
+        log.warn(`disk safeguard change handler failed: ${String(err)}`);
+      }
+      emitDiskSafeguardChange(event);
+    }
+    return update;
+  };
+
   const sampleDisk = async (
     atMs: number,
   ): Promise<{ changed: boolean; previous: PressureState } | null> => {
@@ -486,6 +634,10 @@ export function startResourceMonitor(opts: {
     try {
       const targets = (opts.diskTargets ?? resolveDefaultDiskTargets)(resolved.disk.paths);
       let mounts = await sampleDiskMounts(targets, statfsFn);
+      const testMount = getDiskTestOverrideMount();
+      if (testMount) {
+        mounts = [...mounts, testMount];
+      }
       if (token !== diskSampleToken) {
         return null;
       }
@@ -493,9 +645,18 @@ export function startResourceMonitor(opts: {
         // Every target unreadable: unknown, never "ok" — leave the state
         // machine and alert episode untouched, drop the stale section.
         lastDisk = null;
+        commitDiskSafeguardSample([], atMs);
         return null;
       }
       let fraction = worstDiskFraction(mounts);
+
+      // The hard latch commits before cleanup, attribution, or alert delivery:
+      // none of those slower best-effort paths may delay stopping new writes.
+      const safeguardUpdate = commitDiskSafeguardSample(mounts, atMs);
+      if (safeguardUpdate.transition === "cleared" && !getDiskTestOverrideStatus().active) {
+        mounts = mounts.filter((mount) => mount.path !== DISK_TEST_OVERRIDE_MOUNT_PATH);
+        fraction = worstDiskFraction(mounts);
+      }
 
       if (
         selfHelpFn !== null &&
@@ -528,7 +689,9 @@ export function startResourceMonitor(opts: {
         // pass. If the re-measure itself reads nothing, alert on the
         // pre-pass reading — the disk WAS measured at high moments ago;
         // staying silent on a flaky mount would be the wrong fail-open.
-        const remeasured = await sampleDiskMounts(targets, statfsFn);
+        const remeasuredReal = await sampleDiskMounts(targets, statfsFn);
+        const remeasuredTest = getDiskTestOverrideMount();
+        const remeasured = remeasuredTest ? [...remeasuredReal, remeasuredTest] : remeasuredReal;
         if (token !== diskSampleToken) {
           return null;
         }
@@ -583,6 +746,7 @@ export function startResourceMonitor(opts: {
       // sampler (a pinned "critical" from before the mount died would be a
       // lie either way).
       lastDisk = null;
+      commitDiskSafeguardSample([], atMs);
       return null;
     }
   };
@@ -601,6 +765,7 @@ export function startResourceMonitor(opts: {
             // commit state over a newer one.
             diskSampleToken += 1;
             lastDisk = null;
+            commitDiskSafeguardSample([], Date.now());
             log.warn(
               `disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`,
             );
@@ -635,9 +800,15 @@ export function startResourceMonitor(opts: {
         return;
       }
       const disk = lastDisk;
+      const diskTestOverride = getDiskTestOverrideStatus();
       const snapshot: ResourceSnapshot = disk ? { ...base, disk } : { ...base };
       if (!disk) {
         delete snapshot.disk;
+      }
+      if (diskTestOverride.active || diskTestOverride.clearing) {
+        snapshot.diskTestOverride = diskTestOverride;
+      } else {
+        delete snapshot.diskTestOverride;
       }
       sharedState.lastSnapshot = snapshot;
 
@@ -688,11 +859,56 @@ export function startResourceMonitor(opts: {
         }
       }
 
+      if (sharedState.diskSafeguard.active || diskTracker.current === "critical") {
+        rescheduleForUrgentDisk?.();
+      }
+
       await writeMarker(snapshot);
     } catch (err) {
       log.warn(`disk leg failed: ${String(err)}`);
     }
   };
+
+  let diskLegInFlight: Promise<void> | null = null;
+  let explicitDiskRefreshInFlight: Promise<void> | null = null;
+  const requestDiskLeg = (atMs: number): Promise<void> => {
+    if (diskLegInFlight) {
+      return diskLegInFlight;
+    }
+    const promise = runDiskLeg(atMs).finally(() => {
+      if (diskLegInFlight === promise) {
+        diskLegInFlight = null;
+      }
+    });
+    diskLegInFlight = promise;
+    return promise;
+  };
+  const refreshDisk = async (): Promise<DiskSnapshot | null> => {
+    if (stopped || !resolved.enabled || !resolved.disk.enabled) {
+      return sharedState.lastSnapshot?.disk ?? null;
+    }
+    if (!explicitDiskRefreshInFlight) {
+      const alreadyRunning = diskLegInFlight;
+      const promise = (async () => {
+        // A scheduled sample that started before this request is not a fresh
+        // post-action reading. Let it finish, then take one new sample.
+        if (alreadyRunning) {
+          await alreadyRunning;
+        }
+        if (!stopped && resolved.enabled && resolved.disk.enabled) {
+          await requestDiskLeg(Date.now());
+        }
+      })().finally(() => {
+        if (explicitDiskRefreshInFlight === promise) {
+          explicitDiskRefreshInFlight = null;
+        }
+      });
+      explicitDiskRefreshInFlight = promise;
+    }
+    await explicitDiskRefreshInFlight;
+    return sharedState.lastSnapshot?.disk ?? null;
+  };
+  sharedState.requestDiskRefresh = refreshDisk;
 
   const tick = async () => {
     try {
@@ -738,10 +954,14 @@ export function startResourceMonitor(opts: {
       // would make freshly published snapshots read stale (staleness cutoff
       // is max(3x interval, 30s)). The continuation enriches the shared
       // snapshot when it completes.
-      const diskDue = resolved.disk.enabled && tickCount % resolved.disk.sampleEveryTicks === 0;
+      const urgentDiskSampling =
+        sharedState.diskSafeguard.active || diskTracker.current === "critical";
+      const diskDue =
+        resolved.disk.enabled &&
+        (urgentDiskSampling || tickCount % resolved.disk.sampleEveryTicks === 0);
       tickCount += 1;
       if (diskDue) {
-        void runDiskLeg(atMs);
+        void requestDiskLeg(atMs);
       }
 
       const snapshot: ResourceSnapshot = {
@@ -768,6 +988,11 @@ export function startResourceMonitor(opts: {
         projectedMsToLimit: update.projectedMsToLimit,
         ...(recentPressurePeak ? { recentPressurePeak } : {}),
         ...(lastDisk ? { disk: lastDisk } : {}),
+        ...(sharedState.diskSafeguard.active ? { diskSafeguard: sharedState.diskSafeguard } : {}),
+        ...(() => {
+          const diskTestOverride = getDiskTestOverrideStatus();
+          return diskTestOverride.active || diskTestOverride.clearing ? { diskTestOverride } : {};
+        })(),
       };
       sharedState.lastSnapshot = snapshot;
 
@@ -857,11 +1082,27 @@ export function startResourceMonitor(opts: {
     if (stopped || !resolved.enabled || generation !== runGeneration) {
       return;
     }
+    const diskUrgent = sharedState.diskSafeguard.active || diskTracker.current === "critical";
+    const delayMs = diskUrgent
+      ? Math.min(resolved.sampleSeconds * 1000, DISK_EMERGENCY_SAMPLE_INTERVAL_MS)
+      : resolved.sampleSeconds * 1000;
     timer = setTimeout(() => {
       timer = null;
       void tick().finally(() => schedule(generation));
-    }, resolved.sampleSeconds * 1000);
+    }, delayMs);
     timer.unref?.();
+  };
+
+  rescheduleForUrgentDisk = () => {
+    // If the disk leg finishes before tick(), its finally path has not armed a
+    // timer yet and will already observe the urgent state. Only replace an
+    // existing normal-cadence timer, avoiding a second timer chain.
+    if (!timer || stopped || !resolved.enabled) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = null;
+    schedule(runGeneration);
   };
 
   const startChain = () => {
@@ -876,6 +1117,9 @@ export function startResourceMonitor(opts: {
     if (timer) {
       clearTimeout(timer);
       timer = null;
+    }
+    if (sharedState.requestDiskRefresh === refreshDisk) {
+      sharedState.requestDiskRefresh = null;
     }
   };
 

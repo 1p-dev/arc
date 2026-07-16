@@ -38,6 +38,10 @@ import { resolveAuthProfileFailureReason } from "../cooldown/failure-signal.js";
 import { noteProviderRateLimit } from "../cooldown/on-failure.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
+  buildDiskSafeguardBlockedRunResult,
+  checkDiskSafeguardAdmission,
+} from "../disk-safeguard.js";
+import {
   coerceToFailoverError,
   describeFailoverError,
   FailoverError,
@@ -403,6 +407,24 @@ export async function runEmbeddedPiAgent(
         log.warn(
           `[workspace-fallback] caller=runEmbeddedPiAgent reason=${workspaceResolution.fallbackReason} run=${params.runId} session=${redactedSessionId} sessionKey=${redactedSessionKey} agent=${workspaceResolution.agentId} workspace=${redactedWorkspace}`,
         );
+      }
+      const diskAdmission = checkDiskSafeguardAdmission({
+        config: params.config,
+        sessionKey: params.sessionKey,
+        agentId: workspaceResolution.agentId,
+        background: params.teamChat !== undefined,
+        trigger: params.trigger,
+      });
+      if (!diskAdmission.allowed) {
+        log.warn(
+          `agent run blocked by disk safeguard: run=${params.runId} session=${redactedSessionId} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
+        );
+        return buildDiskSafeguardBlockedRunResult({
+          sessionId: params.sessionId,
+          provider: params.provider,
+          model: params.model,
+          startedAtMs: started,
+        });
       }
       ensureRuntimePluginsLoaded({
         config: params.config,

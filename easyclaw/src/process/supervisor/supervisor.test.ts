@@ -89,6 +89,28 @@ describe("process supervisor", () => {
     expect(exit.timedOut).toBe(true);
   });
 
+  it("cancels every active owned command for the disk safeguard", async () => {
+    const supervisor = createProcessSupervisor();
+    const first = await spawnChild(supervisor, {
+      sessionId: "s-disk-1",
+      argv: [process.execPath, "-e", "setTimeout(() => {}, 30_000)"],
+      timeoutMs: 30_000,
+      stdinMode: "pipe-open",
+    });
+    const second = await spawnChild(supervisor, {
+      sessionId: "s-disk-2",
+      argv: [process.execPath, "-e", "setTimeout(() => {}, 30_000)"],
+      timeoutMs: 30_000,
+      stdinMode: "pipe-open",
+    });
+
+    supervisor.cancelAll("disk-safeguard");
+
+    const exits = await Promise.all([first.wait(), second.wait()]);
+    expect(exits.map((exit) => exit.reason)).toEqual(["disk-safeguard", "disk-safeguard"]);
+    expect(supervisor.listRecords().every((record) => record.state === "exited")).toBe(true);
+  });
+
   it("can stream output without retaining it in RunExit payload", async () => {
     const supervisor = createProcessSupervisor();
     let streamed = "";

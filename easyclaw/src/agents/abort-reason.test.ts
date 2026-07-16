@@ -60,6 +60,7 @@ describe("abort-reason", () => {
   it("describeAbortReason always returns a definite string, including unknown", () => {
     expect(describeAbortReason("user_stop")).toMatch(/stopped/i);
     expect(describeAbortReason("unknown")).toMatch(/unknown/i);
+    expect(describeAbortReason("disk_safeguard")).toMatch(/disk/i);
   });
 
   it("isAbortReason guards the union", () => {

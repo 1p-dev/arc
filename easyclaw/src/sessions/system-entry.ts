@@ -53,6 +53,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
+  "disk-safeguard", // final-capacity disk latch stopped agent-owned work
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

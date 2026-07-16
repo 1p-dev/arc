@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { appendCronRunLog, pruneAllCronRunLogs } from "../cron/run-log.js";
 import {
+  DiskSafeguardTracker,
   DiskPressureTracker,
   measureDiskAttribution,
   runDiskSelfHelp,
@@ -66,6 +67,109 @@ describe("DiskPressureTracker", () => {
     const tracker = new DiskPressureTracker({ elevated: 0.5, high: 0.6, critical: 0.7 });
     expect(tracker.update(0.55).state).toBe("elevated");
     expect(tracker.update(0.65).state).toBe("high");
+  });
+});
+
+function mount(params: { path?: string; freePercent: number }): {
+  path: string;
+  label: string;
+  totalBytes: number;
+  freeBytes: number;
+  fraction: number;
+} {
+  const totalBytes = 10_000;
+  const freeBytes = totalBytes * (params.freePercent / 100);
+  return {
+    path: params.path ?? "/state",
+    label: params.path ?? "state",
+    totalBytes,
+    freeBytes,
+    fraction: (totalBytes - freeBytes) / totalBytes,
+  };
+}
+
+describe("DiskSafeguardTracker", () => {
+  it("enters immediately at exactly one percent free", () => {
+    const tracker = new DiskSafeguardTracker();
+    const update = tracker.update([mount({ freePercent: 1 })], 1_000);
+
+    expect(update.transition).toBe("entered");
+    expect(update.status).toMatchObject({
+      active: true,
+      enteredAtMs: 1_000,
+      recoverySamples: 0,
+    });
+    expect(update.status.episodeId).toBeTruthy();
+  });
+
+  it("does not enter above one percent free", () => {
+    const tracker = new DiskSafeguardTracker();
+    const update = tracker.update([mount({ freePercent: 1.01 })], 1_000);
+
+    expect(update.transition).toBeNull();
+    expect(update.status.active).toBe(false);
+  });
+
+  it("clears only after two consecutive samples at five percent free", () => {
+    const tracker = new DiskSafeguardTracker();
+    tracker.update([mount({ freePercent: 0.5 })], 1_000);
+
+    expect(tracker.update([mount({ freePercent: 5 })], 2_000).status).toMatchObject({
+      active: true,
+      recoverySamples: 1,
+    });
+    expect(tracker.update([mount({ freePercent: 4.99 })], 3_000).status).toMatchObject({
+      active: true,
+      recoverySamples: 0,
+    });
+    expect(tracker.update([mount({ freePercent: 8 })], 4_000).status).toMatchObject({
+      active: true,
+      recoverySamples: 1,
+    });
+    const cleared = tracker.update([mount({ freePercent: 5 })], 5_000);
+    expect(cleared.transition).toBe("cleared");
+    expect(cleared.status).toMatchObject({ active: false, recoverySamples: 0 });
+  });
+
+  it("keeps the latch active when a mount from the entry sample is unreadable", () => {
+    const tracker = new DiskSafeguardTracker();
+    tracker.update(
+      [mount({ path: "/state", freePercent: 0.5 }), mount({ path: "/workspace", freePercent: 20 })],
+      1_000,
+    );
+
+    expect(
+      tracker.update([mount({ path: "/state", freePercent: 10 })], 2_000).status,
+    ).toMatchObject({
+      active: true,
+      recoverySamples: 0,
+    });
+    expect(tracker.update([], 3_000).status).toMatchObject({
+      active: true,
+      recoverySamples: 0,
+    });
+  });
+
+  it("requires every measured mount to recover", () => {
+    const tracker = new DiskSafeguardTracker();
+    tracker.update(
+      [mount({ path: "/state", freePercent: 0.5 }), mount({ path: "/workspace", freePercent: 20 })],
+      1_000,
+    );
+
+    tracker.update(
+      [mount({ path: "/state", freePercent: 10 }), mount({ path: "/workspace", freePercent: 4 })],
+      2_000,
+    );
+    expect(
+      tracker.update(
+        [
+          mount({ path: "/state", freePercent: 10 }),
+          mount({ path: "/workspace", freePercent: 10 }),
+        ],
+        3_000,
+      ).status,
+    ).toMatchObject({ active: true, recoverySamples: 1 });
   });
 });
 

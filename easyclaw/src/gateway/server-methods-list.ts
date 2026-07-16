@@ -102,6 +102,8 @@ const BASE_METHODS = [
   "system.resources.history",
   "system.resources.events",
   "system.resources.safeMode.clear",
+  "system.resources.diskTestOverride.set",
+  "system.resources.diskTestOverride.clear",
   "wake",
   "node.pair.request",
   "node.pair.list",

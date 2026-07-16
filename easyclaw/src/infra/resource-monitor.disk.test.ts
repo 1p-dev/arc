@@ -3,12 +3,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CgroupReader } from "./resource-cgroup.js";
+import { clearDiskTestOverride, setDiskTestOverride } from "./resource-disk-test-override.js";
 import type { DiskUsageEntry, StatfsFn } from "./resource-disk.js";
 import {
+  getDiskSafeguardStatus,
   getResourceMonitorSnapshot,
+  onDiskSafeguardChange,
   onResourceDiskAlert,
+  requestResourceDiskRefresh,
   resetResourceMonitorForTests,
   startResourceMonitor,
+  type DiskSafeguardChangeEvent,
   type ResourceDiskAlertEvent,
   type ResourceMonitor,
 } from "./resource-monitor.js";
@@ -271,5 +276,151 @@ describe("resource monitor disk sampling", () => {
     });
     expect(statfsCalls).toBe(0);
     expect(getResourceMonitorSnapshot()?.disk).toBeUndefined();
+  });
+
+  it("latches at one percent free and clears after two explicit fresh recovery samples", async () => {
+    let freePercent = 0.5;
+    const changes: DiskSafeguardChangeEvent[] = [];
+    const unsubscribe = onDiskSafeguardChange((event) => changes.push(event));
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 300, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => ({
+        totalBytes: 100 * GIB,
+        freeBytes: freePercent * GIB,
+      }),
+      diskSelfHelp: async ({ nowMs }) => ({
+        ranAtMs: nowMs,
+        historyPruned: 0,
+        cronLogsPruned: 0,
+        sessionsWalCheckpointed: false,
+        errors: [],
+      }),
+      diskAttribution: noAttribution,
+    });
+
+    await vi.waitFor(() => {
+      expect(getDiskSafeguardStatus().active).toBe(true);
+      expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
+    });
+    expect(changes.map((event) => event.transition)).toEqual(["entered"]);
+
+    freePercent = 6;
+    await requestResourceDiskRefresh();
+    expect(getDiskSafeguardStatus()).toMatchObject({ active: true, recoverySamples: 1 });
+    await requestResourceDiskRefresh();
+    expect(getDiskSafeguardStatus()).toMatchObject({ active: false, recoverySamples: 0 });
+    expect(changes.map((event) => event.transition)).toEqual(["entered", "cleared"]);
+    unsubscribe();
+  });
+
+  it("deduplicates concurrent explicit disk refreshes", async () => {
+    let calls = 0;
+    let releaseRefresh: (() => void) | undefined;
+    let hold = false;
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 300, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => {
+        calls += 1;
+        if (hold) {
+          await new Promise<void>((resolve) => {
+            releaseRefresh = resolve;
+          });
+        }
+        return { totalBytes: 100 * GIB, freeBytes: 50 * GIB };
+      },
+      diskSelfHelp: async () => {
+        throw new Error("must not run at ok");
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
+    });
+    const callsAfterBoot = calls;
+    hold = true;
+
+    const first = requestResourceDiskRefresh();
+    const second = requestResourceDiskRefresh();
+    await vi.waitFor(() => expect(releaseRefresh).toBeTypeOf("function"));
+    expect(calls).toBe(callsAfterBoot + 1);
+    releaseRefresh?.();
+    await Promise.all([first, second]);
+    expect(calls).toBe(callsAfterBoot + 1);
+  });
+
+  it("queues a post-request sample when an older scheduled sample is already running", async () => {
+    let calls = 0;
+    let releaseBootSample: (() => void) | undefined;
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 300, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => {
+        calls += 1;
+        if (calls === 1) {
+          await new Promise<void>((resolve) => {
+            releaseBootSample = resolve;
+          });
+        }
+        return { totalBytes: 100 * GIB, freeBytes: 50 * GIB };
+      },
+      diskSelfHelp: async () => {
+        throw new Error("must not run at ok");
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => expect(releaseBootSample).toBeTypeOf("function"));
+
+    const refresh = requestResourceDiskRefresh();
+    releaseBootSample?.();
+    await refresh;
+
+    expect(calls).toBe(2);
+  });
+
+  it("feeds a persistent test value through the real worst-mount safeguard path", async () => {
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "disk-override-monitor-"));
+    tempDirs.push(stateDir);
+    await setDiskTestOverride(0.5, { stateDir });
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 300, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      diskTestOverrideStateDir: stateDir,
+      statfs: statfsAt(0.5),
+      diskSelfHelp: async ({ nowMs }) => ({
+        ranAtMs: nowMs,
+        historyPruned: 0,
+        cronLogsPruned: 0,
+        sessionsWalCheckpointed: false,
+        errors: [],
+      }),
+      diskAttribution: noAttribution,
+    });
+
+    await vi.waitFor(() => expect(getDiskSafeguardStatus().active).toBe(true));
+    expect(getResourceMonitorSnapshot()?.disk?.mounts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: "development test override", fraction: 0.995 }),
+      ]),
+    );
+
+    await clearDiskTestOverride({ stateDir, holdForSafeguardRecovery: true });
+    await requestResourceDiskRefresh();
+    await requestResourceDiskRefresh();
+    expect(getDiskSafeguardStatus().active).toBe(false);
+    expect(
+      getResourceMonitorSnapshot()?.disk?.mounts.some(
+        (mount) => mount.label === "development test override",
+      ),
+    ).toBe(false);
   });
 });

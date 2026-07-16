@@ -548,6 +548,8 @@ export async function runCronIsolatedAgentTurn(params: {
               sessionId: cronSession.sessionEntry.sessionId,
               sessionKey: agentSessionKey,
               agentId,
+              background: true,
+              trigger: "cron",
               sessionFile,
               workspaceDir,
               config: cfgWithAgentDefaults,

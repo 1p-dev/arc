@@ -34,6 +34,8 @@ describe("method scope resolution", () => {
     ["providers.health", ["operator.read"]],
     ["providers.probe", ["operator.write"]],
     ["system.resources.safeMode.clear", ["operator.admin"]],
+    ["system.resources.diskTestOverride.set", ["operator.admin"]],
+    ["system.resources.diskTestOverride.clear", ["operator.admin"]],
     ["poll", ["operator.write"]],
     ["config.patch", ["operator.admin"]],
     ["wizard.start", ["operator.admin"]],

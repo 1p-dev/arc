@@ -3,6 +3,7 @@ import * as nodeFs from "node:fs";
 import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { DiskSafeguardStatus } from "openclaw/plugin-sdk/resource-monitor";
 import { getConfigPath, getStateDir, getWorkspacesDir } from "../openclaw-paths.js";
 
 import type { Run } from "../types.js";
@@ -66,6 +67,44 @@ import {
 import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
+import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
+
+const DISK_SAFEGUARD_SKILL = "heal-diskspace";
+const DISK_SAFEGUARD_DIRECTIVE_LINES = [
+  "## Low-disk safeguard (mandatory)",
+  "Stop ordinary work now and follow the force-loaded `heal-diskspace` skill.",
+  "Do not diagnose, inspect, or delete anything until the operator explicitly chooses this chat or a new chat for recovery.",
+  "Tell the operator that agent-owned work has stopped. Recommend a new dedicated recovery chat, but let them choose whether to diagnose there or continue here, then wait for their answer.",
+];
+
+function humanDiskBytes(bytes: number): string {
+  const gib = bytes / 1024 ** 3;
+  return gib >= 1 ? `${gib.toFixed(gib >= 10 ? 0 : 1)} GiB` : `${Math.round(bytes / 1024 ** 2)} MiB`;
+}
+
+function buildDiskSafeguardDirective(status: DiskSafeguardStatus): string {
+  const facts = status.triggerMounts.map((mount) => {
+    const freePercent =
+      mount.totalBytes > 0 ? `${((mount.freeBytes / mount.totalBytes) * 100).toFixed(2)}%` : "unknown";
+    return (
+      `${mount.label}: ${humanDiskBytes(mount.freeBytes)} free of ` +
+      `${humanDiskBytes(mount.totalBytes)} (${freePercent} free)`
+    );
+  });
+  const entryReading = facts.length > 0
+    ? `Cached entry reading: ${facts.join("; ")}.`
+    : "Cached entry reading: trigger-mount details unavailable.";
+  return [...DISK_SAFEGUARD_DIRECTIVE_LINES, entryReading].join("\n\n");
+}
+
+function resolveConfiguredDefaultAgentId(config: any): string {
+  const configured = config?.agents?.default;
+  if (typeof configured === "string" && configured.trim()) {
+    return configured.trim();
+  }
+  const marked = (config?.agents?.list ?? []).find((entry: any) => entry?.default === true);
+  return typeof marked?.id === "string" && marked.id.trim() ? marked.id.trim() : "main";
+}
 
 /**
  * Register the `before_prompt_build` hook on the EasyClaw plugin API.
@@ -224,6 +263,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Resolve agent workspace for prompt config lookup
     const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
+    const configuredDefaultAgentId = resolveConfiguredDefaultAgentId(ctx.config);
+    const isDefaultAgent =
+      agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
@@ -319,8 +361,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // env-disabled hosts, or when update-db.json says we're current. On a
     // stale version, prepends a short "load main-update skill" block.
     let updateGateDirective = "";
-    const isMainAgent = agentEntry?.default === true || agentId === "main";
-    if (isMainAgent) {
+    if (isDefaultAgent) {
       try {
         const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
           ?? agentEntry?.workspace
@@ -331,10 +372,54 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       } catch { /* gate is best-effort -- never block the prompt build */ }
     }
 
+    // The gateway owns the state machine and keeps this status in memory.
+    // Prompt construction only reads that cached state, and only for the
+    // configured default agent that remains available for recovery.
+    let diskSafeguardDirective = "";
+    let diskSafeguardSkillEntry:
+      | { name: string; content: string; path: string }
+      | null = null;
+    if (isDefaultAgent) {
+      const safeguard = await readCachedDiskSafeguardStatus();
+      if (safeguard?.active) {
+        diskSafeguardDirective = buildDiskSafeguardDirective(safeguard);
+        try {
+          const resolved = await resolveSkillWithContext(DISK_SAFEGUARD_SKILL, {
+            sessionKey,
+            workspaceDir,
+            agentId,
+          });
+          if (resolved) {
+            diskSafeguardSkillEntry = {
+              name: DISK_SAFEGUARD_SKILL,
+              content: resolved.content,
+              path: resolved.skillFile,
+            };
+          }
+        } catch (err) {
+          console.warn(
+            `[disk-safeguard] failed to resolve ${DISK_SAFEGUARD_SKILL}: ${(err as Error).message}`,
+          );
+        }
+      }
+    }
+    const diskSafeguardSkillPrompt = diskSafeguardSkillEntry
+      ? buildForceLoadedSection([diskSafeguardSkillEntry])
+      : "";
+
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
     if (customBase) {
-      return { systemPrompt: updateGateDirective ? `${updateGateDirective}\n${customBase}` : customBase };
+      return {
+        systemPrompt: [
+          diskSafeguardDirective,
+          diskSafeguardSkillPrompt,
+          updateGateDirective,
+          customBase,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      };
     }
 
     // --- Updates injection: disabled permanently.
@@ -354,10 +439,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
     };
 
-    let skillsPrompt = "";
+    let skillsPrompt = diskSafeguardSkillPrompt;
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
       const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
+      if (
+        diskSafeguardSkillEntry &&
+        !skillsVisibility.forceLoaded.some((skill) => skill.name === DISK_SAFEGUARD_SKILL)
+      ) {
+        skillsVisibility.forceLoaded.unshift(diskSafeguardSkillEntry);
+      }
       const resolveAutoSkill = (name: string) => resolveSkillWithContext(name, {
         sessionKey,
         workspaceDir,
@@ -620,6 +711,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // `nano-main-identity` (main only) + `nano-loop` (all active agents)
       // anchor the block.
       const sections = [
+        diskSafeguardDirective, // final-capacity interrupt for the default agent
         notFoundWarning,     // urgent loop-break, top so the agent sees it first
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
         largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
@@ -651,6 +743,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         return { systemPrompt: buildSystemPrompt() };
       }
       const combined = [
+        diskSafeguardDirective,
         pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
         largeUploadSection,
         updateGateDirective,
@@ -838,7 +931,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Legacy fallback: merge skills + job context + custom text. Channel guidance
     // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
-    const parts = [customPrepend, surfaceContext, conversationModeContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    const parts = [diskSafeguardDirective, customPrepend, surfaceContext, conversationModeContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
     if (parts.length > 0) {
       return { appendSystemContext: parts.join("\n\n") };
     }

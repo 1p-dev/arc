@@ -3,10 +3,13 @@ import { importFreshModule } from "../../../test/helpers/import-fresh.js";
 import {
   __testing,
   abortEmbeddedPiRun,
+  abortEmbeddedPiRunsExceptAgent,
   areEmbeddedRunOriginsEqual,
   clearActiveEmbeddedRun,
   getActiveEmbeddedRunSnapshot,
   isEmbeddedPiRunSteerEligible,
+  listActiveEmbeddedRuns,
+  onActiveEmbeddedRunStarted,
   setActiveEmbeddedRun,
   updateActiveEmbeddedRunSnapshot,
   waitForActiveEmbeddedRuns,
@@ -68,6 +71,55 @@ describe("pi-embedded runner run registry", () => {
     expect(aborted).toBe(true);
     expect(abortA).toHaveBeenCalledTimes(1);
     expect(abortB).toHaveBeenCalledTimes(1);
+  });
+
+  it("tracks agent ownership and aborts every run except the configured main agent", () => {
+    const abortMain = vi.fn();
+    const abortWorker = vi.fn();
+    const abortUnknown = vi.fn();
+    setActiveEmbeddedRun(
+      "session-main",
+      createRunHandle({ abort: abortMain }),
+      "agent:owner:webchat:main",
+      "owner",
+    );
+    setActiveEmbeddedRun(
+      "session-worker",
+      createRunHandle({ abort: abortWorker }),
+      "agent:worker:subagent:one",
+      "worker",
+    );
+    setActiveEmbeddedRun("session-unknown", createRunHandle({ abort: abortUnknown }));
+
+    expect(listActiveEmbeddedRuns()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sessionId: "session-main", agentId: "owner" }),
+        expect.objectContaining({ sessionId: "session-worker", agentId: "worker" }),
+      ]),
+    );
+    expect(abortEmbeddedPiRunsExceptAgent("owner")).toEqual(["session-worker", "session-unknown"]);
+    expect(abortMain).not.toHaveBeenCalled();
+    expect(abortWorker).toHaveBeenCalledTimes(1);
+    expect(abortUnknown).toHaveBeenCalledTimes(1);
+  });
+
+  it("notifies subscribers when the live run handle becomes available", () => {
+    const subscriber = vi.fn();
+    const unsubscribe = onActiveEmbeddedRunStarted(subscriber);
+
+    setActiveEmbeddedRun(
+      "session-started",
+      createRunHandle(),
+      "agent:worker:subagent:started",
+      "worker",
+    );
+
+    expect(subscriber).toHaveBeenCalledWith({
+      sessionId: "session-started",
+      sessionKey: "agent:worker:subagent:started",
+      agentId: "worker",
+    });
+    unsubscribe();
   });
 
   it("waits for active runs to drain", async () => {

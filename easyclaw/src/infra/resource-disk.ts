@@ -91,6 +91,134 @@ export class DiskPressureTracker {
   }
 }
 
+// ── Hard low-disk safeguard ─────────────────────────────────────────────────
+
+/** Stop agent-owned work once a watched mount has no more than 1% free. */
+export const DISK_SAFEGUARD_ENTER_FREE_FRACTION = 0.01;
+
+/** Require 5% free before agent-owned work may resume. */
+export const DISK_SAFEGUARD_CLEAR_FREE_FRACTION = 0.05;
+
+/** Consecutive fresh recovery samples required to release the latch. */
+export const DISK_SAFEGUARD_CLEAR_SAMPLES = 2;
+
+export interface DiskSafeguardStatus {
+  active: boolean;
+  episodeId: string | null;
+  enteredAtMs: number | null;
+  updatedAtMs: number | null;
+  recoverySamples: number;
+  triggerMounts: DiskMountSample[];
+}
+
+export interface DiskSafeguardUpdate {
+  status: DiskSafeguardStatus;
+  transition: "entered" | "cleared" | null;
+  /** The affected episode, including on the update that clears it. */
+  episodeId: string | null;
+}
+
+function freeFraction(mount: DiskMountSample): number | null {
+  if (!Number.isFinite(mount.totalBytes) || !Number.isFinite(mount.freeBytes)) {
+    return null;
+  }
+  if (mount.totalBytes <= 0) {
+    return null;
+  }
+  return Math.min(Math.max(mount.freeBytes / mount.totalBytes, 0), 1);
+}
+
+/**
+ * A fail-closed latch for the final 1% of watched persistent filesystems.
+ *
+ * Entry is immediate. Recovery requires two fresh samples where every
+ * measured mount has at least 5% free and every mount observed when the latch
+ * entered is still readable. An empty or partial sample therefore cannot
+ * accidentally re-enable work while a full PVC is unavailable.
+ */
+export class DiskSafeguardTracker {
+  private active = false;
+  private episodeId: string | null = null;
+  private enteredAtMs: number | null = null;
+  private updatedAtMs: number | null = null;
+  private recoverySamples = 0;
+  private triggerMounts: DiskMountSample[] = [];
+  private requiredMountPaths = new Set<string>();
+  private episodeSequence = 0;
+
+  get current(): DiskSafeguardStatus {
+    return {
+      active: this.active,
+      episodeId: this.episodeId,
+      enteredAtMs: this.enteredAtMs,
+      updatedAtMs: this.updatedAtMs,
+      recoverySamples: this.recoverySamples,
+      triggerMounts: this.triggerMounts.map((mount) => ({ ...mount })),
+    };
+  }
+
+  update(mounts: readonly DiskMountSample[], atMs: number): DiskSafeguardUpdate {
+    this.updatedAtMs = atMs;
+
+    if (!this.active) {
+      const triggerMounts = mounts.filter((mount) => {
+        const fraction = freeFraction(mount);
+        return fraction !== null && fraction <= DISK_SAFEGUARD_ENTER_FREE_FRACTION;
+      });
+      if (triggerMounts.length === 0) {
+        return { status: this.current, transition: null, episodeId: null };
+      }
+
+      this.active = true;
+      this.enteredAtMs = atMs;
+      this.episodeSequence += 1;
+      this.episodeId = `disk-${atMs.toString(36)}-${this.episodeSequence.toString(36)}`;
+      this.recoverySamples = 0;
+      this.triggerMounts = triggerMounts.map((mount) => ({ ...mount }));
+      this.requiredMountPaths = new Set(mounts.map((mount) => mount.path));
+      return {
+        status: this.current,
+        transition: "entered",
+        episodeId: this.episodeId,
+      };
+    }
+
+    const activeEpisodeId = this.episodeId;
+    const measuredPaths = new Set(mounts.map((mount) => mount.path));
+    const allRequiredMountsReadable = [...this.requiredMountPaths].every((mountPath) =>
+      measuredPaths.has(mountPath),
+    );
+    const everyMountRecovered =
+      mounts.length > 0 &&
+      mounts.every((mount) => {
+        const fraction = freeFraction(mount);
+        return fraction !== null && fraction >= DISK_SAFEGUARD_CLEAR_FREE_FRACTION;
+      });
+
+    if (allRequiredMountsReadable && everyMountRecovered) {
+      this.recoverySamples += 1;
+    } else {
+      this.recoverySamples = 0;
+    }
+
+    if (this.recoverySamples < DISK_SAFEGUARD_CLEAR_SAMPLES) {
+      return { status: this.current, transition: null, episodeId: activeEpisodeId };
+    }
+
+    this.active = false;
+    this.episodeId = null;
+    this.enteredAtMs = null;
+    this.recoverySamples = 0;
+    this.triggerMounts = [];
+    this.requiredMountPaths.clear();
+    return {
+      status: this.current,
+      transition: "cleared",
+      episodeId: activeEpisodeId,
+    };
+  }
+}
+
 // ── statfs sampling ──────────────────────────────────────────────────────────
 
 export interface DiskMountTarget {

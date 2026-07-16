@@ -57260,7 +57260,7 @@
         "advanced"
       ],
       "label": "Disk Sample Interval (ticks)",
-      "help": "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
+      "help": "Sample disk every Nth monitor tick (default `1` — every 10 seconds at the default sample interval). The monitor temporarily increases to every 2 seconds during critical disk pressure.",
       "hasChildren": false
     },
     {

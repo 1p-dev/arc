@@ -7,6 +7,7 @@ import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
+import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
 
 export function createGatewayCloseHandler(params: {
   bonjourStop: (() => Promise<void>) | null;
@@ -19,6 +20,7 @@ export function createGatewayCloseHandler(params: {
   cron: { stop: () => void };
   sentryRunner: SentryRunner;
   resourceMonitor: ResourceMonitor;
+  diskSafeguardCoordinator?: DiskSafeguardCoordinator;
   resourceGovernor: ResourceGovernor;
   /** #138 Phase 4: records that this exit is deliberate (clean-shutdown
    *  sentinel). Belt-and-braces with the run-loop's intent write — this leg
@@ -98,6 +100,7 @@ export function createGatewayCloseHandler(params: {
       // Governor before monitor: releasing narrowed lanes must happen while
       // the pressure signal source is still alive.
       params.resourceGovernor.stop();
+      params.diskSafeguardCoordinator?.stop();
       params.resourceMonitor.stop();
       try {
         params.updateCheckStop?.();

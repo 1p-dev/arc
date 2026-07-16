@@ -52,6 +52,22 @@ export interface DiskSnapshot {
   selfHelpAtMs?: number;
 }
 
+export interface DiskSafeguardStatus {
+  active: boolean;
+  episodeId: string | null;
+  enteredAtMs: number | null;
+  updatedAtMs: number | null;
+  recoverySamples: number;
+  triggerMounts: DiskMountSample[];
+}
+
+export interface DiskTestOverrideStatus {
+  active: boolean;
+  freePercent: number | null;
+  updatedAtMs: number | null;
+  clearing: boolean;
+}
+
 export interface ResourceSnapshot {
   v: 1;
   /** Server clock (ms) of the sample. Never compare to Date.now(). */
@@ -83,6 +99,8 @@ export interface ResourceSnapshot {
   topProcesses: ResourceProcess[];
   projectedMsToLimit: number | null;
   disk?: DiskSnapshot;
+  diskSafeguard?: DiskSafeguardStatus;
+  diskTestOverride?: DiskTestOverrideStatus;
 }
 
 /** Payload of the `system.resources.status` RPC. */
@@ -93,6 +111,8 @@ export interface SystemResourcesStatusPayload {
   snapshot: ResourceSnapshot | null;
   /** Distinct agents with an in-flight run in the current gateway process. */
   agentsRunning?: number;
+  diskSafeguard?: DiskSafeguardStatus;
+  diskTestOverride?: DiskTestOverrideStatus;
 }
 
 /** One point of the client-built sparkline ring. The status RPC carries no
@@ -111,6 +131,10 @@ export interface SystemResourcesState {
   stale: boolean;
   snapshot: ResourceSnapshot | null;
   agentsRunning: number;
+  /** Explicit top-level status from current gateways; null means unsupported. */
+  diskSafeguard: DiskSafeguardStatus | null;
+  /** Persistent Development Testing override; null means unsupported. */
+  diskTestOverride: DiskTestOverrideStatus | null;
   /** Sparkline ring, oldest to newest, capped at RECENT_RING_CAP. */
   recent: SystemResourcesRingPoint[];
   /** CLIENT clock (ms) of when this state last arrived (fetch or event).
@@ -232,9 +256,22 @@ interface HistorySamplesPayload {
 
 export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState> {
   private historyGeneration = 0;
+  private freshDiskRequested = false;
+
+  async refreshDisk(): Promise<void> {
+    this.freshDiskRequested = true;
+    try {
+      await this.refresh();
+    } finally {
+      this.freshDiskRequested = false;
+    }
+  }
 
   protected async fetchData(gw: GatewayClient): Promise<SystemResourcesState> {
-    const res = await gw.request("system.resources.status", {});
+    const res = await gw.request(
+      "system.resources.status",
+      this.freshDiskRequested ? { refresh: true } : {},
+    );
     if (!res.ok || !res.payload) {
       throw new Error(res.error?.message ?? "system.resources.status failed");
     }
@@ -248,6 +285,8 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
         typeof payload.agentsRunning === "number" && Number.isFinite(payload.agentsRunning)
           ? Math.max(0, Math.floor(payload.agentsRunning))
           : 0,
+      diskSafeguard: payload.diskSafeguard ?? payload.snapshot?.diskSafeguard ?? null,
+      diskTestOverride: payload.diskTestOverride ?? payload.snapshot?.diskTestOverride ?? null,
       recent: appendRingPoint(this.data?.recent ?? [], payload.snapshot),
       lastReceivedAtMs: Date.now(),
     };
@@ -308,6 +347,8 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
       available: true,
       stale: false,
       snapshot,
+      diskSafeguard: snapshot.diskSafeguard ?? current.diskSafeguard,
+      diskTestOverride: snapshot.diskTestOverride ?? current.diskTestOverride,
       recent: appendRingPoint(current.recent, snapshot),
       lastReceivedAtMs: Date.now(),
     };

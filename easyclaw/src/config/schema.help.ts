@@ -1274,7 +1274,7 @@ export const FIELD_HELP: Record<string, string> = {
   "resources.disk.enabled":
     "Enables disk sampling and disk-pressure alerts (default `true`). Memory monitoring is unaffected.",
   "resources.disk.sampleEveryTicks":
-    "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
+    "Sample disk every Nth monitor tick (default `1` — every 10 seconds at the default sample interval). The monitor temporarily increases to every 2 seconds during critical disk pressure.",
   "resources.disk.thresholds":
     "Disk pressure thresholds as used fractions of the mount; must be ordered elevated < high < critical.",
   "resources.disk.thresholds.elevated":

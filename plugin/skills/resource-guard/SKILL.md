@@ -1,6 +1,6 @@
 ---
 name: resource-guard
-description: "Reduce memory or disk pressure on this instance before the container is OOM-killed or the disk fills: read resource status, find the biggest reducible consumers, and shed load or free space cooperatively while never touching interactive chats. Tools: oc_resource_status, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, disk pressure, disk full, running out of disk, free disk space, out of disk."
+description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, disk pressure, disk full, free disk space."
 tags: [resources, memory, disk, operations, safety]
 tier: deferred
 metadata:
@@ -28,14 +28,6 @@ Everything on this instance -- every chat, job, and background process -- shares
 
 ## Disk pressure
 
-A full disk is quieter and nastier than OOM: nothing crashes, but config writes, transcripts, and databases silently stop persisting. An automatic cleanup pass (history rollups, cron run-log pruning, WAL truncation) has already run before you were called -- if you are here, it was not enough.
+Load `heal-diskspace` immediately. It owns the disk-specific health surface, the hard-safeguard operator gate, safe cleanup boundaries, and fresh measurement after every action.
 
-- **Measure first.** `oc_resource_status` shows usage per mount and the attribution table (which grower owns the space). The alert that woke you carries the same table. Verify with `du -sh` on the named paths before and after each action.
-- **Free space in this order, largest reducible first:**
-  1. The media cache (`media/` in the state dir) -- downloaded/converted artifacts, safe to prune old entries.
-  2. Old cron run logs and rotated/archived session transcripts already past their retention policy.
-  3. Workspace temporary files: build outputs, downloaded archives, scratch data an agent left behind.
-  4. SQLite `VACUUM` on the biggest database only if the table shows it dominating and the win is worthwhile (it needs free space to run and blocks writers briefly).
-- **Never delete user data without asking.** Documents, source trees, and anything an agent produced FOR the user are theirs; caches, logs, and temporaries are yours to clean. When in doubt, list the candidate and its size, and ask.
-- **Do not write large files while critical** -- including your own work products. Free first, then resume.
-- **Re-measure after every action** and stop as soon as the state drops below high. Finish with one summary: what you removed, how much space each item freed, and what you deliberately spared. If nothing reducible remains (the space is all user data or live databases), report the numbers and hand the decision to the operator -- a bigger disk may simply be needed.
+Do not begin disk inspection or apply this memory-shedding sequence first. When the low-disk safeguard is active, stop ordinary work and wait for the operator to choose the recovery chat exactly as `heal-diskspace` directs.

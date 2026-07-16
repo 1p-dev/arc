@@ -31,6 +31,7 @@ export type AbortReason =
   | "sessions_yield" // run paused to handle another task (sessions_yield)
   | "compaction_timeout" // timed out while compacting history
   | "connection_lost" // transport/socket dropped
+  | "disk_safeguard" // final-capacity disk latch stopped agent-owned work
   | "unknown"; // anything we did not tag
 
 const ALL_REASONS: readonly AbortReason[] = [
@@ -42,6 +43,7 @@ const ALL_REASONS: readonly AbortReason[] = [
   "sessions_yield",
   "compaction_timeout",
   "connection_lost",
+  "disk_safeguard",
   "unknown",
 ];
 
@@ -175,6 +177,8 @@ export function describeAbortReason(reason: AbortReason): string {
       return "Timed out while compacting the conversation.";
     case "connection_lost":
       return "The connection dropped.";
+    case "disk_safeguard":
+      return "Stopped by the low-disk safeguard.";
     default:
       return "Stopped (reason unknown).";
   }

@@ -946,6 +946,58 @@ describe("message-converter system entries", () => {
     ]);
   });
 
+  it.each([
+    {
+      source: "raw openclawSystem field",
+      message: {
+        role: "user",
+        content: "[system] This agent is stopped by the low-disk safeguard.",
+        openclawSystem: {
+          type: "disk-safeguard",
+          severity: "warn",
+          forwardToModel: true,
+          rollupKey: "disk-safeguard:episode-42",
+          data: { episodeId: "episode-42" },
+        },
+        __openclaw: { seq: 72 },
+      },
+    },
+    {
+      source: "surfaced __openclaw.system envelope",
+      message: {
+        role: "user",
+        content: "[system] This agent is stopped by the low-disk safeguard.",
+        __openclaw: {
+          seq: 73,
+          kind: "system",
+          system: {
+            type: "disk-safeguard",
+            severity: "warn",
+            forwardToModel: true,
+            rollupKey: "disk-safeguard:episode-42",
+            data: { episodeId: "episode-42" },
+          },
+        },
+      },
+    },
+  ])("converts disk-safeguard metadata from the $source", ({ message }) => {
+    const mapped = mapRawChatMessages([message]);
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0].system).toEqual({
+      type: "disk-safeguard",
+      severity: "warn",
+      forwardToModel: true,
+      rollupKey: "disk-safeguard:episode-42",
+      data: { episodeId: "episode-42" },
+    });
+
+    const converted = convertToThreadMessages(mapped);
+    expect(converted).toHaveLength(1);
+    expect(converted[0].role).toBe("system");
+    expect(converted[0].content).toBe("This agent is stopped by the low-disk safeguard.");
+    expect(converted[0].metadata?.custom?.system).toEqual(mapped[0].system);
+  });
+
   it("routes a system-notice to the system slot from the raw openclawSystem field (no __openclaw.kind)", () => {
     // The paged history reader (chat.history.page) and the live broadcasters
     // attach only {id,seq} and never lift kind:"system" -- but they preserve the

@@ -1,3 +1,6 @@
+import { makeAbortReason } from "../../agents/abort-reason.js";
+import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
+import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
@@ -82,6 +85,26 @@ export class AcpSessionManager {
   private readonly actorTailBySession = this.actorQueue.getTailMapForTesting();
   private readonly runtimeCache = new RuntimeCache();
   private readonly activeTurnBySession = new Map<string, ActiveTurnState>();
+
+  cancelActiveNonMainTurns(params: { cfg: OpenClawConfig; defaultAgentId?: string }): number {
+    const defaultAgentId =
+      params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
+    let cancelled = 0;
+    for (const [sessionKey, activeTurn] of this.activeTurnBySession) {
+      const { sessionAgentId } = resolveSessionAgentIds({
+        config: params.cfg,
+        sessionKey,
+      });
+      if (sessionAgentId === defaultAgentId) {
+        continue;
+      }
+      if (!activeTurn.abortController.signal.aborted) {
+        activeTurn.abortController.abort(makeAbortReason("disk_safeguard"));
+        cancelled += 1;
+      }
+    }
+    return cancelled;
+  }
   private readonly turnLatencyStats: TurnLatencyStats = {
     completed: 0,
     failed: 0,
@@ -616,6 +639,16 @@ export class AcpSessionManager {
     await this.withSessionActor(
       sessionKey,
       async () => {
+        const diskAdmission = checkDiskSafeguardAdmission({
+          config: input.cfg,
+          sessionKey,
+        });
+        if (!diskAdmission.allowed) {
+          logVerbose(
+            `ACP turn blocked by disk safeguard: session=${sessionKey} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
+          );
+          return;
+        }
         const turnStartedAt = Date.now();
         const actorKey = normalizeActorKey(sessionKey);
         for (let attempt = 0; attempt < 2; attempt += 1) {

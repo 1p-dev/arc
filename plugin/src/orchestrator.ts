@@ -1312,15 +1312,17 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           // domain_events outbox and truncate the WAL. Best-effort, never throws.
           await runDbMaintenance(log);
           await pollRunningSyncOperations(ctx.logger);
-          // Load governor (#138 Phase 3): at shed/halt (enforce mode) hold
-          // auto-recovery for the whole tick. A worker idled by throttled
-          // lanes looks exactly like a dead worker to checkJob's 15-minute
-          // reapers, and resetting it turns a pressure pause into
-          // claim/rollback churn. Completion deliveries still drain (they
-          // free memory); resumeJob has its own internal gate.
+          // Resource controls: the memory governor at shed/halt, or the hard
+          // low-disk safeguard, hold auto-recovery for the whole tick. A worker
+          // stopped by either control looks dead to checkJob's reapers, and
+          // resetting it turns a safety pause into claim/rollback churn.
+          // Completion deliveries still drain; resumeJob has its own gate.
           const recoveryHeld = await governorHoldsRecovery();
           if (recoveryHeld) {
-            log.info({ evt: "recovery-held-by-governor" }, "memory pressure: skipping job recovery this tick");
+            log.info(
+              { evt: "recovery-held-by-governor" },
+              "resource safeguard: skipping job recovery this tick",
+            );
           }
           const jobs = await listJobs();
           for (const job of jobs) {

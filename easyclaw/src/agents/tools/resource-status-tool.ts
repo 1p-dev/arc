@@ -1,7 +1,10 @@
 import { Type } from "@sinclair/typebox";
+import { getDiskTestOverrideStatus } from "../../infra/resource-disk-test-override.js";
 import {
+  getDiskSafeguardStatus,
   getResourceMonitorSnapshot,
   isResourceSnapshotStale,
+  requestResourceDiskRefresh,
   type ResourceSnapshot,
 } from "../../infra/resource-monitor.js";
 import type { AnyAgentTool } from "./common.js";
@@ -12,7 +15,14 @@ import { jsonResult } from "./common.js";
 // in-process snapshot; read-only and cheap. Fail-open: a missing or stale
 // snapshot reports monitoring as unavailable -- unknown, not healthy.
 
-const ResourceStatusToolSchema = Type.Object({});
+const ResourceStatusToolSchema = Type.Object({
+  refresh: Type.Optional(
+    Type.Boolean({
+      description:
+        "Take one fresh disk reading before returning. Use after cleanup while diagnosing disk pressure.",
+    }),
+  ),
+});
 
 function mib(bytes: number | null | undefined): number | null {
   return typeof bytes === "number" && Number.isFinite(bytes)
@@ -83,9 +93,13 @@ function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
 
 export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, unknown> {
   const snapshot = getResourceMonitorSnapshot();
+  const diskSafeguard = getDiskSafeguardStatus();
+  const diskTestOverride = getDiskTestOverrideStatus();
   if (!snapshot) {
     return {
       available: false,
+      diskSafeguard,
+      diskTestOverride,
       note:
         "Resource monitoring is not available (no snapshot). The monitor may be disabled. " +
         "Treat resources as unknown, not as healthy.",
@@ -138,6 +152,8 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
           })),
         }
       : undefined,
+    diskSafeguard,
+    diskTestOverride,
     recommendation: stale ? undefined : recommendationFor(snapshot),
     diskRecommendation: stale ? undefined : diskRecommendationFor(snapshot),
   };
@@ -151,13 +167,16 @@ export function createResourceStatusTool(): AnyAgentTool {
       "Read the container's current resource envelope: memory used vs the real container limit " +
       "(cgroup-aware), pressure state (ok/elevated/high/critical), CPU usage and throttling, activity " +
       "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
-      "breakdown of what is taking the space). Read-only and cheap. Check it before spawning " +
+      "breakdown of what is taking the space). Pass refresh=true to take a fresh disk reading after " +
+      "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
       "builds), and whenever the system warns about memory or disk pressure. Includes a plain " +
       "recommendation for the current level.",
     parameters: ResourceStatusToolSchema,
-    // eslint-disable-next-line @typescript-eslint/require-await
-    execute: async () => {
+    execute: async (_toolCallId, args) => {
+      if ((args as { refresh?: boolean }).refresh === true) {
+        await requestResourceDiskRefresh();
+      }
       return jsonResult(buildResourceStatusPayload());
     },
   };

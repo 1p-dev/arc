@@ -1,4 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const promptState = vi.hoisted(() => ({
+  customBase: "",
+  skillPreload: false,
+}));
+
+const promptMocks = vi.hoisted(() => ({
+  readDiskSafeguard: vi.fn(),
+  resolveSkill: vi.fn(),
+}));
 
 vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getConfigPath: () => "/state/openclaw.json",
@@ -15,13 +25,13 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
       appendText: "",
       jobContext: false,
       prependText: "",
-      skillPreload: false,
+      skillPreload: promptState.skillPreload,
     },
   }),
   getEnabledCustomFiles: () => [],
   isBootstrapFileEnabled: () => false,
   shouldSuppressBasePrompt: () => false,
-  getCustomBasePrompt: () => "",
+  getCustomBasePrompt: () => promptState.customBase,
 }));
 
 vi.mock("../../plugin/src/role-resolvers.js", () => ({
@@ -33,7 +43,7 @@ vi.mock("../../plugin/src/skills-visibility.js", () => ({
 }));
 
 vi.mock("../../plugin/src/skill-resolution.js", () => ({
-  resolveSkillWithContext: async () => undefined,
+  resolveSkillWithContext: promptMocks.resolveSkill,
 }));
 
 vi.mock("../../plugin/src/tools-visibility.js", () => ({
@@ -54,8 +64,14 @@ vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
 }));
 
 vi.mock("../../plugin/src/skills-prompt-builder.js", () => ({
-  buildForceLoadedSection: () => "",
+  buildForceLoadedSection: (
+    skills: Array<{ content: string }>,
+  ) => skills.map((skill) => skill.content).join("\n\n"),
   buildHintedSection: () => "",
+}));
+
+vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
+  readCachedDiskSafeguardStatus: promptMocks.readDiskSafeguard,
 }));
 
 vi.mock("../../plugin/src/prompt-source.js", () => ({
@@ -184,6 +200,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+beforeEach(() => {
+  promptState.customBase = "";
+  promptState.skillPreload = false;
+  promptMocks.readDiskSafeguard.mockReset().mockResolvedValue({
+    active: false,
+    episodeId: null,
+    enteredAtMs: null,
+    updatedAtMs: null,
+    recoverySamples: 0,
+    triggerMounts: [],
+  });
+  promptMocks.resolveSkill.mockReset().mockImplementation(async (name: string) => {
+    if (name !== "heal-diskspace") return undefined;
+    return {
+      content: "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY",
+      skillFile: "/skills/heal-diskspace/SKILL.md",
+    };
+  });
+});
+
 describe("custom prompt stability", () => {
   it("builds identical runtime context at different wall-clock times", async () => {
     vi.useFakeTimers();
@@ -217,5 +253,79 @@ describe("custom prompt stability", () => {
     );
     expect(second.systemPrompt).toContain(" | tz=`");
     expect(second.systemPrompt).not.toContain("now=");
+  });
+});
+
+describe("low-disk safeguard prompt", () => {
+  const event = { messages: [{ role: "user", content: "Continue" }] };
+  const contextFor = (agentId: string) => ({
+    agentId,
+    sessionKey: `agent:${agentId}:main`,
+    config: {
+      agents: {
+        default: "owner",
+        list: [
+          { id: "owner", identity: { name: "Owner" }, workspace: "/workspaces/owner" },
+          {
+            id: "assistant",
+            identity: { name: "Assistant" },
+            workspace: "/workspaces/assistant",
+          },
+        ],
+      },
+    },
+  });
+
+  it("force-loads heal-diskspace for the configured default agent with preload disabled and a custom base", async () => {
+    promptState.customBase = "# Operator Custom Base";
+    promptMocks.readDiskSafeguard.mockResolvedValue({
+      active: true,
+      episodeId: "disk-episode-1",
+      enteredAtMs: 1,
+      updatedAtMs: 2,
+      recoverySamples: 0,
+      triggerMounts: [
+        {
+          path: "/data/state",
+          label: "state",
+          totalBytes: 10 * 1024 ** 3,
+          freeBytes: 100 * 1024 ** 2,
+          fraction: 0.99,
+        },
+      ],
+    });
+
+    const result = await installPromptHandler()(event, contextFor("owner"));
+
+    expect(result.systemPrompt).toContain("Low-disk safeguard (mandatory)");
+    expect(result.systemPrompt).toContain(
+      "Cached entry reading: state: 100 MiB free of 10 GiB (0.98% free).",
+    );
+    expect(result.systemPrompt).toContain("OPERATOR-GATED RECOVERY BODY");
+    expect(result.systemPrompt).toContain("# Operator Custom Base");
+    expect(promptMocks.resolveSkill).toHaveBeenCalledWith(
+      "heal-diskspace",
+      expect.objectContaining({ agentId: "owner" }),
+    );
+  });
+
+  it("does not force-load heal-diskspace when the safeguard is inactive", async () => {
+    promptState.customBase = "# Operator Custom Base";
+
+    const result = await installPromptHandler()(event, contextFor("owner"));
+
+    expect(result.systemPrompt).toBe("# Operator Custom Base");
+    expect(promptMocks.resolveSkill).not.toHaveBeenCalled();
+  });
+
+  it("does not read or load the safeguard for a non-default agent", async () => {
+    promptState.customBase = "# Assistant Custom Base";
+    promptMocks.readDiskSafeguard.mockResolvedValue({ active: true });
+
+    const result = await installPromptHandler()(event, contextFor("assistant"));
+
+    expect(result.systemPrompt).toBe("# Assistant Custom Base");
+    expect(promptMocks.readDiskSafeguard).not.toHaveBeenCalled();
+    expect(promptMocks.resolveSkill).not.toHaveBeenCalled();
   });
 });

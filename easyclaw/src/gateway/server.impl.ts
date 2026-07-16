@@ -57,7 +57,11 @@ import {
   startResourceGovernor,
   type ResourceGovernor,
 } from "../infra/resource-governor.js";
-import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
+import {
+  getResourceMonitorSnapshot,
+  startResourceMonitor,
+  type ResourceMonitor,
+} from "../infra/resource-monitor.js";
 import {
   evaluateBootSafeMode,
   writeCleanShutdownSentinelSync,
@@ -99,12 +103,15 @@ import {
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { runSetupWizard } from "../wizard/setup.js";
+import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
+import { abortChatRunById } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { startGatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
+import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import {
   GATEWAY_EVENT_UPDATE_AVAILABLE,
   type GatewayUpdateAvailableEventPayload,
@@ -1249,6 +1256,35 @@ export async function startGatewayServer(
       }
     : startSentryRunner({ cfg: cfgAtStart });
 
+  const diskSafeguardCoordinator: DiskSafeguardCoordinator = minimalTestGateway
+    ? { handleChange: () => {}, stop: () => {} }
+    : createDiskSafeguardCoordinator({
+        getConfig: loadConfig,
+        getDefaultAgentId: () => resolveDefaultAgentId(loadConfig()),
+        listTrackedRuns: () => listActiveSessionRuns(chatAbortControllers),
+        abortTrackedRun: (runId, sessionKey) => {
+          abortChatRunById(
+            {
+              chatAbortControllers,
+              chatRunBuffers,
+              chatDeltaSentAt,
+              chatDeltaLastBroadcastLen,
+              chatAbortedRuns: chatRunState.abortedRuns,
+              removeChatRun,
+              agentRunSeq,
+              broadcast,
+              nodeSendToSession,
+            },
+            {
+              runId,
+              sessionKey,
+              stopReason: "low disk safeguard",
+              abortReason: "disk_safeguard",
+            },
+          );
+        },
+      });
+
   const resourceMonitor: ResourceMonitor = minimalTestGateway
     ? {
         stop: () => {},
@@ -1270,6 +1306,17 @@ export async function startGatewayServer(
             { snapshot, previous: snapshot.state },
             { dropIfSlow: true },
           );
+        },
+        onDiskSafeguardChange: (event) => {
+          diskSafeguardCoordinator.handleChange(event);
+          const snapshot = getResourceMonitorSnapshot();
+          if (snapshot) {
+            broadcast(
+              "system.resources.pressure",
+              { snapshot, previous: snapshot.state },
+              { dropIfSlow: true },
+            );
+          }
         },
       });
 
@@ -1643,6 +1690,7 @@ export async function startGatewayServer(
     cron,
     sentryRunner,
     resourceMonitor,
+    diskSafeguardCoordinator,
     resourceGovernor,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
     updateCheckStop: stopGatewayUpdateCheck,

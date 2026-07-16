@@ -61,6 +61,20 @@ class MockGatewayClient {
     stale: false,
     agentsRunning: 3,
     snapshot: makeSnapshot(),
+    diskSafeguard: {
+      active: false,
+      episodeId: null,
+      enteredAtMs: null,
+      updatedAtMs: 1_000_000,
+      recoverySamples: 0,
+      triggerMounts: [],
+    },
+    diskTestOverride: {
+      active: true,
+      freePercent: 0.5,
+      updatedAtMs: 999_000,
+      clearing: false,
+    },
   };
   statusFails = false;
   historyResponse: Promise<{
@@ -134,6 +148,8 @@ describe("SystemResourcesMonitor", () => {
     expect(data.agentsRunning).toBe(3);
     expect(data.snapshot?.atMs).toBe(1_000_000);
     expect(data.snapshot?.memory.fraction).toBe(0.4);
+    expect(data.diskSafeguard?.active).toBe(false);
+    expect(data.diskTestOverride?.freePercent).toBe(0.5);
     expect(typeof data.lastReceivedAtMs).toBe("number");
     // 2 history points + the live snapshot appended (deduped by atMs).
     expect(data.recent.map((p) => p.atMs)).toEqual([980_000, 990_000, 1_000_000]);
@@ -142,6 +158,17 @@ describe("SystemResourcesMonitor", () => {
       "system.resources.history",
       expect.objectContaining({ resolution: 0 }),
     );
+  });
+
+  it("requests an explicit fresh disk sample without changing ordinary status reads", async () => {
+    const gateway = new MockGatewayClient();
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+
+    await monitor.refreshDisk();
+
+    expect(gateway.request).toHaveBeenCalledWith("system.resources.status", { refresh: true });
   });
 
   it("publishes the live snapshot before a slow history seed completes", async () => {

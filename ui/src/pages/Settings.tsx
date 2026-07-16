@@ -20,6 +20,15 @@ import { ImagesSection } from "@/components/settings/ImagesSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
+import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
+import {
+  findSettingsTab,
+  isSettingsTabVisible,
+  SETTINGS_TABS,
+  settingsTabLabel,
+  settingsTabSlug,
+  type SettingsTab,
+} from "@/components/settings/settings-tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import type { GatewayConfig } from "@/gateway/types";
@@ -38,16 +47,7 @@ const UI_VERSION = (() => {
 
 // "Appearance" lives inside the Site tab now (bottom section); /settings/appearance
 // deep links fall back to Site.
-const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Images", "Search", "Fold", "Voice"] as const;
-type SettingsTab = (typeof settingsTabs)[number];
-
-// Tab-bar chip labels for tabs whose display text differs from their key. The
-// keys stay "Models"/"Images" so the /settings/models routing (RoutingSection
-// sub-tabs) and existing deep links keep working -- only the chip text changes.
-const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
-  Models: "Agent Models",
-  Images: "Image Models",
-};
+const settingsTabs = SETTINGS_TABS;
 
 // Page-level site-assist definition. autoOpen brings the panel up in its
 // greeter state when the operator lands anywhere in Settings (no session, no
@@ -63,8 +63,8 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Models, Voice, " +
-    "Search, Fold). The on-screen markers name the active tab. Most settings map to gateway config " +
-    "or dedicated tools.",
+    "Search, Fold and Development Testing). The on-screen markers name the active tab. Most settings " +
+    "map to gateway config or dedicated tools.",
   panel: {
     autoOpen: true,
     intro: "Easy can help you with settings, just ask here.",
@@ -167,11 +167,9 @@ const FOLD_ASSIST_DEF = defineAssist({
 // Search and Fold expose power-user diagnostics (search-indexer status, Fold
 // provenance) and are revealed by the Advanced flag (Settings → Site →
 // Advanced). That flag is always available, including on deployed instances,
-// so these stay reachable there. Gateway exposes internal connection plumbing
-// and stays behind Development mode (build-time gated via
-// VITE_ENABLE_DEVELOPMENT), which is off on production deploys.
-const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Search", "Fold"]);
-const DEVELOPMENT_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway"]);
+// so these stay reachable there. Gateway and Development Testing expose
+// internal controls and stay behind both the runtime Development toggle and
+// the VITE_ENABLE_DEVELOPMENT build gate.
 
 /**
  * Drives a "Restart Gateway" button: fires gateway.restart and reports a
@@ -208,9 +206,9 @@ function useGatewayRestart() {
 }
 
 export default function Settings() {
-  // Development mode reveals the diagnostic tabs (Gateway / Search /
-  // Fold) and the Development sidebar items. Persisted in localStorage
-  // via DevelopmentModeContext; toggled in Settings → Site.
+  // Development mode reveals Gateway, Development Testing and the Development
+  // sidebar items. Persisted in a cookie via DevelopmentModeContext; toggled
+  // in Settings → Site. Search and Fold use the separate Advanced flag.
   const { developmentMode } = useDevelopmentMode();
   const { devMode } = useDevMode();
   const gateway = useGateway();
@@ -225,17 +223,33 @@ export default function Settings() {
   const wildcard = useParams()["*"] ?? "";
   const urlTab = wildcard.split("/").filter(Boolean)[0] ?? searchParams.get("tab") ?? null;
   const [activeTab, setActiveTabState] = useState<SettingsTab>(() => {
-    if (urlTab) {
-      const match = settingsTabs.find((t) => t.toLowerCase() === urlTab.toLowerCase());
-      if (match) return match;
+    const match = findSettingsTab(urlTab);
+    if (
+      match &&
+      isSettingsTabVisible(match, {
+        advancedMode: devMode,
+        developmentMode,
+        developmentEnabled: DEVELOPMENT_ENABLED,
+      })
+    ) {
+      return match;
     }
     return "Site";
   });
   const setActiveTab = useCallback((tab: SettingsTab) => {
     setActiveTabState(tab);
     if (tab === "Site") navigate("/settings", { replace: true });
-    else navigate(`/settings/${tab.toLowerCase()}`, { replace: true });
+    else navigate(`/settings/${settingsTabSlug(tab)}`, { replace: true });
   }, [navigate]);
+  const isTabVisible = useCallback(
+    (tab: SettingsTab) =>
+      isSettingsTabVisible(tab, {
+        advancedMode: devMode,
+        developmentMode,
+        developmentEnabled: DEVELOPMENT_ENABLED,
+      }),
+    [devMode, developmentMode],
+  );
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and the active tab's own definition for the tabs this file renders
@@ -256,16 +270,14 @@ export default function Settings() {
   // covers the first mount.
   useEffect(() => {
     if (!urlTab) return;
-    const match = settingsTabs.find((t) => t.toLowerCase() === urlTab.toLowerCase());
-    if (match) setActiveTabState((current) => (current === match ? current : match));
-  }, [urlTab]);
-  // Search / Fold ride the always-available Advanced flag so they stay
-  // reachable on deployed instances; Gateway stays behind Development mode.
-  const isTabVisible = useCallback((tab: SettingsTab) => {
-    if (ADVANCED_SETTINGS_TABS.has(tab)) return devMode;
-    if (DEVELOPMENT_SETTINGS_TABS.has(tab)) return developmentMode;
-    return true;
-  }, [devMode, developmentMode]);
+    const match = findSettingsTab(urlTab);
+    if (!match) return;
+    if (!isTabVisible(match)) {
+      setActiveTab("Site");
+      return;
+    }
+    setActiveTabState((current) => (current === match ? current : match));
+  }, [isTabVisible, setActiveTab, urlTab]);
   const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
@@ -424,7 +436,7 @@ export default function Settings() {
             active={isActive}
             onClick={() => setActiveTab(tab)}
           >
-            {TAB_LABELS[tab] ?? tab}
+            {settingsTabLabel(tab)}
           </ResponsiveTab>
         );
       })}
@@ -436,7 +448,7 @@ export default function Settings() {
       {/* data-assist-surface: the site-assist fallback marker -- the panel
           scans visible markers at send time so the agent knows which tab the
           operator is on even when the tab has no assist definition. */}
-      <div className="space-y-6" data-assist-surface={`Settings › ${activeTab}`}>
+      <div className="space-y-6" data-assist-surface={`Settings › ${settingsTabLabel(activeTab)}`}>
         {activeTab === "Site" ? (
           <>
             <SiteSection
@@ -541,6 +553,10 @@ export default function Settings() {
         ) : null}
 
         {activeTab === "Images" ? <ImagesSection /> : null}
+
+        {activeTab === "Development Testing" && isTabVisible(activeTab) ? (
+          <DevelopmentTestingSection />
+        ) : null}
 
 
         {activeTab === "Search" ? (

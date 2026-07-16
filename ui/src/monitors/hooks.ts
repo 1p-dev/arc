@@ -221,6 +221,15 @@ export function useSystemResources(): MonitorSnapshot<SystemResourcesState> {
   return useMonitor(systemResourcesMonitor);
 }
 
+/** Refresh through the existing shared monitor; this never creates another poll loop. */
+export async function refreshSystemResources(options?: { disk?: boolean }): Promise<void> {
+  if (systemResourcesMonitorStarted) {
+    await (options?.disk
+      ? systemResourcesMonitor.refreshDisk()
+      : systemResourcesMonitor.refresh());
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Agent mutations (on-demand, not continuous)
 // ---------------------------------------------------------------------------

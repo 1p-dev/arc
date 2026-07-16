@@ -1,7 +1,15 @@
+import {
+  DISK_TEST_OVERRIDE_MOUNT_PATH,
+  clearDiskTestOverride,
+  getDiskTestOverrideStatus,
+  setDiskTestOverride,
+} from "../../infra/resource-disk-test-override.js";
 import { getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import {
+  getDiskSafeguardStatus,
   getResourceMonitorSnapshot,
   isResourceSnapshotStale,
+  requestResourceDiskRefresh,
 } from "../../infra/resource-monitor.js";
 import { clearSafeMode, getSafeModeStatus } from "../../infra/resource-safe-mode.js";
 import {
@@ -16,9 +24,9 @@ import { countActiveAgents } from "../active-session-runs.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-// system.resources.* (#138): read-only surface for the resource monitor.
-// Backs the Manage -> System page (live snapshot + history graphs + event
-// annotations). All three methods are READ scope (see method-scopes.ts).
+// system.resources.* (#138): cached status/history for the Manage -> System
+// page plus explicit operator controls. Status/history/events are READ scoped;
+// safe-mode and Development Testing mutations are ADMIN scoped.
 
 const VALID_RESOLUTIONS = new Set([RESOLUTION_RAW, RESOLUTION_MINUTE, RESOLUTION_TEN_MINUTES]);
 
@@ -34,7 +42,10 @@ function readTimeRange(params: Record<string, unknown>): { fromMs: number; toMs:
 }
 
 export const systemResourcesHandlers: GatewayRequestHandlers = {
-  "system.resources.status": ({ respond, context }) => {
+  "system.resources.status": async ({ params, respond, context }) => {
+    if (params.refresh === true) {
+      await requestResourceDiskRefresh();
+    }
     const snapshot = getResourceMonitorSnapshot();
     respond(
       true,
@@ -48,6 +59,8 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         governor: getResourceGovernorStatus(),
         // Additive (#138 Phase 4): OOM-aware boot state.
         safeMode: getSafeModeStatus(),
+        diskSafeguard: getDiskSafeguardStatus(),
+        diskTestOverride: getDiskTestOverrideStatus(),
       },
       undefined,
     );
@@ -59,6 +72,60 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
     const by = typeof params.by === "string" && params.by.trim() ? params.by.trim() : "operator";
     const result = clearSafeMode({ by });
     respond(true, { cleared: result.cleared, safeMode: getSafeModeStatus() }, undefined);
+  },
+  // Development Testing controls. These are ADMIN-scoped and remain hidden
+  // unless the UI's existing Development mode is enabled. The injected mount
+  // joins real statfs samples, so a healthy simulation cannot hide a genuinely
+  // full real mount.
+  "system.resources.diskTestOverride.set": async ({ params, respond }) => {
+    const freePercent = params.freePercent;
+    if (
+      typeof freePercent !== "number" ||
+      !Number.isFinite(freePercent) ||
+      freePercent < 0 ||
+      freePercent > 100
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid freePercent: expected a finite number from 0 to 100",
+        ),
+      );
+      return;
+    }
+    await setDiskTestOverride(freePercent);
+    await requestResourceDiskRefresh();
+    respond(
+      true,
+      {
+        diskTestOverride: getDiskTestOverrideStatus(),
+        diskSafeguard: getDiskSafeguardStatus(),
+        snapshot: getResourceMonitorSnapshot(),
+      },
+      undefined,
+    );
+  },
+  "system.resources.diskTestOverride.clear": async ({ respond }) => {
+    const safeguard = getDiskSafeguardStatus();
+    const holdForSafeguardRecovery = safeguard.triggerMounts.some(
+      (mount) => mount.path === DISK_TEST_OVERRIDE_MOUNT_PATH,
+    );
+    await clearDiskTestOverride({ holdForSafeguardRecovery });
+    // Consume the standard two-reading recovery rule immediately. A genuinely
+    // low real mount remains in both samples and therefore keeps the latch on.
+    await requestResourceDiskRefresh();
+    await requestResourceDiskRefresh();
+    respond(
+      true,
+      {
+        diskTestOverride: getDiskTestOverrideStatus(),
+        diskSafeguard: getDiskSafeguardStatus(),
+        snapshot: getResourceMonitorSnapshot(),
+      },
+      undefined,
+    );
   },
   "system.resources.history": ({ params, respond }) => {
     const range = readTimeRange(params);

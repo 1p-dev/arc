@@ -35,6 +35,10 @@ import {
   resolveSystemPromptUsage,
   writeCliImages,
 } from "./cli-runner/helpers.js";
+import {
+  buildDiskSafeguardBlockedRunResult,
+  checkDiskSafeguardAdmission,
+} from "./disk-safeguard.js";
 import { FailoverError, resolveFailoverStatus } from "./failover-error.js";
 import {
   classifyFailoverReason,
@@ -53,6 +57,10 @@ export async function runCliAgent(params: {
   sessionId: string;
   sessionKey?: string;
   agentId?: string;
+  /** Background producer, even when it uses the configured default agent. */
+  background?: boolean;
+  /** Run trigger (`user`, `heartbeat`, `cron`, or `memory`). */
+  trigger?: string;
   sessionFile: string;
   workspaceDir: string;
   config?: OpenClawConfig;
@@ -88,6 +96,24 @@ export async function runCliAgent(params: {
     log.warn(
       `[workspace-fallback] caller=runCliAgent reason=${workspaceResolution.fallbackReason} run=${params.runId} session=${redactedSessionId} sessionKey=${redactedSessionKey} agent=${workspaceResolution.agentId} workspace=${redactedWorkspace}`,
     );
+  }
+  const initialDiskAdmission = checkDiskSafeguardAdmission({
+    config: params.config,
+    sessionKey: params.sessionKey,
+    agentId: workspaceResolution.agentId,
+    background: params.background,
+    trigger: params.trigger,
+  });
+  if (!initialDiskAdmission.allowed) {
+    log.warn(
+      `cli run blocked by disk safeguard: run=${params.runId} session=${redactedSessionId} agent=${initialDiskAdmission.sessionAgentId} episode=${initialDiskAdmission.status.episodeId ?? "unknown"}`,
+    );
+    return buildDiskSafeguardBlockedRunResult({
+      sessionId: params.sessionId,
+      provider: params.provider,
+      model: params.model,
+      startedAtMs: started,
+    });
   }
   const workspaceDir = resolvedWorkspace;
 
@@ -188,6 +214,7 @@ export async function runCliAgent(params: {
     cliSessionIdToUse?: string,
   ): Promise<{
     text: string;
+    blocked?: boolean;
     sessionId?: string;
     usage?: {
       input?: number;
@@ -251,6 +278,16 @@ export async function runCliAgent(params: {
       const output = await enqueueCliRun(
         queueKey,
         async () => {
+          const queuedDiskAdmission = checkDiskSafeguardAdmission({
+            config: params.config,
+            sessionKey: params.sessionKey,
+            agentId: workspaceResolution.agentId,
+            background: params.background,
+            trigger: params.trigger,
+          });
+          if (!queuedDiskAdmission.allowed) {
+            return { text: "", blocked: true };
+          }
           log.info(
             `cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`,
           );
@@ -428,6 +465,14 @@ export async function runCliAgent(params: {
   try {
     try {
       const output = await executeCliWithSession(params.cliSessionId);
+      if (output.blocked) {
+        return buildDiskSafeguardBlockedRunResult({
+          sessionId: params.sessionId,
+          provider: params.provider,
+          model: params.model,
+          startedAtMs: started,
+        });
+      }
       const text = output.text?.trim();
       const payloads = text ? [{ text }] : undefined;
 
@@ -459,6 +504,14 @@ export async function runCliAgent(params: {
 
           // For now, retry without the session ID to create a new session
           const output = await executeCliWithSession(undefined);
+          if (output.blocked) {
+            return buildDiskSafeguardBlockedRunResult({
+              sessionId: params.sessionId,
+              provider: params.provider,
+              model: params.model,
+              startedAtMs: started,
+            });
+          }
           const text = output.text?.trim();
           const payloads = text ? [{ text }] : undefined;
 
@@ -500,6 +553,8 @@ export async function runClaudeCliAgent(params: {
   sessionId: string;
   sessionKey?: string;
   agentId?: string;
+  background?: boolean;
+  trigger?: string;
   sessionFile: string;
   workspaceDir: string;
   config?: OpenClawConfig;
@@ -519,6 +574,8 @@ export async function runClaudeCliAgent(params: {
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
     agentId: params.agentId,
+    background: params.background,
+    trigger: params.trigger,
     sessionFile: params.sessionFile,
     workspaceDir: params.workspaceDir,
     config: params.config,
