@@ -260,6 +260,12 @@ async function expectDefaultThinkLevel(params: {
   catalogEntry: Record<string, unknown>;
   expected: string;
 }) {
+  const provider = params.catalogEntry.provider;
+  const model = params.catalogEntry.id;
+  if (typeof provider !== "string" || typeof model !== "string") {
+    throw new Error("thinking fixture requires a provider/model catalogue entry");
+  }
+  seedRoutingDefaultChain([`${provider}/${model}`]);
   await withTempHome(async (home) => {
     const store = path.join(home, "sessions.json");
     mockConfig(home, store, params.agentOverrides);
@@ -324,6 +330,10 @@ beforeEach(() => {
     snapshot: { valid: false, resolved: {} as OpenClawConfig },
     writeOptions: {},
   } as Awaited<ReturnType<typeof configModule.readConfigFileSnapshotForWrite>>);
+});
+
+afterEach(() => {
+  resetModelFallbackFixture();
 });
 
 describe("agentCommand", () => {
@@ -581,7 +591,12 @@ describe("agentCommand", () => {
     await withTempHome(async (home) => {
       const customStoreDir = path.join(home, "custom-state");
       const store = path.join(customStoreDir, "sessions.json");
-      writeSessionStoreSeed(store, {});
+      writeSessionStoreSeed(store, {
+        "agent:main:main": {
+          sessionId: "session-custom-123",
+          updatedAt: Date.now(),
+        },
+      });
       mockConfig(home, store);
       const resolveSessionFilePathSpy = vi.spyOn(sessionPathsModule, "resolveSessionFilePath");
 
@@ -849,11 +864,11 @@ describe("agentCommand", () => {
     });
   });
 
-  it("uses provider/model from agents.defaults.model.primary", async () => {
+  it("uses provider/model from the Model Router default chain", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
       mockConfig(home, store, {
-        model: { primary: "openai/gpt-4.1-mini" },
         models: {
           "anthropic/claude-opus-4-5": {},
           "openai/gpt-4.1-mini": {},
@@ -1145,7 +1160,7 @@ describe("agentCommand", () => {
     });
   });
 
-  it("uses default fallback list for session model overrides", async () => {
+  it("uses the Model Router fallback list for session model overrides", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       writeSessionStoreSeed(store, {
@@ -1157,11 +1172,8 @@ describe("agentCommand", () => {
         },
       });
 
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini", "openai/gpt-5.2"]);
       mockConfig(home, store, {
-        model: {
-          primary: "openai/gpt-4.1-mini",
-          fallbacks: ["openai/gpt-5.2"],
-        },
         models: {
           "anthropic/claude-opus-4-5": {},
           "openai/gpt-4.1-mini": {},
@@ -1439,8 +1451,8 @@ describe("agentCommand", () => {
         },
       });
 
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
       mockConfig(home, store, {
-        model: { primary: "openai/gpt-4.1-mini" },
         models: {
           "openai/gpt-4.1-mini": {},
         },
@@ -1910,7 +1922,6 @@ describe("agentCommand", () => {
   it("defaults thinking to adaptive for Anthropic Claude 4.6 models", async () => {
     await expectDefaultThinkLevel({
       agentOverrides: {
-        model: { primary: "anthropic/claude-opus-4-6" },
         models: { "anthropic/claude-opus-4-6": {} },
       },
       catalogEntry: {
