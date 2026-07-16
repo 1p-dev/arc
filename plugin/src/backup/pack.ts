@@ -561,8 +561,13 @@ export const workspacePacker: EntityPacker = {
     if (!ws) {
       throw new Error(`workspace not found: ${id}`);
     }
-    // 1. Metadata row.
-    const metaPayload = ctx.includeSecrets ? ws : redactSecrets(ws);
+    // 1. Portable metadata row. The source machine's absolute path is used
+    // only to read optional files and must never enter the archive.
+    const portableMetadata: Record<string, unknown> = { ...ws };
+    delete portableMetadata.localPath;
+    const metaPayload = ctx.includeSecrets
+      ? portableMetadata
+      : redactSecrets(portableMetadata);
     const metaBuf = Buffer.from(JSON.stringify(metaPayload, null, 2), "utf-8");
     const metaPath = `workspaces/${id}/metadata.json`;
     await ctx.writer.append(metaPath, metaBuf);
@@ -685,7 +690,14 @@ export const agentPacker: EntityPacker = {
 
     // 1. Agent config entry. Redact secret-named fields (model/provider API
     //    keys, MCP tokens, env) unless secrets were explicitly requested.
-    const entryPayload = ctx.includeSecrets ? agent : redactSecrets(agent);
+    //    Host-specific directories are never portable, so the importer derives
+    //    fresh target paths instead of receiving the source machine's paths.
+    const portableAgent: Record<string, unknown> = { ...agent };
+    delete portableAgent.workspace;
+    delete portableAgent.agentDir;
+    const entryPayload = ctx.includeSecrets
+      ? portableAgent
+      : redactSecrets(portableAgent);
     const entryBuf = Buffer.from(JSON.stringify(entryPayload, null, 2), "utf-8");
     const entryPath = `${base}/config.json`;
     await ctx.writer.append(entryPath, entryBuf);
@@ -726,7 +738,11 @@ export const agentPacker: EntityPacker = {
       .prepare(`SELECT * FROM workspaces WHERE agentId = ?`)
       .get(...sqlParams(id)) as Record<string, unknown> | undefined;
     if (wsRow) {
-      const wsPayload = ctx.includeSecrets ? wsRow : redactSecrets(wsRow);
+      const portableWorkspaceRow = { ...wsRow };
+      delete portableWorkspaceRow.localPath;
+      const wsPayload = ctx.includeSecrets
+        ? portableWorkspaceRow
+        : redactSecrets(portableWorkspaceRow);
       const wsBuf = Buffer.from(JSON.stringify(wsPayload, null, 2), "utf-8");
       await ctx.writer.append(`${base}/workspace-row.json`, wsBuf);
     }

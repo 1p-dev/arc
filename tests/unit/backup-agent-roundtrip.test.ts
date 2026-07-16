@@ -55,7 +55,14 @@ beforeEach(() => {
   );
 
   // Agent entry with a secret-named field (apiKey) to exercise redaction.
-  writeConfig([{ id: "alice", name: "Alice", workspace: agentWs, skills: [], apiKey: "sk-secret-xyz" }]); // secret-scan-ok (test fixture)
+  writeConfig([{
+    id: "alice",
+    name: "Alice",
+    workspace: agentWs,
+    agentDir: nodePath.join(tmpDir, "agent-dir"),
+    skills: [],
+    apiKey: "sk-secret-xyz", // secret-scan-ok (test fixture)
+  }]);
   seedWorkspaceRow();
   linkEntity("agent", "alice", DEFAULT_PROJECT_ID);
 
@@ -124,8 +131,16 @@ describe("agent export -> import round trip", () => {
       nodePath.join(staging, "agents", "alice", "config.json"),
       "utf-8",
     );
+    const workspaceRowInArchive = nodeFs.readFileSync(
+      nodePath.join(staging, "agents", "alice", "workspace-row.json"),
+      "utf-8",
+    );
     expect(cfgInArchive).not.toContain("sk-secret-xyz");
     expect(cfgInArchive).toContain("__REDACTED__");
+    expect(JSON.parse(cfgInArchive)).not.toHaveProperty("workspace");
+    expect(JSON.parse(cfgInArchive)).not.toHaveProperty("agentDir");
+    expect(JSON.parse(workspaceRowInArchive)).not.toHaveProperty("localPath");
+    expect(`${cfgInArchive}\n${workspaceRowInArchive}`).not.toContain(tmpDir);
     expect(nodeFs.existsSync(nodePath.join(staging, "agents", "alice", "workspace", "ROLE.md"))).toBe(true);
     expect(nodeFs.existsSync(nodePath.join(staging, "agents", "alice", "workspace", "skills"))).toBe(false);
     expect(

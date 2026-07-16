@@ -149,6 +149,14 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     expect(diff.entities.find((e) => e.type === "flow")?.action).toBe("new");
     expect(diff.entities.find((e) => e.type === "workspace")?.action).toBe("new");
     expect(diff.entities.some((e) => e.action === "missing_dep")).toBe(false);
+    const exportedWorkspace = JSON.parse(
+      nodeFs.readFileSync(
+        nodePath.join(staging, "workspaces", "ws_1", "metadata.json"),
+        "utf-8",
+      ),
+    ) as Record<string, unknown>;
+    expect(exportedWorkspace).not.toHaveProperty("localPath");
+    expect(JSON.stringify(exportedWorkspace)).not.toContain(wsDir);
 
     // --- Apply ---
     const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
