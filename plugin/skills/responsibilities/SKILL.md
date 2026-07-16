@@ -56,7 +56,7 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Platform configuration
 
-- **`config.patch`** -- main, and only after reading `troubleshooting` (see `nano-config-safety`).
+- **`config.patch`** -- main, and only after reading `heal-troubleshooting` (see `nano-config-safety`).
 - **Gateway settings, env vars, restart-affecting toggles** -- main.
 - **Harness upgrades, migrations, Docker ops** -- main (or sysadmin-as-worker when assigned, but the *decision* to run is main's).
 

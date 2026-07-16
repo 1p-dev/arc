@@ -83,7 +83,7 @@ trusted-proxy   -- upstream proxy injects identity headers
 
 ## Control UI
 
-`gateway.controlUi` is the harness's admin UI. **Not part of Easy** -- do not enable/disable it in response to an Easy UI symptom (rule from `troubleshooting`).
+`gateway.controlUi` is the harness's admin UI. **Not part of Easy** -- do not enable/disable it in response to an Easy UI symptom (rule from `heal-troubleshooting`).
 
 Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `root` (assets path), `allowedOrigins[]`, `allowInsecureAuth`, `dangerouslyAllowHostHeaderOriginFallback`, `dangerouslyDisableDeviceAuth`.
 

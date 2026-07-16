@@ -61,4 +61,4 @@ Agents don't call the gateway directly — they use their tools. The gateway is 
 - `easy-models-auth` — provider credential auth (separate from connection auth)
 - `easy-agents` — the agent list the UI is showing
 - `easy-voice` — voice uses its own WebSocket channel
-- `troubleshooting` — operator-facing connection diagnostics
+- `heal` — operator-facing diagnosis and recovery router

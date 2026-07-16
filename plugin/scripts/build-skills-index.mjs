@@ -51,6 +51,7 @@ const RETIRED_UNIVERSAL = [
   "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security",           // -> nano-agent-security (nano-* rename, 2026-07-01)
   "fact-checker",             // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
+  "troubleshooting",          // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
 ];
 
 // Retired ROLE skills -- names the plugin USED to bundle under

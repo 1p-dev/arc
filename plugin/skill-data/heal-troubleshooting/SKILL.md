@@ -1,6 +1,7 @@
 ---
-name: troubleshooting
-description: What to check when the operator reports something is broken -- UI glitches, missing features, login problems, connection drops, missing chats in the sidebar. Covers the "try this first" checklist (refresh, cache, reconnect), how to tell a user-visible symptom apart from a real platform fault, the known-faults that have a safe repair tool (e.g. `oc_session_index_repair` for chats whose sidebar entry exists but won't open), and the hard rule that config changes are dangerous and must be gated on operator expertise.
+name: heal-troubleshooting
+parent: heal
+description: General first response when something in Easy looks broken: classify UI, login, connection, chat, provider, orchestration and gateway symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
 metadata:
   openclaw:
     emoji: "\U0001F527"
@@ -8,7 +9,7 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Troubleshooting
+# General troubleshooting
 
 When the operator reports something is broken, **do not jump to config changes**. Most problems are cosmetic, cached, or transient. Walk this list top to bottom before touching anything that could harm the system.
 

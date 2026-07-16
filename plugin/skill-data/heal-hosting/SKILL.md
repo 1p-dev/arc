@@ -96,7 +96,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 - **Never hand-edit `site-mounts.json`.** It races the gateway's atomic writes
   and can corrupt unrelated entries. Drive everything through `host_site`.
 - **Never touch `openclaw.json`** for a hosting fault (a bad config change takes
-  the whole platform down -- see the `troubleshooting` skill's config rule).
+  the whole platform down -- see the `heal-troubleshooting` skill's config rule).
 - **One fault at a time.** Read logs before restarting blindly; preserve evidence
   (don't unmount a site you might need to inspect). Record what you found and did
   afterwards so the next session benefits.

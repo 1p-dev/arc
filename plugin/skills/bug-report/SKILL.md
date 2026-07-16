@@ -14,7 +14,7 @@ When a problem needs a **human** -- the support team or a developer -- your job 
 
 The report stands or falls on one thing: that you understood **exactly what the user is seeing, and where** -- clearly enough that someone who can't see their screen could picture it. Everything else is packaging. If it's fuzzy to you, it'll be fuzzy to support.
 
-This is the report-only path. If the symptom is something you can safely fix or rule out yourself (cache, reconnect, a known fault with a repair tool), that is the `troubleshooting` skill, not this one. Come here when it needs to go to a person.
+This is the report-only path. If the symptom is something you can safely fix or rule out yourself (cache, reconnect, a known fault with a repair tool), use the `heal` router. Come here when it needs to go to a person.
 
 ## Hard privacy rule
 
