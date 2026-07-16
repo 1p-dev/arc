@@ -559,29 +559,6 @@ const ComposerDraftPersister = ({
   return null;
 };
 
-// System / orchestration messages start with "[" (e.g. "[[oc ...]]"). A user
-// never types one of these into chat.
-const isSystemMessageText = (t: string): boolean => /^\s*\[/.test(t);
-
-// Some flows (notably stopping a run) restore the in-flight / last message back
-// into the composer. We don't want SYSTEM messages to land in the input. A
-// restore sets the whole string in one go, so a multi-character jump tells us it
-// was programmatic (not someone typing "[" key by key) -- only then do we clear.
-const SystemMessageGuard = () => {
-  const text = useAuiState((s) => s.composer.text);
-  const aui = useAui();
-  const prevRef = useRef("");
-  useEffect(() => {
-    const prev = prevRef.current;
-    const next = text ?? "";
-    prevRef.current = next;
-    if (next.length - prev.length > 1 && isSystemMessageText(next)) {
-      aui.composer().setText("");
-    }
-  }, [text, aui]);
-  return null;
-};
-
 // Pressing Stop makes assistant-ui restore the cancelled message back into the
 // composer (its built-in "edit and resend" behaviour). Users find that
 // disruptive, so undo it: for a brief window after each Stop, revert the next
@@ -1143,7 +1120,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             draftId={composerDraftId}
             discardRef={discardDraftRef}
           />
-          <SystemMessageGuard />
           <StopRestoreGuard />
           {/* Keep the complete draft surface mounted while recording so text,
               attachments, and upload state survive. The grid row collapses
