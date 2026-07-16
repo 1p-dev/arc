@@ -14,6 +14,12 @@ export type AgentEventPayload = {
   sessionKey?: string;
 };
 
+type AgentEventInput = Omit<AgentEventPayload, "seq" | "ts">;
+
+type DeferredTerminalEvent = {
+  pending?: AgentEventInput;
+};
+
 export type AgentRunContext = {
   sessionKey?: string;
   verboseLevel?: VerboseLevel;
@@ -27,6 +33,7 @@ type AgentEventState = {
   seqByRun: Map<string, number>;
   listeners: Set<(evt: AgentEventPayload) => void>;
   runContextById: Map<string, AgentRunContext>;
+  deferredTerminalEvents: Map<string, DeferredTerminalEvent>;
 };
 
 const AGENT_EVENT_STATE_KEY = Symbol.for("openclaw.agentEvents.state");
@@ -35,6 +42,7 @@ const state = resolveGlobalSingleton<AgentEventState>(AGENT_EVENT_STATE_KEY, () 
   seqByRun: new Map<string, number>(),
   listeners: new Set<(evt: AgentEventPayload) => void>(),
   runContextById: new Map<string, AgentRunContext>(),
+  deferredTerminalEvents: new Map<string, DeferredTerminalEvent>(),
 }));
 
 export function registerAgentRunContext(runId: string, context: AgentRunContext) {
@@ -75,7 +83,63 @@ export function resetAgentRunContextForTest() {
   state.runContextById.clear();
 }
 
-export function emitAgentEvent(event: Omit<AgentEventPayload, "seq" | "ts">) {
+function isTerminalErrorEvent(event: AgentEventInput): boolean {
+  return (
+    event.stream === "lifecycle" &&
+    event.data.phase === "error" &&
+    event.data.fallbackPending !== true
+  );
+}
+
+/**
+ * Hold a run's terminal lifecycle error until its user turn is durable. Inner
+ * runners can discover failure before the command boundary has finished its
+ * transcript recovery; releasing the event afterwards keeps the system error
+ * row in the correct order without suppressing attempt-level fallback events.
+ */
+export function deferAgentTerminalError(runId: string): {
+  hasPending: () => boolean;
+  flush: () => boolean;
+  cancel: () => void;
+} {
+  const deferred: DeferredTerminalEvent = {};
+  state.deferredTerminalEvents.set(runId, deferred);
+  let active = true;
+
+  const release = (emit: boolean): boolean => {
+    if (!active) {
+      return false;
+    }
+    active = false;
+    if (state.deferredTerminalEvents.get(runId) === deferred) {
+      state.deferredTerminalEvents.delete(runId);
+    }
+    const pending = deferred.pending;
+    deferred.pending = undefined;
+    if (emit && pending) {
+      emitAgentEvent(pending);
+      return true;
+    }
+    return false;
+  };
+
+  return {
+    hasPending: () => active && deferred.pending !== undefined,
+    flush: () => release(true),
+    cancel: () => {
+      release(false);
+    },
+  };
+}
+
+export function emitAgentEvent(event: AgentEventInput) {
+  const deferred = state.deferredTerminalEvents.get(event.runId);
+  if (deferred && isTerminalErrorEvent(event)) {
+    // Keep the latest event: the model-fallback boundary can replace an
+    // attempt error with the final aggregated failure for the same run.
+    deferred.pending = event;
+    return;
+  }
   const nextSeq = (state.seqByRun.get(event.runId) ?? 0) + 1;
   state.seqByRun.set(event.runId, nextSeq);
   const context = state.runContextById.get(event.runId);
@@ -100,4 +164,5 @@ export function resetAgentEventsForTest() {
   state.seqByRun.clear();
   state.listeners.clear();
   state.runContextById.clear();
+  state.deferredTerminalEvents.clear();
 }

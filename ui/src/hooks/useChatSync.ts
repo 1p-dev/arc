@@ -30,7 +30,6 @@ import { mapRawChatMessages } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { classifyLLMError } from "@/lib/llm-error-classifier";
 import {
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
@@ -277,65 +276,6 @@ const CHARS_PER_FRAME = 3;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-interface HumanisedError {
-  heading: string;
-  body: string;
-  hint?: string;
-}
-
-// Translates known provider rejection shapes into actionable chat copy. The
-// raw provider string is kept (in a code block when multi-line, inline
-// otherwise) so the underlying error is still visible for debugging.
-function humaniseProviderError(raw: string): HumanisedError {
-  const detail = extractErrorDetail(raw);
-
-  // Aborts (user Stop, superseded run, candidate timeout, dropped connection)
-  // must not render as a raw "Request was aborted." error bubble.
-  const classified = classifyLLMError(detail);
-  if (classified?.type === "aborted") {
-    return {
-      heading: "Response stopped",
-      body: classified.reason ?? "Stopped (reason unknown).",
-    };
-  }
-
-  // OpenAI Codex / ChatGPT OAuth: plan-gated model rejection.
-  // Example: {"detail":"The 'gpt-5.2-codex' model is not supported when using Codex with a ChatGPT account."}
-  const planGate = /the\s+'([^']+)'\s+model\s+is\s+not\s+supported\s+when\s+using\s+codex\s+with\s+a\s+chatgpt\s+account/i.exec(detail);
-  if (planGate) {
-    const modelId = planGate[1];
-    return {
-      heading: "Model not available on your ChatGPT plan",
-      body: `\`${modelId}\` is gated to ChatGPT Pro, Team, or Enterprise.`,
-      hint: "Switch to `gpt-5.4` (works on ChatGPT Plus) via the model picker, or upgrade your ChatGPT plan.",
-    };
-  }
-
-  const isMultiLine = detail.includes("\n");
-  return {
-    heading: "Error",
-    body: isMultiLine ? `\`\`\`\n${detail}\n\`\`\`` : `\`${detail}\``,
-  };
-}
-
-// Unwraps common provider error envelopes: {detail: "..."}, {error: {message: "..."}},
-// {message: "..."}, or a bare JSON string. Returns the original text if no
-// recognisable shape is found.
-function extractErrorDetail(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{")) return trimmed;
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    if (typeof parsed.detail === "string") return parsed.detail;
-    if (typeof parsed.message === "string") return parsed.message;
-    const nestedError = parsed.error as { message?: unknown } | undefined;
-    if (nestedError && typeof nestedError.message === "string") return nestedError.message;
-  } catch {
-    // Fall through -- not valid JSON, just return the raw text.
-  }
-  return trimmed;
-}
 
 /** "Selected X, running on Y" — the gateway's transient-fallback notice state
  *  (chat.activity `modelFallback`). Both refs are "provider/model" strings. */
@@ -599,23 +539,6 @@ function historyShowsAutoContinuationProgress(messages: RawChatMessage[]): boole
 function historyEndsWithAssistantText(messages: RawChatMessage[]): boolean {
   const last = messages.at(-1);
   return Boolean(last && last.role === "assistant" && messageText(last).trim());
-}
-
-/** System-entry types that represent a failed run -- the durable record the
- *  gateway now writes for any failure, detailed or not (including the detail-less
- *  `run-incomplete`). */
-const FAILURE_SYSTEM_ENTRY_TYPES = new Set([
-  "api-error", "rate-limit", "usage-limit", "overloaded", "billing",
-  "auth", "timeout", "context-overflow", "transport", "run-incomplete",
-]);
-
-/** True when the transcript's last message is a persisted failure system entry.
- *  Once the gateway has persisted the failure in order, the detail-less
- *  client-side float is redundant and must suppress itself (so the card renders
- *  in transcript order rather than floating to the bottom). */
-function historyEndsWithFailureSystemEntry(messages: RawChatMessage[]): boolean {
-  const last = messages.at(-1);
-  return Boolean(last?.system && FAILURE_SYSTEM_ENTRY_TYPES.has(last.system.type));
 }
 
 function isScheduledToolsLoadResult(msg: RawChatMessage): boolean {
@@ -1753,23 +1676,6 @@ function stringifyRunError(raw: unknown, fallback = "The agent run failed."): st
   return fallback;
 }
 
-function buildRunErrorMessage(errorId: string, errText: string, model: string | null): RawChatMessage {
-  const humanised = humaniseProviderError(errText);
-  const isMultiLine = humanised.body.includes("\n");
-  const baseBody = isMultiLine
-    ? `**${humanised.heading}**\n\n${humanised.body}`
-    : `**${humanised.heading}:** ${humanised.body}`;
-  const withHint = humanised.hint
-    ? `${baseBody}\n\n${humanised.hint}`
-    : baseBody;
-  return {
-    role: "assistant",
-    content: [{ type: "text", text: withModelFooter(withHint, model) }],
-    createdAt: new Date(),
-    messageId: errorId,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -1878,12 +1784,6 @@ export function useChatSync(
   // Injected (client-only) error bubbles. Cleared on the next user send, but only after
   // they've been visible for at least ERROR_STICKY_MS so a rapid retry still sees the cause.
   const injectedErrorRef = useRef<Map<string, number>>(new Map());
-  // Run-failure prefixes ever injected this mount. The 15s stale-prune removes a
-  // float AND its injectedErrorRef entry, so without this guard a session stuck
-  // in `failed` status would re-inject a fresh (un-dismissed) float on every poll
-  // -- the "keeps floating / dismiss won't stick" loop. Not cleared by the prune;
-  // reset naturally on the per-session remount.
-  const everInjectedRunFailureRef = useRef<Set<string>>(new Set());
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastWatchdogActivityProbeAtRef = useRef(0);
   const lastGatewayActiveConfirmationRef = useRef(0);
@@ -1915,37 +1815,6 @@ export function useChatSync(
   const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
-
-  const injectRunFailure = useCallback((params: {
-    runId?: string | null;
-    error?: unknown;
-    fallback?: string;
-  }): string => {
-    const runId = params.runId?.trim() || `status:${sessionKeyRef.current ?? "session"}`;
-    const errorPrefix = `error:${runId}`;
-    const errText = stringifyRunError(params.error, params.fallback);
-    // Show a given run failure at most once per mount. Re-injecting after the
-    // stale-prune removed it is what made the detail-less card float back and
-    // ignore dismissal on a stuck-`failed` session.
-    if (everInjectedRunFailureRef.current.has(errorPrefix)) {
-      return errText;
-    }
-    if (
-      Array.from(injectedErrorRef.current.keys()).some((id) => id.startsWith(errorPrefix)) ||
-      serverMessagesRef.current.some((msg) => msg.messageId?.startsWith(errorPrefix))
-    ) {
-      return errText;
-    }
-    const errorMsg = buildRunErrorMessage(errorPrefix, errText, runModelRef.current);
-    everInjectedRunFailureRef.current.add(errorPrefix);
-    injectedErrorRef.current.set(errorPrefix, Date.now());
-    chatDebug.log("state", "error-injected", { sessionKey: sessionKeyRef.current ?? undefined, runId: params.runId ?? undefined }, errText.slice(0, 100));
-    setServerMessages((prev) => (
-      prev.some((msg) => msg.messageId?.startsWith(errorPrefix)) ? prev : [...prev, errorMsg]
-    ));
-    lastMsgCountRef.current += 1;
-    return errText;
-  }, []);
 
   const syncPendingSends = useCallback((next: PendingSend[]) => {
     pendingSendsRef.current = next;
@@ -2157,7 +2026,6 @@ export function useChatSync(
     activity: SessionActivityInfo,
     reason: string,
     logSessionKey?: string,
-    repliedInHistory?: boolean,
   ): boolean => {
     const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
     if (activity.active) lastGatewayActiveConfirmationRef.current = Date.now();
@@ -2209,24 +2077,6 @@ export function useChatSync(
         activeRunIdRef.current = null;
         return true;
       }
-      if (activity.state === "failed") {
-        // A sticky `failed` status can linger from an earlier turn that errored
-        // and then fell back to a working model. If the visible transcript
-        // already ends with an assistant reply, the run succeeded as far as the
-        // user is concerned -- don't surface a detail-less "run failed" bubble.
-        if (repliedInHistory) {
-          chatDebug.log("state", "activity-failed-suppressed-after-reply", {
-            sessionKey: key,
-            runId: activity.activeRunId,
-            data: { reason },
-          }, "transcript ends with assistant reply");
-        } else {
-          injectRunFailure({
-            runId: activeRunIdRef.current ?? activity.activeRunId ?? `status:${key ?? "session"}`,
-            fallback: "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
-          });
-        }
-      }
       clearRuntimeState(`activity-${activity.state}:${reason}`, key, activity.activeRunId);
       return true;
     }
@@ -2236,7 +2086,6 @@ export function useChatSync(
     clearAutoContinuationPending,
     clearRuntimeState,
     getActiveAutoContinuationPending,
-    injectRunFailure,
     markAutoContinuationPending,
     setIsRunning,
   ]);
@@ -2558,11 +2407,6 @@ export function useChatSync(
       const serverQueuedRunning = activity?.state === "queued" || result.queuedRunPending === true;
       const historyAutoContinuationPending = deriveAutoContinuationPendingFromHistory(msgs);
       const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
-      // A real reply OR the durable failure system entry the gateway now persists
-      // both count as "resolved": each supersedes the detail-less client float, so
-      // we don't render the failure twice (durable entry in order + float).
-      const historyEndsResolved =
-        historyCompletedWithAssistantText || historyEndsWithFailureSystemEntry(msgs);
       let historyRecoveredContinuation = false;
       if (activity) {
         const suppressStaleHistoryRunning =
@@ -2578,7 +2422,7 @@ export function useChatSync(
             data: { state: activity.state },
           }, "Ignoring stale post-end activity");
         } else {
-          applySessionActivitySnapshot(activity, "history", key, historyEndsResolved);
+          applySessionActivitySnapshot(activity, "history", key);
         }
       } else if (serverRunning) {
         clearAutoContinuationPending("history-running", key);
@@ -2656,15 +2500,6 @@ export function useChatSync(
         ) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
-          if (
-            (result.status === "failed" || activity?.state === "failed") &&
-            !historyEndsResolved
-          ) {
-            injectRunFailure({
-              runId: activeRunIdRef.current ?? activity?.activeRunId ?? result.activeRunId ?? `status:${key}`,
-              fallback: "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
-            });
-          }
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
@@ -2693,7 +2528,6 @@ export function useChatSync(
     applySessionActivitySnapshot,
     clearAutoContinuationPending,
     getActiveAutoContinuationPending,
-    injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
     setIsRunning,
@@ -2951,7 +2785,6 @@ export function useChatSync(
         activity,
         reason,
         key,
-        historyEndsWithAssistantText(serverMessagesRef.current),
       );
       // A healthy active snapshot is the whole answer to a watchdog probe.
       // Pull the transcript only at an inactive/terminal seam; live durable
@@ -3545,17 +3378,18 @@ export function useChatSync(
           lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
           emitStreamingMsg(displayedTextRef.current, true);
 
-          // If the run errored, inject a synthetic error message so the
-          // user sees what went wrong -- even if partial text was produced.
+          // Terminal failures are durable typed transcript entries written by
+          // the gateway. Reconcile that authoritative row instead of appending
+          // a browser-only assistant error at the bottom of the thread.
           const hasError = phase === "error" || p.data?.error;
-          let runErrorText: string | undefined;
+          const runErrorText = hasError
+            ? stringifyRunError(
+                p.data?.error,
+                "The agent run failed. No detailed error was captured.",
+              )
+            : undefined;
           if (hasError) {
             clearAutoContinuationPending("lifecycle-error", sessionKey);
-            runErrorText = injectRunFailure({
-              runId: p.runId,
-              error: p.data?.error,
-              fallback: "The agent run failed. No detailed error was included in the lifecycle event.",
-            });
           }
 
           const completedRunId = activeRunIdRef.current;
@@ -3634,7 +3468,6 @@ export function useChatSync(
     emitStreamingMsg,
     getActiveAutoContinuationPending,
     ingestToolTeamChatEvent,
-    injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
     scheduleActivityReconcile,
@@ -3937,11 +3770,6 @@ export function useChatSync(
             activity?.state === "failed";
           if (failed) {
             clearAutoContinuationPending("session-error", sessionKey);
-            injectRunFailure({
-              runId: evt.runId ?? activeRunIdRef.current,
-              error: evt.error ?? evt.session?.error,
-              fallback: "The agent run failed. No detailed error was included in the session event.",
-            });
           }
           const activityContinuationPending = !failed && activity?.state === "tool_continuation" && activity.active;
           if (activityContinuationPending) {
@@ -3996,7 +3824,6 @@ export function useChatSync(
     gateway,
     clearAutoContinuationPending,
     getActiveAutoContinuationPending,
-    injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
     scheduleActivityReconcile,

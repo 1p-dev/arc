@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import type { SessionManager } from "@mariozechner/pi-coding-agent";
 type SessionHeaderEntry = {
   type: "session";
   id?: string;
@@ -63,4 +64,28 @@ export async function prepareSessionManagerForRun(params: {
     sm.leafId = null;
     sm.flushed = false;
   }
+}
+
+/**
+ * Persist an explicitly injected user-only branch without fabricating an
+ * assistant message. Pi normally defers every entry until the first assistant
+ * arrives. Gateway recovery and typed system entries are already complete
+ * records, so they need Pi's own full-file writer immediately.
+ */
+export function flushSessionManagerWithoutAssistant(sessionManager: SessionManager): boolean {
+  const hasAssistant = sessionManager
+    .getEntries()
+    .some((entry) => entry.type === "message" && entry.message.role === "assistant");
+  if (hasAssistant) {
+    return false;
+  }
+
+  const writable = sessionManager as unknown as { flushed: boolean };
+  const rewriteFile = Reflect.get(writable, "_rewriteFile");
+  if (typeof rewriteFile !== "function") {
+    throw new Error("SessionManager full-file writer is unavailable");
+  }
+  Reflect.apply(rewriteFile, writable, []);
+  writable.flushed = true;
+  return true;
 }

@@ -294,6 +294,58 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("persists a failed ACP user turn before its terminal lifecycle error", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      mockAcpManager({
+        runTurn: vi.fn(async () => {
+          throw new Error("ACP unavailable");
+        }),
+      });
+      const order: string[] = [];
+      const stopTranscript = onSessionTranscriptUpdate((update) => {
+        const message = update.message as { role?: unknown; content?: unknown } | undefined;
+        if (message?.role === "user" && message.content === "failed ACP turn") {
+          order.push("user");
+        }
+      });
+      const stopAgent = onAgentEvent((event) => {
+        if (event.stream === "lifecycle" && event.data.phase === "error") {
+          order.push("error");
+        }
+      });
+
+      try {
+        await expect(
+          agentCommand(
+            {
+              message: "failed ACP turn",
+              sessionKey: "agent:codex:acp:test",
+              runId: "acp-failed-run",
+            },
+            runtime,
+          ),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+      } finally {
+        stopTranscript();
+        stopAgent();
+      }
+
+      expect(order).toEqual(["user", "error"]);
+      const persistedStore = loadSessionStore(storePath) as Record<
+        string,
+        { sessionFile?: string }
+      >;
+      const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
+      expect(readSessionMessages("acp-session-1", storePath, sessionFile)).toMatchObject([
+        {
+          role: "user",
+          content: "failed ACP turn",
+          idempotencyKey: "acp-failed-run",
+        },
+      ]);
+    });
+  });
+
   it("fails closed before dispatching typed system-entry turns to ACP", async () => {
     await withAcpSessionEnv(async () => {
       const runTurn = vi.fn(async (_params: unknown) => {});

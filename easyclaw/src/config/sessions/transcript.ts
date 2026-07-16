@@ -69,12 +69,16 @@ export function resolveMirroredTranscriptText(params: {
   return trimmed ? trimmed : null;
 }
 
-async function ensureSessionHeader(params: {
+export async function ensureSessionTranscriptHeader(params: {
   sessionFile: string;
   sessionId: string;
   easySessionVersion?: number;
 }): Promise<void> {
-  if (fs.existsSync(params.sessionFile)) {
+  const existingSize = await fs.promises
+    .stat(params.sessionFile)
+    .then((stat) => stat.size)
+    .catch(() => 0);
+  if (existingSize > 0) {
     return;
   }
   await fs.promises.mkdir(path.dirname(params.sessionFile), { recursive: true });
@@ -180,7 +184,7 @@ export async function appendAssistantMessageToSessionTranscript(params: {
     };
   }
 
-  await ensureSessionHeader({
+  await ensureSessionTranscriptHeader({
     sessionFile,
     sessionId: entry.sessionId,
     easySessionVersion: entry.easySessionVersion,

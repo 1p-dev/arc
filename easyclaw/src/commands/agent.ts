@@ -107,6 +107,7 @@ import { mergeSessionEntryPreservingLoadState } from "../config/sessions/merge-l
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import {
   clearAgentRunContext,
+  deferAgentTerminalError,
   emitAgentEvent,
   registerAgentRunContext,
 } from "../infra/agent-events.js";
@@ -122,6 +123,7 @@ import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { resolveMessageChannel } from "../utils/message-channel.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
+import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
 import { updateSessionStoreAfterAgentRun } from "./agent/session-store.js";
 import { resolveSession } from "./agent/session.js";
@@ -1033,6 +1035,34 @@ async function agentCommandInternal(
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP turn failed before completion.",
         });
+        try {
+          const resolved = await resolveSessionTranscriptFile({
+            sessionId,
+            sessionKey,
+            sessionEntry,
+            sessionStore,
+            storePath,
+            agentId: sessionAgentId,
+            threadId: opts.threadId,
+          });
+          sessionEntry = resolved.sessionEntry;
+          await persistFailedUserTurn({
+            sessionFile: resolved.sessionFile,
+            sessionId,
+            sessionKey,
+            sessionAgentId,
+            easySessionVersion: sessionEntry?.easySessionVersion,
+            message: opts.message ?? body,
+            images: opts.images,
+            inputProvenance: opts.inputProvenance,
+            teamChat: opts.teamChat,
+            idempotencyKey: runId,
+          });
+        } catch (persistError) {
+          log.warn(
+            `failed to persist ACP user turn before terminal event: ${String(persistError)}`,
+          );
+        }
         emitAgentEvent({
           runId,
           stream: "lifecycle",
@@ -1399,6 +1429,26 @@ async function agentCommandInternal(
     let result: Awaited<ReturnType<typeof runEmbeddedPiAgent>>;
     let fallbackProvider = provider;
     let fallbackModel = model;
+    let turnPersisted = false;
+    const terminalError = deferAgentTerminalError(runId);
+    const ensureFailedTurnPersisted = async (): Promise<void> => {
+      if (turnPersisted || opts.inputSystemEntry) {
+        return;
+      }
+      await persistFailedUserTurn({
+        sessionFile,
+        sessionId,
+        sessionKey: sessionKey ?? sessionId,
+        sessionAgentId,
+        easySessionVersion: sessionEntry?.easySessionVersion,
+        message: body,
+        images: opts.images,
+        inputProvenance: opts.inputProvenance,
+        teamChat: opts.teamChat,
+        idempotencyKey: runId,
+      });
+      turnPersisted = true;
+    };
     try {
       const spawnedBy = normalizedSpawned.spawnedBy ?? sessionEntry?.spawnedBy;
       // Fallbacks come from the resolved route (runContext/messageChannel were
@@ -1413,7 +1463,6 @@ async function agentCommandInternal(
       // A fallback continues only after Pi confirms the actionable input is in
       // SessionManager. Error classes cannot reveal whether prompt submission
       // happened (OAuth refresh can fail before it with the same auth reason).
-      let turnPersisted = false;
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -1470,7 +1519,8 @@ async function agentCommandInternal(
               if (
                 evt.stream === "lifecycle" &&
                 typeof evt.data?.phase === "string" &&
-                (evt.data.phase === "end" || evt.data.phase === "error")
+                (evt.data.phase === "end" || evt.data.phase === "error") &&
+                evt.data.fallbackPending !== true
               ) {
                 lifecycleEnded = true;
               }
@@ -1481,6 +1531,23 @@ async function agentCommandInternal(
       result = fallbackResult.result;
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
+      if (terminalError.hasPending()) {
+        const resolvedTerminalFailure = result.meta.stopReason === "error" || result.meta.error;
+        if (resolvedTerminalFailure) {
+          try {
+            await ensureFailedTurnPersisted();
+          } catch (persistErr) {
+            log.warn(
+              `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
+            );
+          }
+          lifecycleEnded = terminalError.flush() || lifecycleEnded;
+        } else {
+          // A failed candidate recovered under the same runId. Keep its
+          // attempt/fallback diagnostics without ending the successful run.
+          terminalError.cancel();
+        }
+      }
       // Sticky fallback promotion. If the run fell back off the selected model
       // because it was durably unavailable (rate limit / overloaded / billing /
       // auth / model_not_found) and a fallback model answered, promote that
@@ -1560,7 +1627,15 @@ async function agentCommandInternal(
         });
       }
     } catch (err) {
-      if (!lifecycleEnded) {
+      try {
+        await ensureFailedTurnPersisted();
+      } catch (persistErr) {
+        log.warn(
+          `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
+        );
+      }
+      const emittedDeferredError = terminalError.flush();
+      if (!emittedDeferredError && !lifecycleEnded) {
         emitAgentEvent({
           runId,
           stream: "lifecycle",
@@ -1573,6 +1648,8 @@ async function agentCommandInternal(
         });
       }
       throw err;
+    } finally {
+      terminalError.cancel();
     }
 
     // Update token+model fields in the session store.

@@ -1211,7 +1211,7 @@ describe("useChatSync", () => {
       });
     });
 
-    it("still finalizes on the run-level error, which carries no tag", async () => {
+    it("finalizes on the run-level error and waits for its durable transcript row", async () => {
       const gateway = new MockGatewayClient();
       const sessionKey = "agent:test:aa:session-fallback-final-error";
       const { result } = renderHook(
@@ -1232,6 +1232,17 @@ describe("useChatSync", () => {
       });
 
       act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "failed-user-turn",
+          messageSeq: 1,
+          message: {
+            role: "user",
+            content: "test fallback durability",
+            timestamp: Date.now(),
+            __openclaw: { id: "failed-user-turn", seq: 1 },
+          },
+        });
         gateway.emit("agent", {
           sessionKey,
           runId: "run-final",
@@ -1246,13 +1257,40 @@ describe("useChatSync", () => {
       await waitFor(() => {
         expect(result.current.isRunning).toBe(false);
       });
-      await waitFor(() => {
-        expect(
-          result.current.messages.some((m) =>
-            JSON.stringify(m.content ?? "").includes("All models failed (2)"),
-          ),
-        ).toBe(true);
+      expect(result.current.messages.some((message) => message.messageId?.startsWith("error:"))).toBe(false);
+      expect(JSON.stringify(result.current.messages)).not.toContain("All models failed (2)");
+
+      act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "durable-run-error",
+          messageSeq: 2,
+          message: {
+            role: "user",
+            content: "[system] All models failed (2)",
+            timestamp: Date.now(),
+            openclawSystem: {
+              type: "api-error",
+              severity: "error",
+              forwardToModel: true,
+              data: { runId: "run-final", rawError: "All models failed (2)" },
+            },
+            __openclaw: { id: "durable-run-error", seq: 2 },
+          },
+        });
       });
+
+      await waitFor(() => {
+        expect(result.current.messages.map((message) => message.messageId)).toEqual([
+          "failed-user-turn",
+          "durable-run-error",
+        ]);
+      });
+      expect(result.current.messages[1]?.system).toMatchObject({
+        type: "api-error",
+        data: { runId: "run-final" },
+      });
+      expect(JSON.stringify(result.current.messages[1]?.content)).toContain("All models failed (2)");
     });
   });
 

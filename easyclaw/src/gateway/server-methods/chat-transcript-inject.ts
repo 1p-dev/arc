@@ -1,4 +1,5 @@
 import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import {
   getSessionTranscriptSeqForEntry,
@@ -143,6 +144,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
     const messageId = sessionManager.appendMessage(messageBody);
+    flushSessionManagerWithoutAssistant(sessionManager);
     const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,

@@ -141,13 +141,9 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
   }
 
   // Detail-less run failure: the gateway marked the run/session `failed` but no
-  // real provider or lifecycle error frame reached the browser, so the UI
-  // synthesises one of the "The agent run failed ... no detailed ... error"
-  // fallbacks (see injectRunFailure in useChatSync). We can't pin this on the
-  // provider -- it's typically a transient lifecycle/event-delivery gap, and
-  // continuing the chat almost always resumes cleanly. Classify it on its own
-  // so the card offers a calm "Continue" action instead of misleading
-  // switch-model chips or a provider-blaming reassurance.
+  // real provider detail was captured. The gateway stores this as a durable
+  // `run-incomplete` transcript entry. We cannot pin it on the provider, so
+  // keep the card compact and offer Continue rather than model-switch advice.
   if (/agent run failed/.test(t) && /no detailed/.test(t)) {
     return { type: "run_incomplete", raw: text };
   }
@@ -205,8 +201,8 @@ export function describeLLMError(category: LLMErrorCategory): { title: string; h
       };
     case "run_incomplete":
       return {
-        title: "That response didn't finish",
-        hint: "This is usually a brief, intermittent glitch. No error detail reached the browser, so there's nothing to fix on your side. Continue the chat and it almost always picks up where it left off.",
+        title: "Response didn't finish",
+        hint: undefined,
       };
     default:
       return null;

@@ -31,6 +31,11 @@ import {
   mutateSessionStoreEntry,
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
+import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
+import {
+  appendInjectedAssistantMessageToTranscript,
+  appendInjectedUserMessageToTranscript,
+} from "../gateway/server-methods/chat-transcript-inject.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import {
   emitAgentEvent,
@@ -667,6 +672,88 @@ describe("agentCommand", () => {
     });
   });
 
+  it("persists a pre-prompt failed user turn before the terminal lifecycle error", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      let failedSessionFile = "";
+      vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+        failedSessionFile = params.sessionFile;
+        await ensureSessionTranscriptHeader({
+          sessionFile: params.sessionFile,
+          sessionId: params.sessionId,
+        });
+        expect(
+          appendInjectedAssistantMessageToTranscript({
+            transcriptPath: params.sessionFile,
+            message: "Earlier answer",
+          }).ok,
+        ).toBe(true);
+        throw new FailoverError("model unavailable", {
+          reason: "model_not_found",
+          provider: "anthropic",
+          model: "claude-opus-4-5",
+        });
+      });
+      const order: string[] = [];
+      const stopTranscript = onSessionTranscriptUpdate((update) => {
+        const message = update.message as { role?: unknown; content?: unknown } | undefined;
+        if (message?.role === "user" && JSON.stringify(message.content).includes("first turn")) {
+          order.push("user");
+        }
+      });
+      const stopAgent = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data.phase === "error") {
+          expect(
+            appendInjectedUserMessageToTranscript({
+              transcriptPath: failedSessionFile,
+              message: "[system] The agent run failed. No detailed error was captured.",
+              provenance: { kind: "internal_system" },
+              system: {
+                type: "run-incomplete",
+                severity: "warn",
+                data: { runId: "pre-prompt-run" },
+              },
+              idempotencyKey: "pre-prompt-run:system-error",
+            }).ok,
+          ).toBe(true);
+          order.push("error");
+        }
+      });
+
+      try {
+        await expect(
+          agentCommand({ message: "first turn", to: "+1555", runId: "pre-prompt-run" }, runtime),
+        ).rejects.toThrow();
+      } finally {
+        stopTranscript();
+        stopAgent();
+      }
+
+      expect(order).toEqual(["user", "error"]);
+      const persistedMessages = fs
+        .readFileSync(failedSessionFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+        .filter((entry) => entry.type === "message")
+        .map((entry) => entry.message);
+      expect(persistedMessages.map((message) => message?.role)).toEqual([
+        "assistant",
+        "user",
+        "user",
+      ]);
+      expect(persistedMessages[1]).toMatchObject({
+        content: "first turn",
+        idempotencyKey: "pre-prompt-run",
+      });
+      expect(persistedMessages[2]).toMatchObject({
+        idempotencyKey: "pre-prompt-run:system-error",
+        openclawSystem: { type: "run-incomplete" },
+      });
+    });
+  });
+
   it("keeps an attempt timeout non-terminal when the embedded runner recovers", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -1077,6 +1164,12 @@ describe("agentCommand", () => {
         // mockReset drops once-queues a failing earlier test may have left
         // behind (clearAllMocks in beforeEach does not).
         vi.mocked(runEmbeddedPiAgent).mockReset();
+        const lifecycle: Array<Record<string, unknown>> = [];
+        const stop = onAgentEvent((evt) => {
+          if (evt.stream === "lifecycle") {
+            lifecycle.push(evt.data);
+          }
+        });
         vi.mocked(runEmbeddedPiAgent)
           .mockImplementationOnce(async (runParams) => {
             if (params.firstTurnPersisted) {
@@ -1084,23 +1177,39 @@ describe("agentCommand", () => {
             }
             throw params.firstError;
           })
-          .mockResolvedValueOnce({
-            payloads: [{ text: "ok" }],
-            meta: {
-              durationMs: 5,
-              agentMeta: { sessionId: "session-swap", provider: "openai", model: "gpt-5.2" },
-            },
+          .mockImplementationOnce(async (runParams) => {
+            const data = { phase: "end" };
+            runParams.onAgentEvent?.({ stream: "lifecycle", data });
+            emitAgentEvent({ runId: runParams.runId, stream: "lifecycle", data });
+            return {
+              payloads: [{ text: "ok" }],
+              meta: {
+                durationMs: 5,
+                agentMeta: {
+                  sessionId: "session-swap",
+                  provider: "openai",
+                  model: "gpt-5.2",
+                },
+              },
+            };
           });
-        await agentCommand(
-          { message: "original task", sessionKey: "agent:main:subagent:retry-swap" },
-          runtime,
-        );
-        return vi.mocked(runEmbeddedPiAgent).mock.calls.map((call) => call[0]);
+        try {
+          await agentCommand(
+            { message: "original task", sessionKey: "agent:main:subagent:retry-swap" },
+            runtime,
+          );
+        } finally {
+          stop();
+        }
+        return {
+          calls: vi.mocked(runEmbeddedPiAgent).mock.calls.map((call) => call[0]),
+          lifecycle,
+        };
       });
     }
 
     it("continues the failed turn after a post-prompt failover", async () => {
-      const calls = await runFallbackRetry({
+      const { calls, lifecycle } = await runFallbackRetry({
         // Provider-surfaced failure AFTER session.prompt persisted the turn --
         // the exact live shape (xAI 403 region gate classified model_not_found,
         // no resolution-time code stamp).
@@ -1125,10 +1234,19 @@ describe("agentCommand", () => {
         reason: "The model grok-4.5 is not available in your region",
         attempt: 1,
       });
+      expect(lifecycle).toContainEqual(
+        expect.objectContaining({
+          phase: "fallback",
+          selectedProvider: "xai",
+          selectedModel: "grok-4.5",
+          activeProvider: "openai",
+          activeModel: "gpt-5.2",
+        }),
+      );
     });
 
     it("keeps the original prompt when Codex OAuth fails before session.prompt", async () => {
-      const calls = await runFallbackRetry({
+      const { calls } = await runFallbackRetry({
         firstError: new FailoverError(
           "OAuth token refresh failed for openai-codex: refresh_token_reused",
           {

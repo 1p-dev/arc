@@ -110,10 +110,8 @@ describe("classifyLLMError — aborts", () => {
 });
 
 describe("classifyLLMError — detail-less run failure (run_incomplete)", () => {
-  // The four "no detail reached the browser" fallbacks injectRunFailure
-  // synthesises when the server reports the run/session failed but no real
-  // error frame arrived (see useChatSync). `failed` arrives wrapped in
-  // backticks; the classifier strips those before matching.
+  // Retain compatibility with older client-only fallback copy while the
+  // durable gateway entry uses the final string below.
   const FALLBACKS = [
     "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
     "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
@@ -127,11 +125,10 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
     }
   });
 
-  it("offers calm 'continue' copy rather than blaming the provider", () => {
+  it("offers compact continuation copy rather than blaming the provider", () => {
     const cat = classifyLLMError(FALLBACKS[0])!;
     const copy = describeLLMError(cat);
-    expect(copy?.title).toMatch(/didn't finish/i);
-    expect(copy?.hint).toMatch(/continue/i);
+    expect(copy).toEqual({ title: "Response didn't finish", hint: undefined });
   });
 
   it("is NOT treated as a provider-side failure (Easy may be the transient cause)", () => {

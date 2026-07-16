@@ -486,8 +486,8 @@ const ErrorBubbleCard = ({
   const category = useMemo(() => classifyLLMError(message), [message]);
   const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
   const isCorrupt = category?.type === "transcript_corrupt";
-  // Detail-less, usually-intermittent run failure: switching model doesn't help
-  // (the model isn't the fault); continuing the chat almost always resumes it.
+  // Detail-less run failure: the durable transcript row is already the useful
+  // record, so keep it compact and offer a simple continuation action.
   const isIncomplete = category?.type === "run_incomplete";
   // Provider overload / transient throttle ("temporarily limiting requests",
   // 529, etc.): the gateway usually retries and recovers, and so does a manual
@@ -522,13 +522,13 @@ const ErrorBubbleCard = ({
     setDismissed(true);
   };
 
-  // Resume an intermittent, detail-less failure: send a normal "continue"
-  // turn -- the same thing operators do by hand, which reliably picks the run
-  // back up.
+  // Resume a detail-less failure with a normal continuation turn.
   const continueRun = () => {
     if (!sendRef.current) return;
     sendRef.current("continue", "continue");
-    setDismissed(true);
+    if (dismissible) {
+      setDismissed(true);
+    }
   };
 
   return (
@@ -562,7 +562,7 @@ const ErrorBubbleCard = ({
           {model && (
             <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">{model}</div>
           )}
-          {copy && (
+          {copy && !isIncomplete && (
             <div className="mt-1.5">
               <button
                 type="button"
