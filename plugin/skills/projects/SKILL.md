@@ -48,6 +48,8 @@ The operator-facing main agent can load `project-admin-set`. It includes `projec
 - `project_sessions` inspects or assigns batches of existing chats by exact session key. Use `dry_run` before a large move. The result includes every previous project assignment so the batch can be reversed.
 - `project_skills_admin` creates, updates, copies, moves, changes visibility, trashes, restores or permanently deletes project skills. Address the project, library and skill name; never construct a project skill path yourself.
 
+Treat a request to move a chat as a request to review its conversation worktree. Inspect its descendant subagent chats, associated jobs or runs, and durable resources created or used for that work. Include confirmed descendant chats in the `project_sessions` dry run, and reassign single-project jobs or scheduled tasks separately with `project_membership`. A reference alone does not prove ownership: list shared agents, Memory Spaces, Workspaces, flows and contact lists separately, then preserve or change each membership according to the operator's confirmed scope. `project_sessions` moves only the exact keys supplied and does not discover or cascade related work automatically.
+
 When the operator says "put X in Y", inspect X's current memberships, make the smallest requested change, then inspect again and report the resulting project names. Do not use raw SQLite or filesystem edits.
 
 The selected project's connection workbench is [Project Knowledge](/project/knowledge).

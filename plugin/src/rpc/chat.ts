@@ -26,9 +26,11 @@ import {
 } from "../chat-attachments.js";
 import {
   sessionIndexGet,
+  sessionIndexGetProjectId,
   sessionIndexOnEnd,
   sessionIndexOnMessage,
   sessionIndexOnStart,
+  sessionIndexSetProjectId,
   sessionIndexSetTitle,
 } from "../session-index.js";
 import { hasDynamicSurface } from "../surface-presence.js";
@@ -313,6 +315,8 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         agentId: sourceAgentId,
         easySessionVersion: sourceEasySessionVersion,
       });
+      const sourceProjectId = sessionIndexGetProjectId(sourceSessionKey);
+      sessionIndexSetProjectId(newSessionKey, sourceProjectId);
 
       // Derive a title for the fork
       const sourceRow = sessionIndexGet(sourceSessionKey);
@@ -321,11 +325,12 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         : "Forked chat";
       sessionIndexSetTitle(newSessionKey, forkTitle);
 
-      emitSessionIndexUpdated(newSessionKey, { action: "fork" });
+      emitSessionIndexUpdated(newSessionKey, { action: "fork", projectId: sourceProjectId });
 
       respond(true, {
         sessionKey: newSessionKey,
         sessionId: newSessionId,
+        projectId: sourceProjectId,
         title: forkTitle,
         messagesCopied: msgCount,
       });
