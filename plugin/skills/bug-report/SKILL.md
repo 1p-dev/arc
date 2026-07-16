@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: Capture a clear, brief problem report and submit it to the private Easy support intake (POST https://host.example.com/api/support/report -> Zendesk), without diagnosing or promising a fix. Use when a serious platform problem needs a human. Keep the user's name and email only in the private requester fields; redact the report body and every public issue. The only allowed identifier is a session URL, sessionKey, or sessionId that the user explicitly approved for that destination. Show the report before sending, retry transient failures, and always say exactly what was and was not included after filing.
+description: Capture a clear, brief problem report and submit it to the private Easy support intake (POST https://host.example.com/api/support/report -> Zendesk), without diagnosing or promising a fix. Use when a serious platform problem needs a human. Keep the user's name and email only in the private requester fields; redact the report body and every public issue. The only allowed identifier is a session URL, sessionKey, or sessionId that the user explicitly approved for that destination. Ask separately for explicit permission before authorised Easy administrators or support agents, including AI agents, sign in to the user's instance or review the thread. Show the report before sending, retry transient failures, and always say exactly what was and was not included after filing.
 metadata:
   openclaw:
     emoji: "\U0001F41E"
@@ -22,6 +22,7 @@ Apply this rule to the subject, report body, attachments, and any issue made fro
 
 - **Never include personal or sensitive information:** no names, email addresses, phone numbers, contact details, device or pairing IDs, other user or tenant identifiers, or the content or topic of the user's surrounding conversation. Describe only the product symptom needed for the report, with user-specific values redacted.
 - **The only allowed identifier is a session URL, `sessionKey`, or `sessionId`, and it is optional.** Include one only after the user explicitly confirms it for that specific destination. Sharing it in chat, or approving it for private support, is not consent to publish it elsewhere.
+- **Instance and thread access requires separate, explicit permission.** Consent to include a session handle does not authorise Easy administrators or support agents, including AI agents, to sign in to the user's instance or inspect the thread. Ask the support-access question below separately, treat anything short of a clear yes as no permission, and record the decision only in the private support ticket. Never publish it.
 - **Name and email have one narrow exception:** the private support intake requires them as requester fields so the team can reply. Keep them out of the subject, message, screenshots, logs, and every public destination.
 - **A public GitHub issue is redacted by default.** Never copy the requester block or raw support ticket into it. Start a fresh, sanitised draft. Include a session handle only after telling the user the issue is public and receiving explicit consent.
 - Inspect screenshots and filenames before attaching them. If they expose any forbidden information or conversation content, omit them or ask for a cropped and redacted replacement.
@@ -69,6 +70,7 @@ Then reflect your understanding back in one plain line ("So on the Settings page
   - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@host.example.com**, or see **https://host.example.com/help**."*
 - **The page where it happened.** Use the marker's safe static path or a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
 - **The optional chat pointer.** Ask: *"May I include this chat's session ID in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info` and include the returned session URL, `sessionKey`, or `sessionId`. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit it.
+- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your Easy instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
 - **Screenshots.** Ask only for a cropped, redacted screenshot. Inspect it before sending and exclude it if it contains names, contact details, identifiers, or conversation content.
 
 ## Step 3 -- help them screenshot
@@ -89,9 +91,12 @@ Two fields for the ticket:
 - **`subject`** -- one short plain-language line ("Save button does nothing on the Settings page").
 - **`message`** -- the report itself, in the user's words. Fill only the parts you have; a "this button looks wrong" report may have no reproduction steps and that's fine.
 
+For a private support ticket, always include the support-access decision. Omit it from every public issue.
+
 ```
 Reported from: <generic page name, safe static path, or channel type>
 Session: <approved session URL, sessionKey, or sessionId>   (omit this line without explicit consent)
+Support access: <Approved / Not approved> for authorised Easy administrators and support agents, including Easy's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
 What's happening:
@@ -121,7 +126,7 @@ Keep the diagnosis and surrounding conversation out of it. Describe only the pro
 
 Then submit it.
 
-**Pre-submit self-check:** scan the drafted subject, body, and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, and conversation text or topic; if any are present, remove them before sending, especially to a public destination.
+**Pre-submit self-check:** scan the drafted subject, body, and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, and conversation text or topic; if any are present, remove them before sending, especially to a public destination. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
 
 ### The request
 
@@ -184,9 +189,11 @@ For the private support intake, use this shape:
 
 > "Filed at `<ticket URL or reference>`. Your name and email were included only as private support contact details. The report included `<brief list of safe material actually sent>`. No personal information, phone numbers, other contact details, device or pairing IDs, other identifiers, or conversation content or topic was included in the report body. `<Only the session ID you approved was included / No session ID was included.>`"
 
+In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
+
 For a public GitHub issue, use this shape:
 
-> "Filed at `<GitHub issue URL>`. No requester name or email, other personal information, phone numbers, other contact details, device or pairing IDs, other identifiers, or conversation content or topic was included. `<Only the session ID you approved was included / No session ID was included.>`"
+> "Filed at `<GitHub issue URL>`. No requester name or email, support-access decision, other personal information, phone numbers, other contact details, device or pairing IDs, other identifiers, or conversation content or topic was included. `<Only the session ID you approved was included / No session ID was included.>`"
 
 Do not use either sentence if it would be inaccurate. Correct the draft before filing, or describe any additional safe attachment that was actually included. If filing failed, say clearly that nothing was filed.
 
