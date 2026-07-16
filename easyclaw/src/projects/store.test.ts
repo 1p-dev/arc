@@ -267,7 +267,7 @@ describe("easy.db Projects store", () => {
       reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] }),
     ).toEqual({
       primaryAgentId: "main",
-      primaryLinksAdded: 3,
+      primaryLinksAdded: 0,
       systemAgentIds: ["coordinator"],
     });
     expect(listLinksForProject(two.id, "agent")).toEqual(

@@ -306,8 +306,14 @@ function insertLinks(
 }
 
 export function setSystemAgentIds(agentIds: string[]): void {
+  // Main stays the canonical primary agent even if its tag set includes System.
+  // Keeping its direct links makes repair counts accurate and idempotent.
   const next = new Set(
-    agentIds.map((id) => id.trim()).filter((id) => id && id !== PASSTHROUGH_AGENT_ID),
+    agentIds
+      .map((id) => id.trim())
+      .filter(
+        (id) => id && id !== PASSTHROUGH_AGENT_ID && id !== DEFAULT_AGENT_ID,
+      ),
   );
   const unchanged =
     next.size === systemAgentIds.size && [...next].every((id) => systemAgentIds.has(id));

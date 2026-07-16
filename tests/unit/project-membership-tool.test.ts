@@ -190,6 +190,9 @@ describe("project inspection, navigation, and administration tools", () => {
     getDb().prepare(
       "DELETE FROM agent_tags WHERE agentId = 'coordinator' AND lower(tag) = lower('System')",
     ).run();
+    getDb().prepare(
+      "INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES ('main', 'System')",
+    ).run();
     setSystemAgentIds([]);
     getEasyDb().prepare(
       "DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'",
