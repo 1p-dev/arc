@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,6 +248,17 @@ beforeEach(() => {
               global: true,
               sourceId: "fold:global-reference",
               binding: "bound",
+            },
+            {
+              entityType: "workspace",
+              id: "unbound-notes",
+              name: "Unbound notes",
+              description: "Not connected to Fold",
+              workspaceKind: "named",
+              linked: false,
+              membership: "available",
+              membershipMutable: true,
+              binding: "unbound",
             },
           ]);
         }
@@ -501,9 +512,35 @@ describe("Project Knowledge context connections", () => {
       "Workspaces",
       "Fold Sources",
     ]);
+    expect(screen.getByTestId("project-knowledge-panel")).toHaveClass("-mr-6");
+    expect(
+      screen.getByRole("tablist", { name: "Project knowledge sections" }),
+    ).toHaveClass("pr-6");
 
     const actions = screen.getByTestId("project-selection-actions");
-    expect(actions.parentElement).toHaveClass("sticky");
+    const toolbar = actions.closest('[data-testid="project-knowledge-toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar).toHaveClass("sticky", "z-[9]", "pr-6");
+    expect(toolbar).not.toHaveClass("border-b");
+    expect(actions).not.toHaveClass("border-t");
+    expect(
+      within(toolbar as HTMLElement).getByRole("textbox", {
+        name: "Search agents",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(toolbar as HTMLElement).getByRole("button", {
+        name: "Select loaded",
+      }),
+    ).toHaveClass("sm:h-8");
+    expect(
+      within(toolbar as HTMLElement).getByRole("button", {
+        name: "Add selected",
+      }),
+    ).toHaveClass("sm:h-8");
+    expect(
+      screen.queryByText(/Select one or more agents to update this project/),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove access/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
@@ -624,6 +661,15 @@ describe("Project Knowledge context connections", () => {
       await screen.findByRole("checkbox", { name: /Global reference/ }),
     ).toBeDisabled();
     expect(screen.getByText("Global")).toBeInTheDocument();
+    const connectedRow = screen.getByText("Launch files").closest("label");
+    expect(connectedRow).not.toBeNull();
+    const connectedBadge = within(connectedRow as HTMLLabelElement).getByText(
+      "Fold connected",
+    );
+    expect(connectedBadge).toHaveTextContent("Fold connected");
+    expect(connectedBadge).toHaveClass("text-[hsl(var(--status-done))]");
+    expect(connectedBadge.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByText("Missing Fold binding")).not.toBeInTheDocument();
     fireEvent.click(
       await screen.findByRole("checkbox", { name: /Launch files/ }),
     );
@@ -815,7 +861,7 @@ describe("Project Knowledge context connections", () => {
     expect(screen.queryByText("Remove selected agents from this project?")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-selection-actions")).not.toBeInTheDocument();
     expect(
-      screen.getByText("Select one or more agents to update this project."),
+      screen.getByRole("textbox", { name: "Search agents" }),
     ).toBeInTheDocument();
   });
 });

@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Form,
   FormControl,
@@ -183,57 +182,60 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
   };
 
   return (
-    <div className="space-y-4">
-      <ProjectKnowledgeStickyHeader className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="max-w-2xl">
-            <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
-              Manually added standalone Fold sources only. Sources attached to a Memory Space or
-              Workspace follow that resource and do not appear here.
-            </p>
+    <div className="min-w-0">
+      <ProjectKnowledgeStickyHeader className="pr-6">
+        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+          <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
+            Manually added standalone Fold sources only. Sources attached to a Memory Space or
+            Workspace follow that resource and do not appear here.
+          </p>
+          <span
+            className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
+            aria-live="polite"
+          >
+            {total} result{total === 1 ? "" : "s"}
+          </span>
+        </div>
+        <div className="mt-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={searchQuery}
+              className="h-11 pl-10 pr-11 sm:h-8"
+              aria-label="Search Fold sources"
+              placeholder="Search Fold sources"
+              autoComplete="off"
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            {searchQuery ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute right-0 top-1/2 h-11 w-11 -translate-y-1/2 bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground sm:h-8 sm:w-8"
+                aria-label="Clear Fold source search"
+                onClick={() => setSearchQuery("")}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted sm:h-6 sm:w-6">
+                  <X className="h-3.5 w-3.5" />
+                </span>
+              </Button>
+            ) : null}
           </div>
           <Button
             type="button"
             size="sm"
-            className="min-h-11 shrink-0 sm:min-h-9"
+            className="min-h-11 shrink-0 px-3 text-xs sm:h-8 sm:min-h-8"
             onClick={() => setEditor({ mode: "create" })}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             Add Fold Source
           </Button>
         </div>
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={searchQuery}
-            className="h-11 pl-10 pr-11 sm:h-9"
-            aria-label="Search Fold sources"
-            placeholder="Search Fold sources"
-            autoComplete="off"
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-          {searchQuery ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="absolute right-0 top-1/2 h-11 w-11 -translate-y-1/2 bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground sm:h-9 sm:w-9"
-              aria-label="Clear Fold source search"
-              onClick={() => setSearchQuery("")}
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted">
-                <X className="h-3.5 w-3.5" />
-              </span>
-            </Button>
-          ) : null}
-        </div>
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          {total} result{total === 1 ? "" : "s"}
-        </p>
       </ProjectKnowledgeStickyHeader>
 
       {query.error ? (
@@ -257,7 +259,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
       ) : query.isPending ? (
         <FoldSourcesSkeleton />
       ) : sources.length === 0 && debouncedSearchQuery.trim() ? (
-        <Card className="flex flex-col items-center px-6 py-10 text-center">
+        <div className="flex flex-col items-center py-10 pl-6 pr-12 text-center">
           <Search className="h-5 w-5 text-muted-foreground" />
           <h4 className="mt-4 text-base font-semibold">No matching Fold sources</h4>
           <p className="mt-1 max-w-md text-sm text-muted-foreground">
@@ -271,9 +273,9 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
           >
             Clear search
           </Button>
-        </Card>
+        </div>
       ) : sources.length === 0 ? (
-        <Card className="flex flex-col items-center px-6 py-10 text-center">
+        <div className="flex flex-col items-center py-10 pl-6 pr-12 text-center">
           <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Database className="h-5 w-5" />
           </span>
@@ -282,10 +284,10 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
             Add a Fold endpoint and project ID when this project needs knowledge that is not
             attached to a Memory Space or Workspace.
           </p>
-        </Card>
+        </div>
       ) : (
         <div
-          className="divide-y rounded-lg border bg-card"
+          className="divide-y divide-border"
           role="list"
           aria-label="Standalone Fold sources"
         >
@@ -407,7 +409,7 @@ function FoldSourceRow({
 
   return (
     <div
-      className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 py-3 pl-3 pr-6 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between sm:pl-4"
       role="listitem"
     >
       <div className="min-w-0 flex-1">
@@ -435,23 +437,26 @@ function FoldSourceRow({
           {updated ? <p>Updated {updated}</p> : null}
         </div>
       </div>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex shrink-0 gap-1.5">
         <Button
           type="button"
           variant="outline"
-          className="min-h-11 flex-1 sm:flex-none"
+          size="sm"
+          className="min-h-11 flex-1 px-3 text-xs sm:h-8 sm:min-h-8 sm:flex-none"
           aria-label={`Edit ${source.displayName}`}
+          title={`Edit ${source.displayName}`}
           onClick={onEdit}
         >
-          <Pencil className="h-4 w-4" />
+          <Pencil className="h-3.5 w-3.5" />
           Edit
         </Button>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
+          className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive sm:h-8 sm:w-8"
           aria-label={`Delete ${source.displayName}`}
+          title={`Delete ${source.displayName}`}
           onClick={onDelete}
         >
           <Trash2 className="h-4 w-4" />
@@ -668,7 +673,7 @@ function FoldSourceEditor({
 function FoldSourcesSkeleton() {
   return (
     <div
-      className="divide-y rounded-lg border bg-card"
+      className="divide-y divide-border"
       role="status"
       aria-label="Loading Fold sources"
     >

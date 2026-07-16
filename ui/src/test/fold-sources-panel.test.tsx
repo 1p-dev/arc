@@ -287,9 +287,28 @@ describe("FoldSourcesPanel", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Standalone Fold sources" });
     expect(list).not.toHaveClass("overflow-y-auto");
+    expect(list).not.toHaveClass("rounded-lg", "border", "bg-card");
     expect(state.intersectionOptions?.root).toBeNull();
     const scopeNote = screen.getByText(/Manually added standalone Fold sources only/);
-    expect(scopeNote.closest(".sticky")).toHaveClass("top-[45px]", "bg-background");
+    const toolbar = scopeNote.closest('[data-testid="project-knowledge-toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar).toHaveClass("top-[45px]", "bg-background/95", "z-[9]");
+    expect(
+      within(toolbar as HTMLElement).getByRole("searchbox", {
+        name: "Search Fold sources",
+      }),
+    ).toHaveClass("sm:h-8");
+    expect(
+      within(toolbar as HTMLElement).getByRole("button", {
+        name: "Add Fold Source",
+      }),
+    ).toHaveClass("sm:h-8");
+    expect(
+      screen.getByRole("button", { name: `Edit ${source.displayName}` }),
+    ).toHaveClass("sm:h-8");
+    expect(
+      screen.getByRole("button", { name: `Delete ${source.displayName}` }),
+    ).toHaveClass("sm:h-8");
     expect(state.intersectionCallback).not.toBeNull();
     act(() => {
       state.intersectionCallback?.(

@@ -253,14 +253,18 @@ export default function ProjectContextPanel({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="-mr-6 space-y-4" data-testid="project-knowledge-panel">
       <Tabs
         value={section}
         onValueChange={(value) =>
           onSectionChange(value as ProjectKnowledgeSection)
         }
       >
-        <TabsList variant="underline" aria-label="Project knowledge sections">
+        <TabsList
+          variant="underline"
+          className="pr-6"
+          aria-label="Project knowledge sections"
+        >
           {KNOWLEDGE_SECTIONS.map((item) => (
             <TabsTrigger
               key={item.id}
@@ -418,44 +422,44 @@ function ProjectSelectionActions({
 }) {
   return (
     <div
-      className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between"
+      className="flex min-w-0 flex-wrap items-center gap-1.5"
       data-testid="project-selection-actions"
     >
-      <div>
-        <p className="text-xs text-muted-foreground" aria-live="polite">
+      <div className="flex min-h-11 items-center sm:min-h-8">
+        <p className="whitespace-nowrap text-xs text-muted-foreground" aria-live="polite">
           {selectedCount} {itemLabel}
           {selectedCount === 1 ? "" : "s"} selected
         </p>
         {pendingAction ? (
           <span
-            className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
+            className="ml-2 flex items-center gap-1.5 text-xs text-muted-foreground"
             role="status"
           >
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
             Applying {pendingAction}…
           </span>
         ) : null}
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex min-w-0 flex-1 gap-1.5 sm:flex-none">
           <Button
             type="button"
             size="sm"
-            className="min-h-11 sm:min-h-9"
+            className="min-h-11 flex-1 px-3 text-xs sm:h-8 sm:min-h-8 sm:flex-none"
             disabled={disabled}
             onClick={onAdd}
           >
-            <Check />
+            <Check className="h-3.5 w-3.5" />
             Add selected
           </Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-11 text-destructive hover:text-destructive sm:min-h-9"
+            className="min-h-11 flex-1 px-3 text-xs text-destructive hover:text-destructive sm:h-8 sm:min-h-8 sm:flex-none"
             disabled={disabled}
             onClick={onRemove}
           >
-            <Unplug />
+            <Unplug className="h-3.5 w-3.5" />
             Remove selected
           </Button>
       </div>
@@ -525,60 +529,67 @@ function ConnectionPicker({
 
   return (
     <div className="min-w-0">
-      <ProjectKnowledgeStickyHeader>
-        <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>{description}</p>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <div className="relative min-w-0 flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}…`}
-              aria-label={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}`}
-              className={cn("h-11 pl-9 sm:h-9", query && "pr-11")}
-            />
-            {query ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute right-0 top-0 h-11 w-11 cursor-pointer text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
-                aria-label={`Clear ${kind === "memory_spaces" ? "Memory Spaces" : kind} search`}
-                onClick={() => setQuery("")}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            ) : null}
-          </div>
-          <Select
-            value={membership}
-            onValueChange={(value) =>
-              setMembership(value as ContextConnectionMembershipFilter)
-            }
+      <ProjectKnowledgeStickyHeader className="pr-6">
+        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+          <p className={cn(PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS, "min-w-0")}>
+            {description}
+          </p>
+          <span
+            className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
+            aria-live="polite"
           >
-            <SelectTrigger
-              className="h-11 w-full sm:h-9 sm:w-40"
-              aria-label={`Filter ${kind} by project membership`}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All</SelectItem>
-              <SelectItem value="linked">In project</SelectItem>
-              <SelectItem value="available">Available</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">
             {total} result{total === 1 ? "" : "s"}
           </span>
-          <div className="flex flex-wrap gap-1">
+        </div>
+        <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}…`}
+                aria-label={`Search ${kind === "memory_spaces" ? "Memory Spaces" : kind}`}
+                className={cn("h-11 pl-9 sm:h-8", query && "pr-11")}
+              />
+              {query ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0 h-11 w-11 cursor-pointer text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
+                  aria-label={`Clear ${kind === "memory_spaces" ? "Memory Spaces" : kind} search`}
+                  onClick={() => setQuery("")}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              ) : null}
+            </div>
+            <Select
+              value={membership}
+              onValueChange={(value) =>
+                setMembership(value as ContextConnectionMembershipFilter)
+              }
+            >
+              <SelectTrigger
+                className="h-11 w-full text-xs sm:h-8 sm:w-36"
+                aria-label={`Filter ${kind} by project membership`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="linked">In project</SelectItem>
+                <SelectItem value="available">Available</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1 lg:shrink-0">
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              className="min-h-11 sm:min-h-9"
+              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
               disabled={selectableItems.length === 0 || allLoadedSelected}
               onClick={() => {
                 setSelected((current) => {
@@ -594,15 +605,15 @@ function ConnectionPicker({
               type="button"
               size="sm"
               variant="ghost"
-              className="min-h-11 sm:min-h-9"
+              className="min-h-11 px-2 text-xs sm:h-8 sm:min-h-8"
               disabled={selected.size === 0}
               onClick={() => setSelected(new Set())}
             >
               Clear selected
             </Button>
+            {selectionActions}
           </div>
         </div>
-        {selectionActions}
       </ProjectKnowledgeStickyHeader>
 
       <div
@@ -646,7 +657,7 @@ function ConnectionPicker({
             return (
               <div
                 key={item.id}
-                className="flex min-h-16 flex-col items-stretch gap-2 py-1 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
+                className="flex min-h-16 flex-col items-stretch gap-2 py-1 pr-2 [content-visibility:auto] [contain-intrinsic-size:0_64px] sm:flex-row sm:items-center sm:py-0"
               >
                 <label
                   htmlFor={checkboxId}
@@ -683,7 +694,11 @@ function ConnectionPicker({
                           Global
                         </Badge>
                       ) : null}
-                      {item.entityType === "memory" || item.entityType === "workspace" ? (
+                      {item.entityType === "workspace" && item.binding === "bound" ? (
+                        <Badge variant="done" className="text-[10px]">
+                          <Check aria-hidden="true" /> Fold connected
+                        </Badge>
+                      ) : item.entityType === "memory" ? (
                         <Badge
                           variant={item.binding === "bound" ? "outline" : "destructive"}
                           className="text-[10px]"
@@ -924,11 +939,7 @@ function ProjectConnectionPanel({
               })
             }
           />
-        ) : (
-          <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
-            Select one or more {itemLabel}s to update this project.
-          </p>
-        )}
+        ) : null}
       />
 
       <Dialog
