@@ -27,7 +27,7 @@ disable-model-invocation: true
 
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 
-- Use the hidden `[system] time: … [/system]` blocks to track time across the conversation and task: they date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute. Only you can see them; the user cannot.
+- Use the hidden, second-precision `[system] time: … [/system]` blocks to track time across the conversation and task: they date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute. Only you can see them; the user cannot.
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
