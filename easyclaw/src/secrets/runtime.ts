@@ -166,14 +166,15 @@ async function resolveNativeVaultAssignmentOrDisable(params: {
     });
     assignment.apply(value);
   } catch {
+    const warningPath = assignment.warningPath ?? assignment.path;
     assignment.disable?.();
     if (!assignment.disable) {
       assignment.apply(undefined);
     }
     pushWarning(context, {
       code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-      path: assignment.path,
-      message: `${assignment.path}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`,
+      path: warningPath,
+      message: `${warningPath}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`,
     });
   }
 }

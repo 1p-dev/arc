@@ -600,6 +600,12 @@ export async function startGatewayServer(
           activateSecretsRuntimeSnapshot(prepared);
           logGatewayAuthSurfaceDiagnostics(prepared);
         }
+        // Startup runs a non-active preflight before it activates the final
+        // snapshot. Report warnings from the final snapshot only, otherwise a
+        // single unavailable ref produces duplicate startup logs.
+        if (params.reason === "startup" && !params.activate) {
+          return prepared;
+        }
         for (const warning of prepared.warnings) {
           logSecrets.warn(`[${warning.code}] ${warning.message}`);
           if (params.reason === "startup") {

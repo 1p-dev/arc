@@ -30,6 +30,8 @@ export type SecretAssignment = {
   apply: (value: unknown) => void;
   /** Remove the runtime-only consumer when its native vault item is unavailable. */
   disable?: () => void;
+  /** Stable, non-path-specific label for a runtime warning. */
+  warningPath?: string;
   /** Explicit server-side vault principal when the path alone cannot identify its consumer. */
   vaultConsumer?: string;
   /**

@@ -80,6 +80,7 @@ function collectApiKeyProfileAssignment(params: {
   pushAssignment(params.context, {
     ref: resolvedKeyRef,
     path: `${params.agentDir}.auth-profiles.${params.profileId}.key`,
+    warningPath: `auth-profiles.${params.profileId}.key`,
     expected: "string",
     vaultConsumer: `provider:${params.profile.provider}`,
     apply: (value) => {
@@ -124,6 +125,7 @@ function collectTokenProfileAssignment(params: {
   pushAssignment(params.context, {
     ref: resolvedTokenRef,
     path: `${params.agentDir}.auth-profiles.${params.profileId}.token`,
+    warningPath: `auth-profiles.${params.profileId}.token`,
     expected: "string",
     vaultConsumer: `provider:${params.profile.provider}`,
     apply: (value) => {

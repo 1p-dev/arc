@@ -48,14 +48,16 @@ describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () =>
       config: asConfig({
         talk: { apiKey: missingVaultRef }, // secret-scan-ok: synthetic native VaultRef fixture
       }),
-      agentDirs: ["/tmp/native-vault-stale-profile"],
+      agentDirs: ["/tmp/native-vault-stale-profile", "/tmp/native-vault-stale-profile-second"],
       loadAuthStore: () => authStore,
     });
 
     expect(snapshot.config.talk?.apiKey).toBeUndefined();
-    expect(snapshot.authStores[0]?.store.profiles["groq:stale"]).toBeUndefined();
-    expect(snapshot.authStores[0]?.store.order).toBeUndefined();
-    expect(snapshot.authStores[0]?.store.lastGood).toBeUndefined();
+    for (const { store } of snapshot.authStores) {
+      expect(store.profiles["groq:stale"]).toBeUndefined();
+      expect(store.order).toBeUndefined();
+      expect(store.lastGood).toBeUndefined();
+    }
     expect(snapshot.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -64,9 +66,14 @@ describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () =>
         }),
         expect.objectContaining({
           code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-          path: expect.stringContaining("native-vault-stale-profile.auth-profiles.groq:stale.key"),
+          path: "auth-profiles.groq:stale.key",
         }),
       ]),
     );
+    expect(
+      snapshot.warnings.filter(
+        (warning) => warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+      ),
+    ).toHaveLength(2);
   });
 });
