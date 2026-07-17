@@ -290,7 +290,12 @@ const readSessionMessages = async (sessionFile: string) => {
     ) as Array<{ role?: string; content?: unknown }>;
 };
 
-const runDefaultEmbeddedTurn = async (sessionFile: string, prompt: string, sessionKey: string) => {
+const runDefaultEmbeddedTurn = async (
+  sessionFile: string,
+  prompt: string,
+  sessionKey: string,
+  clientMessageId?: string,
+) => {
   const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-error"]);
   runEmbeddedAttemptMock.mockResolvedValueOnce(
     makeAttempt({
@@ -313,10 +318,25 @@ const runDefaultEmbeddedTurn = async (sessionFile: string, prompt: string, sessi
     agentDir,
     runId: nextRunId("default-turn"),
     enqueue: immediateEnqueue,
+    clientMessageId,
   });
 };
 
 describe("runEmbeddedPiAgent", () => {
+  it("forwards client correlation metadata to the embedded attempt", async () => {
+    const sessionFile = nextSessionFile();
+    await runDefaultEmbeddedTurn(
+      sessionFile,
+      "metadata turn",
+      nextSessionKey(),
+      "send-client-metadata-1",
+    );
+
+    expect(runEmbeddedAttemptMock).toHaveBeenCalledWith(
+      expect.objectContaining({ clientMessageId: "send-client-metadata-1" }),
+    );
+  });
+
   it("handles prompt error paths without dropping user state", async () => {
     const sessionFile = nextSessionFile();
     const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-error"]);

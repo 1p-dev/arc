@@ -1231,6 +1231,7 @@ export async function runEmbeddedPiAgent(
             onToolResult: params.onToolResult,
             onAgentEvent: trackedOnAgentEvent,
             extraSystemPrompt: params.extraSystemPrompt,
+            clientMessageId: params.clientMessageId,
             inputProvenance: params.inputProvenance,
             inboundSystemContext: params.inboundSystemContext,
             teamChat: params.teamChat,
