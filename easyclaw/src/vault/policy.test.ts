@@ -28,6 +28,14 @@ const grant = (overrides: Partial<VaultGrant>): VaultGrant => ({
 describe("vault policy", () => {
   it("lets trusted agents discover metadata but keeps use explicitly granted", () => {
     expect(authorizeVaultAction([], "discover", context())).toBe(true);
+    expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-b" })).toBe(
+      false,
+    );
+    expect(
+      authorizeVaultAction([grant({ actions: ["discover"] })], "discover", context(), {
+        itemProjectId: "project-b",
+      }),
+    ).toBe(true);
     expect(authorizeVaultAction([], "use", context())).toBe(false);
   });
 
@@ -36,6 +44,15 @@ describe("vault policy", () => {
       authorizeVaultAction([], "delete", context({ principalType: "operator", operator: true })),
     ).toBe(true);
     expect(authorizeVaultAction([], "manage", context({ mainAgent: true }))).toBe(true);
+    expect(authorizeVaultAction([], "use", context({ mainAgent: true }))).toBe(false);
+    expect(authorizeVaultAction([], "read", context({ mainAgent: true }))).toBe(false);
+    expect(
+      authorizeVaultAction(
+        [grant({ principalType: "main-agent", principalId: undefined, actions: ["use"] })],
+        "use",
+        context({ mainAgent: true }),
+      ),
+    ).toBe(true);
   });
 
   it("matches named-agent and project grants without copying inheritance", () => {

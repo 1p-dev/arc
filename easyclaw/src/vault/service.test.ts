@@ -7,6 +7,23 @@ import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "./types.js";
 
+const httpUsePolicy = {
+  protocol: "http" as const,
+  transport: "structured" as const,
+  scheme: "https" as const,
+  host: "api.example.test",
+  port: 443,
+  methods: ["GET"],
+  pathPrefixes: ["/v1/charges"],
+  injection: { type: "bearer" as const },
+  envAliases: ["EXAMPLE_API_KEY"],
+  allowPrivateNetwork: false,
+  allowSameOriginRedirects: false,
+  maxRequestBytes: 1_048_576,
+  maxResponseBytes: 4_194_304,
+  responseMode: "full" as const,
+};
+
 const mainContext = (): VaultAuthorizationContext => ({
   principalType: "agent",
   principalId: "main",
@@ -121,6 +138,28 @@ describe("vault service", () => {
     await expect(
       service.getItem(workerContext(), { itemId: privateItem.id, mode: "use" }),
     ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
+  it("keeps metadata discovery in the current project unless explicitly shared", async () => {
+    const main = mainContext();
+    const otherProject = await service.createItem(
+      { ...main, projectId: "project-b" },
+      {
+        metadata: metadata("Other project key"),
+        material: Buffer.from("other-project-value"),
+      },
+    );
+
+    await expect(service.search(workerContext(), { query: "Other project" })).resolves.toEqual([]);
+    await service.grantItem(main, {
+      itemId: otherProject.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover"],
+    });
+    await expect(service.search(workerContext(), { query: "Other project" })).resolves.toEqual([
+      expect.objectContaining({ id: otherProject.id, projectId: "project-b" }),
+    ]);
   });
 
   it("paginates and searches operator metadata without returning material", async () => {
@@ -251,6 +290,68 @@ describe("vault service", () => {
       throw new Error("Expected a sensitive vault value");
     }
     expect(result.value).toEqual(Buffer.from("model-readable-note"));
+  });
+
+  it("never lets an agent read credential kinds even when a read grant exists", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Use-only provider key"),
+      material: Buffer.from("must-never-reach-the-model"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "read"],
+    });
+
+    await expect(
+      service.getItem(workerContext(), { itemId: item.id, mode: "read" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(
+      service.checkItemAccess(workerContext(), { itemId: item.id, mode: "read" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
+  it("opens reusable destination-bound sessions and invalidates them immediately", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Brokered provider key"),
+      material: Buffer.from("broker-only-value"),
+    });
+    const grant = await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    const binding = await service.createUseBinding(main, {
+      itemId: item.id,
+      projectId: "project-a",
+      principalType: "agent",
+      principalId: "worker-a",
+      consumer: "easy-use",
+      purpose: "read charges",
+      policy: httpUsePolicy,
+    });
+    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    const opened = await service.openUseSession(context, { bindingId: binding.id });
+    expect(JSON.stringify(opened)).not.toContain("broker-only-value");
+
+    const first = await service.authorizeUseSession(opened.capability, context);
+    expect(first.material).toEqual(Buffer.from("broker-only-value"));
+    first.material.fill(0);
+    const second = await service.authorizeUseSession(opened.capability, context);
+    expect(second.session.id).toBe(opened.session.id);
+    second.material.fill(0);
+    await expect(service.listUseSessions(main)).resolves.toEqual([
+      expect.objectContaining({ id: opened.session.id, bindingId: binding.id }),
+    ]);
+
+    await service.revokeGrant(main, grant.id);
+    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
+      /invalid/i,
+    );
   });
 
   it("invalidates leases on rotation and revocation", async () => {

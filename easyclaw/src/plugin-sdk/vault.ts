@@ -13,9 +13,11 @@ export {
   VaultAccessDeniedError,
   VaultService,
   type VaultAccessCheckResult,
+  type VaultAuthorizedUseSession,
   type VaultGetResult,
   type VaultItemListInput,
   type VaultItemListPage,
+  type VaultOpenedUseSession,
   type VaultSearchResult,
 } from "../vault/service.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
@@ -91,4 +93,13 @@ export type {
   VaultRef,
   VaultStoredItem,
   VaultStoreStatus,
+  VaultHttpInjection,
+  VaultHttpResponseMode,
+  VaultHttpTransport,
+  VaultHttpUsePolicy,
+  VaultSshSignUsePolicy,
+  VaultUseBinding,
+  VaultUsePolicy,
+  VaultUseProtocol,
+  VaultUseSession,
 } from "../vault/types.js";

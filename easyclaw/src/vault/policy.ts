@@ -2,25 +2,29 @@ import type { VaultAction, VaultAuthorizationContext, VaultGrant } from "./types
 
 type VaultPolicyOptions = {
   now?: number;
+  itemProjectId?: string;
 };
 
-function principalMatches(grant: VaultGrant, context: VaultAuthorizationContext): boolean {
-  switch (grant.principalType) {
+export function vaultPrincipalMatches(
+  principal: Pick<VaultGrant, "principalType" | "principalId">,
+  context: VaultAuthorizationContext,
+): boolean {
+  switch (principal.principalType) {
     case "operator":
       return (
         context.principalType === "operator" &&
-        (!grant.principalId || grant.principalId === context.principalId)
+        (!principal.principalId || principal.principalId === context.principalId)
       );
     case "main-agent":
       return context.principalType === "agent" && context.mainAgent === true;
     case "agent":
       return (
         context.principalType === "agent" &&
-        Boolean(grant.principalId) &&
-        grant.principalId === (context.agentId ?? context.principalId)
+        Boolean(principal.principalId) &&
+        principal.principalId === (context.agentId ?? context.principalId)
       );
     case "project":
-      return Boolean(grant.principalId) && grant.principalId === context.projectId;
+      return Boolean(principal.principalId) && principal.principalId === context.projectId;
     case "trusted-agents":
       return (
         context.principalType === "agent" &&
@@ -30,8 +34,9 @@ function principalMatches(grant: VaultGrant, context: VaultAuthorizationContext)
     case "integration":
       return (
         context.principalType === "integration" &&
-        Boolean(grant.principalId) &&
-        (grant.principalId === context.principalId || grant.principalId === context.consumer)
+        Boolean(principal.principalId) &&
+        (principal.principalId === context.principalId ||
+          principal.principalId === context.consumer)
       );
   }
 }
@@ -53,13 +58,21 @@ export function authorizeVaultAction(
   if (context.principalType === "operator" || context.operator === true) {
     return true;
   }
-  if (context.principalType === "agent" && context.mainAgent === true) {
+  if (
+    context.principalType === "agent" &&
+    context.mainAgent === true &&
+    (action === "discover" || action === "manage" || action === "share" || action === "delete")
+  ) {
     return true;
   }
 
   // Trusted ordinary agents may discover encrypted item metadata. Secret use
   // and model-readable access still require an explicit matching grant.
-  if (context.principalType === "agent" && action === "discover") {
+  if (
+    context.principalType === "agent" &&
+    action === "discover" &&
+    (options.itemProjectId === undefined || options.itemProjectId === context.projectId)
+  ) {
     return true;
   }
 
@@ -74,6 +87,6 @@ export function authorizeVaultAction(
     (grant) =>
       (grant.expiresAt === undefined || grant.expiresAt > now) &&
       grant.actions.includes(action) &&
-      principalMatches(grant, context),
+      vaultPrincipalMatches(grant, context),
   );
 }

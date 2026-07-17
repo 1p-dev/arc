@@ -85,6 +85,82 @@ export interface VaultGrant {
   expiresAt?: number;
 }
 
+export const VAULT_USE_PROTOCOLS = ["http", "ssh-sign"] as const;
+export type VaultUseProtocol = (typeof VAULT_USE_PROTOCOLS)[number];
+
+export const VAULT_HTTP_TRANSPORTS = ["structured", "proxy"] as const;
+export type VaultHttpTransport = (typeof VAULT_HTTP_TRANSPORTS)[number];
+
+export const VAULT_HTTP_RESPONSE_MODES = ["full", "metadata", "none"] as const;
+export type VaultHttpResponseMode = (typeof VAULT_HTTP_RESPONSE_MODES)[number];
+
+export type VaultHttpInjection =
+  | { type: "bearer"; header?: string }
+  | { type: "header"; name: string }
+  | { type: "basic"; username?: string }
+  | { type: "query"; name: string }
+  | { type: "path"; marker: string }
+  | { type: "json-pointer"; pointer: string };
+
+export interface VaultHttpUsePolicy {
+  protocol: "http";
+  transport: VaultHttpTransport;
+  scheme: "http" | "https";
+  host: string;
+  port: number;
+  methods: string[];
+  pathPrefixes: string[];
+  injection: VaultHttpInjection;
+  envAliases: string[];
+  allowPrivateNetwork: boolean;
+  allowSameOriginRedirects: boolean;
+  maxRequestBytes: number;
+  maxResponseBytes: number;
+  responseMode: VaultHttpResponseMode;
+}
+
+export interface VaultSshSignUsePolicy {
+  protocol: "ssh-sign";
+  hosts: string[];
+  users: string[];
+  hostKeyFingerprints: string[];
+}
+
+export type VaultUsePolicy = VaultHttpUsePolicy | VaultSshSignUsePolicy;
+
+/** Persistent authorization for how one granted item may be exercised. */
+export interface VaultUseBinding {
+  id: string;
+  itemId: string;
+  createdItemVersion: number;
+  projectId?: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  createdAt: number;
+  expiresAt?: number;
+  revokedAt?: number;
+}
+
+/** Public metadata for an ephemeral, reusable broker session. */
+export interface VaultUseSession {
+  id: string;
+  bindingId: string;
+  itemId: string;
+  itemVersion: number;
+  principalId: string;
+  agentId?: string;
+  projectId?: string;
+  consumer: string;
+  purpose: string;
+  createdAt: number;
+  lastUsedAt: number;
+  idleExpiresAt: number;
+  expiresAt: number;
+}
+
 export interface VaultAuditRecord {
   id: string;
   timestamp: number;

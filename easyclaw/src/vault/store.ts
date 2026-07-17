@@ -21,9 +21,12 @@ import type {
   VaultPrincipalType,
   VaultStoredItem,
   VaultStoreStatus,
+  VaultUseBinding,
+  VaultUsePolicy,
 } from "./types.js";
+import { normalizeVaultUsePolicy } from "./use-policy.js";
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -59,6 +62,21 @@ type VersionRow = {
 };
 
 type SystemSecretRow = Omit<VersionRow, "item_id" | "fingerprint"> & { name: string };
+
+type UseBindingRow = {
+  id: string;
+  item_id: string;
+  created_item_version: number;
+  project_id: string;
+  principal_type: string;
+  principal_id: string;
+  consumer: string;
+  purpose: string;
+  policy_json: string;
+  created_at: number;
+  expires_at: number | null;
+  revoked_at: number | null;
+};
 
 type SerializedItem = {
   metadata: VaultItemMetadata;
@@ -166,6 +184,20 @@ function migrate(db: DatabaseSync): void {
         outcome TEXT NOT NULL,
         detail_code TEXT
       );
+      CREATE TABLE IF NOT EXISTS vault_use_bindings (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        created_item_version INTEGER NOT NULL,
+        project_id TEXT NOT NULL,
+        principal_type TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        consumer TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        policy_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER,
+        revoked_at INTEGER
+      );
       CREATE TABLE IF NOT EXISTS vault_migrations (
         id TEXT PRIMARY KEY,
         status TEXT NOT NULL,
@@ -176,6 +208,10 @@ function migrate(db: DatabaseSync): void {
       CREATE INDEX IF NOT EXISTS idx_vault_items_status ON vault_items(status);
       CREATE INDEX IF NOT EXISTS idx_vault_versions_fingerprint ON vault_versions(fingerprint);
       CREATE INDEX IF NOT EXISTS idx_vault_grants_item ON vault_grants(item_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_use_bindings_item
+        ON vault_use_bindings(item_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_vault_use_bindings_principal
+        ON vault_use_bindings(principal_type, principal_id, project_id);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
     const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
@@ -718,6 +754,124 @@ export class VaultStore {
     return this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
   }
 
+  addUseBinding(input: {
+    itemId: string;
+    projectId?: string;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    consumer: string;
+    purpose: string;
+    policy: VaultUsePolicy;
+    expiresAt?: number;
+  }): VaultUseBinding {
+    const item = this.#getItemRow(input.itemId);
+    if (!item) throw new Error("Vault item not found");
+    const projectId = input.projectId?.trim() || item.project_id || undefined;
+    const principalId = input.principalId?.trim() || undefined;
+    if (
+      (input.principalType === "agent" ||
+        input.principalType === "project" ||
+        input.principalType === "integration") &&
+      !principalId
+    ) {
+      throw new Error(`Vault ${input.principalType} use binding requires a principal ID`);
+    }
+    const consumer = input.consumer.trim();
+    const purpose = input.purpose.trim();
+    if (!consumer || consumer.length > 200) {
+      throw new Error("Vault use binding consumer must contain 1 to 200 characters");
+    }
+    if (!purpose || purpose.length > 500) {
+      throw new Error("Vault use binding purpose must contain 1 to 500 characters");
+    }
+    if (projectId && projectId.length > 200) {
+      throw new Error("Vault use binding project ID is too long");
+    }
+    if (principalId && principalId.length > 200) {
+      throw new Error("Vault use binding principal ID is too long");
+    }
+    const now = this.#now();
+    if (
+      input.expiresAt !== undefined &&
+      (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now)
+    ) {
+      throw new Error("Vault use binding expiry must be in the future");
+    }
+    const binding: VaultUseBinding = {
+      id: randomUUID(),
+      itemId: item.id,
+      createdItemVersion: item.current_version,
+      projectId,
+      principalType: input.principalType,
+      principalId,
+      consumer,
+      purpose,
+      policy: normalizeVaultUsePolicy(input.policy),
+      createdAt: now,
+      expiresAt: input.expiresAt,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_use_bindings
+          (id, item_id, created_item_version, project_id, principal_type, principal_id,
+           consumer, purpose, policy_json, created_at, expires_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      )
+      .run(
+        binding.id,
+        binding.itemId,
+        binding.createdItemVersion,
+        binding.projectId ?? "",
+        binding.principalType,
+        binding.principalId ?? "",
+        binding.consumer,
+        binding.purpose,
+        JSON.stringify(binding.policy),
+        binding.createdAt,
+        binding.expiresAt ?? null,
+      );
+    return binding;
+  }
+
+  getUseBinding(id: string): VaultUseBinding | undefined {
+    const row = this.#db.prepare("SELECT * FROM vault_use_bindings WHERE id = ?").get(id) as
+      | UseBindingRow
+      | undefined;
+    return row ? this.#bindingFromRow(row) : undefined;
+  }
+
+  listUseBindings(options: { itemId?: string; activeOnly?: boolean } = {}): VaultUseBinding[] {
+    const where: string[] = [];
+    const values: Array<string | number> = [];
+    if (options.itemId) {
+      where.push("item_id = ?");
+      values.push(options.itemId);
+    }
+    if (options.activeOnly) {
+      where.push("revoked_at IS NULL");
+      where.push("(expires_at IS NULL OR expires_at > ?)");
+      values.push(this.#now());
+    }
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM vault_use_bindings${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
+         ORDER BY created_at, id`,
+      )
+      .all(...values) as UseBindingRow[];
+    return rows.map((row) => this.#bindingFromRow(row));
+  }
+
+  revokeUseBinding(id: string): VaultUseBinding | undefined {
+    const binding = this.getUseBinding(id);
+    if (!binding) return undefined;
+    if (binding.revokedAt !== undefined) return binding;
+    const revokedAt = this.#now();
+    this.#db
+      .prepare("UPDATE vault_use_bindings SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+      .run(revokedAt, id);
+    return { ...binding, revokedAt };
+  }
+
   appendAudit(input: {
     itemId?: string;
     action: string;
@@ -917,6 +1071,23 @@ export class VaultStore {
       actions: JSON.parse(row.actions_json) as VaultAction[],
       createdAt: row.created_at,
       expiresAt: row.expires_at ?? undefined,
+    };
+  }
+
+  #bindingFromRow(row: UseBindingRow): VaultUseBinding {
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      createdItemVersion: row.created_item_version,
+      projectId: row.project_id || undefined,
+      principalType: row.principal_type as VaultPrincipalType,
+      principalId: row.principal_id || undefined,
+      consumer: row.consumer,
+      purpose: row.purpose,
+      policy: normalizeVaultUsePolicy(JSON.parse(row.policy_json) as VaultUsePolicy),
+      createdAt: row.created_at,
+      expiresAt: row.expires_at ?? undefined,
+      revokedAt: row.revoked_at ?? undefined,
     };
   }
 

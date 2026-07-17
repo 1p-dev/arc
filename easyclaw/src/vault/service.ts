@@ -1,5 +1,5 @@
 import { VaultLeaseStore } from "./leases.js";
-import { authorizeVaultAction } from "./policy.js";
+import { authorizeVaultAction, vaultPrincipalMatches } from "./policy.js";
 import { VaultStore } from "./store.js";
 import type {
   VaultAction,
@@ -10,13 +10,23 @@ import type {
   VaultItemMetadata,
   VaultPrincipalType,
   VaultStoredItem,
+  VaultUseBinding,
+  VaultUsePolicy,
+  VaultUseSession,
 } from "./types.js";
+import {
+  VaultUseSessionStore,
+  type OpenedVaultUseSession,
+  type VaultUseSessionBinding,
+} from "./use-sessions.js";
 
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
 const DEFAULT_MANAGEMENT_LIST_LIMIT = 50;
 const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
+const DEFAULT_USE_SESSION_TTL_MS = 15 * 60 * 1000;
+const DEFAULT_USE_SESSION_IDLE_TTL_MS = 5 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
 
 export class VaultAccessDeniedError extends Error {
@@ -66,6 +76,16 @@ export interface VaultAccessCheckResult {
   allowed: boolean;
 }
 
+export interface VaultOpenedUseSession extends OpenedVaultUseSession {
+  binding: VaultUseBinding;
+}
+
+export interface VaultAuthorizedUseSession {
+  binding: VaultUseBinding;
+  session: VaultUseSession;
+  material: Buffer;
+}
+
 type IndexedItem = {
   item: VaultStoredItem;
   searchableText: string;
@@ -75,6 +95,7 @@ type IndexedItem = {
 type VaultServiceOptions = {
   store: VaultStore;
   leases?: VaultLeaseStore;
+  useSessions?: VaultUseSessionStore;
 };
 
 function normalizedText(value: string): string {
@@ -139,12 +160,14 @@ function isItemAfterCursor(item: VaultStoredItem, cursor: VaultItemListCursor): 
 export class VaultService {
   readonly #store: VaultStore;
   readonly #leases: VaultLeaseStore;
+  readonly #useSessions: VaultUseSessionStore;
   readonly #index = new Map<string, IndexedItem>();
   #initialized = false;
 
   constructor(options: VaultServiceOptions) {
     this.#store = options.store;
     this.#leases = options.leases ?? new VaultLeaseStore();
+    this.#useSessions = options.useSessions ?? new VaultUseSessionStore();
   }
 
   async initialize(): Promise<void> {
@@ -180,6 +203,7 @@ export class VaultService {
     const item = await this.#store.replaceItem(itemId, input);
     this.#indexItem(item);
     this.#leases.invalidateItem(itemId);
+    this.#useSessions.invalidateItem(itemId);
     this.#audit(context, "replace", "allowed", itemId);
     return item;
   }
@@ -197,6 +221,7 @@ export class VaultService {
     const item = await this.#store.setItemStatus(itemId, enabled ? "active" : "disabled");
     this.#indexItem(item);
     this.#leases.invalidateItem(itemId);
+    this.#useSessions.invalidateItem(itemId);
     this.#audit(context, enabled ? "enable" : "disable", "allowed", itemId);
     return item;
   }
@@ -212,6 +237,7 @@ export class VaultService {
     }
     this.#index.delete(itemId);
     this.#leases.invalidateItem(itemId);
+    this.#useSessions.invalidateItem(itemId);
     this.#audit(context, "delete", "allowed", itemId);
   }
 
@@ -240,6 +266,7 @@ export class VaultService {
     this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
     this.#store.removeGrant(grant.id);
     this.#leases.invalidateItem(grant.itemId);
+    this.#useSessions.invalidateItem(grant.itemId);
     this.#audit(context, "revoke", "allowed", grant.itemId);
   }
 
@@ -249,6 +276,140 @@ export class VaultService {
     this.#requireManagement(context, "share", grants, item.id);
     this.#audit(context, "grant_list", "allowed", item.id);
     return grants;
+  }
+
+  async createUseBinding(
+    context: VaultAuthorizationContext,
+    input: {
+      itemId: string;
+      projectId?: string;
+      principalType: VaultPrincipalType;
+      principalId?: string;
+      consumer: string;
+      purpose: string;
+      policy: VaultUsePolicy;
+      expiresAt?: number;
+    },
+  ): Promise<VaultUseBinding> {
+    const item = await this.#managedItemOrDeny(input.itemId, context, "binding_create");
+    this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    const binding = this.#store.addUseBinding(input);
+    this.#audit(context, "binding_create", "allowed", item.id, binding.id);
+    return binding;
+  }
+
+  async listItemUseBindings(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<VaultUseBinding[]> {
+    const item = await this.#managedItemOrDeny(itemId, context, "binding_list");
+    this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    const bindings = this.#store.listUseBindings({ itemId: item.id });
+    this.#audit(context, "binding_list", "allowed", item.id);
+    return bindings;
+  }
+
+  async revokeUseBinding(
+    context: VaultAuthorizationContext,
+    bindingId: string,
+  ): Promise<VaultUseBinding> {
+    const existing = this.#store.getUseBinding(bindingId);
+    if (!existing) this.#deny(context, "binding_revoke", undefined, "not_visible");
+    const item = await this.#managedItemOrDeny(existing.itemId, context, "binding_revoke");
+    this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    const binding = this.#store.revokeUseBinding(bindingId);
+    if (!binding) this.#deny(context, "binding_revoke", undefined, "not_visible");
+    this.#useSessions.invalidateBinding(binding.id);
+    this.#audit(context, "binding_revoke", "allowed", item.id, binding.id);
+    return binding;
+  }
+
+  async openUseSession(
+    context: VaultAuthorizationContext,
+    input: { bindingId: string; ttlMs?: number; idleTtlMs?: number },
+  ): Promise<VaultOpenedUseSession> {
+    this.#requireAgentSurface(context);
+    const sessionBinding = this.#sessionBinding(context);
+    const binding = await this.#activeUseBindingOrDeny(input.bindingId, context, "session_open");
+    const item = await this.#itemOrDeny(binding.itemId, context, "session_open");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "session_open", item.id, "policy_denied");
+    }
+    const remainingBindingTtl = binding.expiresAt
+      ? Math.max(0, binding.expiresAt - Date.now())
+      : Number.POSITIVE_INFINITY;
+    const ttlMs = Math.min(input.ttlMs ?? DEFAULT_USE_SESSION_TTL_MS, remainingBindingTtl);
+    if (!Number.isSafeInteger(ttlMs) || ttlMs < 1) {
+      this.#deny(context, "session_open", item.id, "binding_expired");
+    }
+    const idleTtlMs = Math.min(input.idleTtlMs ?? DEFAULT_USE_SESSION_IDLE_TTL_MS, ttlMs);
+    const opened = this.#useSessions.open({
+      ...sessionBinding,
+      bindingId: binding.id,
+      itemId: item.id,
+      itemVersion: item.currentVersion,
+      ttlMs,
+      idleTtlMs,
+    });
+    this.#audit(context, "session_open", "allowed", item.id, opened.session.id);
+    return { ...opened, binding };
+  }
+
+  async authorizeUseSession(
+    capability: string,
+    context: VaultAuthorizationContext,
+  ): Promise<VaultAuthorizedUseSession> {
+    this.#requireAgentSurface(context);
+    const session = this.#useSessions.authorize(capability, this.#sessionBinding(context));
+    const binding = await this.#activeUseBindingOrDeny(
+      session.bindingId,
+      context,
+      "session_authorize",
+    );
+    const item = await this.#itemOrDeny(session.itemId, context, "session_authorize");
+    if (
+      binding.itemId !== item.id ||
+      item.currentVersion !== session.itemVersion ||
+      !authorizeVaultAction(this.#store.listGrants(item.id), "use", context)
+    ) {
+      this.#useSessions.invalidateItem(item.id);
+      this.#deny(context, "session_authorize", item.id, "session_stale");
+    }
+    const material = await this.#store.getMaterial(item.id, session.itemVersion);
+    this.#audit(context, "session_authorize", "allowed", item.id, session.id);
+    return { binding, session, material };
+  }
+
+  releaseUseSession(context: VaultAuthorizationContext, sessionId: string): boolean {
+    this.#requireAgentSurface(context);
+    if (!context.sessionKey) {
+      this.#deny(context, "session_release", undefined, "session_required");
+    }
+    const session = this.#useSessions.list().find((candidate) => candidate.id === sessionId);
+    if (!session) return false;
+    const released = this.#useSessions.release(sessionId, {
+      principalId: context.principalId,
+      sessionKey: context.sessionKey,
+      agentId: context.agentId,
+      projectId: context.projectId,
+      consumer: session.consumer,
+      purpose: session.purpose,
+    });
+    this.#audit(
+      context,
+      "session_release",
+      released ? "allowed" : "denied",
+      session.itemId,
+      session.id,
+    );
+    return released;
+  }
+
+  async listUseSessions(context: VaultAuthorizationContext): Promise<VaultUseSession[]> {
+    this.#requireManagement(context, "manage", []);
+    const sessions = this.#useSessions.list();
+    this.#audit(context, "session_list", "allowed");
+    return sessions;
   }
 
   async listAudit(context: VaultAuthorizationContext, limit = 100): Promise<VaultAuditRecord[]> {
@@ -330,6 +491,7 @@ export class VaultService {
     }
     this.#indexItem(item);
     this.#leases.invalidateItem(itemId);
+    this.#useSessions.invalidateItem(itemId);
     this.#audit(context, "metadata_update", "allowed", itemId);
     return item;
   }
@@ -396,7 +558,11 @@ export class VaultService {
         continue;
       }
       const grants = this.#store.listGrants(indexed.item.id);
-      if (!authorizeVaultAction(grants, "discover", context)) {
+      if (
+        !authorizeVaultAction(grants, "discover", context, {
+          itemProjectId: indexed.item.projectId,
+        })
+      ) {
         continue;
       }
       if (input.kind && indexed.item.metadata.kind !== input.kind) {
@@ -429,6 +595,9 @@ export class VaultService {
   ): Promise<VaultGetResult> {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(input.itemId, context, `get_${input.mode}`);
+    if (input.mode === "read" && item.metadata.kind !== "secure-note") {
+      this.#deny(context, "get_read", item.id, "kind_use_only");
+    }
     const grants = this.#store.listGrants(item.id);
     if (!authorizeVaultAction(grants, input.mode, context)) {
       this.#deny(context, `get_${input.mode}`, item.id, "policy_denied");
@@ -467,8 +636,11 @@ export class VaultService {
   ): Promise<VaultAccessCheckResult> {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(input.itemId, context, `access_check_${input.mode}`);
+    if (input.mode === "read" && item.metadata.kind !== "secure-note") {
+      this.#deny(context, "access_check_read", item.id, "kind_use_only");
+    }
     const grants = this.#store.listGrants(item.id);
-    if (!authorizeVaultAction(grants, "discover", context)) {
+    if (!authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId })) {
       this.#deny(context, `access_check_${input.mode}`, undefined, "not_visible");
     }
     const allowed = authorizeVaultAction(grants, input.mode, context);
@@ -556,8 +728,47 @@ export class VaultService {
     });
     this.#indexItem(item);
     this.#leases.invalidateItem(itemId);
+    this.#useSessions.invalidateItem(itemId);
     this.#audit(context, "integration_replace", "allowed", itemId);
     return item;
+  }
+
+  async #activeUseBindingOrDeny(
+    bindingId: string,
+    context: VaultAuthorizationContext,
+    action: string,
+  ): Promise<VaultUseBinding> {
+    const binding = this.#store.getUseBinding(bindingId);
+    if (
+      !binding ||
+      binding.revokedAt !== undefined ||
+      (binding.expiresAt !== undefined && binding.expiresAt <= Date.now())
+    ) {
+      this.#deny(context, action, undefined, "binding_unavailable");
+    }
+    if (
+      (binding.projectId !== undefined && binding.projectId !== context.projectId) ||
+      !vaultPrincipalMatches(binding, context) ||
+      binding.consumer !== context.consumer ||
+      binding.purpose !== context.purpose
+    ) {
+      this.#deny(context, action, binding.itemId, "binding_mismatch");
+    }
+    return binding;
+  }
+
+  #sessionBinding(context: VaultAuthorizationContext): VaultUseSessionBinding {
+    if (!context.sessionKey) {
+      this.#deny(context, "session", undefined, "session_required");
+    }
+    return {
+      principalId: context.principalId,
+      sessionKey: context.sessionKey,
+      agentId: context.agentId,
+      projectId: context.projectId,
+      consumer: context.consumer,
+      purpose: context.purpose,
+    };
   }
 
   async #itemOrDeny(
