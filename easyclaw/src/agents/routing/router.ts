@@ -617,6 +617,39 @@ export function resolveProviderFlagships(cfg: OpenClawConfig): Record<string, st
   return out;
 }
 
+/**
+ * Every modelKey the router can currently reach: the compiled chains of all
+ * enabled rules, the catch-all default, and — when no catch-all is configured —
+ * the implicit-default provider flagships. Per-chat session overrides are
+ * deliberately excluded (they are ephemeral, per-session state, not routing
+ * configuration).
+ *
+ * Feeds the models.list `routed` annotation so pickers can show that a model
+ * excluded from every chain is still manually selectable (agency-agent#181:
+ * operators read "removed from routing" as "gone", then report a bug when the
+ * picker still offers it). Uses the same compiled cache as resolution, so it
+ * stays consistent with what resolveRoute would actually pick.
+ */
+export function collectRoutedModelKeys(cfg: OpenClawConfig): Set<string> {
+  const compiled = compileRoutes(cfg);
+  const keys = new Set<string>();
+  for (const rule of compiled.rules) {
+    for (const key of rule.chain.raw) {
+      keys.add(key);
+    }
+  }
+  if (compiled.defaultChain && compiled.defaultChain.refs.length > 0) {
+    for (const key of compiled.defaultChain.raw) {
+      keys.add(key);
+    }
+  } else {
+    for (const [provider, flagship] of Object.entries(resolveProviderFlagships(cfg))) {
+      keys.add(modelKey(provider, flagship));
+    }
+  }
+  return keys;
+}
+
 // ── Resolution ──────────────────────────────────────────────────────────────
 
 function toResolved(params: {

@@ -11,7 +11,7 @@ import {
   migrateLegacyRoutingIntoStore,
 } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
-import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -883,5 +883,43 @@ describe("coding/research capability scope (built-in fallback)", () => {
     expect(
       resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT }),
     ).toBe(GPT);
+  });
+});
+
+// #181: collectRoutedModelKeys feeds the models.list `routed` annotation so the
+// picker can mark models that routing can never pick ("manual only"). It must
+// mirror what resolveRoute can actually reach: enabled rule chains + the
+// catch-all default, or the implicit provider flagships when no default is set.
+describe("collectRoutedModelKeys (#181)", () => {
+  it("unions enabled rule chains and the catch-all default; unrouted models are absent", () => {
+    freshStore();
+    writeRoutingTable({
+      lists: { main: { models: [SONNET, GPT] } },
+      rules: [
+        { id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } },
+        { id: "off", enabled: false, when: [{ provider: "agent", value: "x" }], use: { models: [HAIKU] } },
+      ],
+      default: { models: [CODEX_GPT] },
+    });
+    const keys = collectRoutedModelKeys({});
+    expect(keys.has(SONNET)).toBe(true);
+    expect(keys.has(GPT)).toBe(true);
+    expect(keys.has(CODEX_GPT)).toBe(true);
+    // Disabled rule's chain is not reachable; a model in no chain is not routed.
+    expect(keys.has(HAIKU)).toBe(false);
+  });
+
+  it("falls back to implicit provider flagships when no catch-all default exists", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
+    });
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as never;
+    const keys = collectRoutedModelKeys(cfg);
+    expect(keys.has(GPT)).toBe(true);
+    // Implicit default leads with the provider flagship, so it is reachable.
+    expect(keys.has(SONNET)).toBe(true);
   });
 });

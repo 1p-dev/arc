@@ -430,6 +430,13 @@ export interface ModelChoice {
    *  gateway EffortSpec). Absent on uncurated models — treat as a generic
    *  binary surface derived from `reasoning`. */
   effort?: ModelEffortSpec;
+  /** From models.list: true when the model router can currently reach this
+   *  model (rule chain, catch-all default, or implicit provider-flagship
+   *  default). false = manual selection only; the chat picker shows a
+   *  "manual only" chip so excluding a model from routing doesn't read as a
+   *  bug when it stays selectable (#181). Absent = unknown (older gateway or
+   *  routing state unavailable) — show nothing. */
+  routed?: boolean;
 }
 
 /** UI mirror of the gateway's catalogue EffortSpec (curated-models.ts). */

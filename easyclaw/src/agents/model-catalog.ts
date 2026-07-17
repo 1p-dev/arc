@@ -39,6 +39,13 @@ export type ModelCatalogEntry = {
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
   effort?: EffortSpec;
+  /** Stamped by models.list ONLY (never set at catalog assembly): true when
+   *  the model router can currently reach this model (an enabled rule chain,
+   *  the catch-all default, or the implicit provider-flagship default).
+   *  false = manual selection only — pickers use it to show that excluding a
+   *  model from routing does not hide it (#181). Absent when routing state
+   *  was unavailable at list time. */
+  routed?: boolean;
 };
 
 type DiscoveredModel = {

@@ -1,5 +1,6 @@
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
-import { buildAllowedModelSet } from "../../agents/model-selection.js";
+import { buildAllowedModelSet, modelKey } from "../../agents/model-selection.js";
+import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { loadConfig } from "../../config/config.js";
 import {
   ErrorCodes,
@@ -30,7 +31,22 @@ export const modelsHandlers: GatewayRequestHandlers = {
         catalog,
         defaultProvider: DEFAULT_PROVIDER,
       });
-      const models = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+      const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+      // Annotate reachability-by-routing so pickers can show "manual only" on
+      // models excluded from every chain (#181). Fail-open: if the routing
+      // store is unavailable the field is simply absent — the list itself must
+      // never break over an annotation. Copies, never mutates: catalogue
+      // entries are shared cached objects.
+      const routedKeys = (() => {
+        try {
+          return collectRoutedModelKeys(cfg);
+        } catch {
+          return null;
+        }
+      })();
+      const models = routedKeys
+        ? base.map((entry) => ({ ...entry, routed: routedKeys.has(modelKey(entry.provider, entry.id)) }))
+        : base;
       respond(true, { models }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
