@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { evaluateStoredCredentialEligibility } from "../../agents/auth-profiles/credential-state.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../../agents/model-auth.js";
 import { resolveStoredProviderApiKey } from "../../agents/providers/discovery-cache.js";
@@ -102,6 +103,11 @@ describe("provider auth-profile vault cutover", () => {
       metadata: { vaultCutover: "easy-vault-v1" },
     });
     expect(authStore.profiles[created!.profileId!]).not.toHaveProperty("key");
+    expect(
+      evaluateStoredCredentialEligibility({
+        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles[created!.profileId!]!,
+      }),
+    ).toEqual({ eligible: true, reasonCode: "ok" });
   });
 
   it("resolves through the vault and never falls back to the legacy environment", async () => {
@@ -402,6 +408,11 @@ describe("provider auth-profile vault cutover", () => {
     expect(authStore.profiles["openai-codex:work"]).not.toHaveProperty("access");
     expect(authStore.profiles["openai-codex:work"]).not.toHaveProperty("refresh");
     expect(isVaultCutoverCredential(authStore.profiles["openai-codex:work"])).toBe(true);
+    expect(
+      evaluateStoredCredentialEligibility({
+        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles["openai-codex:work"]!,
+      }),
+    ).toEqual({ eligible: true, reasonCode: "ok" });
 
     const storedOAuth = authStore.profiles["openai-codex:work"];
     if (storedOAuth?.type !== "oauth") throw new Error("expected OAuth profile");

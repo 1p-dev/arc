@@ -62,6 +62,23 @@ describe("evaluateStoredCredentialEligibility", () => {
     expect(result).toEqual({ eligible: true, reasonCode: "ok" });
   });
 
+  it("marks oauthRef without plaintext tokens as eligible", () => {
+    const result = evaluateStoredCredentialEligibility({
+      credential: {
+        type: "oauth",
+        provider: "anthropic",
+        expires: now + 60_000,
+        oauthRef: {
+          source: "vault",
+          provider: "easy",
+          id: "oauth-item",
+        },
+      },
+      now,
+    });
+    expect(result).toEqual({ eligible: true, reasonCode: "ok" });
+  });
+
   it("marks token with invalid expires as ineligible", () => {
     const result = evaluateStoredCredentialEligibility({
       credential: {

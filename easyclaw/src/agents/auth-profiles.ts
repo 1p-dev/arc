@@ -24,6 +24,7 @@ export {
   markAuthProfileGood,
   OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
   refreshOAuthProfileWithLock,
+  resolveOAuthProfileCredential,
   setAuthProfileOrder,
   upsertAuthProfile,
   upsertAuthProfileVaultBacked,
@@ -45,8 +46,8 @@ export {
   saveAuthProfileStore,
 } from "./auth-profiles/store.js";
 export type {
-  ApiKeyCredential,
   AuthProfileCredential,
+  ApiKeyCredential,
   AuthProfileFailureReason,
   AuthProfileIdRepairResult,
   AuthProfileStore,

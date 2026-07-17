@@ -84,6 +84,19 @@ export function appendNewProfileToExplicitOrder(
   return appended;
 }
 
+function clearTransientProfileFailureState(store: AuthProfileStore, profileId: string): void {
+  const failureState = store.usageStats?.[profileId];
+  if (!failureState) return;
+  store.usageStats![profileId] = {
+    ...failureState,
+    errorCount: 0,
+    cooldownUntil: undefined,
+    disabledUntil: undefined,
+    disabledReason: undefined,
+    failureCounts: undefined,
+  };
+}
+
 export function upsertAuthProfile(params: {
   profileId: string;
   credential: AuthProfileCredential;
@@ -108,7 +121,21 @@ export function upsertAuthProfile(params: {
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[params.profileId];
+  clearTransientProfileFailureState(store, params.profileId);
   saveAuthProfileStore(store, params.agentDir);
+}
+
+/** Resolve one stored OAuth profile through its native vault reference.
+ *
+ * Provider-facing plugin code uses this narrow wrapper instead of importing
+ * vault internals. The returned material is runtime-only and must never be
+ * persisted outside the auth-profile writer.
+ */
+export async function resolveOAuthProfileCredential(params: {
+  profileId: string;
+  credential: OAuthCredential; // secret-scan-ok
+}): Promise<ResolvedOAuthCredential> {
+  return await resolveOAuthCredential(params);
 }
 
 function profileLabel(profileId: string, provider: string): string {
@@ -194,6 +221,7 @@ export async function upsertAuthProfileWithLock(params: {
       }
       // A deliberate reconnect lifts the operator's removal of this slot.
       delete store.externalCliRemoved?.[params.profileId];
+      clearTransientProfileFailureState(store, params.profileId);
       return true;
     },
   });
@@ -346,17 +374,7 @@ export async function refreshOAuthProfileWithLock(params: {
       }
       delete store.externalCliRemoved?.[params.profileId];
 
-      const failureState = store.usageStats?.[params.profileId];
-      if (failureState) {
-        store.usageStats![params.profileId] = {
-          ...failureState,
-          errorCount: 0,
-          cooldownUntil: undefined,
-          disabledUntil: undefined,
-          disabledReason: undefined,
-          failureCounts: undefined,
-        };
-      }
+      clearTransientProfileFailureState(store, params.profileId);
       result.status = "updated";
       result.credential = credential;
       return true;

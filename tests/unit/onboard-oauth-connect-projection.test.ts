@@ -7,6 +7,7 @@ const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
 const coreAuth = vi.hoisted(() => ({
   loadAuthProfileStore: vi.fn(),
   refreshOAuthProfileWithLock: vi.fn(),
+  upsertAuthProfileVaultBacked: vi.fn(),
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
@@ -51,6 +52,12 @@ describe("OpenAI OAuth connect CLI projection", () => {
     cliProjection.provisionCliFromCanonical.mockReturnValue({
       provisioned: false,
       reason: "profile_not_selected",
+    });
+    coreAuth.upsertAuthProfileVaultBacked.mockResolvedValue({
+      type: "oauth",
+      provider: "openai-codex",
+      expires: Date.now() + 60_000,
+      oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
     });
   });
 
@@ -106,6 +113,16 @@ describe("OpenAI OAuth connect CLI projection", () => {
     });
 
     expect(result).toEqual({ ok: true, profileId: "openai-codex:account-b" });
+    expect(coreAuth.upsertAuthProfileVaultBacked).toHaveBeenCalledWith({
+      profileId: "openai-codex:account-b",
+      credential: /* secret-scan-ok: synthetic fixture values */ expect.objectContaining({
+        type: "oauth",
+        provider: "openai-codex",
+        access: "account-b-access",
+        refresh: "account-b-refresh",
+      }),
+      agentDir: paths.canonicalDir,
+    });
     expect(coreAuth.loadAuthProfileStore).toHaveBeenCalledWith({
       mode: "canonical-no-external-sync",
     });

@@ -5,6 +5,7 @@ export type { SecretInput } from "../config/types.secrets.js";
 export type { ProviderAuthResult } from "../plugins/types.js";
 export type { ProviderAuthContext } from "../plugins/types.js";
 export type {
+  AuthProfileCredential,
   AuthProfileStore,
   OAuthCredential,
   ResolvedOAuthCredential,
@@ -17,9 +18,11 @@ export {
   listProfilesForProvider,
   OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
   refreshOAuthProfileWithLock,
+  resolveOAuthProfileCredential,
   upsertAuthProfile,
   upsertAuthProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
+export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
 export type {
   OAuthRefreshUpdate,
   RefreshOAuthProfileResult,

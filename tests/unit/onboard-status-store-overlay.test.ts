@@ -2,7 +2,21 @@ import { createRequire } from "node:module";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>(
+    "openclaw/plugin-sdk/provider-auth",
+  );
+  const credentialState = await import(
+    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
+  );
+  return {
+    ...actual,
+    evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+  };
+});
+
 import { checkOnboardStatus } from "../../plugin/src/onboard-auth.js";
 
 // Issue #94: onboard.status read the raw openclaw.json only, so a provider whose
@@ -28,7 +42,7 @@ function makeProvidersDb(stateDir: string, rows: Array<{ id: string; enabled?: b
   db.close();
 }
 
-// The five env vars onboard-auth source #2 (LLM_ENV_VARS) recognises. Cleared per
+// The env vars onboard-auth source #2 (LLM_ENV_VARS) recognises. Cleared per
 // test so a credential in the developer's own shell can't satisfy onboarding and
 // mask what the store overlay is (or is not) contributing.
 const LLM_ENV_VARS = [
@@ -37,6 +51,7 @@ const LLM_ENV_VARS = [
   "OPENROUTER_API_KEY",
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
+  "XAI_API_KEY",
 ];
 
 describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
@@ -48,10 +63,18 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-store-"));
     saved.clear();
-    for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE", ...LLM_ENV_VARS]) {
+    for (const k of [
+      "OPENCLAW_STATE_DIR",
+      "OPENCLAW_CONFIG_PATH",
+      "OPENCLAW_AUTH_SINGLE_STORE",
+      "HOME",
+      "USERPROFILE",
+      ...LLM_ENV_VARS,
+    ]) {
       stash(k);
     }
     process.env.OPENCLAW_STATE_DIR = dir;
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
     delete process.env.OPENCLAW_CONFIG_PATH; // resolve <dir>/openclaw.json
     process.env.HOME = dir;
     process.env.USERPROFILE = dir;
@@ -68,6 +91,70 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
 
   const writeConfig = (obj: unknown) =>
     fs.writeFileSync(path.join(dir, "openclaw.json"), JSON.stringify(obj, null, 2));
+
+  const writeAuthProfiles = (profiles: Record<string, unknown>) => {
+    const authDir = path.join(dir, ".openclaw", "agents", "default", "agent");
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(authDir, "auth-profiles.json"),
+      JSON.stringify({ version: 1, profiles }, null, 2),
+    );
+  };
+
+  it("keeps migrated vault-backed profiles visible without plaintext material", () => {
+    writeConfig({ models: {} });
+    writeAuthProfiles({
+      "anthropic:default": {
+        type: "oauth",
+        provider: "anthropic",
+        expires: Date.now() + 60_000,
+        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+      },
+      "openai:primary": {
+        type: "api_key",
+        provider: "openai",
+        keyRef: { source: "vault", provider: "easy", id: "key-item" },
+      },
+      "operator-provider:slot": {
+        type: "token",
+        provider: "operator-provider",
+        tokenRef: { source: "vault", provider: "easy", id: "token-item" },
+      },
+    });
+
+    const status = checkOnboardStatus(dir);
+
+    expect(status.hasCredentials).toBe(true);
+    expect(status.sources).toEqual(
+      expect.arrayContaining([
+        "profile:anthropic:default",
+        "profile:openai:primary",
+        "profile:operator-provider:slot",
+      ]),
+    );
+    expect(status.providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "anthropic:default",
+          provider: "anthropic",
+          source: "profile",
+          preview: "OAuth token",
+        }),
+        expect.objectContaining({
+          id: "openai:primary",
+          provider: "openai",
+          source: "profile",
+          preview: "Vault key",
+        }),
+        expect.objectContaining({
+          id: "operator-provider:slot",
+          provider: "operator-provider",
+          source: "profile",
+          preview: "Vault token",
+        }),
+      ]),
+    );
+  });
 
   it("counts a scrubbed keyless-local provider that now lives only in the store", () => {
     // ollama's connection was migrated to the store and removed from config.

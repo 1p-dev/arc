@@ -21,10 +21,8 @@
 // hook here — curated display data has ONE home: curated-models.ts.
 
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as nodePath from "node:path";
 import { CURATED, CURATED_GOOGLE_IDS } from "openclaw/plugin-sdk/curated-models";
+import { providerAuthState, type AuthState } from "./auth-state.js";
 
 // ── Curated allowlists (derived from curated-models.ts; FIRST entry = flagship) ──
 // The single source of truth is the gateway catalogue (curated-models.ts, via
@@ -70,61 +68,14 @@ const CODEX_MODERN: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
 // return "unknown" and callers fail OPEN — a transient read error must never
 // blank the picker.
 
-type AuthState = "present" | "absent" | "unknown";
-
-function resolveAuthProfilesPath(): string | null {
-  const candidates = [
-    nodePath.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
-    "/data/state/agents/default/agent/auth-profiles.json",
-  ];
-  for (const p of candidates) {
-    try {
-      if (fs.existsSync(p)) return p;
-    } catch {
-      // ignore
-    }
-  }
-  return null;
-}
-
-function readAuthProfiles(): Record<
-  string,
-  { type?: string; access?: string; apiKey?: string; key?: string }
-> | null {
-  const p = resolveAuthProfilesPath();
-  if (!p) return null;
-  try {
-    const raw = fs.readFileSync(p, "utf8");
-    const parsed = JSON.parse(raw) as {
-      profiles?: Record<string, { type?: string; access?: string; apiKey?: string; key?: string }>;
-    };
-    return parsed.profiles ?? {};
-  } catch {
-    return null;
-  }
-}
-
-function providerAuthState(profileKey: string, envVars: readonly string[] = []): AuthState {
-  for (const ev of envVars) {
-    if ((process.env[ev] ?? "").trim().length > 0) return "present";
-  }
-  const profiles = readAuthProfiles();
-  if (profiles == null) return "unknown";
-  const prof = profiles[profileKey];
-  const secret = prof?.access ?? prof?.apiKey ?? prof?.key;
-  return typeof secret === "string" && secret.trim().length > 0 ? "present" : "absent";
-}
-
 // xAI: OAuth subscription profile or XAI_API_KEY env.
 function xaiAuth(): AuthState {
-  return providerAuthState("xai:default", ["XAI_API_KEY"]);
+  return providerAuthState(["xai"], ["XAI_API_KEY"]);
 }
 // Z.AI: api-key profile (the bundled zai extension writes zai:default; the
 // "z-ai" alias is also accepted) or ZAI_API_KEY / Z_AI_API_KEY env.
 function zaiAuth(): AuthState {
-  const direct = providerAuthState("zai:default", ["ZAI_API_KEY", "Z_AI_API_KEY"]);
-  if (direct !== "absent") return direct;
-  return providerAuthState("z-ai:default", []);
+  return providerAuthState(["zai", "z-ai"], ["ZAI_API_KEY", "Z_AI_API_KEY"]);
 }
 
 // ── Matching helpers ─────────────────────────────────────────────────────────

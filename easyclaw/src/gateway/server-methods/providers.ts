@@ -2,7 +2,7 @@ import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
 import {
   deleteAuthProfilesForProvider,
   setAuthProfileOrder,
-  upsertAuthProfile,
+  upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
@@ -468,7 +468,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
-      upsertAuthProfile({
+      const authStore = await upsertAuthProfileWithLock({
         profileId: `${providerId}:${label}`,
         credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
           vaultCutover: VAULT_CUTOVER_MARKER,
@@ -477,6 +477,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }),
         agentDir: resolveOpenClawAgentDir(),
       });
+      if (!authStore) {
+        throw new Error(`Unable to update auth profile ${providerId}:${label}`);
+      }
       // 3) Connection -> providers store. EVERY connected provider gets a store
       //    entry so it appears in the Settings -> Providers list (the overlay
       //    surfaces it as a config models.providers entry the UI lists). A KNOWN

@@ -1,4 +1,17 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+
+vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>(
+    "openclaw/plugin-sdk/provider-auth",
+  );
+  const credentialState = await import(
+    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
+  );
+  return {
+    ...actual,
+    evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+  };
+});
 
 import {
   buildOpenAICodexAccount,
