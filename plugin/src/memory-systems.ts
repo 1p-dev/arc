@@ -22,8 +22,12 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSy
 import { join, basename, dirname, resolve } from "path";
 import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
 import { getDb, sqlParams } from "./db.js";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
+import {
+  deleteGlobalMemoryConnection,
+  deleteLinksForEntity,
+} from "./projects.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
+import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -580,7 +584,16 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     settings.space_kind,
     settings.owner_agent_id,
   ));
-  return getMemorySystem(slug)!;
+  const registered = getMemorySystem(slug)!;
+  if (registered.space_kind === "agent" || registered.owner_agent_id) {
+    deleteLinksForEntity("memory", slug);
+  }
+  for (const [workspaceId, ownership] of projectWorkspaceOwnershipById()) {
+    if (ownership.memorySpaceIds.includes(slug)) {
+      deleteLinksForEntity("workspace", workspaceId);
+    }
+  }
+  return registered;
 }
 
 /** Delete a row. Filesystem is untouched. */

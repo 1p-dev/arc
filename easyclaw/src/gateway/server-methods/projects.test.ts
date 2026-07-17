@@ -153,6 +153,39 @@ describe("project gateway handlers", () => {
       entityType: "contact",
       entityId: "contact-1",
     })).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
+    for (const entityType of ["memory", "workspace"]) {
+      expect(await call("project.link", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType,
+        entityId: `${entityType}-1`,
+      })).toMatchObject({
+        ok: false,
+        error: { message: "context_connections_required_for_project_resource" },
+      });
+      expect(await call("project.unlink", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType,
+        entityId: `${entityType}-1`,
+      })).toMatchObject({
+        ok: false,
+        error: { message: "context_connections_required_for_project_resource" },
+      });
+      expect(await call("project.entity.created", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType,
+        entityId: `${entityType}-1`,
+      })).toMatchObject({
+        ok: false,
+        error: { message: "context_connections_required_for_project_resource" },
+      });
+      expect(await call("project.entities.reconcile", {
+        entityType,
+        entityIds: [`${entityType}-1`],
+      })).toMatchObject({
+        ok: false,
+        error: { message: "context_connections_required_for_project_resource" },
+      });
+    }
     expect(await call("project.delete", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
       ok: false,
       error: { message: "cannot_delete_default_project" },

@@ -5,6 +5,7 @@ import type { ContextConnectionsService } from "../context-connections/service.j
 import {
   ContextConnectionsError,
   type ContextConnectionsBulkUpdateInput,
+  type ContextConnectionsEntityProjectsInput,
   type ContextConnectionsInspectInput,
   type ContextConnectionsPreviewInput,
 } from "../context-connections/types.js";
@@ -45,6 +46,20 @@ export function registerContextConnectionsRpcs(
       }
       const service = await serviceFrom(serviceProvider);
       respond(true, await service.inspect(input, { actor: "ui" }));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("context_connections.entity_projects", async ({ params, respond }: any) => {
+    try {
+      const input = (params ?? {}) as ContextConnectionsEntityProjectsInput;
+      if (typeof input.entityId !== "string" || !input.entityId.trim()) {
+        respond(false, { error: "entity_id_required", message: "entityId is required" });
+        return;
+      }
+      const service = await serviceFrom(serviceProvider);
+      respond(true, await service.entityProjects(input, { actor: "ui" }));
     } catch (error) {
       respond(false, rpcError(error));
     }

@@ -1,26 +1,40 @@
 export const PROJECT_ROUTE = "/project";
 export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
+export const PROJECT_AGENTS_ROUTE = `${PROJECT_ROUTE}/agents`;
+export const PROJECT_AUTOMATIONS_ROUTE = `${PROJECT_ROUTE}/automations`;
+export const PROJECT_AUTOMATIONS_FLOWS_ROUTE = `${PROJECT_AUTOMATIONS_ROUTE}/flows`;
+export const PROJECT_AUTOMATIONS_SCHEDULED_TASKS_ROUTE = `${PROJECT_AUTOMATIONS_ROUTE}/scheduled-tasks`;
 export const PROJECT_MANAGE_ROUTE = `${PROJECT_ROUTE}/manage`;
 export const PROJECT_MANAGE_SKILLS_ROUTE = `${PROJECT_MANAGE_ROUTE}/skills`;
 export const PROJECT_KNOWLEDGE_ROUTE = `${PROJECT_ROUTE}/knowledge`;
-export const PROJECT_KNOWLEDGE_MEMORY_SPACES_ROUTE = `${PROJECT_KNOWLEDGE_ROUTE}/memory-spaces`;
+export const PROJECT_KNOWLEDGE_MEMORY_SPACES_ROUTE = PROJECT_KNOWLEDGE_ROUTE;
 export const PROJECT_KNOWLEDGE_WORKSPACES_ROUTE = `${PROJECT_KNOWLEDGE_ROUTE}/workspaces`;
 export const PROJECT_KNOWLEDGE_FOLD_SOURCES_ROUTE = `${PROJECT_KNOWLEDGE_ROUTE}/fold-sources`;
 export const PROJECT_ADVANCED_ROUTE = `${PROJECT_ROUTE}/advanced`;
 
 export type ProjectKnowledgeSection =
-  | "agents"
   | "memory-spaces"
   | "workspaces"
   | "fold-sources";
+
+export type ProjectAutomationSection = "job" | "flow" | "scheduled_task";
 
 export function projectKnowledgeRoute(
   section: ProjectKnowledgeSection,
 ): string {
   if (section === "memory-spaces") return PROJECT_KNOWLEDGE_MEMORY_SPACES_ROUTE;
   if (section === "workspaces") return PROJECT_KNOWLEDGE_WORKSPACES_ROUTE;
-  if (section === "fold-sources") return PROJECT_KNOWLEDGE_FOLD_SOURCES_ROUTE;
-  return PROJECT_KNOWLEDGE_ROUTE;
+  return PROJECT_KNOWLEDGE_FOLD_SOURCES_ROUTE;
+}
+
+export function projectAutomationRoute(
+  section: ProjectAutomationSection,
+): string {
+  if (section === "flow") return PROJECT_AUTOMATIONS_FLOWS_ROUTE;
+  if (section === "scheduled_task") {
+    return PROJECT_AUTOMATIONS_SCHEDULED_TASKS_ROUTE;
+  }
+  return PROJECT_AUTOMATIONS_ROUTE;
 }
 
 const FLOW_COLLECTION_SECTIONS = new Set([
@@ -61,11 +75,23 @@ export function shouldOpenProjectDashboardAfterSwitch(pathname: string): boolean
 }
 
 export function projectManageRoute(section: string): string {
-  return section === "job"
+  return section === "contact_list"
     ? PROJECT_MANAGE_ROUTE
     : `${PROJECT_MANAGE_ROUTE}/${section}`;
 }
 
 export function projectEntityManageRoute(entityType: string): string {
+  if (entityType === "agent") return PROJECT_AGENTS_ROUTE;
+  if (entityType === "memory") {
+    return PROJECT_KNOWLEDGE_MEMORY_SPACES_ROUTE;
+  }
+  if (entityType === "workspace") return PROJECT_KNOWLEDGE_WORKSPACES_ROUTE;
+  if (
+    entityType === "job" ||
+    entityType === "flow" ||
+    entityType === "scheduled_task"
+  ) {
+    return projectAutomationRoute(entityType);
+  }
   return projectManageRoute(entityType);
 }

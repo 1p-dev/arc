@@ -78,6 +78,7 @@ describe("method scope resolution", () => {
 
   it.each([
     ["context_connections.inspect", ["operator.read"]],
+    ["context_connections.entity_projects", ["operator.read"]],
     ["context_connections.preview", ["operator.read"]],
     ["context_connections.bulk_update", ["operator.write"]],
   ])("classifies context connections method %s", (method, expected) => {
@@ -127,6 +128,9 @@ describe("method scope resolution", () => {
   it("allows context connection reads while bulk updates require write", () => {
     expect(
       authorizeOperatorScopesForMethod("context_connections.inspect", ["operator.read"]),
+    ).toEqual({ allowed: true });
+    expect(
+      authorizeOperatorScopesForMethod("context_connections.entity_projects", ["operator.read"]),
     ).toEqual({ allowed: true });
     expect(
       authorizeOperatorScopesForMethod("context_connections.preview", ["operator.read"]),

@@ -131,6 +131,7 @@ export async function ensureMemorySystemsWorkspace(): Promise<Workspace> {
     name: "Memory systems",
     description: "Shared home for memory systems",
     isManual: true,
+    projectLinkMode: "owner-managed",
   });
   return ws.isPinned ? ws : workspaceSetPinned(ws.id, true);
 }
@@ -174,6 +175,7 @@ export async function ensureAgentWorkspaces(
       db.prepare(`DELETE FROM workspaces WHERE id IN (${placeholders})`).run(...rest);
       cleanedUp += rest.length;
       skipped++;
+      deleteLinksForEntity("workspace", keeper.id);
       // Keeper already stamped with agentId + kind='agent'; nothing else to do.
       continue;
     }
@@ -182,6 +184,7 @@ export async function ensureAgentWorkspaces(
     const existingAgent = dupes[0];
 
     if (existingAgent) {
+      deleteLinksForEntity("workspace", existingAgent.id);
       skipped++;
     } else {
       // Check for a legacy row (agentId set but kind still "workspace") and upgrade it
@@ -192,12 +195,15 @@ export async function ensureAgentWorkspaces(
       if (legacy) {
         const now = toIsoNow();
         db.prepare("UPDATE workspaces SET kind = 'agent', updatedAt = ? WHERE id = ?").run(now, legacy.id);
+        deleteLinksForEntity("workspace", legacy.id);
         registered++;
       } else {
         const ws = await ensureNamedWorkspaceForLocalPath({
           localPath: agent.workspace,
           name: agent.name,
           description: `Workspace for the ${agent.name} agent`,
+          agentId: agent.id,
+          projectLinkMode: "owner-managed",
         });
         // Don't stamp the default workspace with an agentId -- it would
         // override its protectedPaths (should be ["jobs"], not agent files).
@@ -367,6 +373,9 @@ export async function workspaceCreate(params: {
   isManual?: boolean;
   localPath?: string;
   projectIds?: string[];
+  /** Internal owner registration. Owner-managed Workspaces never get their own Project edge. */
+  agentId?: string;
+  projectLinkMode?: "standalone" | "owner-managed";
 }): Promise<Workspace> {
   const name = params.name.trim();
   if (!name) throw new Error("workspace_name_required");
@@ -386,21 +395,49 @@ export async function workspaceCreate(params: {
   const now = toIsoNow();
   const isDefault = params.isDefault ?? false;
   const isManual = params.isManual ?? false;
+  const agentId = isDefault ? null : (params.agentId?.trim() || null);
+  const projectLinkMode = isDefault ? "standalone" : (params.projectLinkMode ?? "standalone");
 
   if (isDefault) {
     db.prepare("UPDATE workspaces SET isDefault = 0, updatedAt = ? WHERE isDefault = 1").run(now);
   }
 
   db.prepare(
-    `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, slug, name, params.description?.trim() || null, localPath, isDefault ? 1 : 0, isManual ? 1 : 0, now, now);
-  ensureEntityLinked("workspace", id, projectIds);
+    `INSERT INTO workspaces
+       (id, slug, name, description, localPath, isDefault, isManual, agentId, kind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    slug,
+    name,
+    params.description?.trim() || null,
+    localPath,
+    isDefault ? 1 : 0,
+    isManual ? 1 : 0,
+    agentId,
+    agentId ? "agent" : "workspace",
+    now,
+    now,
+  );
+  if (projectLinkMode === "owner-managed") deleteLinksForEntity("workspace", id);
+  else ensureEntityLinked("workspace", id, projectIds);
 
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
 
-  return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, isPinned: false, createdAt: now, updatedAt: now };
+  return {
+    id,
+    slug,
+    name,
+    description: params.description?.trim() || undefined,
+    localPath,
+    isDefault,
+    isManual,
+    ...(agentId ? { agentId, kind: "agent" as const } : {}),
+    isPinned: false,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export async function workspaceFindByLocalPath(localPath: string): Promise<Workspace | null> {
@@ -421,11 +458,25 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
   description?: string;
   isManual?: boolean;
   projectIds?: string[];
+  agentId?: string;
+  projectLinkMode?: "standalone" | "owner-managed";
 }): Promise<Workspace> {
   const existing = await workspaceFindByLocalPath(params.localPath);
   if (existing) {
-    ensureEntityLinked("workspace", existing.id, params.projectIds);
-    return existing;
+    const agentId = params.agentId?.trim();
+    if (agentId && !existing.isDefault) {
+      getDb().prepare(
+        "UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?",
+      ).run(agentId, toIsoNow(), existing.id);
+    }
+    if (existing.isDefault) {
+      ensureEntityLinked("workspace", existing.id, params.projectIds);
+    } else if (params.projectLinkMode === "owner-managed") {
+      deleteLinksForEntity("workspace", existing.id);
+    } else {
+      ensureEntityLinked("workspace", existing.id, params.projectIds);
+    }
+    return (await workspaceGet(existing.id)) ?? existing;
   }
   return workspaceCreate({
     name: params.name,
@@ -433,6 +484,8 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
     isManual: params.isManual,
     localPath: params.localPath,
     projectIds: params.projectIds,
+    agentId: params.agentId,
+    projectLinkMode: params.projectLinkMode,
   });
 }
 

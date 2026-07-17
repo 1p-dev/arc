@@ -4,6 +4,7 @@ import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/contexts/ProjectContext";
 import {
+  PROJECT_AGENTS_ROUTE,
   projectEntityManageRoute,
   projectKnowledgeRoute,
 } from "@/lib/project-routes";
@@ -14,7 +15,7 @@ export function ProjectScopedEmptyState({ noun, icon }: { noun: string; icon: Lu
   const { selectedProjectId, setSelectedProjectId } = useProject();
   const addRoute =
     noun === "agents"
-      ? projectKnowledgeRoute("agents")
+      ? PROJECT_AGENTS_ROUTE
       : noun === "workspaces"
         ? projectKnowledgeRoute("workspaces")
         : noun === "memories"

@@ -75,6 +75,7 @@ import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
 } from "../rpc/search-events.js";
+import { projectWorkspaceOwnershipById } from "../project-workspace-scope.js";
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,
@@ -283,6 +284,10 @@ export function buildContextSearchResourceScope(
         global: true,
       }));
     }
+    const ownershipById = projectWorkspaceOwnershipById();
+    workspaceConnectionList = workspaceConnectionList.filter(
+      (connection) => ownershipById.get(connection.entityId)?.standalone === true,
+    );
     for (const connection of workspaceConnectionList) {
       const relation = relationFor(connection.projectIds);
       if (relation) workspaceRelations.set(connection.entityId, relation);

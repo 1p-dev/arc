@@ -119,6 +119,33 @@ export type ContextConnectionsInspectResponse = {
   nextCursor: string | null;
 };
 
+export type ContextConnectionEntityKind = Exclude<
+  ContextConnectionKind,
+  "sources"
+>;
+
+export type ContextConnectionsEntityProjectsRequest = {
+  kind: ContextConnectionEntityKind;
+  entityId: string;
+};
+
+export type ContextConnectionsEntityProjectsResponse = {
+  kind: ContextConnectionEntityKind;
+  entityId: string;
+  projectIds: string[];
+  lockedProjectIds: string[];
+  membershipMutable: boolean;
+  sandboxed?: boolean;
+  owner: {
+    reason:
+      | "agent_memory_follows_agent"
+      | "agent_workspace_follows_agent"
+      | "workspace_contains_memory_spaces";
+    agentId: string | null;
+    memorySpaceId?: string;
+  } | null;
+};
+
 export type ContextConnectionPreviewSource = {
   sourceId: string | null;
   name: string;
@@ -287,6 +314,17 @@ export function inspectContextConnections(
     gateway,
     "context_connections.inspect",
     request as Record<string, unknown>,
+  );
+}
+
+export function inspectContextConnectionEntityProjects(
+  gateway: GatewayClient,
+  request: ContextConnectionsEntityProjectsRequest,
+): Promise<ContextConnectionsEntityProjectsResponse> {
+  return requestPayload(
+    gateway,
+    "context_connections.entity_projects",
+    request,
   );
 }
 

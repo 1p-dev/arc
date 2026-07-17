@@ -11,6 +11,12 @@ export const CONTEXT_CONNECTION_KINDS = [
   "sources",
 ] as const;
 
+export const CONTEXT_CONNECTION_ENTITY_KINDS = [
+  "agents",
+  "memory_spaces",
+  "workspaces",
+] as const;
+
 export const CONTEXT_CONNECTION_MEMBERSHIP_FILTERS = [
   "linked",
   "available",
@@ -18,6 +24,8 @@ export const CONTEXT_CONNECTION_MEMBERSHIP_FILTERS = [
 ] as const;
 
 export type ContextConnectionKind = (typeof CONTEXT_CONNECTION_KINDS)[number];
+export type ContextConnectionEntityKind =
+  (typeof CONTEXT_CONNECTION_ENTITY_KINDS)[number];
 export type ContextConnectionMembershipFilter =
   (typeof CONTEXT_CONNECTION_MEMBERSHIP_FILTERS)[number];
 export type ContextConnectionMembershipAction = "ensure" | "remove";
@@ -121,6 +129,35 @@ export type ContextConnectionsInspectResult = {
   items: ContextConnectionInspectItem[];
   total: number;
   nextCursor: string | null;
+};
+
+export type ContextConnectionEntityOwner = {
+  reason:
+    | "agent_memory_follows_agent"
+    | "agent_workspace_follows_agent"
+    | "workspace_contains_memory_spaces";
+  agentId: string | null;
+  memorySpaceId?: string;
+};
+
+export type ContextConnectionsEntityProjectsInput = {
+  kind: ContextConnectionEntityKind;
+  entityId: string;
+};
+
+export type ContextConnectionsEntityProjectsResult = {
+  kind: ContextConnectionEntityKind;
+  entityId: string;
+  /** Effective project assignments, including inherited Global links. */
+  projectIds: string[];
+  /** Assigned projects whose effective membership cannot be changed directly. */
+  lockedProjectIds: string[];
+  /** Whether direct project membership may be changed for this entity. */
+  membershipMutable: boolean;
+  /** Present only for agents. */
+  sandboxed?: boolean;
+  /** Owner-managed resources follow their owner instead of exposing project rows. */
+  owner: ContextConnectionEntityOwner | null;
 };
 
 export type ContextProjectRelation = ResolverContextProjectRelation;

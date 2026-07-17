@@ -35,10 +35,8 @@ Inspect before changing anything:
   available only in Default Project.
 - `general` starts in every project as an ordinary member. It remains removable
   and is not restored by required-default repair.
-- Jobs and scheduled tasks have one project. Agents, Memory Spaces, Workspaces,
-  flows and contact lists may have several.
-- An agent's primary Memory and canonical Workspace follow that owner. Shared
-  resources use project or explicit Global `use|manage` policy.
+- Jobs and scheduled tasks have one project. Agents, shared Memory Spaces, standalone Workspaces, flows and contact lists may have several.
+- An agent's primary Memory and canonical Workspace follow that owner. A Workspace containing a Memory Space follows the Memory Space. Shared resources use project or explicit Global `use|manage` policy.
 - A resource-derived Fold source comes from its Memory Space or Workspace. It
   must not also be connected as a standalone source.
 - Wildcard Memory ACL rows create no project, Global or automatic search scope.
@@ -53,10 +51,7 @@ Inspect before changing anything:
 - If another project agent has no primary Memory, inspect first, then load
   `memory-system` and create its first canonical Memory with `owner_agent`.
   Never replace a missing agent Workspace with a generic project Workspace.
-- Use `project_membership` for the smallest entity repair. Inspect again after
-  the change. Adding a job or scheduled task to its intended project reassigns
-  it from the old project. Dry-run `project_sessions` before moving chats in
-  bulk.
+- Use `project_membership` for the smallest agent, automation or contact-list repair. Inspect again after the change. Adding a job or scheduled task to its intended project reassigns it from the old project. Dry-run `project_sessions` before moving chats in bulk.
 - Use `context_connections` for shared Memory and Workspace policy. `use`
   grants read/search; `manage` adds write/edit. Confirm explicit Global manage
   access with the operator before applying it.

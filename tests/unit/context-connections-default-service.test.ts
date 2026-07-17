@@ -61,6 +61,16 @@ describe("context connections default adapter", () => {
       kind, foldProjectId
     ) VALUES ('mixed-workspace', 'mixed-workspace', 'Mixed Workspace', NULL, ?, 0, ?, ?, 'workspace', ?)`)
       .run(join(directory, "mixed-workspace"), now, now, workspaceFoldProjectId);
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+      kind, foldProjectId
+    ) VALUES ('memory-container', 'memory-container', 'Memory Container', NULL, ?, 0, ?, ?, 'workspace', NULL)`)
+      .run(directory, now, now);
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+      kind, agentId, foldProjectId
+    ) VALUES ('agent-workspace', 'agent-workspace', 'Agent Workspace', NULL, ?, 0, ?, ?, 'agent', 'main', NULL)`)
+      .run(join(directory, "agent-workspace"), now, now);
     listSources();
     upsertFoldSource({
       id: "fold:mixed-memory",
@@ -86,6 +96,18 @@ describe("context connections default adapter", () => {
       projectId: project.id,
       entityType: "workspace",
       entityId: "mixed-workspace",
+      access: "use",
+    });
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "memory-container",
+      access: "use",
+    });
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "agent-workspace",
       access: "use",
     });
     setGlobalLink({ entityType: "workspace", entityId: "mixed-workspace", access: "use" });
@@ -121,6 +143,32 @@ describe("context connections default adapter", () => {
       global: true,
       binding: "bound",
     }));
+    expect(workspaceBefore.items.map((item) => item.id)).not.toEqual(
+      expect.arrayContaining(["agent-workspace", "memory-container"]),
+    );
+
+    await expect(service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["memory-container"],
+      membershipAction: "ensure",
+      linkPolicy: "use",
+    }, { actor: "test" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          code: "workspace_contains_memory_spaces",
+          entityId: "memory-container",
+        }),
+      ]),
+    });
+
+    await expect(service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["memory-container", "agent-workspace"],
+      membershipAction: "remove",
+    }, { actor: "heal" })).resolves.toMatchObject({
+      ok: true,
+      summary: { updated: 2, failed: 0 },
+    });
 
     await service.bulkUpdate({
       project: project.id,

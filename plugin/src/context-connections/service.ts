@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { resolveMemorySystemAccess } from "../memory-system-access.js";
 
 import {
+  CONTEXT_CONNECTION_ENTITY_KINDS,
   CONTEXT_CONNECTION_KINDS,
   CONTEXT_CONNECTION_MEMBERSHIP_FILTERS,
   ContextConnectionsError,
@@ -15,6 +16,8 @@ import {
   type ContextConnectionsBulkUpdateInput,
   type ContextConnectionsBulkUpdateResult,
   type ContextConnectionsCallContext,
+  type ContextConnectionsEntityProjectsInput,
+  type ContextConnectionsEntityProjectsResult,
   type ContextConnectionsInspectInput,
   type ContextConnectionsInspectResult,
   type ContextConnectionsPreviewInput,
@@ -71,6 +74,7 @@ export type ConnectionWorkspaceRecord = {
   description: string | null;
   kind: "workspace" | "agent" | "files";
   agentId?: string;
+  memorySpaceIds: string[];
   sourceId: string | null;
 };
 export type ConnectionSourceRecord = {
@@ -93,6 +97,7 @@ export type ContextSourceSelection =
 
 export type ContextConnectionsServiceDependencies = {
   defaultProjectId: string;
+  primaryAgentId: string;
   passthroughAgentId: string;
   sourceLimit: number;
   resolveProject(value: string): Awaitable<string>;
@@ -157,6 +162,10 @@ export type ContextConnectionsServiceDependencies = {
 };
 
 export type ContextConnectionsService = {
+  entityProjects(
+    input: ContextConnectionsEntityProjectsInput,
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsEntityProjectsResult>;
   inspect(
     input: ContextConnectionsInspectInput,
     context: ContextConnectionsCallContext,
@@ -323,6 +332,14 @@ function searchable(item: ContextConnectionInspectItem, query: string): boolean 
 
 function itemOrder(a: ContextConnectionInspectItem, b: ContextConnectionInspectItem): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
+}
+
+function isStandaloneWorkspace(workspace: ConnectionWorkspaceRecord): boolean {
+  return (
+    workspace.kind === "workspace" &&
+    !workspace.agentId &&
+    workspace.memorySpaceIds.length === 0
+  );
 }
 
 type CursorPayload = { v: 1; offset: number; signature: string };
@@ -562,7 +579,7 @@ export function createContextConnectionsService(
       ]);
       const linksById = new Map(links.map((link) => [link.entityId, link]));
       items = workspaces
-        .filter((workspace) => workspace.kind !== "agent" || linksById.has(workspace.id))
+        .filter(isStandaloneWorkspace)
         .map((workspace) => {
         const link = linksById.get(workspace.id);
         const state = linkMembership(link);
@@ -620,6 +637,137 @@ export function createContextConnectionsService(
       items: page,
       total: filtered.length,
       nextCursor: nextOffset < filtered.length ? encodeCursor(nextOffset, signature) : null,
+    };
+  }
+
+  async function entityProjects(
+    input: ContextConnectionsEntityProjectsInput,
+  ): Promise<ContextConnectionsEntityProjectsResult> {
+    if (!(CONTEXT_CONNECTION_ENTITY_KINDS as readonly string[]).includes(input.kind)) {
+      throw new ContextConnectionsError(
+        "invalid_entity_kind",
+        "Entity projects supports agents, memory_spaces, and workspaces.",
+      );
+    }
+    const entityId = cleanString(input.entityId);
+    if (!entityId) {
+      throw new ContextConnectionsError("entity_id_required", "entityId is required.");
+    }
+
+    const ownerResult = (
+      owner: ContextConnectionsEntityProjectsResult["owner"],
+    ): ContextConnectionsEntityProjectsResult => ({
+      kind: input.kind,
+      entityId,
+      projectIds: [],
+      lockedProjectIds: [],
+      membershipMutable: false,
+      owner,
+    });
+
+    let entityType: "agent" | "memory" | "workspace";
+    let sandboxed: boolean | undefined;
+    if (input.kind === "agents") {
+      const agents = await deps.listAgents();
+      if (!agents.some((agent) => agent.id === entityId)) {
+        throw new ContextConnectionsError(
+          "agent_not_found",
+          `Agent ${entityId} was not found.`,
+        );
+      }
+      entityType = "agent";
+      sandboxed = await deps.isAgentSandboxed(entityId);
+    } else if (input.kind === "memory_spaces") {
+      const memory = (await deps.listMemories()).find((candidate) => candidate.id === entityId);
+      if (!memory) {
+        throw new ContextConnectionsError(
+          "memory_not_found",
+          `Memory Space ${entityId} was not found.`,
+        );
+      }
+      if (memory.spaceKind === "agent") {
+        return ownerResult({
+          reason: "agent_memory_follows_agent",
+          agentId: memory.ownerAgentId,
+        });
+      }
+      entityType = "memory";
+    } else {
+      const workspace = (await deps.listWorkspaces()).find(
+        (candidate) => candidate.id === entityId,
+      );
+      if (!workspace) {
+        throw new ContextConnectionsError(
+          "workspace_not_found",
+          `Workspace ${entityId} was not found.`,
+        );
+      }
+      if (workspace.kind !== "workspace" || workspace.agentId) {
+        return ownerResult({
+          reason: "agent_workspace_follows_agent",
+          agentId: workspace.agentId ?? null,
+        });
+      }
+      if (workspace.memorySpaceIds.length > 0) {
+        const memorySpaceId = workspace.memorySpaceIds[0]!;
+        const memory = (await deps.listMemories()).find(
+          (candidate) => candidate.id === memorySpaceId,
+        );
+        return ownerResult({
+          reason: "workspace_contains_memory_spaces",
+          agentId: memory?.ownerAgentId ?? null,
+          memorySpaceId,
+        });
+      }
+      entityType = "workspace";
+    }
+
+    const projects = await deps.listProjects();
+    const memberships = await Promise.all(
+      projects.map(async (project) => {
+        const link = (await deps.listProjectLinks(project.id, entityType)).find(
+          (candidate) => candidate.entityId === entityId,
+        );
+        return { projectId: project.id, state: linkMembership(link) };
+      }),
+    );
+    if (
+      entityType === "agent" &&
+      (entityId === deps.primaryAgentId || entityId === deps.passthroughAgentId)
+    ) {
+      const linkedProjectIds = memberships
+        .filter(({ state }) => state.linked)
+        .map(({ projectId }) => projectId);
+      const projectIds = entityId === deps.passthroughAgentId && linkedProjectIds.length === 0
+        ? projects.some((project) => project.id === deps.defaultProjectId)
+          ? [deps.defaultProjectId]
+          : []
+        : linkedProjectIds;
+      return {
+        kind: input.kind,
+        entityId,
+        projectIds,
+        lockedProjectIds: [...projectIds],
+        membershipMutable: false,
+        sandboxed,
+        owner: null,
+      };
+    }
+    const projectIds = memberships
+      .filter(({ state }) => state.linked)
+      .map(({ projectId }) => projectId);
+    const lockedProjectIds = memberships
+      .filter(({ state }) => state.linked && !state.mutable)
+      .map(({ projectId }) => projectId);
+    return {
+      kind: input.kind,
+      entityId,
+      projectIds,
+      lockedProjectIds,
+      membershipMutable:
+        projectIds.length === 0 || lockedProjectIds.length < projectIds.length,
+      ...(sandboxed !== undefined ? { sandboxed } : {}),
+      owner: null,
     };
   }
 
@@ -963,13 +1111,27 @@ export function createContextConnectionsService(
       const workspace = workspaceById.get(workspaceId);
       if (!workspace) {
         issues.push({ code: "workspace_not_found", message: `Workspace ${workspaceId} was not found.`, entityType: "workspace", entityId: workspaceId });
-      } else if (workspace.kind === "agent") {
+      } else if (
+        membershipAction !== "remove" &&
+        (workspace.kind !== "workspace" || workspace.agentId)
+      ) {
         issues.push({
           code: "agent_workspace_follows_agent",
           message: `Workspace ${workspaceId} follows its agent and cannot be managed separately.`,
           entityType: "workspace",
           entityId: workspaceId,
           ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
+        });
+      } else if (
+        membershipAction !== "remove" &&
+        workspace.memorySpaceIds.length > 0
+      ) {
+        issues.push({
+          code: "workspace_contains_memory_spaces",
+          message: `Workspace ${workspaceId} belongs to a Memory Space and cannot be managed separately.`,
+          entityType: "workspace",
+          entityId: workspaceId,
+          memoryId: workspace.memorySpaceIds[0],
         });
       }
     }
@@ -1267,5 +1429,5 @@ export function createContextConnectionsService(
     return { ok: summary.failed === 0, projectIds, results, summary };
   }
 
-  return { inspect, preview, bulkUpdate };
+  return { entityProjects, inspect, preview, bulkUpdate };
 }

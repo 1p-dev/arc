@@ -4,6 +4,7 @@ import {
   type ConnectionSourceRecord,
   type ContextConnectionsService,
 } from "./service.js";
+import { projectWorkspaceOwnershipById } from "../project-workspace-scope.js";
 
 let singleton: Promise<ContextConnectionsService> | undefined;
 
@@ -29,6 +30,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
   return createContextConnectionsService({
     defaultProjectId: DEFAULT_PROJECT_ID,
+    primaryAgentId: "main",
     passthroughAgentId: PASSTHROUGH_AGENT_ID,
     sourceLimit: MAX_SEARCH_SOURCES,
 
@@ -241,12 +243,14 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
           sourceIdByFoldProjectId.set(projectId, source.id);
         }
       }
+      const ownershipById = projectWorkspaceOwnershipById();
       return (await workspaceList()).map((workspace) => ({
         id: workspace.id,
         name: workspace.name,
         description: workspace.description ?? null,
         kind: workspace.kind ?? "workspace",
         ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
+        memorySpaceIds: ownershipById.get(workspace.id)?.memorySpaceIds ?? [],
         sourceId: workspace.foldProjectId
           ? sourceIdByFoldProjectId.get(workspace.foldProjectId) ?? null
           : null,

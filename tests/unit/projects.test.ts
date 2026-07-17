@@ -21,6 +21,7 @@ import {
   deleteLinksForEntity,
   deleteProject,
   ensureEntityLinked,
+  getGlobalLink,
   getProject,
   linkEntity,
   listLinksForProject,
@@ -29,8 +30,10 @@ import {
   projectMembershipSet,
   reconcileAgentProjectLinks,
   reconcileOrphanProjectLinks,
+  reconcileProjectEntityIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
+  setGlobalLink,
   unlinkEntity,
   updateProject,
 } from "../../plugin/src/projects.js";
@@ -46,6 +49,7 @@ import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
 import { resolveCreationProjectIds } from "../../plugin/src/tools/project-context.js";
 import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
+import { ensureNamedWorkspaceForLocalPath } from "../../plugin/src/tools/workspace-manager.js";
 
 let directory: string;
 let databasePath: string;
@@ -229,6 +233,86 @@ describe("project schema and data layer", () => {
       main: [DEFAULT_PROJECT_ID],
       passthrough: [DEFAULT_PROJECT_ID],
     });
+  });
+
+  it("keeps generic Project links only for shared Memory Spaces and standalone Workspaces", () => {
+    const db = getDb();
+    const project = createProject({ name: "Resource ownership" });
+    const timestamp = "2026-07-17T10:00:00.000Z";
+    db.prepare(
+      `INSERT INTO workspaces (id, slug, name, localPath, kind, agentId, createdAt, updatedAt)
+       VALUES
+         ('standalone-workspace', 'standalone-workspace', 'Standalone', '/tmp/standalone', 'workspace', NULL, ?, ?),
+         ('agent-workspace', 'agent-workspace', 'Agent', '/tmp/agent', 'agent', 'agent-1', ?, ?),
+         ('memory-workspace', 'memory-workspace', 'Memory', '/tmp/memory-container', 'workspace', NULL, ?, ?)`,
+    ).run(timestamp, timestamp, timestamp, timestamp, timestamp, timestamp);
+    db.prepare(
+      `INSERT INTO memory_systems
+         (slug, workspace_path, system_root, space_kind, owner_agent_id, created_at, updated_at)
+       VALUES
+         ('shared-memory', '/tmp/memory-container', '/tmp/memory-container/memory/shared', 'shared', NULL, ?, ?),
+         ('agent-memory', '/tmp/agent', '/tmp/agent/engram', 'agent', 'agent-1', ?, ?)`,
+    ).run(timestamp, timestamp, timestamp, timestamp);
+
+    linkEntity("workspace", "agent-workspace", project.id);
+    linkEntity("workspace", "memory-workspace", project.id);
+    linkEntity("memory", "agent-memory", project.id);
+    linkEntity("memory", "shared-memory", project.id);
+    setGlobalLink({ entityType: "workspace", entityId: "agent-workspace", access: "use" });
+    setGlobalLink({ entityType: "workspace", entityId: "memory-workspace", access: "use" });
+    setGlobalLink({ entityType: "memory", entityId: "agent-memory", access: "use" });
+
+    expect(reconcileOrphanProjectLinks()).toBeGreaterThan(0);
+    expect(bulkMembership("workspace")).toEqual({
+      "standalone-workspace": [DEFAULT_PROJECT_ID],
+    });
+    expect(bulkMembership("memory")).toEqual({
+      "shared-memory": [project.id],
+    });
+    expect(getGlobalLink("workspace", "agent-workspace")).toBeNull();
+    expect(getGlobalLink("workspace", "memory-workspace")).toBeNull();
+    expect(getGlobalLink("memory", "agent-memory")).toBeNull();
+
+    ensureEntityLinked("workspace", "agent-workspace", [project.id]);
+    ensureEntityLinked("memory", "agent-memory", [project.id]);
+    expect(bulkMembership("workspace")["agent-workspace"]).toBeUndefined();
+    expect(bulkMembership("memory")["agent-memory"]).toBeUndefined();
+
+    linkEntity("workspace", "agent-workspace", project.id);
+    linkEntity("memory", "agent-memory", project.id);
+    expect(reconcileProjectEntityIds("workspace", ["agent-workspace"])).toBe(1);
+    expect(reconcileProjectEntityIds("memory", ["agent-memory"])).toBe(1);
+    expect(bulkMembership("workspace")["agent-workspace"]).toBeUndefined();
+    expect(bulkMembership("memory")["agent-memory"]).toBeUndefined();
+    expect(reconcileOrphanProjectLinks()).toBe(0);
+  });
+
+  it("registers owner-managed Workspace rows without a transient generic Project link", async () => {
+    const project = createProject({ name: "Workspace registration" });
+    const adoptedPath = join(directory, "adopted-agent-workspace");
+    const standalone = await ensureNamedWorkspaceForLocalPath({
+      localPath: adoptedPath,
+      name: "Initially standalone",
+      projectIds: [project.id],
+    });
+    expect(bulkMembership("workspace")[standalone.id]).toEqual([project.id]);
+
+    const adopted = await ensureNamedWorkspaceForLocalPath({
+      localPath: adoptedPath,
+      name: "Owned by agent",
+      agentId: "agent-1",
+      projectLinkMode: "owner-managed",
+    });
+    expect(adopted).toMatchObject({ id: standalone.id, agentId: "agent-1", kind: "agent" });
+    expect(bulkMembership("workspace")[standalone.id]).toBeUndefined();
+
+    const memoryContainer = await ensureNamedWorkspaceForLocalPath({
+      localPath: join(directory, "memory-container"),
+      name: "Memory container",
+      projectLinkMode: "owner-managed",
+    });
+    expect(memoryContainer.kind ?? "workspace").toBe("workspace");
+    expect(bulkMembership("workspace")[memoryContainer.id]).toBeUndefined();
   });
 
   it("links, replaces membership, and auto-relinks Default Project on the last unlink", () => {

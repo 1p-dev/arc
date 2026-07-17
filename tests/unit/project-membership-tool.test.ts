@@ -73,21 +73,38 @@ describe("project_membership tool", () => {
     const tool = createProjectMembershipTool();
 
     expect(body(await execute(tool, {
-      action: "add", entity_type: "workspace", entity_id: "workspace-a", project: "One",
+      action: "add", entity_type: "flow", entity_id: "workspace-a::flow-a", project: "One",
     }))).toMatchObject({ projects: [{ id: one.id }] });
 
     expect(body(await execute(tool, {
-      action: "add", entity_type: "workspace", entity_id: "workspace-a", project: two.id,
+      action: "add", entity_type: "flow", entity_id: "workspace-a::flow-a", project: two.id,
     }))).toMatchObject({ projects: [{ id: one.id }, { id: two.id }] });
 
     expect(body(await execute(tool, {
-      action: "remove", entity_type: "workspace", entity_id: "workspace-a", project: one.id,
+      action: "remove", entity_type: "flow", entity_id: "workspace-a::flow-a", project: one.id,
     }))).toMatchObject({ projects: [{ id: two.id }] });
 
     expect(body(await execute(tool, {
-      action: "set", entity_type: "workspace", entity_id: "workspace-a", projects: [],
+      action: "set", entity_type: "flow", entity_id: "workspace-a::flow-a", projects: [],
     }))).toMatchObject({ projects: [{ id: DEFAULT_PROJECT_ID }] });
   });
+
+  it.each(["memory", "workspace"])(
+    "routes %s writes through context_connections",
+    async (entityType) => {
+      const project = createProject({ name: `Guarded ${entityType}` });
+      const result = await execute(createProjectMembershipTool(), {
+        action: "add",
+        entity_type: entityType,
+        entity_id: `${entityType}-a`,
+        project: project.id,
+      });
+      expect(result.isError).toBe(true);
+      expect(body(result)).toMatchObject({
+        error: "context_connections_required_for_project_resource",
+      });
+    },
+  );
 
   it("defaults add/remove to the current chat project and atomically reassigns single-owner jobs", async () => {
     const one = createProject({ name: "One" });
@@ -124,7 +141,7 @@ describe("project inspection, navigation, and administration tools", () => {
     const sessionKey = "agent:main:aa:navigate";
     const membership = createProjectMembershipTool(sessionKey);
     await execute(membership, {
-      action: "add", entity_type: "workspace", entity_id: "workspace-a", project: project.id,
+      action: "add", entity_type: "flow", entity_id: "workspace-a::flow-a", project: project.id,
     });
 
     const getResult = await createProjectGetTool(sessionKey).execute("get", { project: "Navigate" });
@@ -132,7 +149,7 @@ describe("project inspection, navigation, and administration tools", () => {
       project: { id: project.id },
     });
     expect(body(getResult).members).toEqual(expect.arrayContaining([
-      expect.objectContaining({ entityType: "workspace", entityId: "workspace-a" }),
+      expect.objectContaining({ entityType: "flow", entityId: "workspace-a::flow-a" }),
     ]));
 
     const current = createProjectCurrentTool(sessionKey);

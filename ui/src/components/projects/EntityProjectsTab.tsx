@@ -1,19 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, FolderKanban, Loader2, Search } from "lucide-react";
+import { FolderKanban, Loader2, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
+import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useProject } from "@/contexts/ProjectContext";
-import { useGateway } from "@/gateway/hooks";
 import {
-  projectKnowledgeRoute,
-  type ProjectKnowledgeSection,
-} from "@/lib/project-routes";
+  bulkUpdateContextConnections,
+  ContextConnectionsRequestError,
+  inspectContextConnectionEntityProjects,
+  inspectContextConnections,
+  type ContextConnectionEntityKind,
+  type ContextConnectionsEntityProjectsResponse,
+} from "@/gateway/contextConnectionsApi";
+import { useGateway } from "@/gateway/hooks";
 import { projectsMonitor } from "@/monitors/instances";
 import {
   bulkProjectLinks,
@@ -24,11 +39,22 @@ import {
   type ProjectEntityType,
 } from "@/monitors/projects";
 
-function knowledgeSectionFor(
+type Eligibility = "checking" | "mutable" | "owner-bound" | "unavailable";
+
+type EntityAuthority = {
+  key: string;
+  value: Eligibility;
+  membershipMutable: boolean;
+  sandboxed: boolean;
+  lockedProjectIds: string[];
+  owner: ContextConnectionsEntityProjectsResponse["owner"];
+};
+
+function contextConnectionKind(
   entityType: ProjectEntityType,
-): ProjectKnowledgeSection | null {
+): ContextConnectionEntityKind | null {
   if (entityType === "agent") return "agents";
-  if (entityType === "memory") return "memory-spaces";
+  if (entityType === "memory") return "memory_spaces";
   if (entityType === "workspace") return "workspaces";
   return null;
 }
@@ -46,238 +72,387 @@ export function EntityProjectsTab({
 }) {
   const navigate = useNavigate();
   const gateway = useGateway();
-  const {
-    enabled,
-    projects,
-    selectedProject,
-    selectedProjectId,
-  } = useProject();
+  const { enabled, projects, selectedProjectId } = useProject();
   const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [authority, setAuthority] = useState<EntityAuthority | null>(null);
+  const [sandboxConfirmationProjectId, setSandboxConfirmationProjectId] =
+    useState<string | null>(null);
   const fetchIdRef = useRef(0);
   const singleProject = entityType === "job" || entityType === "scheduled_task";
-  const knowledgeSection = knowledgeSectionFor(entityType);
+  const contextKind = contextConnectionKind(entityType);
+  const contextManaged = contextKind !== null;
   const followsOwner =
     ownerAgentId !== null &&
     (entityType === "memory" || entityType === "workspace");
+  const eligibilityKey = `${entityType}:${entityId}:${ownerAgentId ?? ""}`;
+  const currentAuthority = authority?.key === eligibilityKey ? authority : null;
+  const eligibilityValue: Eligibility = followsOwner
+    ? "owner-bound"
+    : contextKind === null
+      ? "mutable"
+      : currentAuthority
+        ? currentAuthority.value
+        : "checking";
+  const agentMembershipMutable =
+    entityType !== "agent" || currentAuthority?.membershipMutable === true;
+  const sandboxedAgent =
+    entityType === "agent" && currentAuthority?.sandboxed === true;
+  const lockedProjectIdSet = useMemo(
+    () => new Set(currentAuthority?.lockedProjectIds ?? []),
+    [currentAuthority?.lockedProjectIds],
+  );
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || followsOwner) return;
     const fetchId = ++fetchIdRef.current;
     try {
-      const membership = await bulkProjectLinks(
-        gateway,
-        followsOwner ? "agent" : entityType,
-      );
+      if (contextKind) {
+        try {
+          const result = await inspectContextConnectionEntityProjects(gateway, {
+            kind: contextKind,
+            entityId,
+          });
+          if (fetchId !== fetchIdRef.current) return;
+          setAuthority({
+            key: eligibilityKey,
+            value: result.owner ? "owner-bound" : "mutable",
+            membershipMutable: result.membershipMutable,
+            sandboxed: result.sandboxed === true,
+            lockedProjectIds: result.lockedProjectIds,
+            owner: result.owner,
+          });
+          setProjectIds(result.projectIds);
+          setError(null);
+          return;
+        } catch {
+          // Compatibility for a UI connected to an older gateway. The current
+          // gateway provides the authoritative one-call entity project view.
+          const [membership, inspected] = await Promise.all([
+            bulkProjectLinks(gateway, entityType),
+            inspectContextConnections(gateway, {
+              project: selectedProjectId,
+              kind: contextKind,
+              membership: "all",
+              query: entityId,
+              limit: 100,
+            }),
+          ]);
+          if (fetchId !== fetchIdRef.current) return;
+          const item = inspected.items.find(
+            (candidate) => candidate.id === entityId,
+          );
+          setAuthority({
+            key: eligibilityKey,
+            value: item
+              ? "mutable"
+              : entityType === "agent"
+                ? "unavailable"
+                : "owner-bound",
+            membershipMutable: item?.membershipMutable === true,
+            sandboxed: item?.entityType === "agent" && item.sandboxed,
+            lockedProjectIds:
+              item && !item.membershipMutable
+                ? projects.map((project) => project.id)
+                : [],
+            owner: null,
+          });
+          setProjectIds(
+            membership[entityId] ??
+              (entityType === "agent" ? [DEFAULT_PROJECT_ID] : []),
+          );
+          setError(null);
+          return;
+        }
+      }
+      const membership = await bulkProjectLinks(gateway, entityType);
       if (fetchId !== fetchIdRef.current) return;
-      const membershipId = followsOwner ? ownerAgentId : entityId;
-      setProjectIds(
-        (membershipId ? membership[membershipId] : undefined) ?? [DEFAULT_PROJECT_ID],
-      );
+      setProjectIds(membership[entityId] ?? [DEFAULT_PROJECT_ID]);
       setError(null);
     } catch (cause) {
       if (fetchId !== fetchIdRef.current) return;
       setError(cause instanceof Error ? cause.message : "Failed to load projects.");
     }
-  }, [enabled, entityId, entityType, followsOwner, gateway, ownerAgentId]);
+  }, [
+    contextKind,
+    eligibilityKey,
+    enabled,
+    entityId,
+    entityType,
+    followsOwner,
+    gateway,
+    projects,
+    selectedProjectId,
+  ]);
 
   useEffect(() => {
     setProjectIds(null);
     setError(null);
     void refresh();
-    return () => { fetchIdRef.current += 1; };
+    return () => {
+      fetchIdRef.current += 1;
+    };
   }, [refresh]);
 
-  useEffect(() => gateway.on("projects.updated", () => {
-    if (savingProjectId === null) void refresh();
-  }), [gateway, refresh, savingProjectId]);
+  useEffect(
+    () =>
+      gateway.on("projects.updated", () => {
+        if (savingProjectId === null) void refresh();
+      }),
+    [gateway, refresh, savingProjectId],
+  );
 
   const visibleProjects = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     if (!needle) return projects;
-    return projects.filter((project) =>
-      project.name.toLocaleLowerCase().includes(needle) ||
-      project.description?.toLocaleLowerCase().includes(needle),
+    return projects.filter(
+      (project) =>
+        project.name.toLocaleLowerCase().includes(needle) ||
+        project.description?.toLocaleLowerCase().includes(needle),
     );
   }, [projects, query]);
 
-  const assignedProjects = useMemo(
-    () =>
-      projectIds === null
-        ? []
-        : projects.filter((project) => projectIds.includes(project.id)),
-    [projectIds, projects],
+  const toggleProject = useCallback(
+    async (
+      projectId: string,
+      checked: boolean,
+      sandboxConfirmed = false,
+    ) => {
+      if (
+        !projectIds ||
+        savingProjectId ||
+        !agentMembershipMutable ||
+        lockedProjectIdSet.has(projectId)
+      ) {
+        return;
+      }
+      if (checked && sandboxedAgent && !sandboxConfirmed) {
+        setSandboxConfirmationProjectId(projectId);
+        return;
+      }
+      const previous = projectIds;
+      const next = singleProject
+        ? [projectId]
+        : checked
+          ? [...new Set([...previous, projectId])]
+          : !contextManaged && previous.length === 1
+            ? [DEFAULT_PROJECT_ID]
+            : previous.filter((id) => id !== projectId);
+      if (
+        next.length === previous.length &&
+        next.every((id, index) => id === previous[index])
+      ) {
+        return;
+      }
+
+      setProjectIds(next);
+      setSavingProjectId(projectId);
+      try {
+        if (contextManaged) {
+          const entitySelection = entityType === "agent"
+            ? { agentIds: [entityId] }
+            : entityType === "memory"
+              ? { memoryIds: [entityId] }
+              : { workspaceIds: [entityId] };
+          const result = await bulkUpdateContextConnections(gateway, {
+            project: projectId,
+            ...entitySelection,
+            membershipAction: checked ? "ensure" : "remove",
+            ...(checked && entityType !== "agent"
+              ? { linkPolicy: "use" as const }
+              : {}),
+            ...(checked && entityType === "agent" && sandboxConfirmed
+              ? { confirmSandboxTargets: true }
+              : {}),
+          });
+          const failed = result.results.find(
+            (item) => item.status === "failed",
+          );
+          if (!result.ok || failed) {
+            throw new Error(
+              failed?.message ?? "Failed to update project access.",
+            );
+          }
+        } else if (checked || singleProject) {
+          await linkEntity(gateway, projectId, entityType, entityId);
+        } else {
+          await unlinkEntity(gateway, projectId, entityType, entityId);
+        }
+        await Promise.all([refresh(), projectsMonitor.refresh()]);
+      } catch (cause) {
+        setProjectIds(previous);
+        if (
+          checked &&
+          entityType === "agent" &&
+          !sandboxConfirmed &&
+          cause instanceof ContextConnectionsRequestError &&
+          cause.issues.some(
+            (issue) => issue.code === "sandbox_target_confirmation_required",
+          )
+        ) {
+          setSandboxConfirmationProjectId(projectId);
+          return;
+        }
+        toast.error(
+          cause instanceof Error
+            ? cause.message
+            : "Failed to update project membership.",
+        );
+      } finally {
+        setSavingProjectId(null);
+      }
+    },
+    [
+      contextManaged,
+      entityId,
+      entityType,
+      gateway,
+      agentMembershipMutable,
+      lockedProjectIdSet,
+      projectIds,
+      refresh,
+      savingProjectId,
+      singleProject,
+      sandboxedAgent,
+    ],
   );
-
-  const toggleProject = useCallback(async (projectId: string, checked: boolean) => {
-    if (!projectIds || savingProjectId) return;
-    const previous = projectIds;
-    const next = singleProject
-      ? [projectId]
-      : checked
-      ? [...new Set([...previous, projectId])]
-      : previous.length === 1
-        ? [DEFAULT_PROJECT_ID]
-        : previous.filter((id) => id !== projectId);
-    if (next.length === previous.length && next.every((id, index) => id === previous[index])) return;
-
-    setProjectIds(next);
-    setSavingProjectId(projectId);
-    try {
-      if (checked || singleProject) await linkEntity(gateway, projectId, entityType, entityId);
-      else await unlinkEntity(gateway, projectId, entityType, entityId);
-      await Promise.all([refresh(), projectsMonitor.refresh()]);
-    } catch (cause) {
-      setProjectIds(previous);
-      toast.error(cause instanceof Error ? cause.message : "Failed to update project membership.");
-    } finally {
-      setSavingProjectId(null);
-    }
-  }, [entityId, entityType, gateway, projectIds, refresh, savingProjectId, singleProject]);
 
   const selectionRows = projectIds === null ? null : visibleProjects.map((project) => {
     const checked = projectIds.includes(project.id);
-    const isSoleDefault = !singleProject && checked && project.id === DEFAULT_PROJECT_ID && projectIds.length === 1;
+    const isSoleDefault =
+      !contextManaged &&
+      !singleProject &&
+      checked &&
+      project.id === DEFAULT_PROJECT_ID &&
+      projectIds.length === 1;
     const pending = savingProjectId === project.id;
+    const locked =
+      !agentMembershipMutable || lockedProjectIdSet.has(project.id);
     return (
       <label
         key={project.id}
-        className={`flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-accent/40 ${isSoleDefault ? "cursor-default" : "cursor-pointer"}`}
-        title={isSoleDefault ? `Assign another project before removing ${DEFAULT_PROJECT_NAME}.` : undefined}
+        className={`flex min-h-14 items-center gap-3 px-4 py-3 ${
+          locked
+            ? "cursor-not-allowed opacity-75"
+            : isSoleDefault
+              ? "cursor-default hover:bg-accent/40"
+              : "cursor-pointer hover:bg-accent/40"
+        }`}
+        title={
+          locked
+            ? entityType === "agent"
+              ? "This agent's project membership is managed by the system."
+              : "This assignment is inherited and cannot be changed here."
+            : isSoleDefault
+              ? `Assign another project before removing ${DEFAULT_PROJECT_NAME}.`
+              : undefined
+        }
       >
         {singleProject ? (
           <RadioGroupItem
             value={project.id}
-            disabled={savingProjectId !== null}
+            disabled={savingProjectId !== null || locked}
             aria-label={project.name}
           />
         ) : (
           <Checkbox
             checked={checked}
-            disabled={savingProjectId !== null || isSoleDefault}
+            disabled={savingProjectId !== null || isSoleDefault || locked}
             onCheckedChange={(value) => void toggleProject(project.id, value === true)}
             aria-label={project.name}
           />
         )}
-        <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
+        <ProjectAvatar project={project} size="md" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{project.name}</span>
-            {project.id === DEFAULT_PROJECT_ID ? <Badge variant="secondary">{DEFAULT_PROJECT_NAME}</Badge> : null}
+            {project.id === DEFAULT_PROJECT_ID ? (
+              <Badge variant="secondary">{DEFAULT_PROJECT_NAME}</Badge>
+            ) : null}
           </span>
-          {project.description ? <span className="mt-0.5 block truncate text-xs text-muted-foreground">{project.description}</span> : null}
+          {project.description ? (
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+              {project.description}
+            </span>
+          ) : null}
         </span>
-        {pending ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : checked ? <span className="text-xs text-muted-foreground">Assigned</span> : null}
+        {locked ? (
+          <Badge variant="outline">Locked</Badge>
+        ) : pending ? (
+          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+        ) : checked ? (
+          <span className="text-xs text-muted-foreground">Assigned</span>
+        ) : null}
       </label>
     );
   });
 
   if (!enabled) {
-    return <p className="py-12 text-center text-sm text-muted-foreground">Projects are not available on this gateway.</p>;
+    return (
+      <p className="py-12 text-center text-sm text-muted-foreground">
+        Projects are not available on this gateway.
+      </p>
+    );
   }
 
-  if (knowledgeSection) {
-    const selectedProjectName =
-      selectedProject?.name ??
-      projects.find((project) => project.id === selectedProjectId)?.name ??
-      "the selected project";
-    const relationshipCopy =
-      entityType === "agent"
-        ? "An agent brings its primary Memory Space and own Workspace into every project it joins."
-        : followsOwner && entityType === "memory"
-          ? "This primary Memory Space follows its agent between projects."
-          : followsOwner && entityType === "workspace"
-            ? "This agent Workspace follows its agent between projects."
-        : entityType === "memory"
-          ? "Shared Memory Spaces are linked to projects with a clear use policy."
-          : "A Workspace and its attached Fold source follow the same project link.";
-
+  if (eligibilityValue === "owner-bound") {
+    const resourceName = entityType === "memory" ? "Memory Space" : "Workspace";
+    const authorityOwner = currentAuthority?.owner;
+    const effectiveOwnerAgentId = ownerAgentId ?? authorityOwner?.agentId ?? null;
+    const ownerName = authorityOwner?.reason === "workspace_contains_memory_spaces"
+      ? "its Memory Space"
+      : effectiveOwnerAgentId
+        ? "its agent"
+        : "its owner";
     return (
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="max-w-2xl">
-            <h2 className="text-base font-semibold">Projects</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {relationshipCopy} Project Knowledge is the only place to change
-              this relationship.
-            </p>
-          </div>
-          <Button
-            type="button"
-            className="min-h-11 shrink-0"
-            onClick={() => {
-              navigate(projectKnowledgeRoute(knowledgeSection));
-            }}
-          >
-            Open {selectedProjectName} Knowledge
-            <ArrowUpRight className="h-4 w-4" />
-          </Button>
+        <div>
+          <h2 className="text-base font-semibold">Projects</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Project membership for this {resourceName} is managed through its owner.
+          </p>
         </div>
-
-        {projectIds === null && error === null ? (
-          <div
-            className="flex min-h-32 items-center justify-center gap-2 rounded-lg border text-sm text-muted-foreground"
-            role="status"
-          >
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading project associations…
-          </div>
-        ) : null}
-
-        {error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
-            <p className="text-destructive">{error}</p>
+        <div className="rounded-lg border border-dashed p-6 text-center">
+          <FolderKanban className="mx-auto h-5 w-5 text-brand-icon" />
+          <p className="mt-3 text-sm font-medium">Follows {ownerName}</p>
+          <p className="mx-auto mt-1 max-w-xl text-xs text-muted-foreground">
+            This {resourceName} moves between projects with {ownerName} and cannot
+            be assigned separately here.
+          </p>
+          {effectiveOwnerAgentId ? (
             <Button
               type="button"
-              className="mt-3 min-h-11"
               variant="outline"
-              onClick={() => void refresh()}
+              size="sm"
+              className="mt-4"
+              onClick={() => {
+                navigate(
+                  `/agents/${encodeURIComponent(effectiveOwnerAgentId)}/projects`,
+                );
+              }}
             >
-              Try again
+              Open agent Projects
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
-        {projectIds !== null && error === null ? (
-          assignedProjects.length > 0 ? (
-            <div
-              className="divide-y overflow-hidden rounded-lg border bg-card"
-              aria-label={`Projects associated with ${entityLabel}`}
-            >
-              {assignedProjects.map((project) => (
-                <div
-                  key={project.id}
-                  className="flex min-h-14 items-center gap-3 px-4 py-3"
-                >
-                  <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {project.name}
-                    </span>
-                    {project.description ? (
-                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                        {project.description}
-                      </span>
-                    ) : null}
-                  </span>
-                  <Badge variant="secondary">
-                    {followsOwner ? "Follows agent" : "Linked"}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="rounded-lg border border-dashed p-6 text-center">
-              <p className="text-sm font-medium">No project association</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Open Project Knowledge to add {entityLabel} to the selected
-                project.
-              </p>
-            </div>
-          )
-        ) : null}
+  if (eligibilityValue === "unavailable") {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-base font-semibold">Projects</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            This agent is not available in Project Connections.
+          </p>
+        </div>
+        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+          Refresh the agent list, then try again.
+        </div>
       </div>
     );
   }
@@ -287,9 +462,13 @@ export function EntityProjectsTab({
       <div>
         <h2 className="text-base font-semibold">Projects</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {singleProject
-            ? `Choose the project that owns ${entityLabel}. Selecting another project moves it.`
-            : `Choose where ${entityLabel} appears. Removing its final assignment moves it to ${DEFAULT_PROJECT_NAME}.`}
+          {entityType === "agent"
+            ? "Choose the projects this agent works in. Its primary Memory Space and own Workspace follow automatically."
+            : contextManaged
+              ? `Choose which projects can use ${entityLabel}. New links start with use-only access; change access from Project Knowledge.`
+              : singleProject
+                ? `Choose the project that owns ${entityLabel}. Selecting another project moves it.`
+                : `Choose where ${entityLabel} appears. Removing its final assignment moves it to ${DEFAULT_PROJECT_NAME}.`}
         </p>
       </div>
 
@@ -305,7 +484,8 @@ export function EntityProjectsTab({
         </div>
       ) : null}
 
-      {projectIds === null && error === null ? (
+      {(projectIds === null || eligibilityValue === "checking") &&
+      error === null ? (
         <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading projects...
         </div>
@@ -314,11 +494,18 @@ export function EntityProjectsTab({
       {error ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
           <p className="text-destructive">{error}</p>
-          <Button className="mt-3" size="sm" variant="outline" onClick={() => void refresh()}>Try again</Button>
+          <Button
+            className="mt-3"
+            size="sm"
+            variant="outline"
+            onClick={() => void refresh()}
+          >
+            Try again
+          </Button>
         </div>
       ) : null}
 
-      {projectIds !== null && error === null ? (
+      {projectIds !== null && eligibilityValue === "mutable" && error === null ? (
         singleProject ? (
           <RadioGroup
             value={projectIds[0]}
@@ -326,15 +513,52 @@ export function EntityProjectsTab({
             className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card gap-0"
           >
             {selectionRows}
-            {visibleProjects.length === 0 ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">No projects found.</p> : null}
+            {visibleProjects.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                No projects found.
+              </p>
+            ) : null}
           </RadioGroup>
         ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+          <div className="max-h-[min(60vh,32rem)] divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
             {selectionRows}
-            {visibleProjects.length === 0 ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">No projects found.</p> : null}
+            {visibleProjects.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                No projects found.
+              </p>
+            ) : null}
           </div>
         )
       ) : null}
+
+      <AlertDialog
+        open={sandboxConfirmationProjectId !== null}
+        onOpenChange={(open) => {
+          if (!open) setSandboxConfirmationProjectId(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Add this sandboxed agent?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This gives the agent access to knowledge and resources connected to
+              the project. Confirm only if that access is intended.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const projectId = sandboxConfirmationProjectId;
+                setSandboxConfirmationProjectId(null);
+                if (projectId) void toggleProject(projectId, true, true);
+              }}
+            >
+              Add agent
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

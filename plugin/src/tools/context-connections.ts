@@ -59,7 +59,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, Workspaces and explicitly added standalone Fold sources apply to a project. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
     parameters: {
       type: "object",
       properties: {
@@ -88,12 +88,12 @@ export function createContextConnectionsTool(
         link_policy: {
           type: "string",
           enum: ["use", "manage"],
-          description: "Required when connecting a Memory Space or Workspace. use grants read/search; manage also grants write/edit.",
+          description: "Required when connecting a shared Memory Space or standalone Workspace. use grants read/search; manage also grants write/edit.",
         },
         connection_scope: {
           type: "string",
           enum: ["project", "global"],
-          description: "Defaults to project. Global scope is available for shared Memory Spaces and shared Workspaces.",
+          description: "Defaults to project. Global scope is available for shared Memory Spaces and standalone Workspaces.",
         },
         confirm_global_write: {
           type: "boolean",

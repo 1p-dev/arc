@@ -226,13 +226,14 @@ describe("ProjectDashboard", () => {
   });
 
   it.each([
-    ["Agents", "/project/knowledge"],
-    ["Memory Spaces", "/project/knowledge/memory-spaces"],
+    ["Agents", "/project/agents"],
+    ["Memory Spaces", "/project/knowledge"],
     ["Workspaces", "/project/knowledge/workspaces"],
   ])("opens the %s relationship in Project Knowledge", async (label, route) => {
     renderDashboard();
 
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    const buttons = screen.getAllByRole("button", { name: new RegExp(label) });
+    fireEvent.click(buttons[buttons.length - 1]!);
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
         route,
@@ -242,10 +243,21 @@ describe("ProjectDashboard", () => {
 
   it("gives dashboard and membership tabs canonical routes", async () => {
     renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(expect.arrayContaining([
+      "Overview",
+      "Agents",
+      "Automations",
+      "Resources",
+      "Knowledge",
+      "Advanced",
+    ]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Automations" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/manage",
+        "/project/automations",
       ),
     );
 
@@ -255,7 +267,7 @@ describe("ProjectDashboard", () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/manage",
+        "/project/automations",
       ),
     );
     expect(
@@ -264,8 +276,6 @@ describe("ProjectDashboard", () => {
       expect.stringContaining("Jobs"),
       expect.stringContaining("Flows"),
       expect.stringContaining("Scheduled tasks"),
-      expect.stringContaining("Contact lists"),
-      expect.stringContaining("Skills"),
     ]);
     expect(
       screen.queryByRole("heading", { name: "Project resources" }),
@@ -276,12 +286,33 @@ describe("ProjectDashboard", () => {
       ),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/manage",
+      ),
+    );
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      expect.stringContaining("Contact lists"),
+      expect.stringContaining("Skills"),
+    ]);
+
     const knowledgeTab = screen.getByRole("button", { name: "Knowledge" });
     expect(knowledgeTab).toHaveClass("min-h-11");
     fireEvent.click(knowledgeTab);
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
         "/project/knowledge",
+      ),
+    );
+    expect(
+      await screen.findByText("Knowledge for Client Launch: memory-spaces"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/agents",
       ),
     );
     expect(
@@ -297,7 +328,7 @@ describe("ProjectDashboard", () => {
   });
 
   it.each([
-    ["/project/knowledge/memory-spaces", "memory-spaces"],
+    ["/project/knowledge", "memory-spaces"],
     ["/project/knowledge/workspaces", "workspaces"],
     ["/project/knowledge/fold-sources", "fold-sources"],
   ])("keeps the Knowledge sub-route %s", async (route, section) => {
@@ -317,12 +348,12 @@ describe("ProjectDashboard", () => {
     renderDashboard("/project/knowledge");
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Open knowledge memories" }),
+      await screen.findByRole("button", { name: "Open knowledge workspaces" }),
     );
 
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/knowledge/memory-spaces",
+        "/project/knowledge/workspaces",
       ),
     );
   });
@@ -348,7 +379,10 @@ describe("ProjectDashboard", () => {
 
   it.each([
     ["/project/edit", "/project"],
-    ["/project/edit/job", "/project/manage"],
+    ["/project/edit/job", "/project/automations"],
+    ["/project/manage/flow", "/project/automations/flows"],
+    ["/project/manage/scheduled_task", "/project/automations/scheduled-tasks"],
+    ["/project/knowledge/memory-spaces", "/project/knowledge"],
     ["/project/edit/advanced", "/project/advanced"],
   ])("redirects the legacy route %s to %s", async (legacy, canonical) => {
     renderDashboard(legacy);
@@ -433,9 +467,12 @@ describe("ProjectDashboard", () => {
   });
 
   it.each([
+    "/project/agents",
+    "/project/automations",
+    "/project/automations/flows",
+    "/project/automations/scheduled-tasks",
     "/project/manage",
     "/project/knowledge",
-    "/project/knowledge/memory-spaces",
     "/project/knowledge/workspaces",
     "/project/knowledge/fold-sources",
     "/project/advanced",
@@ -457,9 +494,12 @@ describe("ProjectDashboard", () => {
   );
 
   it.each([
+    "/project/agents",
+    "/project/automations",
+    "/project/automations/flows",
+    "/project/automations/scheduled-tasks",
     "/project/manage",
     "/project/knowledge",
-    "/project/knowledge/memory-spaces",
     "/project/knowledge/workspaces",
     "/project/knowledge/fold-sources",
     "/project/advanced",
@@ -561,7 +601,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {
-    renderDashboard("/project/manage/job");
+    renderDashboard("/project/automations");
 
     expect(
       await screen.findByPlaceholderText("Search jobs..."),

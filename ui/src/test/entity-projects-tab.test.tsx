@@ -10,10 +10,21 @@ const state = vi.hoisted(() => ({
   gateway: { status: "connected", on: vi.fn(() => () => undefined) },
   membership: ["project-a"] as string[],
   bulk: vi.fn(),
+  contextEntityProjects: vi.fn(),
+  contextInspect: vi.fn(),
+  contextBulk: vi.fn(),
   link: vi.fn(),
   unlink: vi.fn(),
   refreshMonitor: vi.fn(),
   selectedProjectId: "project-a",
+  RequestError: class extends Error {
+    issues: Array<{ code: string }>;
+
+    constructor(message: string, issues: Array<{ code: string }> = []) {
+      super(message);
+      this.issues = issues;
+    }
+  },
 }));
 
 const projects = [
@@ -34,6 +45,12 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/gateway/contextConnectionsApi", () => ({
+  inspectContextConnectionEntityProjects: state.contextEntityProjects,
+  inspectContextConnections: state.contextInspect,
+  bulkUpdateContextConnections: state.contextBulk,
+  ContextConnectionsRequestError: state.RequestError,
+}));
 vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: state.refreshMonitor } }));
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "00000000-0000-0000-0000-000000000000",
@@ -64,6 +81,73 @@ beforeEach(() => {
   state.unlink.mockReset().mockImplementation(async (_gateway, projectId: string) => {
     state.membership = state.membership.filter((id) => id !== projectId);
     if (state.membership.length === 0) state.membership = ["00000000-0000-0000-0000-000000000000"];
+  });
+  state.contextEntityProjects.mockReset().mockImplementation(
+    async (_gateway, request: { kind: string; entityId: string }) => ({
+      kind: request.kind,
+      entityId: request.entityId,
+      projectIds: [...state.membership],
+      lockedProjectIds: [],
+      membershipMutable: true,
+      sandboxed: request.kind === "agents" ? false : undefined,
+      owner: null,
+    }),
+  );
+  state.contextInspect.mockReset().mockImplementation(
+    async (_gateway, request: { kind: string; query: string }) => ({
+      project: projects[1],
+      kind: request.kind,
+      membership: "all",
+      query: request.query,
+      items: [
+        request.kind === "agents"
+          ? {
+              entityType: "agent",
+              id: request.query,
+              membershipMutable: true,
+              sandboxed: false,
+            }
+          : {
+              entityType:
+                request.kind === "memory_spaces" ? "memory" : "workspace",
+              id: request.query,
+              membershipMutable: true,
+            },
+      ],
+      total: 1,
+      nextCursor: null,
+    }),
+  );
+  state.contextBulk.mockReset().mockImplementation(async (_gateway, request: {
+    project: string;
+    membershipAction: "ensure" | "remove";
+    agentIds?: string[];
+    memoryIds?: string[];
+    workspaceIds?: string[];
+    confirmSandboxTargets?: boolean;
+  }) => {
+    state.membership = request.membershipAction === "ensure"
+      ? [...new Set([...state.membership, request.project])]
+      : state.membership.filter((id) => id !== request.project);
+    return {
+      ok: true,
+      projectIds: [request.project],
+      results: [{
+        type: "project_membership",
+        entityType: request.agentIds
+          ? "agent"
+          : request.memoryIds
+            ? "memory"
+            : "workspace",
+        entityId:
+          request.agentIds?.[0] ??
+          request.memoryIds?.[0] ??
+          request.workspaceIds?.[0],
+        status: "updated",
+        projectIds: [request.project],
+      }],
+      summary: { total: 1, updated: 1, unchanged: 0, failed: 0 },
+    };
   });
   state.refreshMonitor.mockReset().mockResolvedValue(undefined);
   state.gateway.on.mockClear();
@@ -133,24 +217,184 @@ describe("EntityProjectsTab", () => {
     expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
   });
 
+  it("adds and removes an agent through context connection guards", async () => {
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
+    const beta = screen.getByRole("checkbox", { name: "Beta" });
+    expect(alpha).toBeChecked();
+    expect(beta).not.toBeChecked();
+
+    fireEvent.click(beta);
+    await waitFor(() => expect(state.contextBulk).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({
+        project: "project-b",
+        agentIds: ["agent-1"],
+        membershipAction: "ensure",
+      }),
+    ));
+    await waitFor(() => expect(beta).toBeChecked());
+    expect(state.contextBulk.mock.calls[0]?.[1]).not.toHaveProperty(
+      "confirmSandboxTargets",
+    );
+
+    fireEvent.click(alpha);
+    await waitFor(() => expect(state.contextBulk).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({
+        project: "project-a",
+        agentIds: ["agent-1"],
+        membershipAction: "remove",
+      }),
+    ));
+    await waitFor(() => expect(alpha).not.toBeChecked());
+    expect(state.link).not.toHaveBeenCalled();
+    expect(state.unlink).not.toHaveBeenCalled();
+  });
+
+  it("locks project controls when the authoritative agent membership is immutable", async () => {
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "agents",
+      entityId: "agent-1",
+      projectIds: projects.map((project) => project.id),
+      lockedProjectIds: projects.map((project) => project.id),
+      membershipMutable: false,
+      sandboxed: false,
+      owner: null,
+    });
+
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
+    const beta = screen.getByRole("checkbox", { name: "Beta" });
+    expect(alpha).toBeDisabled();
+    expect(beta).toBeDisabled();
+    expect(screen.getAllByText("Locked")).toHaveLength(projects.length);
+
+    fireEvent.click(beta);
+    expect(state.contextBulk).not.toHaveBeenCalled();
+  });
+
+  it("confirms before adding a sandboxed agent to a project", async () => {
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "agents",
+      entityId: "agent-1",
+      projectIds: ["project-a"],
+      lockedProjectIds: [],
+      membershipMutable: true,
+      sandboxed: true,
+      owner: null,
+    });
+
+    renderTab({ entityType: "agent", entityId: "agent-1", entityLabel: "this agent" });
+
+    const beta = await screen.findByRole("checkbox", { name: "Beta" });
+    fireEvent.click(beta);
+
+    expect(await screen.findByText("Add this sandboxed agent?")).toBeInTheDocument();
+    expect(state.contextBulk).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add agent" }));
+    await waitFor(() => expect(state.contextBulk).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({
+        project: "project-b",
+        agentIds: ["agent-1"],
+        membershipAction: "ensure",
+        confirmSandboxTargets: true,
+      }),
+    ));
+    await waitFor(() => expect(beta).toBeChecked());
+  });
+
   it.each([
-    ["agent", "agent-1", "this agent", "/project/knowledge"],
-    ["memory", "memory-1", "this memory", "/project/knowledge/memory-spaces"],
-    ["workspace", "workspace-1", "this workspace", "/project/knowledge/workspaces"],
+    ["memory", "memory-1", "this memory", "memoryIds"],
+    ["workspace", "workspace-1", "this workspace", "workspaceIds"],
   ] as const)(
-    "shows %s project associations as a read-only Knowledge summary",
-    async (entityType, entityId, entityLabel, route) => {
+    "uses context connections to assign a shared %s",
+    async (entityType, entityId, entityLabel, requestKey) => {
       renderTab({ entityType, entityId, entityLabel });
 
-      expect(await screen.findByText("Alpha")).toBeInTheDocument();
-      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      const beta = await screen.findByRole("checkbox", { name: "Beta" });
+      fireEvent.click(beta);
+
+      await waitFor(() => expect(state.contextBulk).toHaveBeenCalledWith(
+        state.gateway,
+        expect.objectContaining({
+          project: "project-b",
+          [requestKey]: [entityId],
+          membershipAction: "ensure",
+          linkPolicy: "use",
+        }),
+      ));
+      await waitFor(() => expect(beta).toBeChecked());
       expect(state.link).not.toHaveBeenCalled();
-      fireEvent.click(
-        screen.getByRole("button", { name: "Open Alpha Knowledge" }),
-      );
-      expect(screen.getByLabelText("Current route")).toHaveTextContent(route);
     },
   );
+
+  it("loads Memory Space assignments from the authoritative context policy", async () => {
+    state.membership = ["project-a"];
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "memory_spaces",
+      entityId: "memory-1",
+      projectIds: ["project-b"],
+      lockedProjectIds: [],
+      membershipMutable: true,
+      owner: null,
+    });
+
+    renderTab({
+      entityType: "memory",
+      entityId: "memory-1",
+      entityLabel: "this memory",
+    });
+
+    expect(await screen.findByRole("checkbox", { name: "Beta" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Alpha" })).not.toBeChecked();
+    expect(state.bulk).not.toHaveBeenCalled();
+  });
+
+  it("shows Global context assignments as inherited and locked", async () => {
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "memory_spaces",
+      entityId: "memory-1",
+      projectIds: projects.map((project) => project.id),
+      lockedProjectIds: projects.map((project) => project.id),
+      membershipMutable: false,
+      owner: null,
+    });
+
+    renderTab({
+      entityType: "memory",
+      entityId: "memory-1",
+      entityLabel: "this memory",
+    });
+
+    await screen.findByRole("checkbox", { name: "Alpha" });
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      expect(checkbox).toBeDisabled();
+    }
+    expect(screen.getAllByText("Locked")).toHaveLength(projects.length);
+  });
+
+  it("allows a shared Memory Space to have no direct project links", async () => {
+    renderTab({ entityType: "memory", entityId: "memory-1", entityLabel: "this memory" });
+
+    const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
+    fireEvent.click(alpha);
+
+    await waitFor(() => expect(state.contextBulk).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({
+        project: "project-a",
+        memoryIds: ["memory-1"],
+        membershipAction: "remove",
+      }),
+    ));
+    await waitFor(() => expect(alpha).not.toBeChecked());
+    expect(screen.getByRole("checkbox", { name: "Default Project" })).not.toBeChecked();
+  });
 
   it.each([
     ["memory", "primary-memory", "this memory"],
@@ -165,12 +409,44 @@ describe("EntityProjectsTab", () => {
         ownerAgentId: "agent-1",
       });
 
-      expect(await screen.findByText("Alpha")).toBeInTheDocument();
-      expect(screen.getByText("Follows agent")).toBeInTheDocument();
-      expect(state.bulk).toHaveBeenCalledWith(state.gateway, "agent");
-      expect(screen.queryByText("No project association")).not.toBeInTheDocument();
+      expect(await screen.findByText("Follows its agent")).toBeInTheDocument();
+      expect(screen.getByText(/cannot be assigned separately here/i)).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(state.bulk).not.toHaveBeenCalled();
+      expect(state.contextEntityProjects).not.toHaveBeenCalled();
+      expect(state.contextInspect).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Open agent Projects" }));
+      expect(screen.getByLabelText("Current route")).toHaveTextContent(
+        "/agents/agent-1/projects",
+      );
     },
   );
+
+  it("shows one owner-bound state for a Memory-Space-owned Workspace", async () => {
+    state.contextEntityProjects.mockResolvedValueOnce({
+      kind: "workspaces",
+      entityId: "memory-workspace",
+      projectIds: [],
+      lockedProjectIds: [],
+      membershipMutable: false,
+      owner: {
+        reason: "workspace_contains_memory_spaces",
+        agentId: null,
+        memorySpaceId: "memory-1",
+      },
+    });
+
+    renderTab({
+      entityType: "workspace",
+      entityId: "memory-workspace",
+      entityLabel: "this workspace",
+    });
+
+    expect(await screen.findByText("Follows its Memory Space")).toBeInTheDocument();
+    expect(screen.getByText(/cannot be assigned separately here/i)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
 
   it("moves scheduled tasks with a single project selector", async () => {
     renderTab({ entityType: "scheduled_task", entityId: "scheduled-1", entityLabel: "this scheduled task" });

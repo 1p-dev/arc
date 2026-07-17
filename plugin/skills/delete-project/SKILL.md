@@ -10,11 +10,9 @@ Delete the project container only after its chats and resources have an explicit
 ## Available project tools
 
 - Use `project_list` and `project_get` from `project-set` to identify the project and inspect its supported resource types.
-- Use `project_membership`, `project_sessions` and `project_admin` from `project-admin-set` for operator-authorised changes. Run `project_sessions` with `dry_run` before moving batches of chats.
+- Use `project_membership`, `project_sessions` and `project_admin` from `project-admin-set` for operator-authorised operational changes. `project_membership` handles agents, jobs, flows, scheduled tasks and contact lists. Run `project_sessions` with `dry_run` before moving batches of chats.
 - Use `project_skills` to inventory the project-owned skill libraries. Use `project_skills_admin` to move, copy, trash or permanently delete them through the supported lifecycle.
-- Use `context_connections` with `inspect` and `preview` to inventory Memory
-  Space access, Workspace bindings and standalone Fold connections which shape
-  the project's effective context.
+- Use `context_connections` with `inspect` and `preview` to inventory Memory Space access, standalone Workspace bindings and standalone Fold connections which shape the project's effective context. Its `bulk_update` action moves or unlinks these resources through the ownership and `use`/`manage` guards.
 - Use the resource's own supported delete tool only when the confirmed plan says to destroy that resource permanently. Never substitute raw SQLite or filesystem edits.
 
 If `project-admin-set` is unavailable, prepare the review with the read tools you have, state what remains uninspected, and ask the operator-facing main agent to continue. Do not work around the policy.

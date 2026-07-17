@@ -143,11 +143,14 @@ function makeHarness(options: {
     { id: "passthrough", name: "Passthrough", description: null },
   ];
   const workspaces = [
-    { id: "ws", name: "Workspace", description: null, kind: "workspace" as const, sourceId: "ws-source" },
-    { id: "ws-global", name: "Global workspace", description: null, kind: "workspace" as const, sourceId: null },
-    { id: "ws-unbound", name: "Unbound workspace", description: null, kind: "workspace" as const, sourceId: null },
-    { id: "ws-agent", name: "Agent workspace", description: null, kind: "agent" as const, agentId: "a", sourceId: null },
-    { id: "ws-main", name: "Main workspace", description: null, kind: "agent" as const, agentId: "main", sourceId: null },
+    { id: "ws", name: "Workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: "ws-source" },
+    { id: "ws-global", name: "Global workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: null },
+    { id: "ws-unbound", name: "Unbound workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: null },
+    { id: "ws-memory", name: "Memory workspace", description: null, kind: "workspace" as const, memorySpaceIds: ["mem"], sourceId: null },
+    { id: "ws-agent", name: "Agent workspace", description: null, kind: "agent" as const, agentId: "a", memorySpaceIds: [], sourceId: null },
+    { id: "ws-legacy-agent", name: "Legacy agent workspace", description: null, kind: "workspace" as const, agentId: "b", memorySpaceIds: [], sourceId: null },
+    { id: "ws-files", name: "Agent files", description: null, kind: "files" as const, agentId: "main", memorySpaceIds: [], sourceId: null },
+    { id: "ws-main", name: "Main workspace", description: null, kind: "agent" as const, agentId: "main", memorySpaceIds: ["primary"], sourceId: null },
   ];
   const sources = [
     { id: "source-1", type: "fold" as const, name: "Source 1", description: null, custom: true, resourceDerived: false },
@@ -168,6 +171,8 @@ function makeHarness(options: {
     ["memory:unbound", ["p1"]],
     ["workspace:ws", ["p1"]],
     ["workspace:ws-unbound", ["p1"]],
+    ["workspace:ws-memory", ["p1"]],
+    ["workspace:ws-agent", ["p1"]],
   ]);
   const setMembershipCalls: Harness["state"]["setMembershipCalls"] = [];
   const sourceWrites: Harness["state"]["sourceWrites"] = [];
@@ -181,6 +186,7 @@ function makeHarness(options: {
 
   const deps: ContextConnectionsServiceDependencies = {
     defaultProjectId: "default",
+    primaryAgentId: "main",
     passthroughAgentId: "passthrough",
     sourceLimit: options.sourceLimit ?? 8,
     resolveProject(value) {
@@ -454,6 +460,64 @@ describe("context connections service", () => {
     ]);
     expect(inspected.items.map((item) => item.id)).not.toContain("mem-source");
     expect(inspected.items.map((item) => item.id)).not.toContain("unrelated");
+  });
+
+  it("lists only standalone Workspaces and rejects owner-managed Workspace IDs", async () => {
+    const { service, state } = makeHarness();
+
+    const inspected = await service.inspect({
+      project: "p1",
+      kind: "workspaces",
+      membership: "all",
+    }, { actor: "ui" });
+
+    expect(inspected.items.map((item) => item.id)).toEqual([
+      "ws-global",
+      "ws-unbound",
+      "ws",
+    ]);
+    expect(inspected.items.map((item) => item.id)).not.toEqual(expect.arrayContaining([
+      "ws-agent",
+      "ws-files",
+      "ws-legacy-agent",
+      "ws-memory",
+    ]));
+
+    await expect(service.bulkUpdate({
+      project: "p1",
+      workspaceIds: ["ws-agent", "ws-files", "ws-legacy-agent", "ws-memory"],
+      membershipAction: "ensure",
+      linkPolicy: "use",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "agent_workspace_follows_agent", entityId: "ws-agent" }),
+        expect.objectContaining({ code: "agent_workspace_follows_agent", entityId: "ws-files" }),
+        expect.objectContaining({ code: "agent_workspace_follows_agent", entityId: "ws-legacy-agent" }),
+        expect.objectContaining({ code: "workspace_contains_memory_spaces", entityId: "ws-memory" }),
+      ]),
+    });
+    expect(state.resourceWrites).toHaveLength(0);
+
+    const cleanup = await service.bulkUpdate({
+      project: "p1",
+      workspaceIds: ["ws-agent", "ws-memory"],
+      membershipAction: "remove",
+    }, { actor: "heal" });
+    expect(cleanup.ok).toBe(true);
+    expect(state.resourceWrites).toEqual([
+      {
+        action: "delete",
+        entityType: "workspace",
+        entityId: "ws-agent",
+        projectId: "p1",
+      },
+      {
+        action: "delete",
+        entityType: "workspace",
+        entityId: "ws-memory",
+        projectId: "p1",
+      },
+    ]);
   });
 
   it("requires explicit sandbox confirmation for agent membership", async () => {
@@ -761,6 +825,130 @@ describe("context connections service", () => {
       requireProjectAccess: true,
     })).rejects.toMatchObject({ code: "project_access_denied" });
   });
+
+  it("returns authoritative project assignments and per-project locks", async () => {
+    const { service, deps } = makeHarness({ sandboxed: ["a"] });
+
+    await expect(service.entityProjects({ kind: "agents", entityId: "a" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "agents",
+      entityId: "a",
+      projectIds: ["p1"],
+      lockedProjectIds: [],
+      membershipMutable: true,
+      sandboxed: true,
+      owner: null,
+    });
+
+    await expect(service.entityProjects({ kind: "agents", entityId: "system" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "agents",
+      entityId: "system",
+      projectIds: ["default", "p1", "p2"],
+      lockedProjectIds: ["default", "p1", "p2"],
+      membershipMutable: false,
+      sandboxed: false,
+      owner: null,
+    });
+
+    await expect(service.entityProjects({ kind: "agents", entityId: "main" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "agents",
+      entityId: "main",
+      projectIds: ["p1"],
+      lockedProjectIds: ["p1"],
+      membershipMutable: false,
+      sandboxed: false,
+      owner: null,
+    });
+
+    await deps.setGlobalResourceLink("memory", "mem", true, "use", false);
+    await expect(service.entityProjects({ kind: "memory_spaces", entityId: "mem" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "memory_spaces",
+      entityId: "mem",
+      projectIds: ["default", "p1", "p2"],
+      lockedProjectIds: ["default", "p2"],
+      membershipMutable: true,
+      owner: null,
+    });
+
+    await deps.setGlobalResourceLink("workspace", "ws-global", true, "use", false);
+    await expect(service.entityProjects({ kind: "workspaces", entityId: "ws-global" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "workspaces",
+      entityId: "ws-global",
+      projectIds: ["default", "p1", "p2"],
+      lockedProjectIds: ["default", "p1", "p2"],
+      membershipMutable: false,
+      owner: null,
+    });
+  });
+
+  it("returns owner-managed resources without a generic project list", async () => {
+    const { service } = makeHarness();
+
+    await expect(service.entityProjects({ kind: "memory_spaces", entityId: "primary" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "memory_spaces",
+      entityId: "primary",
+      projectIds: [],
+      lockedProjectIds: [],
+      membershipMutable: false,
+      owner: {
+        reason: "agent_memory_follows_agent",
+        agentId: "main",
+      },
+    });
+
+    await expect(service.entityProjects({ kind: "workspaces", entityId: "ws-agent" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "workspaces",
+      entityId: "ws-agent",
+      projectIds: [],
+      lockedProjectIds: [],
+      membershipMutable: false,
+      owner: {
+        reason: "agent_workspace_follows_agent",
+        agentId: "a",
+      },
+    });
+
+    await expect(service.entityProjects({ kind: "workspaces", entityId: "ws-memory" }, {
+      actor: "ui",
+    })).resolves.toEqual({
+      kind: "workspaces",
+      entityId: "ws-memory",
+      projectIds: [],
+      lockedProjectIds: [],
+      membershipMutable: false,
+      owner: {
+        reason: "workspace_contains_memory_spaces",
+        agentId: null,
+        memorySpaceId: "mem",
+      },
+    });
+  });
+
+  it("requires a supported kind and an exact known entity id", async () => {
+    const { service } = makeHarness();
+
+    await expect(service.entityProjects({
+      kind: "sources" as never,
+      entityId: "source-1",
+    }, { actor: "ui" })).rejects.toMatchObject({ code: "invalid_entity_kind" });
+    await expect(service.entityProjects({
+      kind: "agents",
+      entityId: "missing",
+    }, { actor: "ui" })).rejects.toMatchObject({ code: "agent_not_found" });
+  });
 });
 
 describe("context connections adapters", () => {
@@ -768,9 +956,14 @@ describe("context connections adapters", () => {
     expect(TOOLS_ANY_ACTIVE).toContain("context_connections");
   });
 
-  it("registers the three RPC methods and preserves structured validation errors", async () => {
+  it("registers the four RPC methods and preserves structured validation errors", async () => {
     const handlers = new Map<string, (input: any) => Promise<void>>();
+    const entityProjectCalls: unknown[] = [];
     const service = {
+      entityProjects: async (input: unknown, context: unknown) => {
+        entityProjectCalls.push({ input, context });
+        return { kind: "agents", entityId: "a", projectIds: ["p1"] };
+      },
       inspect: async () => { throw new ContextConnectionsError("validation_failed", "No", [{ code: "confirm", message: "Confirm" }]); },
       preview: async () => ({}),
       bulkUpdate: async () => ({}),
@@ -783,6 +976,7 @@ describe("context connections adapters", () => {
 
     expect([...handlers.keys()]).toEqual([
       "context_connections.inspect",
+      "context_connections.entity_projects",
       "context_connections.preview",
       "context_connections.bulk_update",
     ]);
@@ -799,6 +993,29 @@ describe("context connections adapters", () => {
         issues: [{ code: "confirm", message: "Confirm" }],
       },
     });
+    response = undefined;
+    await handlers.get("context_connections.entity_projects")!({
+      params: { kind: "agents", entityId: "a" },
+      respond(ok: boolean, payload: any) { response = { ok, payload }; },
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: { kind: "agents", entityId: "a", projectIds: ["p1"] },
+    });
+    expect(entityProjectCalls).toEqual([{
+      input: { kind: "agents", entityId: "a" },
+      context: { actor: "ui" },
+    }]);
+    response = undefined;
+    await handlers.get("context_connections.entity_projects")!({
+      params: { kind: "agents" },
+      respond(ok: boolean, payload: any) { response = { ok, payload }; },
+    });
+    expect(response).toEqual({
+      ok: false,
+      payload: { error: "entity_id_required", message: "entityId is required" },
+    });
+    expect(entityProjectCalls).toHaveLength(1);
     response = undefined;
     await handlers.get("context_connections.bulk_update")!({
       params: { project: "p1", accessPreset: "use_for_work" },
@@ -889,6 +1106,7 @@ describe("context connections adapters", () => {
   it.each(["", "passthrough"])("fails closed for agent-tool caller identity %j", async (caller) => {
     let called = false;
     const service = {
+      entityProjects: async () => { called = true; return {} as never; },
       inspect: async () => { called = true; return {} as never; },
       preview: async () => { called = true; return {} as never; },
       bulkUpdate: async () => { called = true; return {} as never; },

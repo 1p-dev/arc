@@ -188,6 +188,52 @@ describe("Workspace project access", () => {
     await expect(requireWorkspaceAccess(global.id, context, "manage")).resolves.toBeDefined();
   });
 
+  it("ignores stale links to another agent or a Memory Space container", async () => {
+    const current = createProject({ name: "Stale owned Workspace links" });
+    const agentWorkspace = await createWorkspace({
+      name: "Another agent container",
+      projectIds: [current.id],
+      agentId: "worker-b",
+    });
+    const memoryWorkspace = await createWorkspace({
+      name: "Memory container with stale link",
+      projectIds: [current.id],
+    });
+    const memoryRoot = join(memoryWorkspace.localPath, "shared-memory");
+    mkdirSync(memoryRoot, { recursive: true });
+    insertSharedMemory({
+      slug: "stale-shared-memory",
+      workspacePath: memoryWorkspace.localPath,
+      systemRoot: memoryRoot,
+    });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: agentWorkspace.id,
+      access: "manage",
+    });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: memoryWorkspace.id,
+      access: "manage",
+    });
+    const context: WorkspaceCallerContext = {
+      agentId: "worker-a",
+      projectId: current.id,
+    };
+
+    const listed = await listAccessibleWorkspaces(context);
+    expect(listed.map(({ workspace }) => workspace.id)).not.toContain(agentWorkspace.id);
+    expect(listed.map(({ workspace }) => workspace.id)).not.toContain(memoryWorkspace.id);
+    await expect(requireWorkspaceAccess(agentWorkspace.id, context, "use")).rejects.toThrow(
+      "workspace_not_found_or_inaccessible",
+    );
+    await expect(requireWorkspaceAccess(memoryWorkspace.id, context, "use")).rejects.toThrow(
+      "workspace_not_found_or_inaccessible",
+    );
+  });
+
   it("consumes inherited project IDs through the central resolver", async () => {
     const parent = createProject({ name: "Parent workspace project" });
     const child = createProject({ name: "Child workspace project" });

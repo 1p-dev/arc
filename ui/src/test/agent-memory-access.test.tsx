@@ -113,7 +113,7 @@ describe("AgentMemoryAccess", () => {
       screen.getByRole("button", { name: "Open Project Knowledge" }),
     );
     expect(screen.getByLabelText("Current route")).toHaveTextContent(
-      "/project/knowledge/memory-spaces",
+      "/project/knowledge",
     );
   });
 });

@@ -140,6 +140,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.links.list",
     "project.links.bulk",
     "context_connections.inspect",
+    "context_connections.entity_projects",
     "context_connections.preview",
     "fold_sources.list",
     "memory_systems.global_access_get",

@@ -19,6 +19,10 @@ import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
 } from "./memory-system-access-store.js";
+import {
+  isStandaloneProjectWorkspaceId,
+  projectWorkspaceOwnershipById,
+} from "./project-workspace-scope.js";
 
 export type WorkspaceAccessRequirement = "use" | "manage";
 
@@ -99,6 +103,7 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 }
 
 function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, ResolvedEntityLink> {
+  const ownershipById = projectWorkspaceOwnershipById();
   const projectId = currentProjectId(context);
   if (projectId) {
     return new Map(
@@ -106,25 +111,29 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
         entityType: "workspace",
         projectId,
         inheritedProjectIds: inheritedProjectIds(context),
-      }).map((connection) => [connection.entityId, connection]),
+      })
+        .filter((connection) => ownershipById.get(connection.entityId)?.standalone === true)
+        .map((connection) => [connection.entityId, connection]),
     );
   }
 
   // With no current project, project-only Workspaces fail closed. Explicitly
   // global Workspaces remain available, as does the caller's own Workspace.
   return new Map(
-    listGlobalLinks("workspace").map((link) => [
-      link.entityId,
-      {
-        entityType: "workspace" as const,
-        entityId: link.entityId,
-        access: link.access,
-        projectAccess: null,
-        globalAccess: link.access,
-        projectIds: [],
-        global: true,
-      },
-    ]),
+    listGlobalLinks("workspace")
+      .filter((link) => ownershipById.get(link.entityId)?.standalone === true)
+      .map((link) => [
+        link.entityId,
+        {
+          entityType: "workspace" as const,
+          entityId: link.entityId,
+          access: link.access,
+          projectAccess: null,
+          globalAccess: link.access,
+          projectIds: [],
+          global: true,
+        },
+      ]),
   );
 }
 
@@ -182,26 +191,28 @@ export async function requireWorkspaceAccess(
   }
 
   const projectId = currentProjectId(context);
-  const connection = projectId
-    ? resolveEntityLinks({
-        entityType: "workspace",
-        projectId,
-        inheritedProjectIds: inheritedProjectIds(context),
-      }).find((candidate) => candidate.entityId === workspace.id)
-    : (() => {
-        const globalLink = getGlobalLink("workspace", workspace.id);
-        return globalLink
-          ? {
-              entityType: "workspace" as const,
-              entityId: workspace.id,
-              access: globalLink.access,
-              projectAccess: null,
-              globalAccess: globalLink.access,
-              projectIds: [],
-              global: true,
-            }
-          : null;
-      })();
+  const connection = !isStandaloneProjectWorkspaceId(workspace.id)
+    ? null
+    : projectId
+      ? resolveEntityLinks({
+          entityType: "workspace",
+          projectId,
+          inheritedProjectIds: inheritedProjectIds(context),
+        }).find((candidate) => candidate.entityId === workspace.id)
+      : (() => {
+          const globalLink = getGlobalLink("workspace", workspace.id);
+          return globalLink
+            ? {
+                entityType: "workspace" as const,
+                entityId: workspace.id,
+                access: globalLink.access,
+                projectAccess: null,
+                globalAccess: globalLink.access,
+                projectIds: [],
+                global: true,
+              }
+            : null;
+        })();
   const access = resolveWorkspaceCallerAccess({ workspace, context, connection });
   if (!access.use) throw new Error("workspace_not_found_or_inaccessible");
   if (requirement === "manage" && !access.manage) {

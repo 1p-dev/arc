@@ -501,21 +501,13 @@ describe("Project Knowledge context connections", () => {
   });
 
   it("updates only the current project and does not expose global access controls", async () => {
-    renderPanel();
+    const view = renderPanel();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
     expect(
       screen.getByRole("checkbox", { name: /System observer/ }),
     ).toBeDisabled();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Agents",
-      "Memory Spaces",
-      "Workspaces",
-      "Fold Sources",
-    ]);
+    expect(screen.queryByRole("tablist", { name: "Project knowledge sections" })).not.toBeInTheDocument();
     expect(screen.getByTestId("project-knowledge-panel")).toHaveClass("-mr-6");
-    expect(
-      screen.getByRole("tablist", { name: "Project knowledge sections" }),
-    ).toHaveClass("pr-6");
 
     const actions = screen.getByTestId("project-selection-actions");
     const toolbar = actions.closest('[data-testid="project-knowledge-toolbar"]');
@@ -569,10 +561,16 @@ describe("Project Knowledge context connections", () => {
     await waitFor(() => expect(bulkCalls()).toHaveLength(2));
     expect(bulkCalls()[1]?.[1]).toMatchObject({ membershipAction: "remove" });
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Memory Spaces" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    view.unmount();
+    renderPanel("memory-spaces");
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Memory Spaces",
+      "Workspaces",
+      "Fold Sources",
+    ]);
+    expect(
+      screen.getByRole("tablist", { name: "Project knowledge sections" }),
+    ).toHaveClass("pr-6");
     expect(
       await screen.findByRole("combobox", {
         name: "How agents use Research",
@@ -658,19 +656,7 @@ describe("Project Knowledge context connections", () => {
   });
 
   it("loads Workspace controls only on their own tab", async () => {
-    renderPanel();
-    await screen.findByText("Writer");
-    expect(
-      state.gateway.request.mock.calls.some(
-        ([method, params]) =>
-          method === "context_connections.inspect" && params.kind === "workspaces",
-      ),
-    ).toBe(false);
-
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Workspaces" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    renderPanel("workspaces");
     expect(
       await screen.findByRole("checkbox", { name: /Global reference/ }),
     ).toBeDisabled();
@@ -709,19 +695,7 @@ describe("Project Knowledge context connections", () => {
   });
 
   it("loads standalone Fold controls only on their own tab", async () => {
-    renderPanel();
-    await screen.findByText("Writer");
-    expect(
-      state.gateway.request.mock.calls.some(
-        ([method, params]) =>
-          method === "context_connections.inspect" && params.kind === "sources",
-      ),
-    ).toBe(false);
-
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Fold Sources" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    renderPanel("fold-sources");
     expect(
       await screen.findByText("No standalone Fold sources"),
     ).toBeInTheDocument();

@@ -13,7 +13,7 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
@@ -26,6 +26,7 @@ import {
   projectScopeIncludesFlow,
   projectScopeIncludesRuntimeHit,
 } from "../../plugin/src/tools/context-search.js";
+import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 
 let directory: string;
 
@@ -44,37 +45,45 @@ afterEach(() => {
 });
 
 describe("agent context_search project scope", () => {
-  it("builds one membership snapshot for every entity-backed search provider", () => {
+  it("builds one membership snapshot for every entity-backed search provider", async () => {
     const project = createProject({ name: "Search Scope" });
+    const workspace = await workspaceCreate({
+      name: "Search Workspace",
+      localPath: join(directory, "workspace-a"),
+      projectIds: [project.id],
+    });
     linkEntity("agent", "agent-a", project.id);
-    linkEntity("workspace", "workspace-a", project.id);
     linkEntity("job", "job-a", project.id);
-    linkEntity("flow", "workspace-a::flow-a", project.id);
+    linkEntity("flow", `${workspace.id}::flow-a`, project.id);
     sessionIndexSetProjectId("agent:main:aa:scope", project.id);
 
     const scope = buildProjectContextSearchScope(project.id);
     expect(scope.projectId).toBe(project.id);
     expect(scope.agents).toContain("agent-a");
-    expect(scope.workspaces).toEqual(new Set(["workspace-a"]));
+    expect(scope.workspaces).toEqual(new Set([workspace.id]));
     expect(scope.jobs).toEqual(new Set(["job-a"]));
     expect(scope.sessions).toEqual(new Set(["agent:main:aa:scope"]));
-    expect(scope.flows).toEqual(new Set(["workspace-a::flow-a"]));
+    expect(scope.flows).toEqual(new Set([`${workspace.id}::flow-a`]));
   });
 
-  it("filters authored flows, runtime triggers, and providers by their owning project", () => {
+  it("filters authored flows, runtime triggers, and providers by their owning project", async () => {
     const project = createProject({ name: "Runtime Scope" });
-    linkEntity("workspace", "workspace-a", project.id);
-    linkEntity("flow", "workspace-a::flow-a", project.id);
+    const workspace = await workspaceCreate({
+      name: "Runtime Workspace",
+      localPath: join(directory, "runtime-workspace"),
+      projectIds: [project.id],
+    });
+    linkEntity("flow", `${workspace.id}::flow-a`, project.id);
     const scope = buildProjectContextSearchScope(project.id);
 
-    expect(projectScopeIncludesFlow(scope, "workspace-a", "flow-a")).toBe(true);
+    expect(projectScopeIncludesFlow(scope, workspace.id, "flow-a")).toBe(true);
     expect(projectScopeIncludesFlow(scope, "workspace-b", "flow-a")).toBe(false);
     expect(projectScopeIncludesFlow(scope, undefined, "flow-a")).toBe(false);
     expect(projectScopeIncludesRuntimeHit(scope, {
       kind: "provider",
       id: "provider-a",
       name: "Provider A",
-      workspaceId: "workspace-a",
+      workspaceId: workspace.id,
       providerKind: "webhook",
       state: "active",
       description: "",
@@ -85,7 +94,7 @@ describe("agent context_search project scope", () => {
       kind: "trigger",
       id: "trigger-b",
       flowName: "flow-b",
-      workspaceId: "workspace-a",
+      workspaceId: workspace.id,
       triggerType: "event",
       state: "active",
       fireCount: 0,
@@ -93,6 +102,39 @@ describe("agent context_search project scope", () => {
       binding: "event.test",
       score: 1,
     })).toBe(false);
+  });
+
+  it("ignores stale project links to agent and Memory-Space-owned Workspaces", async () => {
+    const project = createProject({ name: "Owned Workspace Scope" });
+    const agentWorkspace = await workspaceCreate({
+      name: "Another Agent Workspace",
+      localPath: join(directory, "agent-workspace"),
+      projectIds: [project.id],
+    });
+    const memoryWorkspace = await workspaceCreate({
+      name: "Memory Container",
+      localPath: join(directory, "memory-workspace"),
+      projectIds: [project.id],
+    });
+    getDb().prepare(
+      "UPDATE workspaces SET kind = 'agent', agentId = ? WHERE id = ?",
+    ).run("agent-b", agentWorkspace.id);
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
+    ) VALUES (?, ?, ?, 'internal', NULL, '[]', '{}', 0, ?, ?, 'shared', NULL)`)
+      .run(
+        "shared-memory",
+        memoryWorkspace.localPath,
+        join(memoryWorkspace.localPath, "memories", "shared-memory"),
+        now,
+        now,
+      );
+
+    const scope = buildProjectContextSearchScope(project.id, "agent-a");
+    expect(scope.workspaces).not.toContain(agentWorkspace.id);
+    expect(scope.workspaces).not.toContain(memoryWorkspace.id);
   });
 
   it("removes lower-scope skill index hits shadowed by the active project", () => {

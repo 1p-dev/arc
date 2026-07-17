@@ -97,7 +97,7 @@ import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { setAgentOwner } from "../agent-ownership.js";
-import { ensureEntityLinked } from "../projects.js";
+import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 const AVATAR_FILENAME = "avatar.webp";
@@ -313,10 +313,14 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         | Awaited<ReturnType<typeof provisionSandbox>>
         | null = null;
       // Set when step (e) ADOPTED a pre-existing workspace row (matched by
-      // localPath) rather than creating one. The failure-path rollback un-tags
-      // that row instead of letting the teardown delete it -- and, crucially,
-      // delete the pre-existing Fold project it may carry.
-      let adoptedWorkspaceRowId: string | null = null;
+      // localPath) rather than creating one. The failure-path rollback restores
+      // its original ownership before teardown so the existing row and Fold
+      // project remain untouched.
+      let adoptedWorkspaceOriginal: {
+        id: string;
+        agentId: string | null;
+        kind: "workspace" | "agent" | "files";
+      } | null = null;
       if (sandbox) {
         try {
           sandboxInfo = await provisionSandbox({
@@ -422,19 +426,27 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         // is someone else's (or a previous life's) -- the rollback must restore
         // it, never delete it.
         const preExistingRow = await workspaceFindByLocalPath(workspace);
-        const ws = await ensureNamedWorkspaceForLocalPath({
+        const ws = preExistingRow ?? await ensureNamedWorkspaceForLocalPath({
           localPath: workspace,
           name,
           description: `Workspace for the ${name} agent`,
           projectIds,
+          agentId: normalised,
+          projectLinkMode: "owner-managed",
         });
-        if (preExistingRow && preExistingRow.id === ws.id) {
-          adoptedWorkspaceRowId = ws.id as string;
+        if (preExistingRow && !preExistingRow.isDefault) {
+          adoptedWorkspaceOriginal = {
+            id: preExistingRow.id,
+            agentId: preExistingRow.agentId ?? null,
+            kind: preExistingRow.kind ?? "workspace",
+          };
         }
-        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
-          normalised, now, ws.id,
-        );
-        agentWorkspaceId = ws.id as string;
+        if (!ws.isDefault) {
+          db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+            normalised, now, ws.id,
+          );
+          agentWorkspaceId = ws.id as string;
+        }
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation
       }
@@ -589,6 +601,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
           throw writeErr;
         }
       }
+      if (agentWorkspaceId) deleteLinksForEntity("workspace", agentWorkspaceId);
       if (!registered) {
         // A concurrent agent_create with the same id won the lock first.
         return {
@@ -664,16 +677,20 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
               "agent id is registered in config (a concurrent create may own these resources, or this create's config write persisted); leaving resources in place";
             console.warn(`[agent_create] rollback for '${normalised}' skipped: ${rollbackSkipped}`);
           } else {
-            // Un-adopt a pre-existing workspace row before the teardown: the
-            // teardown finds rows by agentId, so clearing the tag makes the
-            // adopted row (and its pre-existing Fold project) invisible to the
-            // destructive steps. Rows this call CREATED stay tagged and are
-            // cleaned up normally.
-            if (adoptedWorkspaceRowId) {
+            // Restore a pre-existing Workspace before teardown. The teardown
+            // finds rows by agentId, so restoring the former owner and kind
+            // keeps the adopted row and its Fold project outside the
+            // destructive path. Rows created by this call remain tagged and
+            // are cleaned up normally.
+            if (adoptedWorkspaceOriginal) {
               try {
                 getDb()
-                  .prepare("UPDATE workspaces SET agentId = NULL WHERE id = ?")
-                  .run(adoptedWorkspaceRowId);
+                  .prepare("UPDATE workspaces SET agentId = ?, kind = ? WHERE id = ?")
+                  .run(
+                    adoptedWorkspaceOriginal.agentId,
+                    adoptedWorkspaceOriginal.kind,
+                    adoptedWorkspaceOriginal.id,
+                  );
               } catch {
                 // Best-effort: if the un-tag fails the teardown may still
                 // remove the adopted row; prefer attempting it over aborting

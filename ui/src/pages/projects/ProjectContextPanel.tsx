@@ -85,11 +85,12 @@ const KNOWLEDGE_SECTIONS: Array<{
   id: ProjectKnowledgeSection;
   label: string;
 }> = [
-  { id: "agents", label: "Agents" },
   { id: "memory-spaces", label: "Memory Spaces" },
   { id: "workspaces", label: "Workspaces" },
   { id: "fold-sources", label: "Fold Sources" },
 ];
+
+type ProjectContextSection = "agents" | ProjectKnowledgeSection;
 
 type MembershipRemoval = {
   request: ContextConnectionsBulkUpdateRequest;
@@ -161,7 +162,7 @@ export default function ProjectContextPanel({
   onSectionChange,
 }: {
   project: Project;
-  section: ProjectKnowledgeSection;
+  section: ProjectContextSection;
   onSectionChange: (section: ProjectKnowledgeSection) => void;
 }) {
   const [lastResult, setLastResult] =
@@ -254,12 +255,26 @@ export default function ProjectContextPanel({
 
   return (
     <div className="-mr-6 space-y-4" data-testid="project-knowledge-panel">
-      <Tabs
-        value={section}
-        onValueChange={(value) =>
-          onSectionChange(value as ProjectKnowledgeSection)
-        }
-      >
+      {section === "agents" ? (
+        <ProjectConnectionPanel
+          key={`agents:${project.id}`}
+          projectId={project.id}
+          projectName={project.name}
+          kind="agents"
+          title="Agents"
+          description="Agents in this project. Adding one also brings its primary Memory Space and own Workspace."
+          applyBulkUpdate={applyBulkUpdate}
+          onRemove={setMembershipRemoval}
+          disabled={mutationPending}
+          pendingAction={pendingAction}
+        />
+      ) : (
+        <Tabs
+          value={section}
+          onValueChange={(value) =>
+            onSectionChange(value as ProjectKnowledgeSection)
+          }
+        >
         <TabsList
           variant="underline"
           className="pr-6"
@@ -276,21 +291,6 @@ export default function ProjectContextPanel({
             </TabsTrigger>
           ))}
         </TabsList>
-
-        <TabsContent value="agents" className="mt-5">
-          <ProjectConnectionPanel
-            key={`agents:${project.id}`}
-            projectId={project.id}
-            projectName={project.name}
-            kind="agents"
-            title="Agents"
-            description="Agents in this project. Adding one also brings its primary Memory Space and own Workspace."
-            applyBulkUpdate={applyBulkUpdate}
-            onRemove={setMembershipRemoval}
-            disabled={mutationPending}
-            pendingAction={pendingAction}
-          />
-        </TabsContent>
 
         <TabsContent value="memory-spaces" className="mt-5">
           <ProjectConnectionPanel
@@ -314,7 +314,7 @@ export default function ProjectContextPanel({
             projectName={project.name}
             kind="workspaces"
             title="Workspaces"
-            description="Workspaces in this project. An attached Fold source follows its Workspace."
+            description="Standalone Workspaces only. Agent-owned and Memory Space Workspaces follow their owners."
             applyBulkUpdate={applyBulkUpdate}
             onRemove={setMembershipRemoval}
             disabled={mutationPending}
@@ -326,7 +326,8 @@ export default function ProjectContextPanel({
           <FoldSourcesPanel key={`fold-sources:${project.id}`} project={project} />
         </TabsContent>
 
-      </Tabs>
+        </Tabs>
+      )}
 
       {lastResult ? <BulkResultSummary result={lastResult} /> : null}
 

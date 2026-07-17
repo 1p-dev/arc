@@ -21,7 +21,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
     name: "project_membership",
     label: "Project Membership",
     description:
-      "Inspect or change which projects an existing agent, workspace, memory system, job, flow, scheduled task, or contact list belongs to. This is an operator-level write tool. For add/remove, project defaults to the current chat's project. Jobs and scheduled tasks are reassigned because they can belong to only one project; protected System agents cannot be changed.",
+      "Inspect or change which projects an existing agent, job, flow, scheduled task, or contact list belongs to. This is an operator-level write tool. Shared Memory Spaces and standalone Workspaces are managed through context_connections so ownership and use/manage policy are enforced. For add/remove, project defaults to the current chat's project. Jobs and scheduled tasks are reassigned because they can belong to only one project; protected System agents cannot be changed.",
     parameters: {
       type: "object",
       properties: {
@@ -32,7 +32,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
         },
         entity_type: {
           type: "string",
-          enum: ["agent", "workspace", "memory", "job", "flow", "scheduled_task", "contact_list"],
+          enum: ["agent", "job", "flow", "scheduled_task", "contact_list"],
         },
         entity_id: {
           type: "string",
@@ -57,6 +57,9 @@ export function createProjectMembershipTool(sessionKey?: string) {
           throw new Error("invalid_project_action");
         }
         const entityType = assertEntityType(raw.entity_type) as ProjectEntityType;
+        if (entityType === "memory" || entityType === "workspace") {
+          throw new Error("context_connections_required_for_project_resource");
+        }
         const entityId = requiredString(raw.entity_id, "project_entity_id_required");
 
         if (action === "add" || action === "remove") {
