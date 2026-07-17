@@ -448,17 +448,23 @@ async def start_session(request: Request) -> dict[str, object]:
     )
 
     gateway_session_started = False
-    if config.chat.target == "openclaw" and not prepared_session:
+    needs_gateway_credentials = bool(
+        (session.stt_credential_id or session.tts_credential_id)
+        and (not session.stt_api_key or not session.tts_api_key)
+    )
+    if config.chat.target == "openclaw" and (
+        not prepared_session or needs_gateway_credentials
+    ):
         try:
             session = await start_voice_session(session, config)
             gateway_session_started = True
         except OpenClawControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    # Prepared callers already carry resolved runtime keys. Legacy/direct
-    # callers carry credential IDs, so control.start above must resolve them
-    # before this validation. In both cases reject configuration faults before
-    # storing the voice-bot session or opening its WebSocket.
+    # Browser-prepared callers carry credential IDs, never provider keys.
+    # Resolve those IDs over the authenticated gateway tunnel before validating
+    # or opening the audio socket. Legacy trusted callers that already carry
+    # runtime keys continue to work during rollout.
     try:
         validate_voice_session_configuration(session, config)
     except VoiceConfigurationError as exc:

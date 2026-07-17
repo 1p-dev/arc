@@ -24,6 +24,17 @@ export EASY_INTERNAL_SECRET="${EASY_INTERNAL_SECRET:-${Sidecar__InternalSecret:-
 export EASY_ADMIN_API_URL="${EASY_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
 export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
 
+# Keep the vault KEK outside OPENCLAW_STATE_DIR so normal state backups never
+# contain both vault.db and its wrapping key. Platform operators can override
+# this with a read-only mounted key ring or an external key provider.
+if [ -z "${OPENCLAW_VAULT_KEY_FILE:-}" ]; then
+    export OPENCLAW_VAULT_KEY_FILE=/home/node/.openclaw/vault-keys/keyring.json
+    export OPENCLAW_VAULT_AUTO_INIT="${OPENCLAW_VAULT_AUTO_INIT:-1}"
+    mkdir -p /home/node/.openclaw/vault-keys
+    chown node:node /home/node/.openclaw/vault-keys
+    chmod 700 /home/node/.openclaw/vault-keys
+fi
+
 # ── Root-only operations (volume mounts come in as root) ────────────
 # chown stays non-fatal (pre-flight setup below fails the box if the
 # consequence matters), but failures must be VISIBLE: a swallowed chown

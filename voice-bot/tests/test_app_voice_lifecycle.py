@@ -221,6 +221,45 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(acknowledged_session.instance_id, session.instance_id)
         self.assertEqual(response["instanceId"], session.instance_id)
 
+    async def test_prepared_browser_start_resolves_credential_ids_over_gateway_tunnel(self):
+        unresolved_body = make_session().model_dump(exclude_none=True)
+        unresolved_body.pop("stt_api_key", None)
+        unresolved_body.pop("tts_api_key", None)
+        unresolved_body["sttCredentialId"] = "voice:openai:default"
+        unresolved_body["ttsCredentialId"] = "voice:openai:default"
+        resolved_session = make_session()
+
+        with (
+            patch.object(
+                app_module,
+                "config",
+                replace(
+                    app_module.config,
+                    runtime=replace(
+                        app_module.config.runtime,
+                        boot_mode="live",
+                        auth_secret=None,
+                    ),
+                ),
+            ),
+            patch.object(
+                app_module,
+                "start_voice_session",
+                new=AsyncMock(return_value=resolved_session),
+            ) as start_gateway,
+        ):
+            response = await app_module.start_session(
+                FakeRequest(
+                    {
+                        "preparedSession": True,
+                        "body": unresolved_body,
+                    }
+                )
+            )
+
+        start_gateway.assert_awaited_once()
+        self.assertEqual(response["sessionKey"], resolved_session.session_key)
+
     async def test_missing_prepared_instance_rolls_back_when_socket_connects(self):
         session = make_session()
         acknowledge = AsyncMock(

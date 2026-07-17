@@ -191,6 +191,8 @@ services:
 
       # Paths (inside container)
       OPENCLAW_STATE_DIR: /data/state
+      OPENCLAW_VAULT_KEY_FILE: /home/node/.openclaw/vault-keys/keyring.json
+      OPENCLAW_VAULT_AUTO_INIT: "1"
       HOME: /home/node
     volumes:
       - ../.docker-volumes/openclaw:/home/node/.openclaw
