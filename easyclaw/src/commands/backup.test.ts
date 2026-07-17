@@ -207,7 +207,6 @@ describe("backup commands", () => {
     const dbPath = path.join(stateDir, "vault.db");
     await fs.mkdir(keyDir, { recursive: true });
     await fs.writeFile(keyPath, "must-not-enter-backup", "utf8");
-    process.env.OPENCLAW_VAULT_KEY_FILE = keyPath;
     const db = new DatabaseSync(dbPath);
     try {
       db.exec(
@@ -252,7 +251,6 @@ describe("backup commands", () => {
       }
     } finally {
       db.close();
-      delete process.env.OPENCLAW_VAULT_KEY_FILE;
       await fs.rm(backupDir, { recursive: true, force: true });
     }
   });

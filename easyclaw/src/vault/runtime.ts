@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import type { SecretRef } from "../config/types.secrets.js";
 import type { VaultSecretRefResolver } from "../secrets/resolve.js";
 import { loadVaultKeyProviderFromEnvironment, type VaultKeyProvider } from "./key-provider.js";
@@ -8,6 +9,7 @@ import type { VaultAuthorizationContext, VaultStoreStatus } from "./types.js";
 type VaultRuntimeOptions = {
   dbPath?: string;
   keyProvider?: VaultKeyProvider;
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>;
 };
 
 type VaultRuntimeState = {
@@ -21,10 +23,16 @@ let testOptions: VaultRuntimeOptions | undefined;
 
 function createRuntime(): VaultRuntimeState {
   const options = testOptions ?? {};
+  const env = options.env ?? process.env;
   return {
     store: new VaultStore({
       dbPath: options.dbPath,
-      keyProvider: options.keyProvider ?? loadVaultKeyProviderFromEnvironment(),
+      keyProvider:
+        options.keyProvider ??
+        loadVaultKeyProviderFromEnvironment(env, {
+          stateDir: options.dbPath ? path.dirname(options.dbPath) : undefined,
+          vaultDbPath: options.dbPath,
+        }),
     }),
   };
 }

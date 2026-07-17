@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   StaticVaultKeyProvider,
   loadVaultKeyProviderFromEnvironment,
+  resolveDefaultVaultKeyRingPath,
   type VaultKeyProvider,
 } from "./key-provider.js";
 
@@ -86,9 +87,10 @@ describe("vault key providers", () => {
       { mode: 0o600 },
     );
 
-    const provider = loadVaultKeyProviderFromEnvironment({
-      OPENCLAW_VAULT_KEY_FILE: keyPath,
-    }) as VaultKeyProvider;
+    const provider = loadVaultKeyProviderFromEnvironment(
+      { OPENCLAW_VAULT_KEY_FILE: keyPath },
+      { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
+    ) as VaultKeyProvider;
 
     expect(provider).toBeInstanceOf(StaticVaultKeyProvider);
     expect(provider.protection).toBe("mounted-file");
@@ -116,14 +118,13 @@ describe("vault key providers", () => {
     );
   });
 
-  it("initializes an owner-only key ring only when explicitly enabled", () => {
+  it("initializes an explicit owner-only key ring by default for a new vault", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-init-"));
     tempRoots.push(root);
     const keyPath = path.join(root, "keys", "vault-key.json");
 
     const provider = loadVaultKeyProviderFromEnvironment({
       OPENCLAW_VAULT_KEY_FILE: keyPath,
-      OPENCLAW_VAULT_AUTO_INIT: "1",
     }) as VaultKeyProvider;
 
     expect(provider.protection).toBe("mounted-file");
@@ -134,13 +135,24 @@ describe("vault key providers", () => {
   });
 
   it("requires an explicit development override for raw environment key material", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-env-"));
+    tempRoots.push(root);
     const encoded = key(6).toString("base64url");
-    expect(loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY: encoded })).toBeUndefined();
+    const options = { stateDir: root, vaultDbPath: path.join(root, "vault.db") };
     expect(
-      loadVaultKeyProviderFromEnvironment({
-        OPENCLAW_VAULT_KEY: encoded,
-        OPENCLAW_VAULT_ALLOW_ENV_KEY: "1",
-      })?.protection,
+      loadVaultKeyProviderFromEnvironment(
+        { OPENCLAW_VAULT_KEY: encoded, OPENCLAW_VAULT_AUTO_INIT: "0" },
+        options,
+      ),
+    ).toBeUndefined();
+    expect(
+      loadVaultKeyProviderFromEnvironment(
+        {
+          OPENCLAW_VAULT_KEY: encoded,
+          OPENCLAW_VAULT_ALLOW_ENV_KEY: "1",
+        },
+        options,
+      )?.protection,
     ).toBe("environment");
   });
 
@@ -166,7 +178,46 @@ describe("vault key providers", () => {
     ).toThrow();
   });
 
-  it("returns undefined instead of inventing a colocated key", () => {
-    expect(loadVaultKeyProviderFromEnvironment({})).toBeUndefined();
+  it("auto-initializes a durable default key ring without environment configuration", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-default-"));
+    tempRoots.push(root);
+    const keyPath = resolveDefaultVaultKeyRingPath(root);
+
+    const provider = loadVaultKeyProviderFromEnvironment(
+      {},
+      { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
+    );
+
+    expect(provider?.protection).toBe("mounted-file");
+    expect(fs.existsSync(keyPath)).toBe(true);
+    if (process.platform !== "win32") {
+      expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(path.dirname(keyPath)).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it("does not invent a replacement key when an existing vault loses its key ring", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-missing-"));
+    tempRoots.push(root);
+    const dbPath = path.join(root, "vault.db");
+    fs.writeFileSync(dbPath, "existing-vault");
+
+    expect(
+      loadVaultKeyProviderFromEnvironment({}, { stateDir: root, vaultDbPath: dbPath }),
+    ).toBeUndefined();
+    expect(fs.existsSync(resolveDefaultVaultKeyRingPath(root))).toBe(false);
+  });
+
+  it("allows unattended local key creation to be disabled explicitly", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-disabled-"));
+    tempRoots.push(root);
+
+    expect(
+      loadVaultKeyProviderFromEnvironment(
+        { OPENCLAW_VAULT_AUTO_INIT: "0" },
+        { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
+      ),
+    ).toBeUndefined();
+    expect(fs.existsSync(resolveDefaultVaultKeyRingPath(root))).toBe(false);
   });
 });

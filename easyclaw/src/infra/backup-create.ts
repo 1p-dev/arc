@@ -14,6 +14,7 @@ import {
 import { isPathWithin } from "../commands/cleanup-utils.js";
 import { resolveHomeDir, resolveUserPath } from "../utils.js";
 import { createVaultDatabaseSnapshot } from "../vault/backup.js";
+import { resolveDefaultVaultKeyRingPath } from "../vault/key-provider.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 
 export type BackupCreateOptions = {
@@ -369,6 +370,9 @@ export async function createBackupArchive(
     }
   }
   const configuredKeyPath = process.env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  excludedSourcePaths.add(
+    canonicalizePathForArchiveFilter(resolveDefaultVaultKeyRingPath(plan.stateDir)),
+  );
   if (configuredKeyPath) {
     excludedSourcePaths.add(canonicalizePathForArchiveFilter(configuredKeyPath));
   }

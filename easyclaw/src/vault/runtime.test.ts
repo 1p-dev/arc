@@ -20,9 +20,23 @@ describe("vault runtime", () => {
     root = undefined;
   });
 
-  it("reports a visible locked state when no independent key is configured", async () => {
+  it("auto-initializes a durable local key provider for a new vault", async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-runtime-default-"));
+    setVaultRuntimeOptionsForTests({ dbPath: path.join(root, "vault.db"), env: {} });
+
+    await expect(getVaultRuntimeStatus()).resolves.toMatchObject({
+      state: "unlocked",
+      protection: "mounted-file",
+    });
+    expect(fs.existsSync(path.join(root, "vault-keys", "keyring.json"))).toBe(true);
+  });
+
+  it("reports a visible locked state when local auto-initialization is disabled", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-runtime-locked-"));
-    setVaultRuntimeOptionsForTests({ dbPath: path.join(root, "vault.db") });
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(root, "vault.db"),
+      env: { OPENCLAW_VAULT_AUTO_INIT: "0" },
+    });
 
     await expect(getVaultRuntimeStatus()).resolves.toMatchObject({
       state: "locked",

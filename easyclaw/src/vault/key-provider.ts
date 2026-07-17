@@ -1,12 +1,15 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { resolveStateDir } from "../config/paths.js";
 
 const WRAPPING_ALGORITHM = "aes-256-gcm-v1";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const MAX_KEY_FILE_BYTES = 64 * 1024;
+const DEFAULT_KEY_RING_DIRECTORY = "vault-keys";
+const DEFAULT_KEY_RING_FILENAME = "keyring.json";
 
 export type VaultProtectionTier = "external" | "mounted-file" | "environment" | "memory";
 
@@ -130,6 +133,15 @@ type MountedKeyRing = {
   keys: Record<string, string>;
 };
 
+type LoadVaultKeyProviderOptions = {
+  stateDir?: string;
+  vaultDbPath?: string;
+};
+
+export function resolveDefaultVaultKeyRingPath(stateDir = resolveStateDir()): string {
+  return path.join(stateDir, DEFAULT_KEY_RING_DIRECTORY, DEFAULT_KEY_RING_FILENAME);
+}
+
 function decodeBase64UrlKey(value: string, label: string): Buffer {
   const encoded = value.trim();
   if (!/^[A-Za-z0-9_-]+={0,2}$/.test(encoded)) {
@@ -223,41 +235,45 @@ export function initializeVaultKeyRingFile(filePath: string): boolean {
 }
 
 /**
- * Loads only independently supplied key material. Missing configuration leaves
- * the vault locked instead of generating a key beside its database.
+ * Prefer an operator-supplied provider, then create an owner-only local key ring
+ * for a new vault. Existing ciphertext without its key always remains locked.
  */
 export function loadVaultKeyProviderFromEnvironment(
   env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  options: LoadVaultKeyProviderOptions = {},
 ): VaultKeyProvider | undefined {
-  const filePath = env.OPENCLAW_VAULT_KEY_FILE?.trim();
-  if (filePath) {
-    if (!fs.existsSync(filePath) && env.OPENCLAW_VAULT_AUTO_INIT === "1") {
-      initializeVaultKeyRingFile(filePath);
-    }
-    const keyRing = parseMountedKeyRing(filePath);
+  const explicitFilePath = env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  const encodedKey = env.OPENCLAW_VAULT_KEY?.trim();
+  if (!explicitFilePath && encodedKey && env.OPENCLAW_VAULT_ALLOW_ENV_KEY === "1") {
+    const keyId = env.OPENCLAW_VAULT_KEY_ID?.trim() || "environment-v1";
     return new StaticVaultKeyProvider({
-      activeKeyId: keyRing.activeKeyId,
-      keys: Object.fromEntries(
-        Object.entries(keyRing.keys).map(([keyId, value]) => [
-          keyId,
-          decodeBase64UrlKey(value, `Vault key ${keyId}`),
-        ]),
-      ),
-      protection: "mounted-file",
-      name: "mounted-key-ring",
-      acceptedProviderNames: ["environment-key-ring"],
+      activeKeyId: keyId,
+      keys: { [keyId]: decodeBase64UrlKey(encodedKey, "OPENCLAW_VAULT_KEY") },
+      protection: "environment",
+      name: "environment-key-ring",
     });
   }
 
-  const encodedKey = env.OPENCLAW_VAULT_KEY?.trim();
-  if (!encodedKey || env.OPENCLAW_VAULT_ALLOW_ENV_KEY !== "1") {
-    return undefined;
+  const stateDir = options.stateDir ?? resolveStateDir(env as NodeJS.ProcessEnv);
+  const vaultDbPath = options.vaultDbPath ?? path.join(stateDir, "vault.db");
+  const filePath = explicitFilePath || resolveDefaultVaultKeyRingPath(stateDir);
+  if (!fs.existsSync(filePath)) {
+    const autoInitEnabled = env.OPENCLAW_VAULT_AUTO_INIT?.trim() !== "0";
+    if (!autoInitEnabled || fs.existsSync(vaultDbPath)) return undefined;
+    initializeVaultKeyRingFile(filePath);
   }
-  const keyId = env.OPENCLAW_VAULT_KEY_ID?.trim() || "environment-v1";
+
+  const keyRing = parseMountedKeyRing(filePath);
   return new StaticVaultKeyProvider({
-    activeKeyId: keyId,
-    keys: { [keyId]: decodeBase64UrlKey(encodedKey, "OPENCLAW_VAULT_KEY") },
-    protection: "environment",
-    name: "environment-key-ring",
+    activeKeyId: keyRing.activeKeyId,
+    keys: Object.fromEntries(
+      Object.entries(keyRing.keys).map(([keyId, value]) => [
+        keyId,
+        decodeBase64UrlKey(value, `Vault key ${keyId}`),
+      ]),
+    ),
+    protection: "mounted-file",
+    name: "mounted-key-ring",
+    acceptedProviderNames: ["environment-key-ring"],
   });
 }
