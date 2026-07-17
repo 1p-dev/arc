@@ -27,7 +27,10 @@ const grant = (overrides: Partial<VaultGrant>): VaultGrant => ({
 
 describe("vault policy", () => {
   it("lets trusted agents discover metadata but keeps use explicitly granted", () => {
-    expect(authorizeVaultAction([], "discover", context())).toBe(true);
+    expect(authorizeVaultAction([], "discover", context())).toBe(false);
+    expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-a" })).toBe(
+      true,
+    );
     expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-b" })).toBe(
       false,
     );

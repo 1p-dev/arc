@@ -11,6 +11,7 @@ import type {
   VaultPrincipalType,
   VaultStoredItem,
   VaultUseBinding,
+  VaultUseLimits,
   VaultUsePolicy,
   VaultUseSession,
 } from "./types.js";
@@ -25,8 +26,6 @@ const MAX_SEARCH_LIMIT = 100;
 const DEFAULT_MANAGEMENT_LIST_LIMIT = 50;
 const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
-const DEFAULT_USE_SESSION_TTL_MS = 15 * 60 * 1000;
-const DEFAULT_USE_SESSION_IDLE_TTL_MS = 5 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
 
 export class VaultAccessDeniedError extends Error {
@@ -251,9 +250,14 @@ export class VaultService {
       expiresAt?: number;
     },
   ): Promise<VaultGrant> {
-    await this.#managedItemOrDeny(input.itemId, context, "grant");
+    const item = await this.#managedItemOrDeny(input.itemId, context, "grant");
     this.#requireManagement(context, "share", this.#store.listGrants(input.itemId), input.itemId);
+    if (input.actions.includes("read") && item.metadata.kind !== "secure-note") {
+      throw new Error("Only secure-note items may receive a read grant");
+    }
     const grant = this.#store.addGrant(input);
+    await this.#refreshIndexedItem(item.id);
+    this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "grant", "allowed", input.itemId);
     return grant;
   }
@@ -265,6 +269,7 @@ export class VaultService {
     }
     this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
     this.#store.removeGrant(grant.id);
+    await this.#refreshIndexedItem(grant.itemId);
     this.#leases.invalidateItem(grant.itemId);
     this.#useSessions.invalidateItem(grant.itemId);
     this.#audit(context, "revoke", "allowed", grant.itemId);
@@ -288,12 +293,17 @@ export class VaultService {
       consumer: string;
       purpose: string;
       policy: VaultUsePolicy;
+      limits?: Partial<VaultUseLimits>;
+      idleTimeoutMs?: number;
+      absoluteTimeoutMs?: number;
       expiresAt?: number;
     },
   ): Promise<VaultUseBinding> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "binding_create");
     this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
     const binding = this.#store.addUseBinding(input);
+    await this.#refreshIndexedItem(item.id);
+    this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "binding_create", "allowed", item.id, binding.id);
     return binding;
   }
@@ -319,14 +329,15 @@ export class VaultService {
     this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
     const binding = this.#store.revokeUseBinding(bindingId);
     if (!binding) this.#deny(context, "binding_revoke", undefined, "not_visible");
-    this.#useSessions.invalidateBinding(binding.id);
+    await this.#refreshIndexedItem(item.id);
+    this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "binding_revoke", "allowed", item.id, binding.id);
     return binding;
   }
 
   async openUseSession(
     context: VaultAuthorizationContext,
-    input: { bindingId: string; ttlMs?: number; idleTtlMs?: number },
+    input: { bindingId: string },
   ): Promise<VaultOpenedUseSession> {
     this.#requireAgentSurface(context);
     const sessionBinding = this.#sessionBinding(context);
@@ -338,18 +349,20 @@ export class VaultService {
     const remainingBindingTtl = binding.expiresAt
       ? Math.max(0, binding.expiresAt - Date.now())
       : Number.POSITIVE_INFINITY;
-    const ttlMs = Math.min(input.ttlMs ?? DEFAULT_USE_SESSION_TTL_MS, remainingBindingTtl);
-    if (!Number.isSafeInteger(ttlMs) || ttlMs < 1) {
+    const absoluteTimeoutMs = Math.min(binding.absoluteTimeoutMs, remainingBindingTtl);
+    if (!Number.isSafeInteger(absoluteTimeoutMs) || absoluteTimeoutMs < 1) {
       this.#deny(context, "session_open", item.id, "binding_expired");
     }
-    const idleTtlMs = Math.min(input.idleTtlMs ?? DEFAULT_USE_SESSION_IDLE_TTL_MS, ttlMs);
+    const idleTimeoutMs = Math.min(binding.idleTimeoutMs, absoluteTimeoutMs);
     const opened = this.#useSessions.open({
       ...sessionBinding,
       bindingId: binding.id,
       itemId: item.id,
       itemVersion: item.currentVersion,
-      ttlMs,
-      idleTtlMs,
+      policyEpoch: item.policyEpoch,
+      bindingRevision: binding.revision,
+      absoluteTimeoutMs,
+      idleTimeoutMs,
     });
     this.#audit(context, "session_open", "allowed", item.id, opened.session.id);
     return { ...opened, binding };
@@ -370,6 +383,8 @@ export class VaultService {
     if (
       binding.itemId !== item.id ||
       item.currentVersion !== session.itemVersion ||
+      item.policyEpoch !== session.policyEpoch ||
+      binding.revision !== session.bindingRevision ||
       !authorizeVaultAction(this.#store.listGrants(item.id), "use", context)
     ) {
       this.#useSessions.invalidateItem(item.id);
@@ -385,6 +400,9 @@ export class VaultService {
     if (!context.sessionKey) {
       this.#deny(context, "session_release", undefined, "session_required");
     }
+    if (!context.runtimeIdentity) {
+      this.#deny(context, "session_release", undefined, "runtime_identity_required");
+    }
     const session = this.#useSessions.list().find((candidate) => candidate.id === sessionId);
     if (!session) return false;
     const released = this.#useSessions.release(sessionId, {
@@ -392,6 +410,7 @@ export class VaultService {
       sessionKey: context.sessionKey,
       agentId: context.agentId,
       projectId: context.projectId,
+      runtimeIdentity: context.runtimeIdentity,
       consumer: session.consumer,
       purpose: session.purpose,
     });
@@ -761,11 +780,15 @@ export class VaultService {
     if (!context.sessionKey) {
       this.#deny(context, "session", undefined, "session_required");
     }
+    if (!context.runtimeIdentity) {
+      this.#deny(context, "session", undefined, "runtime_identity_required");
+    }
     return {
       principalId: context.principalId,
       sessionKey: context.sessionKey,
       agentId: context.agentId,
       projectId: context.projectId,
+      runtimeIdentity: context.runtimeIdentity,
       consumer: context.consumer,
       purpose: context.purpose,
     };
@@ -831,6 +854,11 @@ export class VaultService {
       searchableText: searchDocument(item.metadata),
       titleText: normalizedText(item.metadata.title),
     });
+  }
+
+  async #refreshIndexedItem(itemId: string): Promise<void> {
+    const item = await this.#store.getItem(itemId);
+    if (item) this.#indexItem(item);
   }
 
   #searchResult(item: VaultStoredItem): VaultSearchResult {

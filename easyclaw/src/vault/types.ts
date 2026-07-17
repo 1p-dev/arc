@@ -55,6 +55,7 @@ export interface VaultStoredItem {
   projectId?: string;
   status: VaultItemStatus;
   currentVersion: number;
+  policyEpoch: number;
   createdAt: number;
   updatedAt: number;
   expiresAt?: number;
@@ -67,6 +68,8 @@ export interface VaultAuthorizationContext {
   agentId?: string;
   projectId?: string;
   sessionKey?: string;
+  /** Gateway-derived OS/process identity. Never accept this from model-authored input. */
+  runtimeIdentity?: string;
   consumer: string;
   purpose: string;
   operator?: boolean;
@@ -128,17 +131,28 @@ export interface VaultSshSignUsePolicy {
 
 export type VaultUsePolicy = VaultHttpUsePolicy | VaultSshSignUsePolicy;
 
+export interface VaultUseLimits {
+  maxRequests?: number;
+  requestsPerMinute?: number;
+  maxConcurrentRequests: number;
+}
+
 /** Persistent authorization for how one granted item may be exercised. */
 export interface VaultUseBinding {
   id: string;
   itemId: string;
   createdItemVersion: number;
+  policyEpoch: number;
+  revision: number;
   projectId?: string;
   principalType: VaultPrincipalType;
   principalId?: string;
   consumer: string;
   purpose: string;
   policy: VaultUsePolicy;
+  limits: VaultUseLimits;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
   createdAt: number;
   expiresAt?: number;
   revokedAt?: number;
@@ -150,7 +164,10 @@ export interface VaultUseSession {
   bindingId: string;
   itemId: string;
   itemVersion: number;
+  policyEpoch: number;
+  bindingRevision: number;
   principalId: string;
+  runtimeIdentity: string;
   agentId?: string;
   projectId?: string;
   consumer: string;

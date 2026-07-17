@@ -6,14 +6,26 @@ import {
   type VaultHttpInjection,
   type VaultHttpUsePolicy,
   type VaultSshSignUsePolicy,
+  type VaultUseLimits,
   type VaultUsePolicy,
 } from "./types.js";
 
 const MAX_POLICY_BYTES = 64 * 1024;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_USE_REQUESTS = 1_000_000;
+const MAX_USE_REQUESTS_PER_MINUTE = 100_000;
+const MAX_CONCURRENT_USE_REQUESTS = 64;
+const MAX_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_ABSOLUTE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const HTTP_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+export const DEFAULT_VAULT_USE_LIMITS: VaultUseLimits = {
+  maxConcurrentRequests: 1,
+};
+export const DEFAULT_VAULT_USE_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+export const DEFAULT_VAULT_USE_ABSOLUTE_TIMEOUT_MS = 15 * 60 * 1000;
 
 function uniqueStrings(values: readonly string[], label: string, maxLength: number): string[] {
   if (!Array.isArray(values)) throw new Error(`Vault use policy ${label} must be an array`);
@@ -29,6 +41,14 @@ function boundedInteger(value: number, label: string, maximum: number): number {
     throw new Error(`Vault use policy ${label} is invalid`);
   }
   return value;
+}
+
+function optionalBoundedInteger(
+  value: number | undefined,
+  label: string,
+  maximum: number,
+): number | undefined {
+  return value === undefined ? undefined : boundedInteger(value, label, maximum);
 }
 
 function normalizeHost(value: string): string {
@@ -155,4 +175,41 @@ export function normalizeVaultUsePolicy(policy: VaultUsePolicy): VaultUsePolicy 
     throw new Error("Vault use policy exceeds the size limit");
   }
   return normalized;
+}
+
+export function normalizeVaultUseLimits(limits: Partial<VaultUseLimits> = {}): VaultUseLimits {
+  return {
+    maxRequests: optionalBoundedInteger(
+      limits.maxRequests,
+      "maximum request count",
+      MAX_USE_REQUESTS,
+    ),
+    requestsPerMinute: optionalBoundedInteger(
+      limits.requestsPerMinute,
+      "requests per minute",
+      MAX_USE_REQUESTS_PER_MINUTE,
+    ),
+    maxConcurrentRequests: boundedInteger(
+      limits.maxConcurrentRequests ?? DEFAULT_VAULT_USE_LIMITS.maxConcurrentRequests,
+      "maximum concurrent requests",
+      MAX_CONCURRENT_USE_REQUESTS,
+    ),
+  };
+}
+
+export function normalizeVaultUseTimeouts(input: {
+  idleTimeoutMs?: number;
+  absoluteTimeoutMs?: number;
+}): { idleTimeoutMs: number; absoluteTimeoutMs: number } {
+  const absoluteTimeoutMs = boundedInteger(
+    input.absoluteTimeoutMs ?? DEFAULT_VAULT_USE_ABSOLUTE_TIMEOUT_MS,
+    "absolute timeout",
+    MAX_ABSOLUTE_TIMEOUT_MS,
+  );
+  const idleTimeoutMs = boundedInteger(
+    input.idleTimeoutMs ?? DEFAULT_VAULT_USE_IDLE_TIMEOUT_MS,
+    "idle timeout",
+    Math.min(MAX_IDLE_TIMEOUT_MS, absoluteTimeoutMs),
+  );
+  return { idleTimeoutMs, absoluteTimeoutMs };
 }

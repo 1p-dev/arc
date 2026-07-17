@@ -6,6 +6,7 @@ const binding = {
   sessionKey: "agent:agent-1:main",
   agentId: "agent-1",
   projectId: "project-1",
+  runtimeIdentity: "uid:22001",
   consumer: "easy-use",
   purpose: "call the billing API",
 };
@@ -19,8 +20,10 @@ describe("VaultUseSessionStore", () => {
       bindingId: "binding-1",
       itemId: "item-1",
       itemVersion: 3,
-      ttlMs: 10_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 4,
+      bindingRevision: 2,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
     });
 
     now = 2_000;
@@ -44,14 +47,17 @@ describe("VaultUseSessionStore", () => {
       bindingId: "binding-1",
       itemId: "item-1",
       itemVersion: 1,
-      ttlMs: 10_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
     });
 
     for (const mismatch of [
       { ...binding, principalId: "agent-2" },
       { ...binding, sessionKey: "agent:agent-1:other" },
       { ...binding, projectId: "project-2" },
+      { ...binding, runtimeIdentity: "uid:22002" },
       { ...binding, consumer: "other-client" },
       { ...binding, purpose: "other purpose" },
     ]) {
@@ -69,8 +75,10 @@ describe("VaultUseSessionStore", () => {
       bindingId: "binding-1",
       itemId: "item-1",
       itemVersion: 1,
-      ttlMs: 10_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
     });
     now = 3_000;
     expect(() => idleStore.authorize(idle.capability, binding)).toThrow("expired");
@@ -82,8 +90,10 @@ describe("VaultUseSessionStore", () => {
       bindingId: "binding-1",
       itemId: "item-1",
       itemVersion: 1,
-      ttlMs: 3_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 3_000,
+      idleTimeoutMs: 2_000,
     });
     now = 2_500;
     absoluteStore.authorize(absolute.capability, binding);
@@ -98,16 +108,20 @@ describe("VaultUseSessionStore", () => {
       bindingId: "binding-1",
       itemId: "item-1",
       itemVersion: 1,
-      ttlMs: 10_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
     });
     const second = store.open({
       ...binding,
       bindingId: "binding-2",
       itemId: "item-2",
       itemVersion: 1,
-      ttlMs: 10_000,
-      idleTtlMs: 2_000,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
     });
 
     expect(JSON.stringify(store.list())).not.toContain("vault-session:");

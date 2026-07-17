@@ -99,6 +99,7 @@ export type {
   VaultHttpUsePolicy,
   VaultSshSignUsePolicy,
   VaultUseBinding,
+  VaultUseLimits,
   VaultUsePolicy,
   VaultUseProtocol,
   VaultUseSession,

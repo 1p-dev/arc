@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { VaultUseSession } from "./types.js";
 
 const DEFAULT_MAX_TTL_MS = 24 * 60 * 60 * 1000;
@@ -9,6 +9,7 @@ export interface VaultUseSessionBinding {
   sessionKey: string;
   agentId?: string;
   projectId?: string;
+  runtimeIdentity: string;
   consumer: string;
   purpose: string;
 }
@@ -17,8 +18,10 @@ export interface VaultUseSessionOpenInput extends VaultUseSessionBinding {
   bindingId: string;
   itemId: string;
   itemVersion: number;
-  ttlMs: number;
-  idleTtlMs: number;
+  policyEpoch: number;
+  bindingRevision: number;
+  absoluteTimeoutMs: number;
+  idleTimeoutMs: number;
 }
 
 export interface OpenedVaultUseSession {
@@ -27,7 +30,6 @@ export interface OpenedVaultUseSession {
 }
 
 type SessionRecord = VaultUseSessionOpenInput & {
-  capability: string;
   session: VaultUseSession;
 };
 
@@ -47,12 +49,25 @@ function optional(value: string | undefined): string | undefined {
   return value?.trim() || undefined;
 }
 
+function runtimeIdentity(value: string): string {
+  const normalized = required(value, "runtime identity");
+  if (normalized.length > 256 || /[\r\n\0]/u.test(normalized)) {
+    throw new Error("Vault use session runtime identity is invalid");
+  }
+  return normalized;
+}
+
+function capabilityHash(capability: string): string {
+  return createHash("sha256").update(capability, "utf8").digest("base64url");
+}
+
 function bindingMatches(record: SessionRecord, binding: VaultUseSessionBinding): boolean {
   return (
     record.principalId === binding.principalId &&
     record.sessionKey === binding.sessionKey &&
     record.agentId === optional(binding.agentId) &&
     record.projectId === optional(binding.projectId) &&
+    record.runtimeIdentity === runtimeIdentity(binding.runtimeIdentity) &&
     record.consumer === binding.consumer &&
     record.purpose === binding.purpose
   );
@@ -75,25 +90,35 @@ export class VaultUseSessionStore {
   }
 
   open(input: VaultUseSessionOpenInput): OpenedVaultUseSession {
-    if (!Number.isSafeInteger(input.itemVersion) || input.itemVersion < 1) {
-      throw new Error("Vault use session item version is invalid");
+    for (const [value, label] of [
+      [input.itemVersion, "item version"],
+      [input.policyEpoch, "policy epoch"],
+      [input.bindingRevision, "binding revision"],
+    ] as const) {
+      if (!Number.isSafeInteger(value) || value < 1) {
+        throw new Error(`Vault use session ${label} is invalid`);
+      }
     }
-    if (!Number.isSafeInteger(input.ttlMs) || input.ttlMs < 1 || input.ttlMs > this.#maxTtlMs) {
+    if (
+      !Number.isSafeInteger(input.absoluteTimeoutMs) ||
+      input.absoluteTimeoutMs < 1 ||
+      input.absoluteTimeoutMs > this.#maxTtlMs
+    ) {
       throw new Error(`Vault use session TTL must be between 1 and ${this.#maxTtlMs} milliseconds`);
     }
     if (
-      !Number.isSafeInteger(input.idleTtlMs) ||
-      input.idleTtlMs < 1 ||
-      input.idleTtlMs > this.#maxIdleTtlMs ||
-      input.idleTtlMs > input.ttlMs
+      !Number.isSafeInteger(input.idleTimeoutMs) ||
+      input.idleTimeoutMs < 1 ||
+      input.idleTimeoutMs > this.#maxIdleTtlMs ||
+      input.idleTimeoutMs > input.absoluteTimeoutMs
     ) {
       throw new Error(
-        `Vault use session idle TTL must be between 1 and ${Math.min(this.#maxIdleTtlMs, input.ttlMs)} milliseconds`,
+        `Vault use session idle TTL must be between 1 and ${Math.min(this.#maxIdleTtlMs, input.absoluteTimeoutMs)} milliseconds`,
       );
     }
 
     const now = this.#now();
-    const expiresAt = now + input.ttlMs;
+    const expiresAt = now + input.absoluteTimeoutMs;
     const capability = `vault-session:${randomBytes(32).toString("base64url")}`; // secret-scan-ok
     const record: SessionRecord = {
       ...input,
@@ -103,35 +128,39 @@ export class VaultUseSessionStore {
       sessionKey: required(input.sessionKey, "session"),
       agentId: optional(input.agentId),
       projectId: optional(input.projectId),
+      runtimeIdentity: runtimeIdentity(input.runtimeIdentity),
       consumer: required(input.consumer, "consumer"),
       purpose: required(input.purpose, "purpose"),
-      capability,
       session: {
         id: randomUUID(),
         bindingId: input.bindingId.trim(),
         itemId: input.itemId.trim(),
         itemVersion: input.itemVersion,
+        policyEpoch: input.policyEpoch,
+        bindingRevision: input.bindingRevision,
         principalId: input.principalId.trim(),
+        runtimeIdentity: runtimeIdentity(input.runtimeIdentity),
         agentId: optional(input.agentId),
         projectId: optional(input.projectId),
         consumer: input.consumer.trim(),
         purpose: input.purpose.trim(),
         createdAt: now,
         lastUsedAt: now,
-        idleExpiresAt: Math.min(now + input.idleTtlMs, expiresAt),
+        idleExpiresAt: Math.min(now + input.idleTimeoutMs, expiresAt),
         expiresAt,
       },
     };
-    this.#records.set(capability, record);
+    this.#records.set(capabilityHash(capability), record);
     return { capability, session: publicSession(record) };
   }
 
   authorize(capability: string, binding: VaultUseSessionBinding): VaultUseSession {
-    const record = this.#records.get(capability);
+    const hash = capabilityHash(capability);
+    const record = this.#records.get(hash);
     if (!record) throw new Error("Vault use session is invalid or released");
     const now = this.#now();
     if (record.session.expiresAt <= now || record.session.idleExpiresAt <= now) {
-      this.#records.delete(capability);
+      this.#records.delete(hash);
       throw new Error("Vault use session has expired");
     }
     const normalized: VaultUseSessionBinding = {
@@ -139,6 +168,7 @@ export class VaultUseSessionStore {
       sessionKey: required(binding.sessionKey, "session"),
       agentId: optional(binding.agentId),
       projectId: optional(binding.projectId),
+      runtimeIdentity: runtimeIdentity(binding.runtimeIdentity),
       consumer: required(binding.consumer, "consumer"),
       purpose: required(binding.purpose, "purpose"),
     };
@@ -146,26 +176,27 @@ export class VaultUseSessionStore {
       throw new Error("Vault use session binding does not match the request");
     }
     record.session.lastUsedAt = now;
-    record.session.idleExpiresAt = Math.min(now + record.idleTtlMs, record.session.expiresAt);
+    record.session.idleExpiresAt = Math.min(now + record.idleTimeoutMs, record.session.expiresAt);
     return publicSession(record);
   }
 
   release(sessionId: string, binding: VaultUseSessionBinding): boolean {
     const normalizedId = sessionId.trim();
-    for (const [capability, record] of this.#records) {
+    for (const [hash, record] of this.#records) {
       if (record.session.id !== normalizedId) continue;
       const normalized: VaultUseSessionBinding = {
         principalId: required(binding.principalId, "principal"),
         sessionKey: required(binding.sessionKey, "session"),
         agentId: optional(binding.agentId),
         projectId: optional(binding.projectId),
+        runtimeIdentity: runtimeIdentity(binding.runtimeIdentity),
         consumer: required(binding.consumer, "consumer"),
         purpose: required(binding.purpose, "purpose"),
       };
       if (!bindingMatches(record, normalized)) {
         throw new Error("Vault use session binding does not match the request");
       }
-      this.#records.delete(capability);
+      this.#records.delete(hash);
       return true;
     }
     return false;
@@ -195,9 +226,9 @@ export class VaultUseSessionStore {
 
   #invalidate(predicate: (record: SessionRecord) => boolean): number {
     let removed = 0;
-    for (const [capability, record] of this.#records) {
+    for (const [hash, record] of this.#records) {
       if (!predicate(record)) continue;
-      this.#records.delete(capability);
+      this.#records.delete(hash);
       removed += 1;
     }
     return removed;

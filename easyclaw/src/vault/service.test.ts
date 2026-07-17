@@ -30,6 +30,7 @@ const mainContext = (): VaultAuthorizationContext => ({
   agentId: "main",
   projectId: "project-a",
   sessionKey: "main-session",
+  runtimeIdentity: "uid:gateway",
   consumer: "agent-tool",
   purpose: "vault management",
   mainAgent: true,
@@ -43,6 +44,7 @@ const workerContext = (
   agentId: "worker-a",
   projectId: "project-a",
   sessionKey: "worker-session",
+  runtimeIdentity: "uid:22001",
   consumer: "provider:openai",
   purpose: "chat completion",
   ...overrides,
@@ -292,18 +294,20 @@ describe("vault service", () => {
     expect(result.value).toEqual(Buffer.from("model-readable-note"));
   });
 
-  it("never lets an agent read credential kinds even when a read grant exists", async () => {
+  it("rejects read grants for credential kinds", async () => {
     const main = mainContext();
     const item = await service.createItem(main, {
       metadata: metadata("Use-only provider key"),
       material: Buffer.from("must-never-reach-the-model"),
     });
-    await service.grantItem(main, {
-      itemId: item.id,
-      principalType: "agent",
-      principalId: "worker-a",
-      actions: ["discover", "read"],
-    });
+    await expect(
+      service.grantItem(main, {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: "worker-a",
+        actions: ["discover", "read"],
+      }),
+    ).rejects.toThrow("secure-note");
 
     await expect(
       service.getItem(workerContext(), { itemId: item.id, mode: "read" }),
@@ -349,6 +353,48 @@ describe("vault service", () => {
     ]);
 
     await service.revokeGrant(main, grant.id);
+    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
+      /invalid/i,
+    );
+  });
+
+  it("pins sessions to policy epoch, binding revision and runtime identity", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Pinned provider key"),
+      material: Buffer.from("broker-only-value"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    const binding = await service.createUseBinding(main, {
+      itemId: item.id,
+      projectId: "project-a",
+      principalType: "agent",
+      principalId: "worker-a",
+      consumer: "easy-use",
+      purpose: "read charges",
+      policy: httpUsePolicy,
+    });
+    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    const opened = await service.openUseSession(context, { bindingId: binding.id });
+
+    await expect(
+      service.authorizeUseSession(opened.capability, {
+        ...context,
+        runtimeIdentity: "uid:22002",
+      }),
+    ).rejects.toThrow(/binding/i);
+
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-b",
+      actions: ["discover"],
+    });
     await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
       /invalid/i,
     );

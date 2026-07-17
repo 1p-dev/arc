@@ -22,11 +22,16 @@ import type {
   VaultStoredItem,
   VaultStoreStatus,
   VaultUseBinding,
+  VaultUseLimits,
   VaultUsePolicy,
 } from "./types.js";
-import { normalizeVaultUsePolicy } from "./use-policy.js";
+import {
+  normalizeVaultUseLimits,
+  normalizeVaultUsePolicy,
+  normalizeVaultUseTimeouts,
+} from "./use-policy.js";
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -42,6 +47,7 @@ type ItemRow = {
   project_id: string | null;
   status: string;
   current_version: number;
+  policy_epoch: number;
   created_at: number;
   updated_at: number;
   expires_at: number | null;
@@ -67,12 +73,17 @@ type UseBindingRow = {
   id: string;
   item_id: string;
   created_item_version: number;
+  policy_epoch: number;
+  revision: number;
   project_id: string;
   principal_type: string;
   principal_id: string;
   consumer: string;
   purpose: string;
   policy_json: string;
+  limits_json: string;
+  idle_timeout_ms: number;
+  absolute_timeout_ms: number;
   created_at: number;
   expires_at: number | null;
   revoked_at: number | null;
@@ -132,6 +143,7 @@ function migrate(db: DatabaseSync): void {
         project_id TEXT,
         status TEXT NOT NULL,
         current_version INTEGER NOT NULL,
+        policy_epoch INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         expires_at INTEGER
@@ -188,12 +200,17 @@ function migrate(db: DatabaseSync): void {
         id TEXT PRIMARY KEY,
         item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
         created_item_version INTEGER NOT NULL,
+        policy_epoch INTEGER NOT NULL DEFAULT 1,
+        revision INTEGER NOT NULL DEFAULT 1,
         project_id TEXT NOT NULL,
         principal_type TEXT NOT NULL,
         principal_id TEXT NOT NULL,
         consumer TEXT NOT NULL,
         purpose TEXT NOT NULL,
         policy_json TEXT NOT NULL,
+        limits_json TEXT NOT NULL DEFAULT '{"maxConcurrentRequests":1}',
+        idle_timeout_ms INTEGER NOT NULL DEFAULT 300000,
+        absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000,
         created_at INTEGER NOT NULL,
         expires_at INTEGER,
         revoked_at INTEGER
@@ -219,6 +236,33 @@ function migrate(db: DatabaseSync): void {
     }>;
     if (!itemColumns.some((column) => column.name === "project_id")) {
       db.exec("ALTER TABLE vault_items ADD COLUMN project_id TEXT");
+    }
+    if (!itemColumns.some((column) => column.name === "policy_epoch")) {
+      db.exec("ALTER TABLE vault_items ADD COLUMN policy_epoch INTEGER NOT NULL DEFAULT 1");
+    }
+    const bindingColumns = db.prepare("PRAGMA table_info(vault_use_bindings)").all() as Array<{
+      name: string;
+    }>;
+    if (!bindingColumns.some((column) => column.name === "policy_epoch")) {
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN policy_epoch INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!bindingColumns.some((column) => column.name === "revision")) {
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN revision INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!bindingColumns.some((column) => column.name === "limits_json")) {
+      db.exec(
+        `ALTER TABLE vault_use_bindings ADD COLUMN limits_json TEXT NOT NULL DEFAULT '{"maxConcurrentRequests":1}'`,
+      );
+    }
+    if (!bindingColumns.some((column) => column.name === "idle_timeout_ms")) {
+      db.exec(
+        "ALTER TABLE vault_use_bindings ADD COLUMN idle_timeout_ms INTEGER NOT NULL DEFAULT 300000",
+      );
+    }
+    if (!bindingColumns.some((column) => column.name === "absolute_timeout_ms")) {
+      db.exec(
+        "ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000",
+      );
     }
     db.exec("CREATE INDEX IF NOT EXISTS idx_vault_items_project ON vault_items(project_id)");
     db.prepare(
@@ -467,8 +511,8 @@ export class VaultStore {
       this.#db
         .prepare(
           `INSERT INTO vault_items
-             (id, project_id, status, current_version, created_at, updated_at, expires_at)
-           VALUES (?, ?, 'active', 1, ?, ?, ?)`,
+             (id, project_id, status, current_version, policy_epoch, created_at, updated_at, expires_at)
+           VALUES (?, ?, 'active', 1, 1, ?, ?, ?)`,
         )
         .run(id, projectId ?? null, now, now, input.expiresAt ?? null);
       this.#insertVersion(id, 1, encrypted, fingerprint, now);
@@ -483,6 +527,7 @@ export class VaultStore {
       projectId,
       status: "active",
       currentVersion: 1,
+      policyEpoch: 1,
       createdAt: now,
       updatedAt: now,
       expiresAt: input.expiresAt,
@@ -573,7 +618,7 @@ export class VaultStore {
     await this.#requireUnlocked();
     const rows = this.#db
       .prepare(
-        `SELECT id, project_id, status, current_version, created_at, updated_at, expires_at
+        `SELECT id, project_id, status, current_version, policy_epoch, created_at, updated_at, expires_at
          FROM vault_items WHERE status != 'deleted' ORDER BY created_at, id`,
       )
       .all() as ItemRow[];
@@ -702,21 +747,29 @@ export class VaultStore {
       createdAt: this.#now(),
       expiresAt: input.expiresAt,
     };
-    this.#db
-      .prepare(
-        `INSERT INTO vault_grants
-          (id, item_id, principal_type, principal_id, actions_json, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        grant.id,
-        grant.itemId,
-        grant.principalType,
-        grant.principalId ?? "",
-        JSON.stringify(grant.actions),
-        grant.createdAt,
-        grant.expiresAt ?? null,
-      );
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO vault_grants
+            (id, item_id, principal_type, principal_id, actions_json, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          grant.id,
+          grant.itemId,
+          grant.principalType,
+          grant.principalId ?? "",
+          JSON.stringify(grant.actions),
+          grant.createdAt,
+          grant.expiresAt ?? null,
+        );
+      this.#bumpPolicyEpoch(grant.itemId);
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
     return grant;
   }
 
@@ -751,7 +804,19 @@ export class VaultStore {
   }
 
   removeGrant(id: string): boolean {
-    return this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
+    const grant = this.getGrant(id);
+    if (!grant) return false;
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const removed =
+        this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
+      if (removed) this.#bumpPolicyEpoch(grant.itemId);
+      this.#db.exec("COMMIT");
+      return removed;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   addUseBinding(input: {
@@ -762,6 +827,9 @@ export class VaultStore {
     consumer: string;
     purpose: string;
     policy: VaultUsePolicy;
+    limits?: Partial<VaultUseLimits>;
+    idleTimeoutMs?: number;
+    absoluteTimeoutMs?: number;
     expiresAt?: number;
   }): VaultUseBinding {
     const item = this.#getItemRow(input.itemId);
@@ -797,40 +865,62 @@ export class VaultStore {
     ) {
       throw new Error("Vault use binding expiry must be in the future");
     }
-    const binding: VaultUseBinding = {
-      id: randomUUID(),
-      itemId: item.id,
-      createdItemVersion: item.current_version,
-      projectId,
-      principalType: input.principalType,
-      principalId,
-      consumer,
-      purpose,
-      policy: normalizeVaultUsePolicy(input.policy),
-      createdAt: now,
-      expiresAt: input.expiresAt,
-    };
-    this.#db
-      .prepare(
-        `INSERT INTO vault_use_bindings
-          (id, item_id, created_item_version, project_id, principal_type, principal_id,
-           consumer, purpose, policy_json, created_at, expires_at, revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-      )
-      .run(
-        binding.id,
-        binding.itemId,
-        binding.createdItemVersion,
-        binding.projectId ?? "",
-        binding.principalType,
-        binding.principalId ?? "",
-        binding.consumer,
-        binding.purpose,
-        JSON.stringify(binding.policy),
-        binding.createdAt,
-        binding.expiresAt ?? null,
-      );
-    return binding;
+    const policy = normalizeVaultUsePolicy(input.policy);
+    const limits = normalizeVaultUseLimits(input.limits);
+    const { idleTimeoutMs, absoluteTimeoutMs } = normalizeVaultUseTimeouts(input);
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const policyEpoch = this.#bumpPolicyEpoch(item.id);
+      const binding: VaultUseBinding = {
+        id: randomUUID(),
+        itemId: item.id,
+        createdItemVersion: item.current_version,
+        policyEpoch,
+        revision: 1,
+        projectId,
+        principalType: input.principalType,
+        principalId,
+        consumer,
+        purpose,
+        policy,
+        limits,
+        idleTimeoutMs,
+        absoluteTimeoutMs,
+        createdAt: now,
+        expiresAt: input.expiresAt,
+      };
+      this.#db
+        .prepare(
+          `INSERT INTO vault_use_bindings
+            (id, item_id, created_item_version, policy_epoch, revision, project_id,
+             principal_type, principal_id, consumer, purpose, policy_json, limits_json,
+             idle_timeout_ms, absolute_timeout_ms, created_at, expires_at, revoked_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(
+          binding.id,
+          binding.itemId,
+          binding.createdItemVersion,
+          binding.policyEpoch,
+          binding.revision,
+          binding.projectId ?? "",
+          binding.principalType,
+          binding.principalId ?? "",
+          binding.consumer,
+          binding.purpose,
+          JSON.stringify(binding.policy),
+          JSON.stringify(binding.limits),
+          binding.idleTimeoutMs,
+          binding.absoluteTimeoutMs,
+          binding.createdAt,
+          binding.expiresAt ?? null,
+        );
+      this.#db.exec("COMMIT");
+      return binding;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   getUseBinding(id: string): VaultUseBinding | undefined {
@@ -866,10 +956,26 @@ export class VaultStore {
     if (!binding) return undefined;
     if (binding.revokedAt !== undefined) return binding;
     const revokedAt = this.#now();
-    this.#db
-      .prepare("UPDATE vault_use_bindings SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-      .run(revokedAt, id);
-    return { ...binding, revokedAt };
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db
+        .prepare(
+          `UPDATE vault_use_bindings
+           SET revoked_at = ?, revision = revision + 1
+           WHERE id = ? AND revoked_at IS NULL`,
+        )
+        .run(revokedAt, id);
+      if (result.changes !== 1) {
+        this.#db.exec("ROLLBACK");
+        return this.getUseBinding(id);
+      }
+      this.#bumpPolicyEpoch(binding.itemId);
+      this.#db.exec("COMMIT");
+      return { ...binding, revision: binding.revision + 1, revokedAt };
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   appendAudit(input: {
@@ -1079,12 +1185,17 @@ export class VaultStore {
       id: row.id,
       itemId: row.item_id,
       createdItemVersion: row.created_item_version,
+      policyEpoch: row.policy_epoch,
+      revision: row.revision,
       projectId: row.project_id || undefined,
       principalType: row.principal_type as VaultPrincipalType,
       principalId: row.principal_id || undefined,
       consumer: row.consumer,
       purpose: row.purpose,
       policy: normalizeVaultUsePolicy(JSON.parse(row.policy_json) as VaultUsePolicy),
+      limits: normalizeVaultUseLimits(JSON.parse(row.limits_json) as Partial<VaultUseLimits>),
+      idleTimeoutMs: row.idle_timeout_ms,
+      absoluteTimeoutMs: row.absolute_timeout_ms,
       createdAt: row.created_at,
       expiresAt: row.expires_at ?? undefined,
       revokedAt: row.revoked_at ?? undefined,
@@ -1171,11 +1282,24 @@ export class VaultStore {
       projectId: row.project_id ?? undefined,
       status: row.status as VaultStoredItem["status"],
       currentVersion: row.current_version,
+      policyEpoch: row.policy_epoch,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       expiresAt: row.expires_at ?? undefined,
       metadata,
     };
+  }
+
+  #bumpPolicyEpoch(itemId: string): number {
+    const result = this.#db
+      .prepare("UPDATE vault_items SET policy_epoch = policy_epoch + 1 WHERE id = ?")
+      .run(itemId);
+    if (result.changes !== 1) throw new Error("Vault item not found");
+    return (
+      this.#db.prepare("SELECT policy_epoch FROM vault_items WHERE id = ?").get(itemId) as {
+        policy_epoch: number;
+      }
+    ).policy_epoch;
   }
 
   #migrationId(value: string): string {

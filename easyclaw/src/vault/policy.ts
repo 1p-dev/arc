@@ -71,7 +71,8 @@ export function authorizeVaultAction(
   if (
     context.principalType === "agent" &&
     action === "discover" &&
-    (options.itemProjectId === undefined || options.itemProjectId === context.projectId)
+    options.itemProjectId !== undefined &&
+    options.itemProjectId === context.projectId
   ) {
     return true;
   }
