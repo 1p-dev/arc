@@ -77,3 +77,5 @@ credentials.enc
 *.token.json
 application_default_credentials.json
 .local.backup/.deploy.log
+
+/native/easy-vault/.gocache
