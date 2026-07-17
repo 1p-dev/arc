@@ -196,11 +196,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
     # Network/sync
     rsync rclone \
-    # Python package managers: pip for libraries, pipx for isolated CLI tools.
+    # Python 3, package managers, and the conventional `python` command.
     # pipx installs land on the PVC via PIPX_HOME/PIPX_BIN_DIR (set below), so
     # tools installed with it survive restarts; the pipx binary itself is baked
     # into the image here, before the EASY_TOOLS redirect.
-    python3-pip pipx \
+    python3-pip pipx python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
 # Chrome Headless Shell (latest stable from Chrome for Testing)
 RUN CHROME_JSON=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json) \
