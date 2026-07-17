@@ -1,6 +1,6 @@
 ---
 name: channel-telegram
-description: Formatting and turn-behaviour rules for Telegram messaging. Auto-force-loaded when the inbound sessionKey is bound to the `telegram` gateway channel. Covers mid-turn steering, the 4096-char limit, MarkdownV2 escaping, no fenced code blocks, no inline images/audio, and how to split long replies.
+description: Formatting, native inline-button, and turn-behaviour rules for Telegram messaging. Auto-force-loaded when the inbound sessionKey is bound to the `telegram` gateway channel. Covers `oc_message` buttons, mid-turn steering, the 4096-char limit, MarkdownV2 escaping, no fenced code blocks, no inline images/audio, and how to split long replies.
 metadata:
   openclaw:
     emoji: "✈️"
@@ -19,6 +19,31 @@ In a private Telegram conversation, a new plain-text message can reach you while
 Cut-through is limited to the same Telegram account, conversation, and thread as the active turn. Messages from another conversation cannot steer this run. Commands, media, group traffic, and sessions using another queue mode remain normal sequential turns; `/stop` keeps its dedicated stop behaviour.
 
 The steered message becomes a normal user turn in conversation history after the run settles. Do not echo it back merely to make it visible, and do not create a duplicate transcript entry.
+
+## Native buttons
+
+Telegram supports native inline buttons through `oc_message`. Prefer them when a short choice or confirmation can be answered with one tap, particularly in proactive or scheduled messages. Asking the user to type a reply does not create buttons.
+
+```json
+{
+  "action": "send",
+  "channel": "telegram",
+  "target": "<chat-id>",
+  "message": "What should I do with these messages?",
+  "buttons": [[
+    { "text": "Mark read", "callback_data": "triage:mark-read", "style": "success" },
+    { "text": "Leave unread", "callback_data": "triage:leave-unread", "style": "primary" }
+  ]]
+}
+```
+
+`buttons` is an array of rows. Every button requires `text` and `callback_data`; the field is `callback_data`, not `data`. Keep callback values short and unambiguous (Telegram allows at most 64 bytes). A tap arrives as a normal Telegram user message containing that callback value, so make it meaningful to the receiving agent.
+
+The optional styles are `success`, `primary`, and `danger`. `secondary` is not supported. If the live `oc_message` schema does not expose `buttons`, or the configured chat scope rejects them, use a concise text fallback.
+
+For cron and other saved prompts, require the buttons explicitly and include the payload shape. A generic instruction to 'send a Telegram message' may produce plain text. When `oc_message` sends the visible reply, do not repeat the same message in the ordinary assistant response.
+
+Use `user-prompt` for form semantics that buttons cannot provide, such as multiple fields or secure secret entry. Never collect a secret in Telegram text or `callback_data`.
 
 ## Hard Limits
 
