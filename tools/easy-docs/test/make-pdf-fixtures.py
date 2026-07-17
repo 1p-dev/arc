@@ -42,7 +42,7 @@ form.drawString(54, height - 78, "Customer details")
 form.setFont("Helvetica", 12)
 form.setFillColor(HexColor("#46545E"))
 form.drawString(54, height - 128, "Customer name")
-form.acroform.textfield(
+form.acroForm.textfield(
     name="customer_name",
     tooltip="Customer name",
     x=54,
