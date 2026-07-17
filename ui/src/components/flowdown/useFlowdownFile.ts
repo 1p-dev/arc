@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { shouldReloadFilePreview } from "@/components/right-panel/preview-utils";
 import { parseFlow } from "@flowdown/parser.js";
 import { buildVisualGraph, type FlowGraph } from "@flowdown/visualGraph.js";
 import { diffFlow, type FlowDiff } from "@flowdown/diffFlow.js";
@@ -117,11 +118,10 @@ export function useFlowdownFile(
   }, [workspaceId, path, api, revision]);
 
   const handleEvent = useCallback(
-    (event: { type: string; workspaceId?: string; payload?: { path?: string; action?: string } }) => {
+    (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== workspaceId) return;
-      const payloadPath = event.payload?.path;
-      if (payloadPath && payloadPath !== path) return;
+      if (!shouldReloadFilePreview(event.payload, path)) return;
       bumpRevision();
     },
     [workspaceId, path, bumpRevision],

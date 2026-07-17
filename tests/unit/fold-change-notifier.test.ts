@@ -136,6 +136,8 @@ describe("fold change notifier", () => {
     expect(ignore(`${root}/main/.openclaw/workspace-state.json`)).toBe(true);
     expect(ignore(`${root}/main/node_modules/pkg/index.js`)).toBe(true);
     expect(ignore(`${root}/main/repo/node_modules`)).toBe(true);
+    expect(ignore(`${root}/main/captures/ce2e903c9473c5d8d60cf77de972b8db.json`)).toBe(true);
+    expect(ignore(`${root}/main/captures/customer-research.json`)).toBe(false);
     expect(ignore(`${root}/.trash/memory-systems/x`)).toBe(true); // top-level dot entry
   });
 

@@ -9,9 +9,10 @@ import { useGateway } from "@/gateway/hooks";
 import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isPowerPointMime } from "@/lib/file-mime";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
-import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-utils";
+import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
 import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 
 // ---------------------------------------------------------------------------
@@ -133,7 +134,8 @@ export default function FilePreviewPane({
   }, [target.path]);
 
   const inferredMime = useMemo(() => inferMimeType(fileName), [fileName]);
-  const useDirectStream = canStreamDirect(inferredMime);
+  const usePowerPointPreview = isPowerPointMime(inferredMime);
+  const useDirectStream = canStreamDirect(inferredMime) || usePowerPointPreview;
 
   // Relative-link resolution for markdown previews. Links and images are
   // authored relative to the file's own directory, but the preview renders
@@ -170,19 +172,20 @@ export default function FilePreviewPane({
     const u = new URL("/__jobs__/workspace-file", base);
     u.searchParams.set("workspaceId", target.workspaceId);
     u.searchParams.set("path", target.path);
+    if (usePowerPointPreview) u.searchParams.set("preview", "pdf");
     u.searchParams.set("__aa_preview_rev", String(revision));
 
     let cancelled = false;
     gateway.signedUrl(u.toString()).then((signed) => {
       if (!cancelled) {
         setSignedUrl(buildPreviewRefreshUrl(signed, String(revision)));
-        setMimeType(inferredMime);
+        setMimeType(usePowerPointPreview ? "application/pdf" : inferredMime);
         hasLoadedOnce.current = true;
         setLoading(false);
       }
     });
     return () => { cancelled = true; };
-  }, [target.workspaceId, target.path, gateway, useDirectStream, inferredMime, revision]);
+  }, [target.workspaceId, target.path, gateway, useDirectStream, usePowerPointPreview, inferredMime, revision]);
 
   // Fetch file content for text-based types
   useEffect(() => {
@@ -225,11 +228,10 @@ export default function FilePreviewPane({
   }, [refreshNonce]);
 
   // Live reload: listen for workspace file change events (debounced)
-  const handleEvent = useCallback((event: { type: string; workspaceId?: string; payload?: { path?: string } }) => {
+  const handleEvent = useCallback((event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
     if (event.type !== "workspace.files.updated") return;
     if (event.workspaceId !== target.workspaceId) return;
-    const payloadPath = event.payload?.path;
-    if (payloadPath && !workspacePreviewPathsMatch(payloadPath, target.path)) return;
+    if (!shouldReloadFilePreview(event.payload, target.path)) return;
     bumpRevision();
   }, [target.workspaceId, target.path, bumpRevision]);
 
@@ -264,6 +266,9 @@ export default function FilePreviewPane({
     // at 1GB and buffers the whole file through one JSON-RPC frame.
     if (useDirectStream && signedUrl) {
       const u = new URL(signedUrl);
+      // A PowerPoint preview URL serves a converted PDF. Downloads must keep
+      // returning the original editable deck.
+      u.searchParams.delete("preview");
       u.searchParams.set("download", "1");
       u.searchParams.set("filename", fileName);
       const link = document.createElement("a");

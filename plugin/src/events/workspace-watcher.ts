@@ -32,6 +32,10 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 const WATCH_IGNORED: RegExp[] = [
   /(^|[/\\])\../,
   /(^|[/\\])node_modules([/\\]|$)/,
+  // Per-session prompt captures are internal diagnostics, not customer files.
+  // They are rewritten at LLM input/output boundaries, so treating them as a
+  // workspace edit makes every live preview reload while the agent talks.
+  /(^|[/\\])captures[/\\][a-f0-9]{32}\.json$/i,
 ];
 
 /** Chokidar `ignored` filter scoped below `root` (see comment above). The
@@ -58,6 +62,7 @@ type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; f
  *  watcher is off). */
 type MemorySystemEntry = { slug: string; indexedRoot: string; foldProjectId: string | null };
 const MS_CACHE_TTL_MS = 60_000;
+const MAX_EVENT_PATHS = 128;
 
 function isSkipped(resolved: string): boolean {
   return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
@@ -88,6 +93,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   const watchers = new Map<string, FSWatcher>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
   const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
 
@@ -127,15 +133,32 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     return best;
   }
 
-  function scheduleDebounce(workspaceId: string): void {
+  function scheduleDebounce(workspace: WorkspaceEntry, changedPath: string): void {
+    const workspaceId = workspace.id;
+    const relativePath = nodePath.relative(workspace.localPath, changedPath).replace(/\\/g, "/");
+    if (relativePath && relativePath !== ".") {
+      const pending = pendingPaths.get(workspaceId) ?? { paths: new Set<string>(), truncated: false };
+      if (pending.paths.size < MAX_EVENT_PATHS) pending.paths.add(relativePath);
+      else pending.truncated = true;
+      pendingPaths.set(workspaceId, pending);
+    }
     const existing = debounceTimers.get(workspaceId);
     if (existing) clearTimeout(existing);
     debounceTimers.set(
       workspaceId,
       setTimeout(() => {
         debounceTimers.delete(workspaceId);
+        const pending = pendingPaths.get(workspaceId);
+        pendingPaths.delete(workspaceId);
+        const paths = pending ? [...pending.paths] : [];
         logger?.info?.(`[workspace-watcher] fs change detected workspace=${workspaceId}`);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "fs_change", origin: "watcher" });
+        emitWorkspaceFilesUpdated(workspaceId, {
+          action: "fs_change",
+          origin: "watcher",
+          ...(paths.length === 1 ? { path: paths[0] } : {}),
+          ...(paths.length > 1 ? { paths } : {}),
+          ...(pending?.truncated ? { pathsTruncated: true } : {}),
+        });
       }, DEBOUNCE_MS),
     );
   }
@@ -171,7 +194,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         const ms = matchMemorySystem(changed);
 
         const ws = matchWorkspace(changed, allEntries);
-        if (ws) scheduleDebounce(ws.id);
+        if (ws) scheduleDebounce(ws, changed);
 
         if (ms && !isDirEvent) {
           // Shared legacy bindings (0.2.2 bound engrams to the agent's own
@@ -357,6 +380,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       for (const root of [...watchers.keys()]) stopWatcher(root);
       for (const timer of debounceTimers.values()) clearTimeout(timer);
       debounceTimers.clear();
+      pendingPaths.clear();
     },
     stats() {
       let workspaceCount = 0;

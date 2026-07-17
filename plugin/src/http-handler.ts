@@ -24,6 +24,7 @@ import {
 } from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
+import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { vaultInvalidate, vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
 import {
   InvalidCredentialNameError,
@@ -104,6 +105,8 @@ const WORKSPACE_MIME: Record<string, string> = {
   ".xls": "application/vnd.ms-excel",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".doc": "application/msword",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".ppt": "application/vnd.ms-powerpoint",
   ".ico": "image/x-icon",
   ".bmp": "image/bmp",
   ".txt": "text/plain",
@@ -786,8 +789,31 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     return;
   }
 
-  const mime = workspaceFileMime(abs);
-  const fileSize = fileStat.size;
+  const wantsPowerPointPreview = url.searchParams.get("preview") === "pdf";
+  let responsePath = abs;
+  let mime = workspaceFileMime(abs);
+  let fileSize = fileStat.size;
+  if (wantsPowerPointPreview) {
+    if (!isPowerPointPath(abs)) {
+      res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+      res.end("PDF preview is only available for PowerPoint files");
+      return;
+    }
+    try {
+      responsePath = await renderPowerPointPreviewPdf(abs);
+      const previewStat = await stat(responsePath);
+      mime = "application/pdf";
+      fileSize = previewStat.size;
+    } catch {
+      res.writeHead(503, {
+        ...CORS_HEADERS,
+        "Content-Type": "text/plain",
+        "Cache-Control": "no-store",
+      });
+      res.end("PowerPoint preview is temporarily unavailable");
+      return;
+    }
+  }
   const etag = buildWorkspaceEtag(fileSize, fileStat.mtimeMs);
   const lastModified = fileStat.mtime.toUTCString();
   const rangeHeader = req.headers?.["range"] as string | undefined;
@@ -847,13 +873,13 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
       "Content-Length": chunkSize,
       "Content-Range": `bytes ${start}-${end}/${fileSize}`,
     });
-    createReadStream(abs, { start, end }).pipe(res);
+    createReadStream(responsePath, { start, end }).pipe(res);
   } else {
     res.writeHead(200, {
       ...commonHeaders,
       "Content-Length": fileSize,
     });
-    createReadStream(abs).pipe(res);
+    createReadStream(responsePath).pipe(res);
   }
 }
 

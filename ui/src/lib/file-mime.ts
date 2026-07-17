@@ -58,6 +58,14 @@ export function inferMimeType(fileName: string): string {
   return mime.getType(fileName) ?? "application/octet-stream";
 }
 
+export function isPowerPointMime(mimeType: string): boolean {
+  const mimeTypeBase = mimeType.split(";")[0].trim().toLowerCase();
+  return (
+    mimeTypeBase === "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+    mimeTypeBase === "application/vnd.ms-powerpoint"
+  );
+}
+
 /** True for text-like MIME types that should be decoded and shown as text. */
 export function isTextMime(mimeType: string): boolean {
   const m = mimeType.split(";")[0].trim().toLowerCase();

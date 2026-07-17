@@ -20,3 +20,53 @@ export function normaliseWorkspacePreviewPath(path: string): string {
 export function workspacePreviewPathsMatch(left: string, right: string): boolean {
   return normaliseWorkspacePreviewPath(left) === normaliseWorkspacePreviewPath(right);
 }
+
+export interface WorkspaceFileUpdatePayload {
+  action?: unknown;
+  origin?: unknown;
+  path?: unknown;
+  paths?: unknown;
+  pathsTruncated?: unknown;
+}
+
+function workspaceEventPaths(payload?: WorkspaceFileUpdatePayload): string[] {
+  if (!payload) return [];
+  const paths: string[] = [];
+  if (typeof payload.path === "string" && payload.path.trim()) paths.push(payload.path);
+  if (Array.isArray(payload.paths)) {
+    for (const path of payload.paths) {
+      if (typeof path === "string" && path.trim()) paths.push(path);
+    }
+  }
+  return paths;
+}
+
+/**
+ * Decide whether a workspace event can have changed one selected file.
+ * Watcher events without paths are deliberately ignored: internal runtime
+ * files used to produce these on every agent turn and made previews reload
+ * even though the displayed file was untouched.
+ */
+export function shouldReloadFilePreview(
+  payload: WorkspaceFileUpdatePayload | undefined,
+  targetPath: string,
+): boolean {
+  const paths = workspaceEventPaths(payload);
+  if (paths.some((path) => workspacePreviewPathsMatch(path, targetPath))) return true;
+  if (payload?.pathsTruncated === true) return true;
+  if (paths.length > 0) return false;
+  return payload?.action === "sync_all";
+}
+
+/**
+ * URL previews watch a whole hosted workspace rather than one file. They still
+ * ignore legacy pathless watcher noise, while any identified customer file or
+ * an explicit full sync remains a valid reload signal.
+ */
+export function shouldReloadWorkspacePreview(
+  payload?: WorkspaceFileUpdatePayload,
+): boolean {
+  if (workspaceEventPaths(payload).length > 0) return true;
+  if (payload?.pathsTruncated === true) return true;
+  return payload?.action === "sync_all";
+}

@@ -3,6 +3,7 @@ import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
+import { shouldReloadWorkspacePreview } from "./preview-utils";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
 
@@ -106,10 +107,11 @@ export default function UrlPreviewPane({
   // without manual refresh. Mirrors FilePreviewPane's pattern, scoped to
   // the specific workspace passed in via the open-preview action.
   const handleFileEvent = useCallback(
-    (event: { type: string; workspaceId?: string }) => {
+    (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
       if (!watchWorkspaceId) return;
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== watchWorkspaceId) return;
+      if (!shouldReloadWorkspacePreview(event.payload)) return;
       if (fileEventTimerRef.current) clearTimeout(fileEventTimerRef.current);
       fileEventTimerRef.current = setTimeout(() => {
         fileEventTimerRef.current = null;
