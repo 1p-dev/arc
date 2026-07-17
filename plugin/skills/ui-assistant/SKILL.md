@@ -1,6 +1,6 @@
 ---
 name: ui-assistant
-description: "Site-assist behaviour for the Easy web UI: reading the operator's location from the hidden site-context marker on panel messages (URL, on-screen surface markers, coverage level), loading per-surface ui-* skills, acting on pages through gateway tools, and what to do when a page has no assist coverage yet. Auto-force-loaded for webchat sessions alongside channel-webchat."
+description: "Site-assist behaviour for the Easy web UI: reading the operator's location from the hidden site-context marker on panel messages (URL, on-screen surface markers, coverage level), loading per-surface ui-* skills, acting on pages through gateway tools, and what to do when a page has no assist coverage yet. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
 metadata:
   openclaw:
     emoji: "\U0001F9ED"

@@ -25,6 +25,13 @@ export function getLatestUserText(messages: unknown[] | undefined): string {
   return "";
 }
 
+const SITE_CONTEXT_MARKER = /<!--\s*site-context:\s*\{[\s\S]*?\}\s*-->/i;
+
+/** Whether the current user prompt carries the marker produced by Site Assist. */
+export function hasSiteContextMarker(text: unknown): boolean {
+  return typeof text === "string" && SITE_CONTEXT_MARKER.test(text);
+}
+
 export function isDirectImageRequest(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;

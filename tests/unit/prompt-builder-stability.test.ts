@@ -24,6 +24,7 @@ const promptState = vi.hoisted(() => ({
 }));
 
 const promptMocks = vi.hoisted(() => ({
+  hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
   resolveSkill: vi.fn(),
 }));
@@ -103,6 +104,7 @@ vi.mock("../../plugin/src/session-key-channel.js", () => ({
 
 vi.mock("../../plugin/src/surface-presence.js", () => ({
   buildSurfaceContext: () => "[Active surfaces: webchat]",
+  hasDynamicSurface: promptMocks.hasDynamicSurface,
 }));
 
 vi.mock("../../plugin/src/conversation-modes.js", () => ({
@@ -135,12 +137,6 @@ vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
 
 vi.mock("../../plugin/src/agent-registry.js", () => ({
   getPreloadSkills: () => [],
-}));
-
-vi.mock("../../plugin/src/prompt-helpers.js", () => ({
-  getLatestUserText: () => "Hello",
-  isDirectImageRequest: () => false,
-  buildImageIntentDirective: () => "",
 }));
 
 vi.mock("../../plugin/src/update-gate.js", () => ({
@@ -236,12 +232,121 @@ beforeEach(() => {
     recoverySamples: 0,
     triggerMounts: [],
   });
+  promptMocks.hasDynamicSurface.mockReset().mockReturnValue(false);
   promptMocks.resolveSkill.mockReset().mockImplementation(async (name: string) => {
     if (name !== "heal-diskspace") return undefined;
     return {
       content: "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY",
       skillFile: "/skills/heal-diskspace/SKILL.md",
     };
+  });
+});
+
+describe("Site Assist skill scope", () => {
+  const context = {
+    agentId: "assistant",
+    sessionKey: "agent:assistant:aa:site-assist-scope",
+    config: {
+      agents: {
+        list: [
+          {
+            id: "assistant",
+            identity: { name: "Helper" },
+            workspace: "/workspaces/assistant",
+          },
+        ],
+      },
+    },
+  };
+
+  function enableChannelSkillFixtures(): void {
+    promptState.skillPreload = true;
+    promptMocks.resolveSkill.mockImplementation(async (name: string) => {
+      if (name === "channel-webchat") {
+        return {
+          content: "# Webchat Guidance",
+          skillFile: "/skills/channel-webchat/SKILL.md",
+        };
+      }
+      if (name === "ui-assistant") {
+        return {
+          content: "# Site Assistant Guidance",
+          skillFile: "/skills/ui-assistant/SKILL.md",
+        };
+      }
+      return undefined;
+    });
+  }
+
+  it("does not force-load ui-assistant for an ordinary webchat turn", async () => {
+    enableChannelSkillFixtures();
+
+    const result = await installPromptHandler()(
+      { prompt: "Hello", messages: [{ role: "user", content: "Earlier message" }] },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).toContain("# Webchat Guidance");
+    expect(result.appendFinalSystemContext).not.toContain("# Site Assistant Guidance");
+    expect(promptMocks.resolveSkill).not.toHaveBeenCalledWith(
+      "ui-assistant",
+      expect.anything(),
+    );
+  });
+
+  it("force-loads ui-assistant while the Site Assist surface is active", async () => {
+    enableChannelSkillFixtures();
+    promptMocks.hasDynamicSurface.mockReturnValue(true);
+
+    const result = await installPromptHandler()(
+      { prompt: "Help with this page", messages: [] },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).toContain("# Webchat Guidance");
+    expect(result.appendFinalSystemContext).toContain("# Site Assistant Guidance");
+    expect(promptMocks.hasDynamicSurface).toHaveBeenCalledWith(
+      context.sessionKey,
+      "site-assist",
+    );
+  });
+
+  it("uses the current site-context marker when the presence attach is still in flight", async () => {
+    enableChannelSkillFixtures();
+
+    const result = await installPromptHandler()(
+      {
+        prompt: [
+          "Help with routing",
+          '<!-- site-context: {"path":"/settings/models","surface":"settings-models"} -->',
+          "<!-- clientId:first-panel-send -->",
+        ].join("\n"),
+        messages: [],
+      },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).toContain("# Site Assistant Guidance");
+  });
+
+  it("does not reuse a historical marker after the panel closes", async () => {
+    enableChannelSkillFixtures();
+
+    const result = await installPromptHandler()(
+      {
+        prompt: "Continue in the full chat",
+        messages: [
+          {
+            role: "user",
+            content:
+              'Earlier panel turn\n<!-- site-context: {"path":"/settings/models"} -->',
+          },
+        ],
+      },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).not.toContain("# Site Assistant Guidance");
   });
 });
 

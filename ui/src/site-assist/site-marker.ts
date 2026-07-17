@@ -18,9 +18,10 @@
 //
 // The first message from a newly entered surface also carries the surface
 // brief (summary, coverage notes, optional context); repeat messages from the
-// same surface stay slim. The `ui-assistant` skill (force-loaded for webchat
-// sessions) teaches the agent to read all of this. The UI strips the comment
-// from display in message-converter.ts, alongside the clientId strip.
+// same surface stay slim. The `ui-assistant` skill is loaded while Site Assist
+// is active; this marker also covers a first send before presence registers.
+// The UI strips the comment from display in message-converter.ts, alongside
+// the clientId strip.
 
 import type { SiteAssistTurnSnapshot } from "./SiteAssistContext";
 

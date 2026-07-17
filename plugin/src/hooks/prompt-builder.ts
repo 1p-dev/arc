@@ -30,7 +30,7 @@ import {
 import { buildPrimaryMemoryReadSection } from "../primary-memory-prompt.js";
 import { detectPromptSource } from "../prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../session-key-channel.js";
-import { buildSurfaceContext } from "../surface-presence.js";
+import { buildSurfaceContext, hasDynamicSurface } from "../surface-presence.js";
 import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
@@ -44,6 +44,7 @@ import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runti
 import { getPreloadSkills } from "../agent-registry.js";
 import {
   getLatestUserText,
+  hasSiteContextMarker,
   isDirectImageRequest,
   buildImageIntentDirective,
 } from "../prompt-helpers.js";
@@ -167,7 +168,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           : gatewayChannel
             ? "channel"
             : detectedPromptSource;
-    const event = _event as { messages?: unknown[]; extraSystemPrompt?: string; phase?: "tools" | "context" };
+    const event = _event as {
+      prompt?: unknown;
+      messages?: unknown[];
+      extraSystemPrompt?: string;
+      phase?: "tools" | "context";
+    };
     const isFirstTurn = !event.messages || event.messages.length === 0;
 
     // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
@@ -479,14 +485,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // Its active-call registry owns the exact lifetime and force-loads
         // channel-voice through resolveSkillVisibility, including webchat
         // sessions that enter and leave a live call without changing keys.
+        // Site Assist is a dynamic webchat surface. Presence owns its normal
+        // lifetime; the message marker covers the first send racing the UI's
+        // fire-and-forget presence attach.
+        const currentPromptText =
+          typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
+        const siteAssistActive =
+          hasDynamicSurface(sessionKey, "site-assist") ||
+          hasSiteContextMarker(currentPromptText);
         const channelSkillNames: string[] = promptSource === "webchat"
-          ? // Webchat also rides the site-assist behaviour skill by default:
-            // panel messages carry a "Site context" block (operator URL,
-            // surface markers, coverage, ui-* skills) and ui-assistant is
-            // how the agent reads and acts on it. Loaded unconditionally
-            // for webchat (stable prompt prefix); revisit when a proper
-            // surface-detection/swap system lands (planning/site-assist).
-            ["channel-webchat", "ui-assistant"]
+          ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
           : gatewayChannel && gatewayChannel !== "voice-call"
             ? [`channel-${gatewayChannel}`]
             : [];
