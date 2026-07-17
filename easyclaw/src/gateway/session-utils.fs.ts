@@ -12,6 +12,7 @@ import {
 } from "../config/sessions.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
+import { readClientMessageId } from "../sessions/client-message-id.js";
 import {
   hasInterSessionUserProvenance,
   normalizeInputProvenance,
@@ -19,7 +20,10 @@ import {
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
-import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
+import {
+  readDisplayedMidTurnText,
+  readMidTurnClientMessageId,
+} from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
@@ -92,10 +96,14 @@ export function attachOpenClawTranscriptMeta(
     record.__openclaw && typeof record.__openclaw === "object" && !Array.isArray(record.__openclaw)
       ? (record.__openclaw as Record<string, unknown>)
       : {};
+  const clientMessageId = readClientMessageId(record);
+  const projected = { ...record };
+  delete projected.clientMessageId;
   return {
-    ...record,
+    ...projected,
     __openclaw: {
       ...existing,
+      ...(clientMessageId ? { clientMessageId } : {}),
       ...meta,
     },
   };
@@ -235,6 +243,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     st.sawConversation = true;
     st.messageSeq += 1;
     const rawTimestamp = (parsed as Record<string, unknown>).timestamp;
+    const clientMessageId = readMidTurnClientMessageId(parsed);
     const timestamp =
       typeof rawTimestamp === "number"
         ? rawTimestamp
@@ -248,6 +257,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       __openclaw: {
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq: st.messageSeq,
+        ...(clientMessageId ? { clientMessageId } : {}),
       },
     });
     return;

@@ -54,6 +54,7 @@ export function steerIntoActiveRun(
   opts?: {
     source?: MidTurnSteerSource;
     steerId?: string;
+    clientMessageId?: string;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
@@ -71,7 +72,11 @@ export function steerIntoActiveRun(
       // Keep the raw custom record hidden from pi's own TUI/export surfaces;
       // Easy's transcript readers project details.displayText instead.
       display: false,
-      details: { source, ...(displayText ? { displayText } : {}) },
+      details: {
+        source,
+        ...(displayText ? { displayText } : {}),
+        ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
+      },
     },
     opts?.origin ? { origin: opts.origin } : undefined,
   );

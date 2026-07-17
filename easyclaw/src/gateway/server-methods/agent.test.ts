@@ -967,10 +967,12 @@ describe("gateway agent handler", () => {
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
       channel?: string;
+      clientMessageId?: string;
       messageChannel?: string;
       runContext?: { messageChannel?: string };
     };
     expect(callArgs.channel).toBe("telegram");
+    expect(callArgs.clientMessageId).toBe("test-webchat-origin-channel");
     expect(callArgs.messageChannel).toBe("webchat");
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
   });

@@ -332,10 +332,9 @@ async function persistChatSendImages(params: {
 }
 
 /**
- * Remove the trailing optimistic-dedup marker the webchat appends to outbound
- * messages (`\n<!-- clientId:UUID -->`). Used only for the command-parsing copy
- * of the body; the stored Body keeps the marker so the UI can reconcile its
- * optimistic message against the server turn.
+ * Remove the trailing optimistic-dedup marker emitted by older webchat builds.
+ * New clients use structured clientMessageId metadata, but the command parser
+ * must remain compatible with cached clients during rollout.
  */
 function stripWebchatClientIdMarker(text: string): string {
   return text.replace(/\s*<!--\s*clientId:[A-Za-z0-9_-]+\s*-->\s*$/i, "");
@@ -559,6 +558,7 @@ function appendUserTranscriptMessage(params: {
   agentId?: string;
   easySessionVersion?: number;
   idempotencyKey?: string;
+  clientMessageId?: string;
   timestamp: number;
   createIfMissing?: boolean;
 }): TranscriptAppendResult {
@@ -594,6 +594,7 @@ function appendUserTranscriptMessage(params: {
     transcriptPath,
     message: params.message,
     idempotencyKey: params.idempotencyKey,
+    clientMessageId: params.clientMessageId,
     mediaFields: resolveChatSendTranscriptMediaFields(params.savedImages),
     now: params.timestamp,
   });
@@ -1494,6 +1495,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     const now = Date.now();
     const clientRunId = p.idempotencyKey;
+    const clientMessageId = isWebchatClient(client?.connect?.client) ? clientRunId : undefined;
     traceChat("chat.send.received", {
       sessionKey,
       requestedSessionKey: rawSessionKey,
@@ -1584,13 +1586,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       const injectThinking = Boolean(
         p.thinking && trimmedMessage && !trimmedMessage.startsWith("/"),
       );
-      // The webchat appends an optimistic-dedup marker on a trailing line
-      // (`\n<!-- clientId:UUID -->`). It must stay in the stored Body for UI
-      // reconciliation, but it has to be stripped from the command body:
+      // Older webchat builds append an optimistic-dedup marker on a trailing
+      // line (`\n<!-- clientId:UUID -->`). New clients use structured metadata,
+      // but the legacy marker still has to be stripped from the command body:
       // stripStructuralPrefixes collapses the newline into a space, folding the
       // marker onto the command's argument line and breaking strict-arg parsing
       // (e.g. `/fast on` -> "Usage", `/compact` compacting with the marker as
-      // bogus instructions). Body / RawBody keep the marker; commands see it clean.
+      // bogus instructions). Legacy Body / RawBody keep it; commands see it clean.
       const commandReadyMessage = stripWebchatClientIdMarker(parsedMessage);
       const commandBody = injectThinking
         ? `/think ${p.thinking} ${commandReadyMessage}`
@@ -1636,6 +1638,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         ChatType: "direct",
         CommandAuthorized: true,
         MessageSid: clientRunId,
+        ClientMessageId: clientMessageId,
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
         SenderUsername: clientInfo?.displayName,
@@ -1678,6 +1681,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           agentId,
           easySessionVersion: latestEntry?.easySessionVersion ?? entry?.easySessionVersion,
           idempotencyKey: clientRunId,
+          clientMessageId,
           timestamp: now,
           createIfMissing: true,
         });

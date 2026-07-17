@@ -122,6 +122,7 @@ export function appendInjectedUserMessageToTranscript(params: {
   transcriptPath: string;
   message: string;
   idempotencyKey?: string;
+  clientMessageId?: string;
   mediaFields?: Record<string, unknown>;
   /** Input provenance (e.g. { kind: "internal_system" }) so readers don't treat this as end-user input. */
   provenance?: Record<string, unknown>;
@@ -135,6 +136,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     content: params.message,
     timestamp: now,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+    ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
     ...(params.mediaFields ?? {}),
     ...(params.provenance ? { provenance: params.provenance } : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),

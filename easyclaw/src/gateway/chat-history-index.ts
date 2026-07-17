@@ -35,6 +35,7 @@ import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { getEasyDb } from "../easy-db/database.js";
+import { readClientMessageId } from "../sessions/client-message-id.js";
 import type {
   SessionTranscriptAppendCertificate,
   SessionTranscriptMutation,
@@ -44,6 +45,7 @@ import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js
 import {
   classifyTranscriptSeqEntry,
   readDisplayedMidTurnText,
+  readMidTurnClientMessageId,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
 import {
@@ -1511,7 +1513,17 @@ function attachOpenClawMeta(message: unknown, meta: Record<string, unknown>): un
     rec.__openclaw && typeof rec.__openclaw === "object" && !Array.isArray(rec.__openclaw)
       ? (rec.__openclaw as Record<string, unknown>)
       : {};
-  return { ...rec, __openclaw: { ...existing, ...meta } };
+  const clientMessageId = readClientMessageId(rec);
+  const projected = { ...rec };
+  delete projected.clientMessageId;
+  return {
+    ...projected,
+    __openclaw: {
+      ...existing,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      ...meta,
+    },
+  };
 }
 
 /** Extract the comparable value off a marker line — provider/modelId for
@@ -1641,6 +1653,7 @@ function reconstruct(
   const projectedMidTurnText =
     parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (projectedMidTurnText) {
+    const clientMessageId = readMidTurnClientMessageId(parsed);
     return {
       role: "user",
       content: projectedMidTurnText,
@@ -1648,6 +1661,7 @@ function reconstruct(
       __openclaw: {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq,
+        ...(clientMessageId ? { clientMessageId } : {}),
       },
     };
   }

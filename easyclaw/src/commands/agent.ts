@@ -122,6 +122,7 @@ import { buildOutboundSessionContext } from "../infra/outbound/session-context.j
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
+import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
@@ -354,6 +355,7 @@ async function persistExternalTurnTranscript(params: {
   sessionAgentId: string;
   threadId?: string | number;
   sessionCwd: string;
+  clientMessageId?: AgentCommandOpts["clientMessageId"];
   inputProvenance?: AgentCommandOpts["inputProvenance"];
   teamChat?: AgentCommandOpts["teamChat"];
   assistantProvider?: string;
@@ -383,6 +385,7 @@ async function persistExternalTurnTranscript(params: {
     ? guardSessionManager(rawSessionManager, {
         agentId: params.sessionAgentId,
         sessionKey: params.sessionKey,
+        clientMessageId: params.clientMessageId,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
       })
@@ -397,11 +400,16 @@ async function persistExternalTurnTranscript(params: {
   });
 
   if (promptText) {
-    sessionManager.appendMessage({
-      role: "user",
-      content: promptText,
-      timestamp: Date.now(),
-    });
+    sessionManager.appendMessage(
+      applyClientMessageIdToUserMessage(
+        {
+          role: "user",
+          content: promptText,
+          timestamp: Date.now(),
+        },
+        params.clientMessageId,
+      ),
+    );
   }
 
   if (replyText) {
@@ -609,6 +617,7 @@ function runAgentAttempt(params: {
           sessionAgentId: params.sessionAgentId,
           threadId: params.opts.threadId,
           sessionCwd: params.workspaceDir,
+          clientMessageId: params.opts.clientMessageId,
           inputProvenance: params.opts.inputProvenance,
           teamChat: params.opts.teamChat,
           assistantProvider: params.providerOverride,
@@ -675,6 +684,7 @@ function runAgentAttempt(params: {
     ),
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
+    clientMessageId: params.opts.clientMessageId,
     inputProvenance: params.opts.inputProvenance,
     teamChat: params.opts.teamChat,
     streamParams: params.opts.streamParams,
@@ -1135,6 +1145,7 @@ async function agentCommandInternal(
             easySessionVersion: sessionEntry?.easySessionVersion,
             message: opts.message ?? body,
             images: opts.images,
+            clientMessageId: opts.clientMessageId,
             inputProvenance: opts.inputProvenance,
             teamChat: opts.teamChat,
             idempotencyKey: runId,
@@ -1170,6 +1181,7 @@ async function agentCommandInternal(
           sessionAgentId,
           threadId: opts.threadId,
           sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
+          clientMessageId: opts.clientMessageId,
           inputProvenance: opts.inputProvenance,
           teamChat: opts.teamChat,
         });
@@ -1566,6 +1578,7 @@ async function agentCommandInternal(
         easySessionVersion: sessionEntry?.easySessionVersion,
         message: body,
         images: opts.images,
+        clientMessageId: opts.clientMessageId,
         inputProvenance: opts.inputProvenance,
         teamChat: opts.teamChat,
         idempotencyKey: runId,

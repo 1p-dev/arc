@@ -252,6 +252,7 @@ export function createFollowupRunner(params: {
                 inboundSystemContext: queued.inboundSystemContext,
                 extraSystemPrompt: queued.run.extraSystemPrompt,
                 ownerNumbers: queued.run.ownerNumbers,
+                clientMessageId: queued.run.clientMessageId,
                 enforceFinalTag: queued.run.enforceFinalTag,
                 provider,
                 model,

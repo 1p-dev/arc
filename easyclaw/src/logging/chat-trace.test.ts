@@ -21,7 +21,19 @@ describe("chat trace", () => {
     });
   });
 
-  it("reads client ids from string and block content", () => {
+  it("prefers structured client ids and keeps legacy text markers readable", () => {
+    expect(
+      readChatTraceClientId({
+        clientMessageId: "send-direct",
+        content: "hello\n<!-- clientId:send-legacy -->",
+      }),
+    ).toBe("send-direct");
+    expect(
+      readChatTraceClientId({
+        __openclaw: { clientMessageId: "send-wire" },
+        content: "hello",
+      }),
+    ).toBe("send-wire");
     expect(readChatTraceClientId("hello\n<!-- clientId:send-123 -->")).toBe("send-123");
     expect(
       readChatTraceClientId({

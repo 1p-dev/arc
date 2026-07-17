@@ -1271,16 +1271,6 @@ interface PushedTranscriptMessage {
 }
 
 /**
- * Append the clientId dedup marker to an outgoing message so optimistic sends
- * reconcile with the server echo on fetch. Applied to slash commands too: the
- * gateway timestamp guard keeps the command body raw and command detection
- * tolerates the trailing marker, so clientId-based dedup is preserved for them.
- */
-function appendClientIdMarker(text: string, clientId: string): string {
-  return `${text}\n<!-- clientId:${clientId} -->`;
-}
-
-/**
  * Build an in-progress assistant message from streaming state.
  */
 function buildStreamingMessage(
@@ -2324,8 +2314,8 @@ export function useChatSync(
       }
       setServerMessages((prev) => {
         // Collect optimistic messages still not in the server set
-        // Collect client IDs extracted during fetchHistory (from the
-        // <!-- clientId:UUID --> embedded in message text before stripping).
+        // Collect client IDs carried by transcript metadata (with legacy
+        // embedded markers still accepted by the converter).
         const serverClientIds = new Set<string>();
         // Runs for which the gateway has now persisted a system error entry --
         // the client-injected transient error for the same run is redundant and
@@ -3960,7 +3950,7 @@ export function useChatSync(
     try {
       const res = await gateway.request("chat.send", {
         sessionKey: key,
-        message: appendClientIdMarker(pending.text, pending.id),
+        message: pending.text,
         idempotencyKey: pending.id,
         ...(attachments?.length ? { attachments } : {}),
       });
@@ -4084,11 +4074,6 @@ export function useChatSync(
         return;
       }
 
-      // Embed the client UUID so the server stores it and we can match
-      // the optimistic message to the server version on fetch (skipped for
-      // slash commands so the gateway command parser sees a clean line).
-      const messageWithClientId = appendClientIdMarker(pending.text, pending.id);
-
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
           fn: "sendImmediate(1442)",
@@ -4098,7 +4083,7 @@ export function useChatSync(
         };
       } catch { /* ignore */ }
       const res = await gateway.request("agent", {
-        message: messageWithClientId,
+        message: pending.text,
         agentId: options?.agentId || undefined,
         sessionKey: key,
         ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
@@ -4258,7 +4243,7 @@ export function useChatSync(
         // Preserve the same durable correlation used by idle sends. If the
         // gateway steers this message, or falls back to a queued follow-up,
         // the eventual transcript row acknowledges this exact client item.
-        message: appendClientIdMarker(head.text, head.id),
+        message: head.text,
         idempotencyKey: head.id,
       });
       if (!res.ok) {
@@ -4530,7 +4515,7 @@ export function useChatSync(
       return;
     }
     await gateway.request("agent", {
-      message: appendClientIdMarker(item.text, item.id),
+      message: item.text,
       agentId: options?.agentId || undefined,
       sessionKey: key,
       ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),

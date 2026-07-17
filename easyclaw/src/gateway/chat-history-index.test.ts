@@ -209,13 +209,17 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
   });
 
   it("reconstructs message content faithfully from byte offsets", () => {
-    writeTranscript([
-      msg("e1", null, "user", "first message body"),
-      msg("e2", "e1", "assistant", "second message body"),
-    ]);
+    const first = msg("e1", null, "user", "first message body");
+    (first.message as Record<string, unknown>).clientMessageId = "send-e1";
+    writeTranscript([first, msg("e2", "e1", "assistant", "second message body")]);
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    const m0 = page.messages[0] as { content: { type: string; text: string }[] };
+    const m0 = page.messages[0] as {
+      content: { type: string; text: string }[];
+      __openclaw?: { clientMessageId?: string };
+    };
     expect(m0.content[0].text).toBe("first message body");
+    expect(m0.__openclaw?.clientMessageId).toBe("send-e1");
+    expect(m0).not.toHaveProperty("clientMessageId");
     const m1 = page.messages[1] as { content: { type: string; text: string }[] };
     expect(m1.content[0].text).toBe("second message body");
   });
@@ -249,7 +253,11 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
         customType: "openclaw.mid_turn_message",
         display: false,
         content: "model-only envelope and metadata",
-        details: { source: "user", displayText: "change direction" },
+        details: {
+          source: "user",
+          displayText: "change direction",
+          clientMessageId: "send-s1",
+        },
         timestamp: "2026-07-12T10:00:00.000Z",
       },
       msg("e2", "s1", "assistant", "changed"),
@@ -260,7 +268,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     expect(page.messages[1]).toMatchObject({
       role: "user",
       content: "change direction",
-      __openclaw: { id: "s1", seq: 2 },
+      __openclaw: { id: "s1", seq: 2, clientMessageId: "send-s1" },
     });
   });
 

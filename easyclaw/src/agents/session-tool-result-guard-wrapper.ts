@@ -1,5 +1,6 @@
 import type { SessionManager } from "@mariozechner/pi-coding-agent";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import {
   applyInputProvenanceToUserMessage,
   type InputProvenance,
@@ -24,6 +25,7 @@ export function guardSessionManager(
   opts?: {
     agentId?: string;
     sessionKey?: string;
+    clientMessageId?: string;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
     suppressAssistantDisplay?: boolean;
@@ -76,7 +78,10 @@ export function guardSessionManager(
     sessionKey: opts?.sessionKey,
     transformMessageForPersistence: (message) => {
       const transformed = applyTeamChatToPersistedMessage(
-        applyInputProvenanceToUserMessage(message, opts?.inputProvenance),
+        applyInputProvenanceToUserMessage(
+          applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+          opts?.inputProvenance,
+        ),
         opts?.teamChat,
       );
       return opts?.suppressAssistantDisplay

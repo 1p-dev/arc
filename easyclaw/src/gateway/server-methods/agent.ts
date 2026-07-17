@@ -362,6 +362,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
+    const clientMessageId = client?.connect && isWebchatConnect(client.connect) ? idem : undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
       clientId: idem,
@@ -1008,6 +1009,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         internalEvents: request.internalEvents,
         inputSystemEntry: request.inputSystemEntry,
         suppressAssistantDisplay: request.suppressAssistantDisplay,
+        clientMessageId,
         inputProvenance,
         teamChat: teamChat
           ? {

@@ -267,7 +267,10 @@ describe("useChatSync", () => {
 
     expect(gateway.request).toHaveBeenCalledWith(
       "agent",
-      expect.objectContaining({ message: expect.stringContaining("visible before acceptance") }),
+      expect.objectContaining({
+        message: "visible before acceptance",
+        idempotencyKey: expect.any(String),
+      }),
     );
     expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
     expect(result.current.queuedCount).toBe(0);
@@ -336,9 +339,13 @@ describe("useChatSync", () => {
         messageSeq: 1,
         message: {
           role: "user",
-          content: `follow up\n<!-- clientId:${idempotencyKey} -->`,
+          content: "follow up",
           timestamp: Date.now(),
-          __openclaw: { id: "durable-follow-up", seq: 1 },
+          __openclaw: {
+            id: "durable-follow-up",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
         },
       });
     });
@@ -373,15 +380,20 @@ describe("useChatSync", () => {
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
     expect(sendCall?.[1]).toMatchObject({
-      message: expect.stringContaining(`<!-- clientId:${idempotencyKey} -->`),
+      message: "durably acknowledged update",
     });
+    expect((sendCall?.[1] as { message?: string } | undefined)?.message).not.toContain("clientId");
     expect(result.current.queuedMessages[0]?.status).toBe("delivering");
 
     const durableMessage = {
       role: "user",
-      content: `durably acknowledged update\n<!-- clientId:${idempotencyKey} -->`,
+      content: "durably acknowledged update",
       timestamp: Date.now(),
-      __openclaw: { id: "durable-steer-message", seq: 1 },
+      __openclaw: {
+        id: "durable-steer-message",
+        seq: 1,
+        clientMessageId: idempotencyKey,
+      },
     };
     act(() => {
       gateway.emit("session.message", {
@@ -389,8 +401,9 @@ describe("useChatSync", () => {
         messageId: "provisional-steer-message",
         message: {
           role: "user",
-          content: `durably acknowledged update\n<!-- clientId:${idempotencyKey} -->`,
+          content: "durably acknowledged update",
           timestamp: Date.now(),
+          __openclaw: { clientMessageId: idempotencyKey },
         },
       });
     });
@@ -501,9 +514,13 @@ describe("useChatSync", () => {
         messageSeq: 2,
         message: {
           role: "user",
-          content: `change direction now\n<!-- clientId:${idempotencyKey} -->`,
+          content: "change direction now",
           timestamp: Date.now(),
-          __openclaw: { id: "durable-interruption", seq: 2 },
+          __openclaw: {
+            id: "durable-interruption",
+            seq: 2,
+            clientMessageId: idempotencyKey,
+          },
         },
       });
     });
@@ -783,12 +800,18 @@ describe("useChatSync", () => {
     expect(idempotencyKey).toBeTruthy();
     gateway.historyPayload = {
       ...gateway.historyPayload,
-      messages: [{
-        role: "user",
-        content: `repair my durable sequence\n<!-- clientId:${idempotencyKey} -->`,
-        timestamp: Date.now(),
-        __openclaw: { id: "repaired-steer-message", seq: 1 },
-      }],
+      messages: [
+        {
+          role: "user",
+          content: "repair my durable sequence",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "repaired-steer-message",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      ],
     };
 
     act(() => {
@@ -797,8 +820,9 @@ describe("useChatSync", () => {
         messageId: "repaired-steer-message",
         message: {
           role: "user",
-          content: `repair my durable sequence\n<!-- clientId:${idempotencyKey} -->`,
+          content: "repair my durable sequence",
           timestamp: Date.now(),
+          __openclaw: { clientMessageId: idempotencyKey },
         },
       });
     });
@@ -846,12 +870,18 @@ describe("useChatSync", () => {
     expect(idempotencyKey).toBeTruthy();
     gateway.historyPayload = {
       ...gateway.historyPayload,
-      messages: [{
-        role: "user",
-        content: `recover dropped push\n<!-- clientId:${idempotencyKey} -->`,
-        timestamp: Date.now(),
-        __openclaw: { id: "recovered-steer", seq: 1 },
-      }],
+      messages: [
+        {
+          role: "user",
+          content: "recover dropped push",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "recovered-steer",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      ],
     };
 
     // No session.message event is emitted. The lightweight routing signal
@@ -2888,9 +2918,13 @@ describe("useChatSync", () => {
         messageSeq: 2,
         message: {
           role: "user",
-          content: `second\n<!-- clientId:${steerId} -->`,
+          content: "second",
           timestamp: Date.now(),
-          __openclaw: { id: "durable-second", seq: 2 },
+          __openclaw: {
+            id: "durable-second",
+            seq: 2,
+            clientMessageId: steerId,
+          },
         },
       });
     });

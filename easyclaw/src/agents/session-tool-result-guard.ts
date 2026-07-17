@@ -11,7 +11,10 @@ import {
   extractTeamChatMessageDescriptors,
 } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
-import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
+import {
+  readDisplayedMidTurnText,
+  readMidTurnClientMessageId,
+} from "../sessions/transcript-records.js";
 import {
   getSessionTranscriptSeqForEntry,
   installSessionTranscriptSeqTracker,
@@ -343,13 +346,15 @@ export function installSessionToolResultGuard(
   ) => {
     const timestamp = Date.now();
     const messageId = originalAppendCustomMessage(customType, content, display, details);
-    const displayText = readDisplayedMidTurnText({ customType, details });
+    const customRecord = { customType, details };
+    const displayText = readDisplayedMidTurnText(customRecord);
+    const clientMessageId = readMidTurnClientMessageId(customRecord);
     const sessionFile = sessionManager.getSessionFile();
     if (displayText && sessionFile) {
       const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
       traceChat("transcript.custom.persisted", {
         sessionKey: opts?.sessionKey,
-        clientId: readChatTraceClientId(displayText),
+        clientId: clientMessageId ?? readChatTraceClientId(displayText),
         messageId,
         messageSeq,
         messageTimestamp: timestamp,
@@ -362,6 +367,7 @@ export function installSessionToolResultGuard(
           role: "user",
           content: displayText,
           timestamp,
+          ...(clientMessageId ? { clientMessageId } : {}),
         },
         messageId,
         ...(messageSeq === undefined ? {} : { messageSeq }),

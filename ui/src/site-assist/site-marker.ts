@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 //
 // Each message sent from the assist panel ends with a hidden HTML comment
-// (same convention as the clientId marker):
+// (the same convention used by the legacy clientId marker):
 //
 //   <!-- site-context: {"path":"/settings/models","surface":"settings-models",
 //        "title":"Model routing","coverage":"partial","markers":["Settings › Models"]} -->
@@ -21,7 +21,7 @@
 // same surface stay slim. The `ui-assistant` skill is loaded while Site Assist
 // is active; this marker also covers a first send before presence registers.
 // The UI strips the comment from display in message-converter.ts, alongside
-// the clientId strip.
+// the legacy clientId strip.
 
 import type { SiteAssistTurnSnapshot } from "./SiteAssistContext";
 

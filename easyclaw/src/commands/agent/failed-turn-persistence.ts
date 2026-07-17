@@ -12,6 +12,7 @@ export async function persistFailedUserTurn(params: {
   easySessionVersion?: number;
   message: string;
   images?: AgentCommandOpts["images"];
+  clientMessageId?: AgentCommandOpts["clientMessageId"];
   inputProvenance?: AgentCommandOpts["inputProvenance"];
   teamChat?: AgentCommandOpts["teamChat"];
   idempotencyKey: string;
@@ -42,6 +43,7 @@ export async function persistFailedUserTurn(params: {
   const sessionManager = guardSessionManager(rawSessionManager, {
     agentId: params.sessionAgentId,
     sessionKey: params.sessionKey,
+    clientMessageId: params.clientMessageId,
     inputProvenance: params.inputProvenance,
     teamChat: params.teamChat,
   });

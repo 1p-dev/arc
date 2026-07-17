@@ -49,6 +49,7 @@ describe("mid-turn steering", () => {
 
     const steered = steerIntoActiveRun("session-steer", "new instructions", {
       steerId: "run-1",
+      clientMessageId: "send-1",
       onDrained,
       displayText: "new instructions",
     });
@@ -59,7 +60,11 @@ describe("mid-turn steering", () => {
     expect(message).toMatchObject({
       customType: "openclaw.mid_turn_message",
       display: false,
-      details: { source: "user", displayText: "new instructions" },
+      details: {
+        source: "user",
+        displayText: "new instructions",
+        clientMessageId: "send-1",
+      },
     });
     expect(message.content).toBe(`${MID_TURN_USER_HEADER}\n\nnew instructions`);
 

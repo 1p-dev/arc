@@ -1,3 +1,5 @@
+import { normalizeClientMessageId } from "./client-message-id.js";
+
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
 
@@ -21,6 +23,23 @@ export function readDisplayedMidTurnText(entry: unknown): string | null {
   }
   const text = (record.details as Record<string, unknown>).displayText;
   return typeof text === "string" && text.trim() ? text.trim() : null;
+}
+
+/** Read delivery-correlation metadata from a visible mid-turn custom record. */
+export function readMidTurnClientMessageId(entry: unknown): string | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return undefined;
+  }
+  const record = entry as Record<string, unknown>;
+  if (
+    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !record.details ||
+    typeof record.details !== "object" ||
+    Array.isArray(record.details)
+  ) {
+    return undefined;
+  }
+  return normalizeClientMessageId((record.details as Record<string, unknown>).clientMessageId);
 }
 
 /**

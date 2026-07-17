@@ -49,6 +49,8 @@ export type MsgContext = {
   AccountId?: string;
   ParentSessionKey?: string;
   MessageSid?: string;
+  /** Browser-generated per-message delivery identity. Never place it in Body. */
+  ClientMessageId?: string;
   /** Provider-specific full message id when MessageSid is a shortened alias. */
   MessageSidFull?: string;
   MessageSids?: string[];

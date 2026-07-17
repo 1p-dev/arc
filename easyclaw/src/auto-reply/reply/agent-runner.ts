@@ -288,6 +288,7 @@ export async function runReplyAgent(params: {
         ? {
             source: "user",
             steerId: opts?.runId,
+            clientMessageId: followupRun.run.clientMessageId,
             displayText: followupRun.summaryLine,
             origin: {
               provider: replyToChannel,

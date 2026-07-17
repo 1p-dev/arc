@@ -1,3 +1,4 @@
+import { readClientMessageId } from "../sessions/client-message-id.js";
 import { createSubsystemLogger } from "./subsystem.js";
 
 const log = createSubsystemLogger("chat-trace");
@@ -10,6 +11,10 @@ export function isChatTraceEnabled(): boolean {
 }
 
 export function readChatTraceClientId(value: unknown): string | undefined {
+  const structured = readClientMessageId(value);
+  if (structured) {
+    return structured;
+  }
   if (typeof value === "string") {
     return value.match(CLIENT_ID_MARKER)?.[1];
   }

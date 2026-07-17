@@ -1208,6 +1208,39 @@ describe("message-converter typed team chat", () => {
 });
 
 describe("message-converter user command display cleaning", () => {
+  it("reads the client id from structured metadata without changing clean text", () => {
+    const raw = {
+      role: "user",
+      content: "hello there",
+      __openclaw: {
+        id: "user-1",
+        seq: 22,
+        clientMessageId: "send-structured",
+      },
+    };
+
+    expect(mapRawChatMessages([raw])[0]).toMatchObject({
+      content: "hello there",
+      clientId: "send-structured",
+    });
+    expect(extractSeedMeta(raw).clientId).toBe("send-structured");
+  });
+
+  it("prefers structured metadata over a legacy text marker", () => {
+    const out = mapRawChatMessages([
+      {
+        role: "user",
+        content: "hello there\n<!-- clientId:send-legacy -->",
+        __openclaw: { seq: 22, clientMessageId: "send-structured" },
+      },
+    ]);
+
+    expect(out[0]).toMatchObject({
+      content: "hello there",
+      clientId: "send-structured",
+    });
+  });
+
   it("strips the [date] envelope and clientId marker from a command turn", () => {
     const out = convertToThreadMessages([
       {

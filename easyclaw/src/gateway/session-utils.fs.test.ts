@@ -542,20 +542,58 @@ describe("readSessionMessages", () => {
           customType: "openclaw.mid_turn_message",
           display: false,
           content: "[Mid-turn message]\n\nprivate model context\n\nclean text",
-          details: { source: "user", displayText: "clean text" },
+          details: {
+            source: "user",
+            displayText: "clean text",
+            clientMessageId: "send-steer-1",
+          },
           timestamp: "2026-07-12T10:00:00.000Z",
         }),
       ].join("\n"),
       "utf-8",
     );
 
-    expect(readSessionMessages(sessionId, storePath)).toEqual([
+    const messages = readSessionMessages(sessionId, storePath);
+    expect(messages).toEqual([
       expect.objectContaining({
         role: "user",
         content: "clean text",
-        __openclaw: { id: "steer-1", seq: 1 },
+        __openclaw: {
+          id: "steer-1",
+          seq: 1,
+          clientMessageId: "send-steer-1",
+        },
       }),
     ]);
+  });
+
+  test("projects a persisted client message id without changing user content", () => {
+    const sessionId = "test-session-client-message-id";
+    writeTranscript(tmpDir, sessionId, [
+      { type: "session", version: 1, id: sessionId },
+      {
+        id: "user-1",
+        message: {
+          role: "user",
+          content: "clean user text",
+          clientMessageId: "send-user-1",
+        },
+      },
+    ]);
+
+    const messages = readSessionMessages(sessionId, storePath);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: "clean user text",
+        __openclaw: {
+          id: "user-1",
+          seq: 1,
+          clientMessageId: "send-user-1",
+        },
+      }),
+    ]);
+    expect(messages[0]).not.toHaveProperty("clientMessageId");
   });
 
   test("reads cross-agent absolute sessionFile across store-root layouts", () => {

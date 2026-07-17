@@ -320,6 +320,7 @@ async function runNonStreamingChatSend(params: {
 describe("chat directive tag stripping for non-streaming final payloads", () => {
   afterEach(() => {
     mockState.finalText = "[[reply_to_current]]";
+    mockState.sessionId = "sess-1";
     mockState.mainSessionKey = "main";
     mockState.triggerAgentRunStart = false;
     mockState.agentRunId = "run-agent-1";
@@ -766,6 +767,39 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         AccountId: undefined,
       }),
     );
+  });
+
+  it("carries a webchat client message id outside the clean message body", async () => {
+    mockState.sessionId = "sess-webchat-client-id";
+    createTranscriptFixture("openclaw-chat-send-webchat-client-id-");
+    mockState.finalText = "ok";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      idempotencyKey: "idem-webchat-client-id",
+      message: "clean user text",
+      sessionKey: "agent:main:client-id-metadata",
+      client: {
+        connect: {
+          client: {
+            mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+            id: GATEWAY_CLIENT_NAMES.CONTROL_UI,
+          },
+        },
+      },
+    });
+    await waitForAssertion(() => {
+      expect(context.dedupe.has("chat:idem-webchat-client-id")).toBe(true);
+    });
+
+    expect(mockState.lastDispatchCtx).toMatchObject({
+      Body: "clean user text",
+      RawBody: "clean user text",
+      ClientMessageId: "idem-webchat-client-id",
+    });
   });
 
   it("chat.send does not inherit external delivery context for UI clients on main sessions when deliver is enabled", async () => {

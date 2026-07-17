@@ -99,6 +99,8 @@ export type RunEmbeddedPiAgentParams = {
   inputSystemEntry?: InputSystemEntry;
   /** Persist the assistant result while suppressing user-facing events and payloads. */
   suppressAssistantDisplay?: boolean;
+  /** Browser-generated identity attached only to the persisted user-message copy. */
+  clientMessageId?: string;
   /**
    * System-provided request context injected as a HIDDEN custom_message
    * immediately before the turn. The model reads it this turn and on replay,

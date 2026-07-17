@@ -2269,6 +2269,7 @@ export async function runEmbeddedAttempt(
       sessionManager = guardSessionManager(SessionManager.open(params.sessionFile), {
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
+        clientMessageId: params.clientMessageId,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
         suppressAssistantDisplay: params.suppressAssistantDisplay,

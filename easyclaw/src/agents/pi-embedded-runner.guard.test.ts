@@ -13,6 +13,26 @@ function assistantToolCall(id: string): AgentMessage {
 }
 
 describe("guardSessionManager integration", () => {
+  it("persists client correlation metadata without changing message text", () => {
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      clientMessageId: "send-clean-1",
+    });
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    const incoming = { role: "user", content: "clean user text" } as AgentMessage;
+
+    appendMessage(incoming);
+
+    const persisted = sm.getEntries().find((entry) => entry.type === "message") as
+      | { message?: AgentMessage & { clientMessageId?: string } }
+      | undefined;
+    expect(incoming).not.toHaveProperty("clientMessageId");
+    expect(persisted?.message).toMatchObject({
+      role: "user",
+      content: "clean user text",
+      clientMessageId: "send-clean-1",
+    });
+  });
+
   it("persists synthetic toolResult before subsequent assistant message", () => {
     const sm = guardSessionManager(SessionManager.inMemory());
     const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;

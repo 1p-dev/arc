@@ -106,6 +106,8 @@ export type AgentCommandOpts = {
   inputSystemEntry?: InputSystemEntry;
   /** Keep the assistant result in model history but hide it from user surfaces. */
   suppressAssistantDisplay?: boolean;
+  /** Browser-generated identity persisted as per-message metadata, never message text. */
+  clientMessageId?: string;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
   /**

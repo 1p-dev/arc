@@ -83,7 +83,7 @@ export type RawChatMessage = {
    * a hidden first message doesn't make `hasMoreOlder` stick true forever.
    */
   coveredSeqs?: number[];
-  /** Client-generated UUID extracted from <!-- clientId:UUID --> embedded in the message text. */
+  /** Client-generated UUID carried in structured metadata (legacy comments remain readable). */
   clientId?: string;
   /**
    * Set when this is a compaction boundary marker (gateway emits a system
@@ -314,6 +314,7 @@ export interface SeedMessageMeta {
   /** Stable id (`__openclaw.id`, else `seq:<n>`) for useChatSync's merge-by-id. */
   messageId?: string;
   transcriptSeqs?: number[];
+  clientId?: string;
   model?: string;
   provider?: string;
   usage?: RawChatMessage["usage"];
@@ -347,6 +348,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         modelId?: string;
         credentialType?: string;
         thinkingLevel?: string;
+        clientMessageId?: string;
         usageLedger?: unknown;
       }
     | undefined;
@@ -354,6 +356,13 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.transcriptSeqs = [oc.seq];
     meta.messageId = typeof oc.id === "string" ? oc.id : `seq:${oc.seq}`;
   }
+  const clientId =
+    typeof oc?.clientMessageId === "string" && oc.clientMessageId.trim()
+      ? oc.clientMessageId.trim()
+      : typeof msg.clientMessageId === "string" && msg.clientMessageId.trim()
+        ? msg.clientMessageId.trim()
+        : undefined;
+  if (clientId) meta.clientId = clientId;
   if (oc?.kind === "compaction") {
     meta.compaction = { id: typeof oc.id === "string" ? oc.id : undefined };
   }
@@ -379,9 +388,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   return meta;
 }
 
-/** Hidden machine markers embedded in message text for the gateway/agent:
- *  the send-dedupe clientId and the site-assist location comment. Stripped
- *  before display; the agent still sees them in the raw transcript. */
+/** Hidden machine markers retained for legacy transcripts and site context. */
 function stripHiddenMarkers(text: string): string {
   return text
     .replace(/\n?<!-- clientId:[\w-]+ -->/, "")
@@ -459,6 +466,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           truncated?: boolean;
           reason?: string;
           bytes?: number;
+          clientMessageId?: string;
         }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
@@ -489,11 +497,16 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
     }
-    const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
+    const structuredClientId =
+      typeof ocMeta?.clientMessageId === "string" && ocMeta.clientMessageId.trim()
+        ? ocMeta.clientMessageId.trim()
+        : typeof msg.clientMessageId === "string" && msg.clientMessageId.trim()
+          ? msg.clientMessageId.trim()
+          : undefined;
+    const legacyClientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
 
-    // Strip hidden machine markers (<!-- clientId:... -->, the site-assist
-    // <!-- site-context: {...} --> location comment) so they never reach
-    // display.
+    // Strip markers from legacy transcripts and site-assist context comments
+    // so neither reaches display.
     let content: string | ChatContentBlock[];
     if (Array.isArray(msg.content)) {
       content = (msg.content as ChatContentBlock[]).map((block) =>
@@ -644,9 +657,11 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       }
     }
 
-    // Store extracted clientId for orphan dedup (matched against client:UUID)
-    if (clientIdMatch) {
-      entry.clientId = clientIdMatch[1];
+    // Structured metadata is authoritative; the text parser keeps old
+    // transcripts and cached clients compatible during rollout.
+    const clientId = structuredClientId ?? legacyClientIdMatch?.[1];
+    if (clientId) {
+      entry.clientId = clientId;
     }
 
     // Stable message identity for merge-by-ID.
@@ -916,7 +931,7 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
 /**
  * Clean a user turn for display. Server/UI envelopes can wrap the message and
  * must not show in the bubble:
- *   1. the UI's `<!-- clientId:UUID -->` dedup marker (the "regular pattern")
+ *   1. the legacy UI `<!-- clientId:UUID -->` dedup marker
  *   2. the trailing `<!-- [Sun 2026-05-24 00:42 GMT+2] -->` timestamp comment.
  *      The gateway no longer injects this (timestamp injection was removed
  *      2026-06-16), but turns persisted while it was live still carry it — and
@@ -925,7 +940,7 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
  *      its own final line is still removed.
  *   3. a legacy leading `[Sun 2026-05-24 00:42 GMT+2]` timestamp — only when a
  *      `/`-command follows it, so normal prose starting with a bracket is left
- *      alone. So `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as
+ *      alone. So an old `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as
  *      `/compact`. (Older leading-prefix form; kept for turns persisted then.)
  */
 function cleanUserDisplayText(text: string): string {
