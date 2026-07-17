@@ -18,11 +18,11 @@
 
 # Claw binary image. CI overrides this with the claw-code submodule short-sha
 # resolved at build time; the default below is the latest verified-good sha
-# (claw v0.1.3, glibc 2.34 max, runs in Debian Bookworm) so local builds and
+# (the deployed submodule pointer, rebuilt 2026-07-18) so local builds and
 # fallback contexts get a reproducible binary rather than a moving :latest tag.
 # Bump alongside the claw-code submodule pointer.
 # Published by .github/workflows/claw-code-build.yml.
-ARG CLAW_SHA=d229a9b022d4
+ARG CLAW_SHA=3acb677d7026
 
 # Static credential-broker artefact. Release CI always overrides this moving
 # local-development default with the immutable tag emitted by
