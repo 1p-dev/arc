@@ -67,6 +67,7 @@ function resolveWithReadOnlyTmpFallback(params: {
     getuid: vi.fn(() => 501),
     tmpdir: vi.fn(() => "/var/fallback"),
     warn: params.warn,
+    platform: "linux",
   });
 }
 
@@ -97,6 +98,7 @@ function resolveWithMocks(params: {
   warn?: NonNullable<TmpDirOptions["warn"]>;
   uid?: number;
   tmpdirPath?: string;
+  platform?: NodeJS.Platform;
 }) {
   const uid = params.uid ?? 501;
   const fallbackPath = fallbackTmp(uid);
@@ -126,11 +128,25 @@ function resolveWithMocks(params: {
     getuid,
     tmpdir,
     warn,
+    platform: params.platform ?? "linux",
   });
   return { resolved, accessSync, lstatSync: wrappedLstatSync, mkdirSync, tmpdir };
 }
 
 describe("resolvePreferredOpenClawTmpDir", () => {
+  it("uses the OS temp directory directly on Windows", () => {
+    const lstatSync = vi.fn(() => secureDirStat());
+    const { resolved, tmpdir } = resolveWithMocks({
+      lstatSync,
+      platform: "win32",
+      tmpdirPath: "C:\\Temp",
+    });
+
+    expect(resolved).toBe(path.join("C:\\Temp", "openclaw-501"));
+    expect(tmpdir).toHaveBeenCalled();
+    expect(lstatSync).not.toHaveBeenCalledWith(POSIX_OPENCLAW_TMP_DIR);
+  });
+
   it("prefers /tmp/openclaw when it already exists and is writable", () => {
     const lstatSync: NonNullable<TmpDirOptions["lstatSync"]> = vi.fn(() => ({
       isDirectory: () => true,

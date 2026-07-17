@@ -50,9 +50,10 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Credentials and security
 
-- **Save / rotate / delete API keys or tokens** -- main uses `user_prompt` with `type: "secret"` + `vault_resolve`. Never secrets in chat.
+- **Save / rotate / delete API keys, tokens or secure notes** -- main collects new values through a `user_prompt` secret field and manages only native references and metadata with `oc_vault_manage`. Secret values never enter chat or agent context.
+- **Approve or revoke use** -- main reviews the requesting principal, project, consumer, purpose, destination, methods, path scope, response policy and expiry. Existing matching grants and bindings may be reused.
 - **Security groups** -- create, edit, reassign -- main.
-- **Credential symlinks to agent workspaces** -- main / provisioning.
+- **Agent use** -- ordinary agents may search permitted metadata and request an exact broker binding. Credentials are never linked or projected into agent workspaces.
 
 ### Platform configuration
 

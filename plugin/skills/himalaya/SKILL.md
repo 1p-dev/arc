@@ -36,41 +36,16 @@ Himalaya is a CLI email client that lets you manage emails from the terminal usi
 ## Prerequisites
 
 1. Himalaya CLI installed (`himalaya --version` to verify)
-2. A configuration file at `~/.config/himalaya/config.toml`
-3. IMAP/SMTP credentials configured (password stored securely)
+2. A credential-free local backend, or a reviewed Easy broker adapter
 
 ## Configuration Setup
 
-Run the interactive wizard to set up an account:
-
-```bash
-himalaya account configure
-```
-
-Or create `~/.config/himalaya/config.toml` manually:
-
-```toml
-[accounts.personal]
-email = "you@example.com"
-display-name = "Your Name"
-default = true
-
-backend.type = "imap"
-backend.host = "imap.example.com"
-backend.port = 993
-backend.encryption.type = "tls"
-backend.login = "you@example.com"
-backend.auth.type = "password"
-backend.auth.cmd = "pass show email/imap"  # or use keyring
-
-message.send.backend.type = "smtp"
-message.send.backend.host = "smtp.example.com"
-message.send.backend.port = 587
-message.send.backend.encryption.type = "start-tls"
-message.send.backend.login = "you@example.com"
-message.send.backend.auth.type = "password"
-message.send.backend.auth.cmd = "pass show email/smtp"
-```
+Do not run `himalaya account configure` or create password, OAuth, keyring or
+password-command fields from an agent shell. A shell agent could invoke the same
+credential source directly. For remote IMAP/SMTP, load `email-connect`: its
+trusted gateway integration accepts a native vault reference and never exposes
+the password to the agent. Himalaya may be used for local Notmuch mail, or after
+a dedicated broker adapter is reviewed and granted.
 
 ## Common Operations
 
@@ -256,4 +231,4 @@ RUST_LOG=trace RUST_BACKTRACE=1 himalaya envelope list
 - Use `himalaya --help` or `himalaya <command> --help` for detailed usage.
 - Message IDs are relative to the current folder; re-list after folder changes.
 - For composing rich emails with attachments, use MML syntax (see `references/message-composition.md`).
-- Store passwords securely using `pass`, system keyring, or a command that outputs the password.
+- If a command needs remote credentials, stop and route it through `email-connect` or a reviewed broker adapter.

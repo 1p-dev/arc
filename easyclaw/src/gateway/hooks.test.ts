@@ -65,6 +65,16 @@ describe("gateway hooks helpers", () => {
     expect(() => resolveHooksConfig(cfg)).toThrow("hooks.path may not be '/'");
   });
 
+  test("resolveHooksConfig rejects an unresolved hook token reference", () => {
+    const cfg = {
+      hooks: {
+        enabled: true,
+        token: { source: "vault", provider: "easy", id: "hook-token-item" },
+      },
+    } as OpenClawConfig;
+    expect(() => resolveHooksConfig(cfg)).toThrow(/hooks\.token: unresolved SecretRef/);
+  });
+
   test("extractHookToken prefers bearer > header", () => {
     const req = {
       headers: {

@@ -607,6 +607,17 @@ const SECRET_TARGET_REGISTRY: SecretTargetRegistryEntry[] = [
     includeInAudit: true,
   },
   {
+    id: "hooks.token",
+    targetType: "hooks.token",
+    configFile: "openclaw.json",
+    pathPattern: "hooks.token",
+    secretShape: SECRET_INPUT_SHAPE,
+    expectedResolvedValue: "string",
+    includeInPlan: true,
+    includeInConfigure: true,
+    includeInAudit: true,
+  },
+  {
     id: "channels.line.accounts.*.channelAccessToken",
     targetType: "channels.line.accounts.*.channelAccessToken",
     configFile: "openclaw.json",

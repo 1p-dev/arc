@@ -1,6 +1,6 @@
 ---
 name: 1password
-description: "Manage secrets and credentials with the 1Password CLI (op): retrieve passwords, tokens, and secure notes, and set up the CLI + desktop-app integration. Activate when the user says: get a secret from 1Password, use the op CLI, retrieve a password, read a 1Password item, set up 1Password."
+description: "Set up and inspect 1Password CLI account metadata without exposing item values to an agent. Use when the operator asks to connect op, verify sign-in, or list vault/item metadata. Secret use must move through Easy vault or an operator-managed trusted adapter."
 tier: deferred
 tags: [1password, secrets, credentials, vault, op, passwords, tokens]
 homepage: https://developer.1password.com/docs/cli/get-started/
@@ -40,8 +40,10 @@ Follow the official CLI get-started steps. Don't guess install commands.
 3. Confirm desktop app integration is enabled (per get-started) and the app is unlocked.
 4. REQUIRED: create a fresh tmux session for all `op` commands (no direct `op` calls outside tmux).
 5. Sign in / authorize inside tmux: `op signin` (expect app prompt).
-6. Verify access inside tmux: `op whoami` (must succeed before any secret read).
+6. Verify access inside tmux: `op whoami`.
 7. If multiple accounts: use `--account` or `OP_ACCOUNT`.
+
+Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Easy vault, or configure 1Password as a trusted gateway-side external adapter. Then use the native reference or `vault-use`; the agent never receives the value.
 
 ## REQUIRED tmux session (T-Max)
 
@@ -66,7 +68,7 @@ tmux -S "$SOCKET" kill-session -t "$SESSION"
 ## Guardrails
 
 - Never paste secrets into logs, chat, or code.
-- Prefer `op run` / `op inject` over writing secrets to disk.
+- Never resolve or project a 1Password item into an agent-controlled process.
 - If sign-in without app integration is needed, use `op account add`.
 - If a command returns "account is not signed in", re-run `op signin` inside tmux and authorize in the app.
 - Do not run `op` outside tmux; stop and ask if tmux is unavailable.

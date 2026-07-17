@@ -24,8 +24,8 @@ import { workspaceGet } from "../tools/workspace-manager.js";
  *   - Flow source navigation (listFlows / resolveFlow /
  *     invalidateFlowIndex) — used by the visualiser to map a flow name
  *     to a concrete file on disk
- *   - provider.test — a CORS-avoiding proxy for the UI to test a
- *     provider connection (LLM API key etc.)
+ *   - provider.test — a keyless CORS-avoiding endpoint probe. Authenticated
+ *     provider checks use providers.discover with a native vault reference.
  *
  * The two v1-interpreter entry points (startRun / respondToWait) are
  * intentionally retained as 410-style "this system is disabled" stubs so
@@ -151,15 +151,20 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
     }
   });
 
-  // Proxy a provider connection test from the UI (avoids CORS).
+  // Proxy a keyless provider connection test from the UI (avoids CORS).
   api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
-    const { url, authKey, body, method: httpMethod } = params ?? {};
+    const { url, body, method: httpMethod } = params ?? {};
     if (!url) return respond(false, { error: "missing_params", message: "url required" });
+    if (params?.authKey !== undefined || params?.apiKey !== undefined || params?.token !== undefined) {
+      return respond(false, {
+        error: "raw_credential_rejected",
+        message: "Raw provider credentials are forbidden. Use providers.discover with credentialRef.",
+      });
+    }
     try {
       const headers: Record<string, string> = {};
       const isPost = body !== undefined && body !== null;
       if (isPost) headers["Content-Type"] = "application/json";
-      if (authKey) headers["Authorization"] = `Bearer ${authKey}`;
       const res = await fetch(url, {
         method: httpMethod ?? (isPost ? "POST" : "GET"),
         headers,

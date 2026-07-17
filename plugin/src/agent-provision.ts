@@ -28,7 +28,6 @@ import {
   writePromptConfigIfMissing,
   type PromptConfig,
 } from "./prompt-config.js";
-import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
@@ -78,7 +77,7 @@ export const WORKER_PLUGIN_TOOLS = (() => {
  * inference. This is the single most load-bearing check in the sweep --
  * without it, the worker inference rewrites a sandboxed agent's tool
  * set on every boot, broadening its surface to things like
- * workspace_delete / vault_resolve / oc_sessions_spawn.
+ * workspace_delete / oc_sessions_spawn.
  */
 function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean, agentId?: string): ToolGroup {
   if (isSandbox) return "support";
@@ -644,7 +643,7 @@ export async function ensureCoreAgents(
     // -- a sandboxed agent is always the support group, no matter what
     // profile or skills the entry currently has. This prevents the worker
     // inference from broadening a sandboxed agent's tool surface on
-    // every boot (e.g. picking up workspace_delete, vault_resolve,
+    // every boot (e.g. picking up workspace_delete,
     // oc_sessions_spawn -- catastrophic for a public-facing bot).
     // A `sandbox: {mode: "off"}` block is a valid NOT-sandboxed marker on
     // main. Use the shared classifier so an opt-out block doesn't trigger
@@ -662,25 +661,13 @@ export async function ensureCoreAgents(
     }
   }
 
-  // Sandbox migration: for every sandboxed agent, ensure no CREDENTIALS.md
-  // symlink remains in its workspace (credentials should never reach the
-  // sandbox boundary) and record ownerAgentId="main" in plugin-state if it
-  // hasn't been set yet. Kernel + notebook skills load via the tiered
-  // force-load path (see defaultSandboxConfig); no native-injection
-  // migration needed.
+  // Sandbox migration: record ownerAgentId="main" in plugin-state if it has
+  // not been set yet. Kernel + notebook skills load via the tiered force-load
+  // path (see defaultSandboxConfig); no native-injection migration is needed.
   {
     const { setAgentOwner, getAgentOwner } = await import("./agent-ownership.js");
     for (const agent of config.agents.list) {
       if (!agent.id || !agent.sandbox) continue;
-      const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
-      // Remove CREDENTIALS.md if present (symlink or file).
-      try {
-        const credPath = path.join(ws, "CREDENTIALS.md");
-        await fs.unlink(credPath);
-        log.info(`agent-provision: removed CREDENTIALS.md from sandboxed agent '${agent.id}'`);
-      } catch {
-        // Most sandboxed agents won't have one; ignore missing-file errors.
-      }
       // Record owner.
       try {
         if (!getAgentOwner(agent.id)) {
@@ -806,68 +793,4 @@ export async function ensureCoreAgents(
     }
   }
 
-  // Ensure the default security group exists and assign all non-passthrough
-  // agents that are not yet in any group.
-  try {
-    const defaultGroup = ensureDefaultGroup();
-
-    // On first migration: if the main agent already has a real CREDENTIALS.md
-    // (not a symlink), import its contents into the default group's secure
-    // directory so existing credentials are preserved.
-    try {
-      const mainCredPath = path.join(defaultWorkspace, "CREDENTIALS.md");
-      const stat = await fs.lstat(mainCredPath);
-      if (stat.isFile() && !stat.isSymbolicLink()) {
-        const existingContent = await fs.readFile(mainCredPath, "utf-8");
-        if (existingContent.trim()) {
-          await ensureSecureDirectory(defaultGroup.name, existingContent);
-          log.info("agent-provision: imported main agent CREDENTIALS.md into default security group");
-        }
-      }
-    } catch {
-      // No existing credentials to import -- the default template will be used
-    }
-
-    // Ensure the secure directory + CREDENTIALS.md exist (no-op if already seeded above)
-    await ensureSecureDirectory(defaultGroup.name);
-
-    // Collect every agent that should be in a security group:
-    // core agents (except passthrough), non-core workers, and main.
-    const agentsToReconcile: Array<{ id: string; workspace: string }> = [];
-
-    for (const def of CORE_AGENTS) {
-      if (def.role === "passthrough") continue;
-      const ws = findAgent(config, def.id)?.workspace ?? agentWorkspaceDir(def.id);
-      agentsToReconcile.push({ id: def.id, workspace: ws });
-    }
-
-    for (const agent of config.agents?.list ?? []) {
-      if (!agent.id || coreIds.has(agent.id)) continue;
-      if (agent.default) continue; // main agent handled separately
-      if (agent.tools?.profile === "messaging") continue; // coordinator-like
-      agentsToReconcile.push({ id: agent.id, workspace: agent.workspace ?? agentWorkspaceDir(agent.id) });
-    }
-
-    if (mainAgent?.id) {
-      agentsToReconcile.push({ id: mainAgent.id, workspace: defaultWorkspace });
-    }
-
-    // For each agent: ensure DB assignment exists and symlink is in place.
-    // The symlink check runs every startup so missing links are self-healing.
-    for (const { id, workspace } of agentsToReconcile) {
-      const group = getAgentSecurityGroup(id);
-      const groupName = group?.name ?? defaultGroup.name;
-      if (!group) {
-        assignAgentToGroup(id, defaultGroup.id);
-        log.info(`agent-provision: assigned '${id}' to default security group`);
-      }
-      try {
-        await linkCredentials(workspace, groupName);
-      } catch (err) {
-        log.warn(`agent-provision: failed to link credentials for '${id}': ${err}`);
-      }
-    }
-  } catch (err) {
-    log.warn(`agent-provision: failed to provision security groups: ${err}`);
-  }
 }

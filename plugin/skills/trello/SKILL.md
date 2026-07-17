@@ -7,7 +7,7 @@ homepage: https://developer.atlassian.com/cloud/trello/rest/
 metadata:
   {
     "openclaw":
-      { "emoji": "📋", "requires": { "bins": ["jq"], "env": ["TRELLO_API_KEY", "TRELLO_TOKEN"] } },
+      { "emoji": "📋" },
   }
 ---
 
@@ -15,83 +15,37 @@ metadata:
 
 Manage Trello boards, lists, and cards directly from Easy.
 
-## Setup
+## Secure setup
 
-1. Get your API key: https://trello.com/app-key
-2. Generate a token (click "Token" link on that page)
-3. Set environment variables:
-   ```bash
-   export TRELLO_API_KEY="your-api-key"
-   export TRELLO_TOKEN="your-token"
-   ```
+Trello needs two different values in each authenticated request: an API key and
+a user token. Never export them, read them from a file, put them in a URL or ask
+the user to paste them into chat.
 
-## Usage
+Collect each value through a secret `user_prompt`, store the returned references
+in the current project, then load `vault-use`. Trello requires a named adapter
+that injects both query fields while the agent sees neither value. The generic
+single-item HTTP binding is not enough. Ask main for that exact adapter and fail
+closed until it is available. Existing `TRELLO_API_KEY` / `TRELLO_TOKEN` setups
+should load `heal-vault-migration`; do not restore the old ENV commands.
 
-All commands use curl to hit the Trello REST API.
+Get the API key and generate its user token at https://trello.com/app-key.
 
-### List boards
+## Operations
 
-```bash
-curl -s "https://api.trello.com/1/members/me/boards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" | jq '.[] | {name, id}'
-```
+Use the named adapter for these Trello REST operations:
 
-### List lists in a board
-
-```bash
-curl -s "https://api.trello.com/1/boards/{boardId}/lists?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" | jq '.[] | {name, id}'
-```
-
-### List cards in a list
-
-```bash
-curl -s "https://api.trello.com/1/lists/{listId}/cards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" | jq '.[] | {name, id, desc}'
-```
-
-### Create a card
-
-```bash
-curl -s -X POST "https://api.trello.com/1/cards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" \
-  -d "idList={listId}" \
-  -d "name=Card Title" \
-  -d "desc=Card description"
-```
-
-### Move a card to another list
-
-```bash
-curl -s -X PUT "https://api.trello.com/1/cards/{cardId}?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" \
-  -d "idList={newListId}"
-```
-
-### Add a comment to a card
-
-```bash
-curl -s -X POST "https://api.trello.com/1/cards/{cardId}/actions/comments?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" \
-  -d "text=Your comment here"
-```
-
-### Archive a card
-
-```bash
-curl -s -X PUT "https://api.trello.com/1/cards/{cardId}?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" \
-  -d "closed=true"
-```
+| Operation | Method and path |
+|---|---|
+| List boards | `GET /1/members/me/boards` |
+| List board lists | `GET /1/boards/{boardId}/lists` |
+| List list cards | `GET /1/lists/{listId}/cards` |
+| Create a card | `POST /1/cards` |
+| Move or archive a card | `PUT /1/cards/{cardId}` |
+| Add a comment | `POST /1/cards/{cardId}/actions/comments` |
 
 ## Notes
 
-- Board/List/Card IDs can be found in the Trello URL or via the list commands
-- The API key and token provide full access to your Trello account - keep them secret!
+- Board, list and card IDs can be found in Trello URLs or list responses.
+- Treat both credentials as sensitive and scope the adapter to
+  `api.trello.com`, the required methods and `/1/` paths.
 - Rate limits: 300 requests per 10 seconds per API key; 100 requests per 10 seconds per token; `/1/members` endpoints are limited to 100 requests per 900 seconds
-
-## Examples
-
-```bash
-# Get all boards
-curl -s "https://api.trello.com/1/members/me/boards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN&fields=name,id" | jq
-
-# Find a specific board by name
-curl -s "https://api.trello.com/1/members/me/boards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" | jq '.[] | select(.name | contains("Work"))'
-
-# Get all cards on a board
-curl -s "https://api.trello.com/1/boards/{boardId}/cards?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN" | jq '.[] | {name, list: .idList}'
-```

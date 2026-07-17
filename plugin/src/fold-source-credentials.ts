@@ -4,9 +4,15 @@ import {
   getVaultService,
   type VaultAuthorizationContext,
   type VaultItemMetadata,
+  type VaultRef,
   type VaultService,
   type VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
+import {
+  FoldSourcesError,
+  optionalFoldSourceCredentialRef,
+  parseFoldSourceCredentialRef,
+} from "./fold-sources/types.js";
 import { statePath } from "./openclaw-paths.js";
 
 const SOURCE_TYPE = "fold-source";
@@ -30,25 +36,27 @@ function sourceIdentity(sourceId: string): string {
   return `${SOURCE_TYPE}:${sourceId}`;
 }
 
-function integrationId(sourceId: string): string {
+export function foldSourceIntegrationId(sourceId: string): string {
   return `fold-source:${sourceId}`;
 }
 
-function operatorContext(purpose: string): VaultAuthorizationContext {
+function operatorContext(purpose: string, projectId?: string): VaultAuthorizationContext {
   return {
     principalType: "operator",
     principalId: "fold-sources",
+    projectId: projectId?.trim() || undefined,
     operator: true,
     consumer: "fold-sources",
     purpose,
   };
 }
 
-function integrationContext(sourceId: string): VaultAuthorizationContext {
-  const principalId = integrationId(sourceId);
+function integrationContext(sourceId: string, projectId?: string): VaultAuthorizationContext {
+  const principalId = foldSourceIntegrationId(sourceId);
   return {
     principalType: "integration",
     principalId,
+    projectId: projectId?.trim() || undefined,
     consumer: principalId,
     purpose: "authenticate a Fold source",
   };
@@ -73,26 +81,29 @@ async function ensureGrant(
   context: VaultAuthorizationContext,
   itemId: string,
   sourceId: string,
-): Promise<void> {
-  const principalId = integrationId(sourceId);
+): Promise<boolean> {
+  const principalId = foldSourceIntegrationId(sourceId);
   const grants = await service.listItemGrants(context, itemId);
   if (
     grants.some(
       (grant) =>
         grant.principalType === "integration" &&
         grant.principalId === principalId &&
-        grant.actions.includes("use"),
+        grant.actions.length === 1 &&
+        grant.actions[0] === "use" &&
+        grant.expiresAt === undefined,
     )
-  ) return;
+  ) return false;
   await service.grantItem(context, {
     itemId,
     principalType: "integration",
     principalId,
     actions: ["use"],
   });
+  return true;
 }
 
-async function saveCredential(
+async function saveLegacyCredential(
   service: VaultService,
   sourceId: string,
   apiKey: string,
@@ -115,7 +126,7 @@ async function saveCredential(
       sourceId: sourceIdentity(id),
       sourceName: id,
       provider: "fold",
-      consumers: [integrationId(id)],
+      consumers: [foldSourceIntegrationId(id)],
       importedAt: importedAt ?? existing?.metadata.provenance?.importedAt,
     },
   };
@@ -153,19 +164,17 @@ async function migrateLegacyStore(): Promise<void> {
     throw error;
   }
   const service = await getVaultService();
-  const context = operatorContext("verify Fold source credential migration");
   for (const [sourceId, apiKey] of Object.entries(credentials)) {
-    const item = await saveCredential(service, sourceId, apiKey, Date.now());
-    const result = await service.getItem(context, { itemId: item.id, mode: "read" });
-    if (result.mode !== "read") throw new Error("fold_source_migration_verification_failed");
+    const item = await saveLegacyCredential(service, sourceId, apiKey, Date.now());
+    const value = await service.resolveForIntegration(integrationContext(sourceId), item.id);
     const expected = Buffer.from(apiKey.trim(), "utf8");
     try {
       if (
-        result.value.length !== expected.length ||
-        !timingSafeEqual(result.value, expected)
+        value.length !== expected.length ||
+        !timingSafeEqual(value, expected)
       ) throw new Error("fold_source_migration_verification_failed");
     } finally {
-      result.value.fill(0);
+      value.fill(0);
       expected.fill(0);
     }
   }
@@ -223,12 +232,108 @@ export async function readFoldSourceCredential(sourceId: string): Promise<string
   }
 }
 
+/** Legacy automatic endpoint-migration writer. Custom sources must link a native VaultRef. */
 export async function setFoldSourceCredential(sourceId: string, apiKey: string): Promise<void> {
   const id = validateSourceId(sourceId);
+  if (!id.startsWith("endpoint:")) {
+    throw new Error("legacy_fold_credential_writer_restricted");
+  }
   const service = await readyService();
   await withMutation(async () => {
-    await saveCredential(service, id, apiKey);
+    await saveLegacyCredential(service, id, apiKey);
   });
+}
+
+export type FoldSourceCredentialLinkResult = {
+  ref: VaultRef;
+  item: VaultStoredItem;
+  grantCreated: boolean;
+};
+
+export async function linkFoldSourceCredential(
+  sourceId: string,
+  credentialRef: unknown,
+  projectId?: string,
+  serviceOverride?: VaultService,
+): Promise<FoldSourceCredentialLinkResult> {
+  const id = validateSourceId(sourceId);
+  const ref = parseFoldSourceCredentialRef(credentialRef);
+  const service = serviceOverride ?? await readyService();
+  const context = operatorContext("link a captured Fold source credential", projectId);
+  const item = await service.getManagedItem(context, ref.id);
+  if (item.status !== "active") {
+    throw new FoldSourcesError(
+      "credential_ref_inactive",
+      "credentialRef must reference an active vault item.",
+    );
+  }
+  if (item.expiresAt !== undefined) {
+    throw new FoldSourcesError(
+      "credential_ref_temporary",
+      "credentialRef must reference a permanent captured item, not a temporary secret entry.",
+    );
+  }
+  const expectedProjectId = projectId?.trim();
+  if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
+    throw new FoldSourcesError(
+      "credential_project_access_denied",
+      "credentialRef belongs to a different project.",
+    );
+  }
+  if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
+    throw new FoldSourcesError(
+      "credential_ref_kind_invalid",
+      "credentialRef must reference an API key or captured secret item.",
+    );
+  }
+  const grantCreated = await ensureGrant(service, context, item.id, id);
+  return { ref, item, grantCreated };
+}
+
+export async function revokeFoldSourceCredentialGrant(
+  sourceId: string,
+  credentialRef: unknown,
+  serviceOverride?: VaultService,
+): Promise<boolean> {
+  const id = validateSourceId(sourceId);
+  const ref = parseFoldSourceCredentialRef(credentialRef);
+  const service = serviceOverride ?? await readyService();
+  const context = operatorContext("unlink a captured Fold source credential");
+  const principalId = foldSourceIntegrationId(id);
+  const grants = await service.listItemGrants(context, ref.id);
+  const matching = grants.filter(
+    (grant) =>
+      grant.principalType === "integration" && grant.principalId === principalId,
+  );
+  await Promise.all(matching.map((grant) => service.revokeGrant(context, grant.id)));
+  return matching.length > 0;
+}
+
+export async function withFoldSourceCredential<T>(
+  sourceId: string,
+  credentialRef: unknown,
+  projectId: string | undefined,
+  use: (credential: string) => T | Promise<T>,
+): Promise<T> {
+  const id = validateSourceId(sourceId);
+  const ref = optionalFoldSourceCredentialRef(credentialRef);
+  const service = await readyService();
+  let itemId = ref?.id;
+  if (!itemId) {
+    const legacyItem = await service.findImportedItem(
+      operatorContext("locate a legacy Fold source credential", projectId),
+      sourceIdentity(id),
+    );
+    if (legacyItem?.status === "active") itemId = legacyItem.id;
+  }
+  if (!itemId) return await use("");
+
+  const value = await service.resolveForIntegration(integrationContext(id, projectId), itemId);
+  try {
+    return await use(value.toString("utf8"));
+  } finally {
+    value.fill(0);
+  }
 }
 
 export async function deleteFoldSourceCredential(sourceId: string): Promise<boolean> {

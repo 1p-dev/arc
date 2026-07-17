@@ -6,6 +6,10 @@ fail() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [start] FATAL: $*" >&2; exit 1; 
 
 log "Starting Easy..."
 
+SSHD_SUPERVISOR_PID=""
+BROKER_SUPERVISOR_PID=""
+OPENCLAW_PID=""
+
 # A stale marker from a previous process/container must never make /health report
 # ready before the current gateway has finished its compilation warm-up.
 rm -f /tmp/gateway-ready /tmp/gateway-ready.json
@@ -51,12 +55,14 @@ fi
 # one-time re-run across the fleet; delete the file to force it on one tenant.
 #
 # v2 (2026-07-04): the v1 blanket `chown -R node:node` predates sandbox agents.
-# Sandbox agents (uid >= 20000, SANDBOX_UID_MIN in sandbox-agent.sh) legitimately
-# own files they create in rw workspace shares -- a recursive chown would steal
-# them. Reclaim ONLY wrong-owned files: root and stray sub-20000 uids, the debris
-# of root `kubectl exec` sessions and mis-configured rclone daemons that leaves
-# tenant files the gateway cannot edit (EACCES). On a fresh PVC everything
-# arrives root-owned, so this still normalises the whole volume on first boot.
+# Sandbox and ordinary runtime principals (uid >= 20000, SANDBOX_UID_MIN in
+# sandbox-agent.sh) legitimately own files they create in rw workspace shares.
+# The dedicated easy-vault uid must also remain separate if a future mount places
+# one of its files below these roots. Reclaim ONLY wrong-owned files: root and
+# stray sub-20000 uids, the debris of root `kubectl exec` sessions and
+# mis-configured rclone daemons that leaves tenant files the gateway cannot edit
+# (EACCES). On a fresh PVC everything arrives root-owned, so this still
+# normalises the whole volume on first boot.
 #
 # `workspaces` is also a Kubernetes subPath mount point. Kubelet can materialise
 # the mount point as root-owned on any boot, and fsGroup does not repair subPath
@@ -65,6 +71,20 @@ fi
 mkdir -p /home/node/.openclaw/workspaces
 chown node:node /home/node/.openclaw/workspaces
 
+EASY_VAULT_UID="$(id -u easy-vault 2>/dev/null || true)"
+RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"
+reclaim_gateway_files() {
+    if [ -n "$EASY_VAULT_UID" ]; then
+        find "$@" \
+            \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
+            ! -uid 1000 ! -uid +19999 ! -uid "$EASY_VAULT_UID" -exec chown node:node {} +
+    else
+        find "$@" \
+            \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
+            ! -uid 1000 ! -uid +19999 -exec chown node:node {} +
+    fi
+}
+
 # v3 (2026-07-13): force one fleet-wide deep repair after the workspace subPath
 # marker gap. Subsequent boots keep this marker and run only the O(1) mount-point
 # repair above.
@@ -72,8 +92,8 @@ OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v3
 if [ -f "$OWNERSHIP_MARKER" ]; then
     log "Volume ownership already normalised (marker present); skipping ownership sweep."
 else
-    log "Reclaiming wrong-owned files (/home/node/.openclaw, /data; preserving sandbox uids >= 20000)..."
-    if find /home/node/.openclaw /data ! -uid 1000 ! -uid +19999 -exec chown node:node {} +; then
+    log "Reclaiming wrong-owned files (/home/node/.openclaw, /data; preserving broker and principal uids)..."
+    if reclaim_gateway_files /home/node/.openclaw /data; then
         printf 'ownership normalised %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNERSHIP_MARKER" \
             && chown node:node "$OWNERSHIP_MARKER"
         rm -f /home/node/.openclaw/.easy-volume-ownership-v1 \
@@ -124,12 +144,72 @@ export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/team-orchestration/flowdown/
 #    Volume mounts can reset mode; reapply here.
 chmod 700 /home/node
 
-# ── Start sshd for sandbox agents (loopback-only, listens on 127.0.0.1:22) ──
+# ── Start the local SSH identity transport ─────────────────────────
+# Both sandbox agents and ordinary runtime principals use this loopback-only
+# boundary. runtime-principal validates new Match User drop-ins and reloads this
+# daemon with SIGHUP. Keep the real sshd process under a separate restart loop;
+# a transport failure degrades isolated command and credential operations but
+# must not stop normal gateway traffic.
+RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal
+
+verify_runtime_principal_packaging() {
+    if [ ! -x "$RUNTIME_PRINCIPAL_HELPER" ]; then
+        log "WARNING: $RUNTIME_PRINCIPAL_HELPER is missing or not executable; ordinary runtime isolation is unavailable."
+        return 1
+    fi
+    for runtime_command in flock getent groupadd ssh ssh-keygen ssh-keyscan sshd setfacl sudo useradd usermod; do
+        if ! command -v "$runtime_command" >/dev/null 2>&1; then
+            log "WARNING: runtime-principal dependency is missing: $runtime_command; ordinary runtime isolation is unavailable."
+            return 1
+        fi
+    done
+}
+
+supervise_local_ssh() (
+    sshd_pid=""
+    trap 'if [ -n "$sshd_pid" ]; then kill "$sshd_pid" 2>/dev/null; wait "$sshd_pid" 2>/dev/null; fi; exit 0' TERM INT
+
+    while :; do
+        if ! /usr/sbin/sshd -t; then
+            log "WARNING: local SSH configuration is invalid; isolated command and credential operations remain unavailable; retrying in 5 seconds."
+            sleep 5
+            continue
+        fi
+
+        log "Starting local SSH identity transport on 127.0.0.1:22..."
+        /usr/sbin/sshd -D -e &
+        sshd_pid=$!
+        wait "$sshd_pid"
+        sshd_status=$?
+        sshd_pid=""
+        log "WARNING: local SSH transport exited with status $sshd_status; normal gateway traffic continues; retrying in 5 seconds."
+        sleep 5
+    done
+)
+
+verify_runtime_principal_packaging || true
 if command -v sshd >/dev/null 2>&1; then
-  mkdir -p /run/sshd
-  /usr/sbin/sshd -e 2>&1 | sed 's/^/[sshd] /' &
-  SSHD_PID=$!
-  log "sshd started (pid $SSHD_PID, 127.0.0.1:22)"
+    mkdir -p /run/sshd
+    supervise_local_ssh &
+    SSHD_SUPERVISOR_PID=$!
+    log "Local SSH supervisor started (pid $SSHD_SUPERVISOR_PID)."
+    ssh_attempts=0
+    ssh_ready=0
+    while [ "$ssh_attempts" -lt 10 ] && kill -0 "$SSHD_SUPERVISOR_PID" 2>/dev/null; do
+        if ssh-keyscan -T 1 -t ed25519 127.0.0.1 >/dev/null 2>&1; then
+            ssh_ready=1
+            break
+        fi
+        ssh_attempts=$((ssh_attempts + 1))
+        sleep 0.1
+    done
+    if [ "$ssh_ready" -eq 1 ]; then
+        log "Local SSH identity transport is ready on 127.0.0.1:22."
+    else
+        log "WARNING: local SSH transport is not ready yet; isolated operations remain unavailable while its supervisor retries."
+    fi
+else
+    log "WARNING: sshd is missing; isolated command and credential operations are unavailable."
 fi
 
 # ── Pre-flight setup (config, auth, templates -- runs as node) ──────
@@ -150,9 +230,9 @@ log "Pre-flight setup finished."
 # fresh PVC the boot-time sweep writes the marker before this point, and
 # pre-flight's node-owned files need no fix; if that sweep FAILED (no marker),
 # this still runs as the backup. Same uid rules as above: never steal
-# sandbox-agent-owned files (uid >= 20000).
+# broker-owned files and runtime-principal files (uid >= 20000).
 if [ ! -f "$OWNERSHIP_MARKER" ]; then
-    find /home/node/.openclaw /data/state ! -uid 1000 ! -uid +19999 -exec chown node:node {} + || true
+    reclaim_gateway_files /home/node/.openclaw /data/state || true
 fi
 
 # ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────
@@ -162,6 +242,114 @@ fi
 if [ -d /app/node_modules/.cache/jiti ] && [ ! -e /tmp/jiti ]; then
     ln -s /app/node_modules/.cache/jiti /tmp/jiti
     log "Jiti cache: symlinked /tmp/jiti -> image-layer cache ($(ls /app/node_modules/.cache/jiti/ | wc -l) files)"
+fi
+
+# ── Start easy-vault under its dedicated identity ──────────────────
+# Credential use is an optional local capability. The broker has its own
+# restart loop and may fail without taking normal gateway traffic down. Never
+# fall back to running it as root or node: an unavailable broker must make only
+# credential-backed operations fail closed.
+EASY_VAULT_RUNTIME_DIR=/run/easy-vault
+EASY_VAULT_GATEWAY_UID=""
+
+prepare_easy_vault() {
+    if [ "$(id -u)" -ne 0 ]; then
+        log "WARNING: easy-vault requires root bootstrap; credential operations are unavailable."
+        return 1
+    fi
+    if ! command -v /usr/local/bin/easy-vault >/dev/null 2>&1; then
+        log "WARNING: easy-vault binary is missing; credential operations are unavailable."
+        return 1
+    fi
+    if ! command -v setpriv >/dev/null 2>&1; then
+        log "WARNING: setpriv is missing; refusing to run easy-vault under another identity."
+        return 1
+    fi
+    if ! id easy-vault >/dev/null 2>&1 || ! getent group easy-vault-control >/dev/null 2>&1; then
+        log "WARNING: easy-vault identities are missing; refusing to run the broker."
+        return 1
+    fi
+    if [ "$(id -u easy-vault)" = "$(id -u node)" ]; then
+        log "WARNING: easy-vault and gateway identities collide; refusing to run the broker."
+        return 1
+    fi
+    EASY_VAULT_GATEWAY_UID="$(id -u node)"
+    if ! id -nG node | tr ' ' '\n' | grep -qx easy-vault-control; then
+        log "WARNING: gateway user lacks easy-vault-control membership; refusing to run the broker."
+        return 1
+    fi
+    if ! install -d -o easy-vault -g easy-vault -m 0755 "$EASY_VAULT_RUNTIME_DIR"; then
+        log "WARNING: cannot prepare $EASY_VAULT_RUNTIME_DIR; credential operations are unavailable."
+        return 1
+    fi
+}
+
+clear_easy_vault_runtime() {
+    find "$EASY_VAULT_RUNTIME_DIR" -mindepth 1 -maxdepth 1 \
+        \( -type s -o -name '*.pid' \) -delete
+}
+
+secure_easy_vault_sockets() {
+    chown easy-vault:easy-vault-control "$EASY_VAULT_RUNTIME_DIR/control.sock" \
+        && chmod 0660 "$EASY_VAULT_RUNTIME_DIR/control.sock" \
+        && chown easy-vault:easy-vault "$EASY_VAULT_RUNTIME_DIR/data.sock" \
+        && chmod 0666 "$EASY_VAULT_RUNTIME_DIR/data.sock"
+}
+
+supervise_easy_vault() (
+    broker_pid=""
+    trap 'if [ -n "$broker_pid" ]; then kill "$broker_pid" 2>/dev/null; wait "$broker_pid" 2>/dev/null; fi; exit 0' TERM INT
+    ulimit -c 0
+
+    while :; do
+        if ! clear_easy_vault_runtime; then
+            log "WARNING: cannot clear stale easy-vault sockets; retrying in 5 seconds."
+            sleep 5
+            continue
+        fi
+
+        log "Starting easy-vault credential broker..."
+        setpriv --reuid=easy-vault --regid=easy-vault --init-groups --no-new-privs \
+            /usr/local/bin/easy-vault broker \
+            --control-socket "$EASY_VAULT_RUNTIME_DIR/control.sock" \
+            --data-socket "$EASY_VAULT_RUNTIME_DIR/data.sock" \
+            --gateway-uid "$EASY_VAULT_GATEWAY_UID" &
+        broker_pid=$!
+
+        sockets_ready=0
+        attempts=0
+        while [ "$attempts" -lt 50 ] && kill -0 "$broker_pid" 2>/dev/null; do
+            if [ -S "$EASY_VAULT_RUNTIME_DIR/control.sock" ] \
+                && [ -S "$EASY_VAULT_RUNTIME_DIR/data.sock" ]; then
+                if secure_easy_vault_sockets; then
+                    sockets_ready=1
+                    log "easy-vault sockets ready under $EASY_VAULT_RUNTIME_DIR."
+                else
+                    log "WARNING: easy-vault socket permissions are unsafe; credential operations remain unavailable."
+                    kill "$broker_pid" 2>/dev/null || true
+                fi
+                break
+            fi
+            attempts=$((attempts + 1))
+            sleep 0.1
+        done
+        if [ "$sockets_ready" -eq 0 ] && kill -0 "$broker_pid" 2>/dev/null; then
+            log "WARNING: easy-vault started without ready sockets; credential operations remain unavailable; restarting the broker."
+            kill "$broker_pid" 2>/dev/null || true
+        fi
+
+        wait "$broker_pid"
+        broker_status=$?
+        broker_pid=""
+        log "WARNING: easy-vault exited with status $broker_status; normal gateway traffic continues; retrying in 5 seconds."
+        sleep 5
+    done
+)
+
+if prepare_easy_vault; then
+    supervise_easy_vault &
+    BROKER_SUPERVISOR_PID=$!
+    log "easy-vault supervisor started (pid $BROKER_SUPERVISOR_PID)."
 fi
 
 # ── Start gateway ───────────────────────────────────────────────────
@@ -176,11 +364,36 @@ su -s /bin/sh node -c "OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bi
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 
-trap "log 'Shutting down'; kill $OPENCLAW_PID 2>/dev/null; exit 0" TERM INT
+stop_auxiliary_services() {
+    if [ -n "$BROKER_SUPERVISOR_PID" ]; then
+        kill "$BROKER_SUPERVISOR_PID" 2>/dev/null || true
+    fi
+    if [ -n "$SSHD_SUPERVISOR_PID" ]; then
+        kill "$SSHD_SUPERVISOR_PID" 2>/dev/null || true
+    fi
+}
+
+shutdown() {
+    trap - TERM INT
+    log "Shutting down"
+    kill "$OPENCLAW_PID" 2>/dev/null || true
+    stop_auxiliary_services
+    wait "$OPENCLAW_PID" 2>/dev/null || true
+    if [ -n "$BROKER_SUPERVISOR_PID" ]; then
+        wait "$BROKER_SUPERVISOR_PID" 2>/dev/null || true
+    fi
+    if [ -n "$SSHD_SUPERVISOR_PID" ]; then
+        wait "$SSHD_SUPERVISOR_PID" 2>/dev/null || true
+    fi
+    exit 0
+}
+
+trap shutdown TERM INT
 
 while kill -0 $OPENCLAW_PID 2>/dev/null; do
     sleep 1
 done
 
+stop_auxiliary_services
 log "Gateway process (pid $OPENCLAW_PID) exited unexpectedly"
 exit 1

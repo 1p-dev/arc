@@ -49,7 +49,7 @@ export function isVaultManagementSurfaceAllowed(context: VaultToolContext): bool
 
 export function createVaultAgentContext(
   context: VaultToolContext,
-  input: { consumer: string; purpose: string },
+  input: { consumer: string; purpose: string; runtimeIdentity?: string },
 ): VaultAuthorizationContext {
   if (!isVaultAgentSurfaceAllowed(context)) {
     throw new Error("vault_surface_unavailable");
@@ -69,6 +69,7 @@ export function createVaultAgentContext(
     agentId,
     projectId,
     sessionKey,
+    runtimeIdentity: input.runtimeIdentity,
     consumer: input.consumer,
     purpose: input.purpose,
     mainAgent: agentId === resolveDefaultAgentId(context.config),

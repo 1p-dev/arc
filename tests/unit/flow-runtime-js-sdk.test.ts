@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import {
   FlowdownRuntime,
+  FlowdownVaultClient,
   FlowStopRequestedError,
   CliGatewayTransport,
 } from "../../flowdown/runtime/js/flowdown-runtime.mjs";
@@ -23,6 +24,79 @@ function makeTransport(handler?: (method: string, params: Record<string, unknown
 }
 
 describe("FlowdownRuntime JavaScript SDK", () => {
+  it("uses the runtime bridge without exposing delegated authority to JavaScript", async () => {
+    process.env.API_KEY = "gateway-secret-must-not-leak";
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const client = new FlowdownVaultClient({
+      bindings: {
+        billing: {
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+      async call(method: string, params: Record<string, unknown>) {
+        calls.push({ method, params });
+        return method === "flow.runtime.credentials.release"
+          ? { ok: true, binding: "billing", released: true }
+          : { statusCode: 201, text: '{"created":true}' };
+      },
+    });
+
+    const response = await client.use("billing", {
+      method: "POST",
+      url: "https://billing.example.test/v1/invoices",
+      body: { total: 42 },
+    });
+
+    expect(response).toMatchObject({ statusCode: 201, text: '{"created":true}' });
+    expect(calls[0]).toEqual({
+      method: "flow.runtime.credentials.use",
+      params: {
+        binding: "billing",
+        request: {
+          method: "POST",
+          url: "https://billing.example.test/v1/invoices",
+          body: { total: 42 },
+        },
+      },
+    });
+    expect(JSON.stringify(calls)).not.toContain("gateway-secret-must-not-leak");
+    expect(JSON.stringify(calls)).not.toMatch(/capability|sessionId|helperPath|dataSocket/iu);
+
+    await expect(client.release("billing")).resolves.toMatchObject({ ok: true, released: true });
+    await expect(
+      client.request("billing", {
+        url: "https://billing.example.test/v1/invoices",
+      }),
+    ).rejects.toThrow(/released/iu);
+    expect(calls[1]).toEqual({
+      method: "flow.runtime.credentials.release",
+      params: { binding: "billing" },
+    });
+  });
+
+  it("rejects credential headers because the broker owns injection", async () => {
+    const client = new FlowdownVaultClient({
+      bindings: {
+        billing: {
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+    });
+    await expect(
+      client.request("billing", {
+        url: "https://billing.example.test/v1/invoices",
+        headers: { Authorization: "Bearer forbidden" },
+      }),
+    ).rejects.toThrow(/broker-owned/iu);
+  });
+
+  it("rejects authoritative vault metadata from the child environment", () => {
+    process.env.FLOWDOWN_VAULT_BINDINGS_JSON = JSON.stringify({
+      billing: { expiresAt: Date.now() + 60_000, capabilityPath: "/run/secret" },
+    });
+    expect(() => FlowdownVaultClient.fromEnv()).toThrow(/must not contain authority/iu);
+  });
+
   it("wraps runtime calls with run identity", async () => {
     const transport = makeTransport();
     const flow = new FlowdownRuntime({
@@ -30,6 +104,8 @@ describe("FlowdownRuntime JavaScript SDK", () => {
       runToken: "token_1",
       transport,
     });
+
+    expect(flow.credentials).toBe(flow.vault);
 
     await flow.info("Reading support emails", { folder: "support" });
     await flow.status("Classifying messages");
@@ -167,19 +243,37 @@ describe("FlowdownRuntime JavaScript SDK", () => {
     // child must inherit it via FLOWDOWN_RUNTIME_TIMEOUT_MS, or the child is
     // killed before the gateway can answer ("flowdown CLI timed out").
     const spawned: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
-    const spawnImpl = ((_cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) => {
+    const spawnImpl = ((
+      _cmd: string,
+      args: string[],
+      opts: { env: Record<string, string | undefined> },
+    ) => {
       spawned.push({ args, env: opts.env });
       const out: Array<(c: Buffer) => void> = [];
       const closes: Array<(code: number) => void> = [];
       return {
-        stdout: { on: (e: string, cb: (c: Buffer) => void) => { if (e === "data") out.push(cb); } },
+        stdout: {
+          on: (e: string, cb: (c: Buffer) => void) => {
+            if (e === "data") out.push(cb);
+          },
+        },
         stderr: { on: () => {} },
-        on: (e: string, cb: (code: number) => void) => { if (e === "close") closes.push(cb); },
+        on: (e: string, cb: (code: number) => void) => {
+          if (e === "close") closes.push(cb);
+        },
         kill: () => {},
         stdin: {
           end: () => {
             setImmediate(() => {
-              for (const cb of out) cb(Buffer.from(JSON.stringify({ ok: true, payload: { status: "completed", data: { ok: true } } })));
+              for (const cb of out)
+                cb(
+                  Buffer.from(
+                    JSON.stringify({
+                      ok: true,
+                      payload: { status: "completed", data: { ok: true } },
+                    }),
+                  ),
+                );
               for (const cb of closes) cb(0);
             });
           },
@@ -199,16 +293,33 @@ describe("FlowdownRuntime JavaScript SDK", () => {
 
   it("leaves the CLI transport timeout at the base for non-callAgent RPCs", async () => {
     const spawned: Array<{ env: Record<string, string | undefined> }> = [];
-    const spawnImpl = ((_cmd: string, _args: string[], opts: { env: Record<string, string | undefined> }) => {
+    const spawnImpl = ((
+      _cmd: string,
+      _args: string[],
+      opts: { env: Record<string, string | undefined> },
+    ) => {
       spawned.push({ env: opts.env });
       const out: Array<(c: Buffer) => void> = [];
       const closes: Array<(code: number) => void> = [];
       return {
-        stdout: { on: (e: string, cb: (c: Buffer) => void) => { if (e === "data") out.push(cb); } },
+        stdout: {
+          on: (e: string, cb: (c: Buffer) => void) => {
+            if (e === "data") out.push(cb);
+          },
+        },
         stderr: { on: () => {} },
-        on: (e: string, cb: (code: number) => void) => { if (e === "close") closes.push(cb); },
+        on: (e: string, cb: (code: number) => void) => {
+          if (e === "close") closes.push(cb);
+        },
         kill: () => {},
-        stdin: { end: () => { setImmediate(() => { for (const cb of out) cb(Buffer.from(JSON.stringify({ ok: true, payload: {} }))); for (const cb of closes) cb(0); }); } },
+        stdin: {
+          end: () => {
+            setImmediate(() => {
+              for (const cb of out) cb(Buffer.from(JSON.stringify({ ok: true, payload: {} })));
+              for (const cb of closes) cb(0);
+            });
+          },
+        },
       };
     }) as unknown as undefined;
 

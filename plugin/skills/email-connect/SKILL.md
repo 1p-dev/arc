@@ -116,7 +116,7 @@ user_prompt({
 Notes for you (don't narrate):
 
 - The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address (`alex@example.com` → `gmail`) and don't ask twice.
-- `persist.name` is `email-<shortLabel>`. The password file lives in the persistent vault so the email plugin can re-read it after restarts — say *"saving it where Easy can find it next time"* if you need to say anything at all.
+- `persist.name` is `email-<shortLabel>`. The encrypted item lives in the persistent vault and the trusted email integration resolves its native reference server-side after restarts. Say *"saving it where Easy can find it next time"* if you need to say anything at all.
 - For Custom IMAP/SMTP, after the secret call, ask host/port/secure via another `user_prompt` with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
 
 ### Step 3: Write the config (silent)
@@ -246,7 +246,7 @@ gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": null } } }
 }) })
 gateway({ action: "channels.reload" })
-vault_resolve_named({ action: "delete", name: "email-<short-label>" })
+oc_vault_manage({ action: "delete", ref: <native-vault-reference>, confirm: "delete:<item-id>" })
 ```
 
 Say: *"Disconnected. Your app password is gone."*

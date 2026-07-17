@@ -52,6 +52,7 @@ export interface VaultItem {
   projectId?: string;
   status: "active" | "disabled" | "deleted";
   currentVersion: number;
+  policyEpoch: number;
   createdAt: number;
   updatedAt: number;
   expiresAt?: number;
@@ -78,6 +79,116 @@ export interface VaultGrant {
   principalId?: string;
   actions: VaultAction[];
   createdAt: number;
+  expiresAt?: number;
+}
+
+export type VaultHttpInjection =
+  | { type: "bearer"; header?: string }
+  | { type: "header"; name: string }
+  | { type: "basic"; username?: string }
+  | { type: "query"; name: string }
+  | { type: "path"; marker: string }
+  | { type: "json-pointer"; pointer: string };
+
+export type VaultUsePolicy =
+  | {
+      protocol: "http";
+      transport: "structured" | "proxy";
+      scheme: "http" | "https";
+      host: string;
+      port: number;
+      methods: string[];
+      pathPrefixes: string[];
+      injection: VaultHttpInjection;
+      envAliases: string[];
+      allowPrivateNetwork: boolean;
+      allowSameOriginRedirects: boolean;
+      maxRequestBytes: number;
+      maxResponseBytes: number;
+      responseMode: "full" | "metadata" | "none";
+    }
+  | {
+      protocol: "ssh-sign";
+      hosts: string[];
+      users: string[];
+      hostKeyFingerprints: string[];
+    };
+
+export interface VaultUseLimits {
+  maxRequests?: number;
+  requestsPerMinute?: number;
+  maxConcurrentRequests: number;
+}
+
+export interface VaultUseBinding {
+  id: string;
+  itemId: string;
+  createdItemVersion: number;
+  policyEpoch: number;
+  revision: number;
+  projectId?: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  limits: VaultUseLimits;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+  createdAt: number;
+  expiresAt?: number;
+  revokedAt?: number;
+}
+
+export type VaultUseRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
+
+export interface VaultUseRequest {
+  id: string;
+  itemId: string;
+  projectId?: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  agentId?: string;
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  limits: VaultUseLimits;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+  status: VaultUseRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: string;
+  decisionReason?: string;
+  bindingId?: string;
+}
+
+export interface VaultUseSession {
+  id: string;
+  bindingId: string;
+  itemId: string;
+  itemVersion: number;
+  policyEpoch: number;
+  bindingRevision: number;
+  principalId: string;
+  runtimeIdentity: string;
+  agentId?: string;
+  projectId?: string;
+  consumer: string;
+  purpose: string;
+  createdAt: number;
+  lastUsedAt: number;
+  idleExpiresAt: number;
+  expiresAt: number;
+}
+
+export interface VaultCaptureReceipt {
+  id: string;
+  ref: VaultRef;
+  projectId?: string;
+  itemVersion: number;
+  capturedAt: number;
   expiresAt?: number;
 }
 
@@ -121,6 +232,82 @@ function messageFromPayload(payload: unknown, fallback: string): string {
   return fallback;
 }
 
+export type VaultCaptureIntent =
+  | {
+      operation: "create";
+      projectId?: string;
+      metadata: VaultItemMetadata;
+      expiresAt?: number;
+    }
+  | {
+      operation: "replace";
+      projectId?: string;
+      itemId: string;
+      metadata: VaultItemMetadata;
+      expiresAt?: number;
+    }
+  | {
+      operation: "user-prompt";
+      projectId?: string;
+      agentId?: string;
+      promptId: string;
+      fieldId: string;
+      fieldLabel: string;
+      persist?: {
+        name: string;
+        title?: string;
+        description?: string;
+        kind?: VaultItemKind;
+        tags?: string[];
+        aliases?: string[];
+      };
+    };
+
+export async function captureVaultMaterial(
+  baseUrl: string,
+  token: string,
+  value: string,
+  intent: VaultCaptureIntent,
+): Promise<{
+  receipt: VaultCaptureReceipt;
+  item: VaultItem;
+  persisted?: { name: string; ref: VaultRef; secretRef: VaultRef };
+}> {
+  const begin = await fetch(`${baseUrl}/__jobs__/vault/capture/begin`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(intent),
+  });
+  const opened = (await begin.json().catch(() => null)) as {
+    uploadPath?: unknown;
+    message?: unknown;
+  } | null;
+  if (!begin.ok || typeof opened?.uploadPath !== "string") {
+    throw new Error(messageFromPayload(opened, `Vault capture failed (${begin.status}).`));
+  }
+
+  const upload = await fetch(`${baseUrl}${opened.uploadPath}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/octet-stream",
+    },
+    body: new Blob([value], { type: "application/octet-stream" }),
+  });
+  const result = (await upload.json().catch(() => null)) as unknown;
+  if (!upload.ok) {
+    throw new Error(messageFromPayload(result, `Vault capture failed (${upload.status}).`));
+  }
+  return result as {
+    receipt: VaultCaptureReceipt;
+    item: VaultItem;
+    persisted?: { name: string; ref: VaultRef; secretRef: VaultRef };
+  };
+}
+
 export function createVaultApi(gateway: GatewayClient, options: { projectId?: string } = {}) {
   async function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
     const baseUrl = gateway.httpBaseUrl;
@@ -134,7 +321,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
       },
       body: JSON.stringify(body),
     });
-    const payload = await response.json().catch(() => null) as unknown;
+    const payload = (await response.json().catch(() => null)) as unknown;
     if (!response.ok) {
       throw new Error(messageFromPayload(payload, `Vault request failed (${response.status}).`));
     }
@@ -148,14 +335,9 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     });
   }
 
-  async function storeTemporaryMaterial(value: string): Promise<string> {
-    const result = await post<{ token: string }>("store", { value, ttl: 3600 });
-    if (!result.token?.startsWith("vault:")) throw new Error("The gateway did not return a temporary vault token.");
-    return result.token;
-  }
-
   return {
-    status: async () => (await manage<{ ok: true; status: VaultRuntimeStatus }>({ action: "status" })).status,
+    status: async () =>
+      (await manage<{ ok: true; status: VaultRuntimeStatus }>({ action: "status" })).status,
     items: async (request: VaultItemsRequest = {}): Promise<VaultItemPage> => {
       const result = await manage<{
         ok: true;
@@ -178,30 +360,46 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     item: async (ref: VaultRef) =>
       (await manage<{ ok: true; item: VaultItem }>({ action: "item", ref })).item,
     create: async (metadata: VaultItemMetadata, value: string, expiresAt?: number) => {
-      const materialToken = await storeTemporaryMaterial(value);
-      return manage<{ ok: true; item: VaultItem; temporaryTokenRetained: true }>({
-        action: "create",
+      const baseUrl = gateway.httpBaseUrl;
+      const token = gateway.token; // secret-scan-ok
+      if (!baseUrl || !token) throw new Error("Reconnect to the gateway to manage the vault.");
+      const captured = await captureVaultMaterial(baseUrl, token, value, {
+        operation: "create",
+        projectId: options.projectId,
         metadata,
-        materialToken,
-        ...(expiresAt ? { expiresAt } : {}),
+        expiresAt,
       });
+      return { ok: true as const, item: captured.item, receipt: captured.receipt };
     },
-    replace: async (ref: VaultRef, metadata: VaultItemMetadata, value: string, expiresAt?: number) => {
-      const materialToken = await storeTemporaryMaterial(value);
-      return manage<{ ok: true; item: VaultItem; temporaryTokenRetained: true }>({
-        action: "replace",
-        ref,
+    replace: async (
+      ref: VaultRef,
+      metadata: VaultItemMetadata,
+      value: string,
+      expiresAt?: number,
+    ) => {
+      const baseUrl = gateway.httpBaseUrl;
+      const token = gateway.token; // secret-scan-ok
+      if (!baseUrl || !token) throw new Error("Reconnect to the gateway to manage the vault.");
+      const captured = await captureVaultMaterial(baseUrl, token, value, {
+        operation: "replace",
+        projectId: options.projectId,
+        itemId: ref.id,
         metadata,
-        materialToken,
-        ...(expiresAt ? { expiresAt } : {}),
+        expiresAt,
       });
+      return { ok: true as const, item: captured.item, receipt: captured.receipt };
     },
     update: async (ref: VaultRef, metadata: VaultItemMetadata) =>
       (await manage<{ ok: true; item: VaultItem }>({ action: "update", ref, metadata })).item,
     setEnabled: async (ref: VaultRef, enabled: boolean) =>
-      (await manage<{ ok: true; item: VaultItem }>({ action: enabled ? "enable" : "disable", ref })).item,
+      (await manage<{ ok: true; item: VaultItem }>({ action: enabled ? "enable" : "disable", ref }))
+        .item,
     delete: async (ref: VaultRef) =>
-      manage<{ ok: true; deleted: VaultRef }>({ action: "delete", ref, confirm: `delete:${ref.id}` }),
+      manage<{ ok: true; deleted: VaultRef }>({
+        action: "delete",
+        ref,
+        confirm: `delete:${ref.id}`,
+      }),
     grants: async (ref: VaultRef) =>
       (await manage<{ ok: true; grants: VaultGrant[] }>({ action: "grants", ref })).grants,
     grant: async (
@@ -219,20 +417,64 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
       }),
     revoke: async (grantId: string) =>
       manage<{ ok: true; revoked: string }>({ action: "revoke", grantId }),
+    bindings: async (ref: VaultRef) =>
+      (
+        await manage<{ ok: true; bindings: VaultUseBinding[] }>({
+          action: "bindings",
+          ref,
+        })
+      ).bindings,
+    revokeBinding: async (bindingId: string) =>
+      (
+        await manage<{ ok: true; binding: VaultUseBinding }>({
+          action: "binding_revoke",
+          bindingId,
+        })
+      ).binding,
+    requests: async (status?: VaultUseRequestStatus) =>
+      (
+        await manage<{ ok: true; requests: VaultUseRequest[] }>({
+          action: "requests",
+          ...(status ? { status } : {}),
+        })
+      ).requests,
+    decideRequest: async (requestId: string, decision: "approve" | "deny", reason?: string) =>
+      (
+        await manage<{ ok: true; request: VaultUseRequest }>({
+          action: "request_decide",
+          requestId,
+          decision,
+          ...(reason ? { reason } : {}),
+        })
+      ).request,
+    sessions: async () =>
+      (await manage<{ ok: true; sessions: VaultUseSession[] }>({ action: "sessions" })).sessions,
+    revokeSession: async (sessionId: string) =>
+      manage<{
+        ok: true;
+        revoked: boolean;
+        session?: VaultUseSession;
+        brokerRevoked: boolean;
+      }>({ action: "session_revoke", sessionId }),
     audit: async (limit = 100) =>
       (await manage<{ ok: true; records: VaultAuditRecord[] }>({ action: "audit", limit })).records,
     migrationStatus: async () =>
-      (await manage<{ ok: true; migration: VaultMigrationStatus }>({ action: "migration_status" })).migration,
+      (await manage<{ ok: true; migration: VaultMigrationStatus }>({ action: "migration_status" }))
+        .migration,
     migrationImport: async () =>
-      (await manage<{ ok: true; migration: VaultMigrationStatus }>({
-        action: "migration_import",
-        confirm: "import-legacy-credentials",
-      })).migration,
+      (
+        await manage<{ ok: true; migration: VaultMigrationStatus }>({
+          action: "migration_import",
+          confirm: "import-legacy-credentials",
+        })
+      ).migration,
     migrationCutover: async () =>
-      (await manage<{ ok: true; migration: VaultMigrationStatus }>({
-        action: "migration_cutover",
-        confirm: "cutover-legacy-credentials",
-      })).migration,
+      (
+        await manage<{ ok: true; migration: VaultMigrationStatus }>({
+          action: "migration_cutover",
+          confirm: "cutover-legacy-credentials",
+        })
+      ).migration,
     reloadKeys: async () =>
       (await manage<{ ok: true; status: VaultRuntimeStatus }>({ action: "reload_keys" })).status,
     rewrapKeys: async () =>

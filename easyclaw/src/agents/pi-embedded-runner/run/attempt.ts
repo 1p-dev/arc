@@ -1933,6 +1933,7 @@ export async function runEmbeddedAttempt(
     const bundleMcpRuntime = toolsEnabled
       ? await createBundleMcpToolRuntime({
           workspaceDir: effectiveWorkspace,
+          agentId: sessionAgentId,
           cfg: params.config,
           reservedToolNames: [
             ...tools.map((tool) => tool.name),
@@ -1943,6 +1944,7 @@ export async function runEmbeddedAttempt(
     const bundleLspRuntime = toolsEnabled
       ? await createBundleLspToolRuntime({
           workspaceDir: effectiveWorkspace,
+          agentId: sessionAgentId,
           cfg: params.config,
           reservedToolNames: [
             ...tools.map((tool) => tool.name),

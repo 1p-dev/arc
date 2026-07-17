@@ -1,3 +1,5 @@
+import type { VaultRef } from "openclaw/plugin-sdk/vault";
+
 export type FoldSourceProjectSummary = {
   id: string;
   name: string;
@@ -33,7 +35,7 @@ export type FoldSourceCreateInput = {
   displayName: string;
   endpointUrl: string;
   foldProjectId: string;
-  apiKey?: string;
+  credentialRef?: VaultRef;
   linkToProject?: boolean;
 };
 
@@ -43,7 +45,7 @@ export type FoldSourceUpdateInput = {
   displayName?: string;
   endpointUrl?: string;
   foldProjectId?: string;
-  apiKey?: string;
+  credentialRef?: VaultRef;
   linkToProject?: boolean;
 };
 
@@ -80,4 +82,53 @@ export class FoldSourcesError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+const NATIVE_VAULT_REF_KEYS = new Set(["source", "provider", "id"]);
+const LEGACY_CREDENTIAL_FIELDS = new Set([
+  "apiKey",
+  "api_key",
+  "apiKeyToken",
+  "api_key_token",
+  "credential",
+  "key",
+  "secret",
+  "token",
+  "value",
+]);
+
+export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new FoldSourcesError(
+      "invalid_credential_ref",
+      "credentialRef must be a permanent native Easy VaultRef object. Raw credentials and legacy vault: tokens are not accepted.",
+    );
+  }
+  const candidate = value as Record<string, unknown>;
+  if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
+    throw new FoldSourcesError(
+      "invalid_credential_ref",
+      "credentialRef must contain only source, provider and id.",
+    );
+  }
+  const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+    throw new FoldSourcesError(
+      "invalid_credential_ref",
+      "credentialRef must be a permanent native Easy VaultRef object.",
+    );
+  }
+  return { source: "vault", provider: "easy", id };
+}
+
+export function optionalFoldSourceCredentialRef(value: unknown): VaultRef | undefined {
+  return value === undefined ? undefined : parseFoldSourceCredentialRef(value);
+}
+
+export function rejectLegacyFoldSourceCredentialInput(input: Record<string, unknown>): void {
+  if (!Object.keys(input).some((key) => LEGACY_CREDENTIAL_FIELDS.has(key))) return;
+  throw new FoldSourcesError(
+    "raw_credential_rejected",
+    "Raw credentials and legacy vault: tokens are not accepted. Use credentialRef from permanent secure browser capture.",
+  );
 }

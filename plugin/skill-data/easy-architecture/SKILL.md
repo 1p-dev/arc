@@ -45,7 +45,7 @@ Forge a new agent with a focused role and a tight tool profile. Attach a handful
 Agents can save what they learn to the memory layer. Future sessions automatically find those memories via `context_search`, which fans out to Fold semantic search, full-text search, and skill stemming in one call. Teach once, know forever.
 
 ### Flow + user_prompt + vault
-Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). Secrets go into the vault, get masked in the UI, resolved at call time via `vault_resolve`, and auto-expire.
+Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). The browser sends secrets directly to the vault. Flow artefacts receive approved binding IDs and use the local broker, so neither the model nor the generated process receives plaintext; temporary items and sessions retain their own expiry.
 
 ### Voice + flow handoff
 Ask the agent to do something over voice; it spawns a flow to handle the long-running work in the background and reads the outcome back to you when it's done.

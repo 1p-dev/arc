@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
+import { LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS } from "./local-runtime-capability.js";
 
 vi.mock("./http-auth-helpers.js", () => {
   return {
     authorizeGatewayBearerRequestOrReply: vi.fn(),
+    authorizeGatewayRouteBearerRequestOrReply: vi.fn(),
   };
 });
 
@@ -17,6 +19,7 @@ vi.mock("./http-common.js", () => {
 });
 
 const { authorizeGatewayBearerRequestOrReply } = await import("./http-auth-helpers.js");
+const { authorizeGatewayRouteBearerRequestOrReply } = await import("./http-auth-helpers.js");
 const { readJsonBodyOrError, sendMethodNotAllowed } = await import("./http-common.js");
 
 describe("handleGatewayPostJsonEndpoint", () => {
@@ -76,5 +79,46 @@ describe("handleGatewayPostJsonEndpoint", () => {
       { pathname: "/v1/ok", auth: {} as unknown as ResolvedGatewayAuth, maxBodyBytes: 123 },
     );
     expect(result).toEqual({ body: { hello: "world" } });
+  });
+
+  it("returns immutable local runtime identity for an explicitly mapped operation", async () => {
+    vi.mocked(authorizeGatewayBearerRequestOrReply).mockClear();
+    const capability = Object.freeze({
+      capabilityId: "capability-1",
+      agentId: "agent-1",
+      projectId: "project-1",
+      sessionKey: "agent:agent-1:session-1",
+      allowedMethods: Object.freeze([]),
+      allowedHttpOperations: Object.freeze(["http.v1.chat.completions"] as const),
+      issuedAtMs: 1,
+      expiresAtMs: 2,
+    });
+    vi.mocked(authorizeGatewayRouteBearerRequestOrReply).mockResolvedValue({
+      kind: "local-runtime-capability",
+      capability,
+    });
+    vi.mocked(readJsonBodyOrError).mockResolvedValue({ stream: true });
+
+    const result = await handleGatewayPostJsonEndpoint(
+      {
+        url: "/v1/chat/completions",
+        method: "POST",
+        headers: { host: "localhost" },
+      } as unknown as IncomingMessage,
+      {} as unknown as ServerResponse,
+      {
+        pathname: "/v1/chat/completions",
+        localRuntimeOperation: LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
+        auth: {} as unknown as ResolvedGatewayAuth,
+        maxBodyBytes: 123,
+      },
+    );
+
+    expect(result).toEqual({ body: { stream: true }, localRuntimeCapability: capability });
+    if (!result) {
+      throw new Error("expected an authorized endpoint result");
+    }
+    expect(Object.isFrozen(result.localRuntimeCapability)).toBe(true);
+    expect(authorizeGatewayBearerRequestOrReply).not.toHaveBeenCalled();
   });
 });

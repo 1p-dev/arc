@@ -2,8 +2,7 @@ import { createReadStream, readFileSync } from "fs";
 import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
-import { timingSafeEqual, createHmac } from "crypto";
-import { randomUUID } from "crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { homedir, tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
@@ -12,9 +11,8 @@ import {
   listVoiceCredentials,
   removeVoiceCredential,
   resolveVoiceCredentials,
-  upsertVoiceCredential,
-  validateVoiceCredential,
 } from "./voice-credentials.js";
+import { linkVoiceCredentialRef } from "./tools/voice-credential-save.js";
 import {
   endVoiceSession,
   getVoiceSession,
@@ -25,16 +23,25 @@ import {
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
-import { vaultInvalidate, vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
-import {
-  InvalidCredentialNameError,
-  saveUserPromptVaultCredential,
-} from "./user-prompt-vault.js";
+import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
+import { InvalidCredentialNameError, saveUserPromptVaultCredential } from "./user-prompt-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "./site-settings.js";
 import { readBrandingIndex } from "./branding/materialise.js";
 import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
+import {
+  getVaultService,
+  type VaultAuthorizationContext,
+  type VaultItemMetadata,
+  type VaultStoredItem,
+} from "openclaw/plugin-sdk/vault";
+import {
+  VAULT_CAPTURE_MAX_BYTES,
+  type VaultCaptureBinding,
+  type VaultCaptureIntent,
+  vaultCaptureStore,
+} from "./vault-capture.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -54,6 +61,7 @@ const UPLOAD_TMP_DIR = resolve(tmpdir(), "agency-agent-workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const TEMPORARY_CAPTURE_ITEM_TTL_MS = 24 * 60 * 60 * 1000;
 
 // Backup-import upload allowlists. importId is an exportId-shaped token; the
 // filenames are exactly what plugin/src/backup/export.ts produces. Anything
@@ -324,7 +332,8 @@ async function sendIndexHtml(res: any, indexPath: string): Promise<void> {
     const title = escapeHtml(settings.siteName);
     const description = escapeHtml(settings.siteDescription);
     const fullDescription = escapeHtml(`${settings.siteName} -- ${settings.siteDescription}`);
-    const hasIcon = Boolean(settings.siteIconDataUrl) && (brandingIndex ? brandingIndex.hasIconAssets : true);
+    const hasIcon =
+      Boolean(settings.siteIconDataUrl) && (brandingIndex ? brandingIndex.hasIconAssets : true);
     const icon = `/__branding__/${hasIcon ? "favicon.png" : "favicon.svg"}?v=${version}`;
     const iconType = hasIcon ? "image/png" : "image/svg+xml";
     const manifest = `/__branding__/manifest.webmanifest?v=${version}`;
@@ -332,16 +341,46 @@ async function sendIndexHtml(res: any, indexPath: string): Promise<void> {
 
     html = html
       .replace(/<title>.*?<\/title>/i, `<title>${title}</title>`)
-      .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${fullDescription}" />`)
-      .replace(/<link rel="manifest" href="[^"]*"\s*\/?>/i, `<link rel="manifest" href="${manifest}" />`)
-      .replace(/<link rel="icon" href="[^"]*" type="[^"]*"\s*\/?>/i, `<link rel="icon" href="${icon}" type="${iconType}" />`)
-      .replace(/<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i, `<meta name="apple-mobile-web-app-title" content="${title}" />`)
-      .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${title}" />`)
-      .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${description}" />`)
-      .replace(/<meta property="og:image" content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${ogImage}" />`)
-      .replace(/<meta name="twitter:title" content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${title}" />`)
-      .replace(/<meta name="twitter:description" content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${description}" />`)
-      .replace(/<meta name="twitter:image" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${ogImage}" />`);
+      .replace(
+        /<meta name="description" content="[^"]*"\s*\/?>/i,
+        `<meta name="description" content="${fullDescription}" />`,
+      )
+      .replace(
+        /<link rel="manifest" href="[^"]*"\s*\/?>/i,
+        `<link rel="manifest" href="${manifest}" />`,
+      )
+      .replace(
+        /<link rel="icon" href="[^"]*" type="[^"]*"\s*\/?>/i,
+        `<link rel="icon" href="${icon}" type="${iconType}" />`,
+      )
+      .replace(
+        /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+        `<meta name="apple-mobile-web-app-title" content="${title}" />`,
+      )
+      .replace(
+        /<meta property="og:title" content="[^"]*"\s*\/?>/i,
+        `<meta property="og:title" content="${title}" />`,
+      )
+      .replace(
+        /<meta property="og:description" content="[^"]*"\s*\/?>/i,
+        `<meta property="og:description" content="${description}" />`,
+      )
+      .replace(
+        /<meta property="og:image" content="[^"]*"\s*\/?>/i,
+        `<meta property="og:image" content="${ogImage}" />`,
+      )
+      .replace(
+        /<meta name="twitter:title" content="[^"]*"\s*\/?>/i,
+        `<meta name="twitter:title" content="${title}" />`,
+      )
+      .replace(
+        /<meta name="twitter:description" content="[^"]*"\s*\/?>/i,
+        `<meta name="twitter:description" content="${description}" />`,
+      )
+      .replace(
+        /<meta name="twitter:image" content="[^"]*"\s*\/?>/i,
+        `<meta name="twitter:image" content="${ogImage}" />`,
+      );
   } catch {
     // Keep serving the app if branding is not available yet.
   }
@@ -353,7 +392,8 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Range",
-  "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified",
+  "Access-Control-Expose-Headers":
+    "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified",
   // Signed-URL requests use query-param auth -- no preflight needed.
   // Bearer header requests still trigger preflight; headers above cover both.
 };
@@ -379,7 +419,12 @@ interface UploadSessionMeta {
   importId?: string;
 }
 
-function json(res: ServerResponse, status: number, payload: unknown, headers?: Record<string, string>) {
+function json(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  headers?: Record<string, string>,
+) {
   res.writeHead(status, {
     ...UPLOAD_CORS_HEADERS,
     "Content-Type": "application/json",
@@ -400,19 +445,21 @@ async function cleanupStaleUploadSessions(): Promise<void> {
   await mkdir(UPLOAD_TMP_DIR, { recursive: true });
   const now = Date.now();
   const entries = await readdir(UPLOAD_TMP_DIR).catch(() => []);
-  await Promise.all(entries.map(async (entry) => {
-    if (!entry.endsWith(".json")) return;
-    const uploadId = entry.slice(0, -5);
-    const meta = await readUploadMeta(uploadId);
-    if (!meta) {
-      await removeUploadSession(uploadId);
-      return;
-    }
-    const updatedAt = new Date(meta.updatedAt).getTime();
-    if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
-      await removeUploadSession(uploadId);
-    }
-  }));
+  await Promise.all(
+    entries.map(async (entry) => {
+      if (!entry.endsWith(".json")) return;
+      const uploadId = entry.slice(0, -5);
+      const meta = await readUploadMeta(uploadId);
+      if (!meta) {
+        await removeUploadSession(uploadId);
+        return;
+      }
+      const updatedAt = new Date(meta.updatedAt).getTime();
+      if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
+        await removeUploadSession(uploadId);
+      }
+    }),
+  );
 }
 
 async function readUploadMeta(uploadId: string): Promise<UploadSessionMeta | null> {
@@ -456,7 +503,11 @@ async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<
   });
 }
 
-async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+async function handleVoiceSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -482,14 +533,19 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
       json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
       return;
     }
-    json(res, 400, { error: "invalid_body", message: error instanceof Error ? error.message : String(error) });
+    json(res, 400, {
+      error: "invalid_body",
+      message: error instanceof Error ? error.message : String(error),
+    });
     return;
   }
 
   const action = url.pathname.slice(`${VOICE_SESSION_BASE_PATH}/`.length);
-  const sessionKey = typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
+  const sessionKey =
+    typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
   const callId = typeof payload?.callId === "string" ? payload.callId : payload?.call_id;
-  const instanceId = typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
+  const instanceId =
+    typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
 
   try {
     if (action === "start") {
@@ -508,12 +564,20 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         sttCredentialId: payload?.sttCredentialId ?? payload?.stt_credential_id,
         ttsProvider: payload?.ttsProvider ?? payload?.tts_provider,
         ttsModel: payload?.ttsModel ?? payload?.tts_model,
-        ttsVoiceId: payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
+        ttsVoiceId:
+          payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
         ttsInstructions: payload?.ttsInstructions ?? payload?.tts_instructions,
-        ttsSpeed: payload?.ttsSpeed != null ? Number(payload.ttsSpeed) : payload?.tts_speed != null ? Number(payload.tts_speed) : undefined,
+        ttsSpeed:
+          payload?.ttsSpeed != null
+            ? Number(payload.ttsSpeed)
+            : payload?.tts_speed != null
+              ? Number(payload.tts_speed)
+              : undefined,
         ttsCredentialId: payload?.ttsCredentialId ?? payload?.tts_credential_id,
         metadata:
-          payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+          payload?.metadata &&
+          typeof payload.metadata === "object" &&
+          !Array.isArray(payload.metadata)
             ? payload.metadata
             : undefined,
       };
@@ -558,7 +622,10 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
 
     if (action === "get") {
       if (!sessionKey && !callId) {
-        json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
+        json(res, 400, {
+          error: "voice_session_missing_locator",
+          message: "Provide sessionKey or callId.",
+        });
         return;
       }
       const session = getVoiceSession({ sessionKey, callId, instanceId });
@@ -578,7 +645,10 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
 
     if (action === "end") {
       if (!sessionKey && !callId) {
-        json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
+        json(res, 400, {
+          error: "voice_session_missing_locator",
+          message: "Provide sessionKey or callId.",
+        });
         return;
       }
       const session = endVoiceSession({ sessionKey, callId, instanceId });
@@ -615,11 +685,18 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
 
     json(res, 404, { error: "not_found", message: "Unknown voice session endpoint." });
   } catch (error) {
-    json(res, 500, { error: "voice_session_error", message: error instanceof Error ? error.message : String(error) });
+    json(res, 500, {
+      error: "voice_session_error",
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
-async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+async function handleVoiceCredential(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -645,7 +722,10 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
       json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
       return;
     }
-    json(res, 400, { error: "invalid_body", message: error instanceof Error ? error.message : String(error) });
+    json(res, 400, {
+      error: "invalid_body",
+      message: error instanceof Error ? error.message : String(error),
+    });
     return;
   }
 
@@ -653,19 +733,25 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
 
   try {
     if (action === "upsert") {
-      await validateVoiceCredential({
+      if (
+        payload?.apiKey !== undefined ||
+        payload?.api_key !== undefined ||
+        payload?.token !== undefined ||
+        payload?.key !== undefined ||
+        payload?.secret !== undefined
+      ) {
+        json(res, 400, {
+          error: "raw_credential_rejected",
+          message: "Raw voice credentials are forbidden. Use credentialRef from secure browser capture.",
+        });
+        return;
+      }
+      const result = await linkVoiceCredentialRef({
         provider: payload?.provider,
-        apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token, // secret-scan-ok: authenticated request value, not a literal
-        baseUrl: payload?.baseUrl ?? payload?.base_url,
-      });
-      const result = await upsertVoiceCredential({
+        credentialRef: payload?.credentialRef ?? payload?.credential_ref,
+        projectId: payload?.projectId ?? payload?.project_id,
+      }, {
         stateDir: getStateDir(),
-        provider: payload?.provider,
-        apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token,
-        profileName: payload?.profileName ?? payload?.profile_name,
-        credentialId: payload?.credentialId ?? payload?.credential_id,
-        kind: payload?.kind,
-        baseUrl: payload?.baseUrl ?? payload?.base_url,
       });
       json(res, 200, { ok: true, ...result });
       return;
@@ -683,9 +769,14 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
       const removed = await removeVoiceCredential(
         getStateDir(),
         payload?.credentialId ?? payload?.credential_id,
+        undefined,
+        payload?.projectId ?? payload?.project_id,
       );
       if (!removed) {
-        json(res, 404, { error: "voice_credential_not_found", message: "Voice credential not found." });
+        json(res, 404, {
+          error: "voice_credential_not_found",
+          message: "Voice credential not found.",
+        });
         return;
       }
       json(res, 200, { ok: true, removed: true });
@@ -694,17 +785,27 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
 
     json(res, 404, { error: "not_found", message: "Unknown voice credential endpoint." });
   } catch (error) {
-    json(res, 500, { error: "voice_credential_error", message: error instanceof Error ? error.message : String(error) });
+    json(res, 500, {
+      error: "voice_credential_error",
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
-async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
+async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes = 64 * 1024,
+): Promise<Record<string, unknown>> {
   const body = await readRequestBody(req, maxBytes);
   if (body.length === 0) return {};
   return JSON.parse(body.toString("utf8")) as Record<string, unknown>;
 }
 
-async function ensureWorkspaceUploadTarget(workspaceId: string, relativePath: string, overwrite: boolean): Promise<void> {
+async function ensureWorkspaceUploadTarget(
+  workspaceId: string,
+  relativePath: string,
+  overwrite: boolean,
+): Promise<void> {
   const workspace = await workspaceGet(workspaceId).catch(() => null);
   if (!workspace?.localPath) {
     throw new Error("workspace_not_found");
@@ -737,7 +838,11 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 
   if (!checkAuth(req, url, { allowDeviceToken: true })) {
-    res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
+    res.writeHead(401, {
+      ...CORS_HEADERS,
+      "Content-Type": "text/plain",
+      "WWW-Authenticate": "Bearer",
+    });
     res.end("Unauthorized");
     return;
   }
@@ -825,9 +930,9 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": WORKSPACE_CACHE_CONTROL,
-    "ETag": etag,
+    ETag: etag,
     "Last-Modified": lastModified,
-    "Vary": "Authorization",
+    Vary: "Authorization",
     ...(forceDownload
       ? { "Content-Disposition": buildContentDisposition(downloadName, "attachment") }
       : {}),
@@ -896,7 +1001,11 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   }
 
   if (!checkAuth(req, url, { allowDeviceToken: true })) {
-    res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
+    res.writeHead(401, {
+      ...CORS_HEADERS,
+      "Content-Type": "text/plain",
+      "WWW-Authenticate": "Bearer",
+    });
     res.end("Unauthorized");
     return;
   }
@@ -943,7 +1052,11 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   createReadStream(abs).pipe(res);
 }
 
-async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+async function handleWorkspaceUpload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -951,13 +1064,19 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
   }
 
   if (!checkAuth(req, url, { allowDeviceToken: true })) {
-    json(res, 401, { error: "unauthorized", message: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
+    json(
+      res,
+      401,
+      { error: "unauthorized", message: "Unauthorized" },
+      { "WWW-Authenticate": "Bearer" },
+    );
     return;
   }
 
   await cleanupStaleUploadSessions();
 
-  const action = url.pathname.slice(WORKSPACE_UPLOAD_BASE_PATH.length).replace(/^\/+/, "") || "start";
+  const action =
+    url.pathname.slice(WORKSPACE_UPLOAD_BASE_PATH.length).replace(/^\/+/, "") || "start";
 
   try {
     if (action === "start") {
@@ -966,7 +1085,8 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       const body = await readJsonBody(req);
-      const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
+      const totalBytes =
+        typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
       const overwrite = body.overwrite === true;
 
       if (!Number.isFinite(totalBytes) || totalBytes < 0) {
@@ -974,12 +1094,17 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       if (totalBytes > MAX_UPLOAD_FILE_SIZE) {
-        json(res, 413, { error: "workspace_upload_too_large", message: "workspace_upload_too_large" });
+        json(res, 413, {
+          error: "workspace_upload_too_large",
+          message: "workspace_upload_too_large",
+        });
         return;
       }
 
       // Backup-import target: upload zip parts into a staging directory.
-      const target = body.target as { type?: string; importId?: string; filename?: string } | undefined;
+      const target = body.target as
+        | { type?: string; importId?: string; filename?: string }
+        | undefined;
       if (target && target.type === "backup-import") {
         const importId = typeof target.importId === "string" ? target.importId : "";
         const filename = typeof target.filename === "string" ? target.filename : "";
@@ -1024,7 +1149,10 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : "";
       const relativePath = typeof body.path === "string" ? body.path : "";
       if (!workspaceId || !relativePath) {
-        json(res, 400, { error: "invalid_request", message: "Missing or invalid workspaceId or path" });
+        json(res, 400, {
+          error: "invalid_request",
+          message: "Missing or invalid workspaceId or path",
+        });
         return;
       }
       await ensureWorkspaceUploadTarget(workspaceId, relativePath, overwrite);
@@ -1143,7 +1271,10 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       if (meta.kind === "backup-import") {
         if (!meta.importId) {
           await removeUploadSession(uploadId);
-          json(res, 400, { error: "invalid_request", message: "Missing importId on upload session" });
+          json(res, 400, {
+            error: "invalid_request",
+            message: "Missing importId on upload session",
+          });
           return;
         }
         const { importStagingDir, onPartUploaded } = await import("./backup/import.js");
@@ -1185,7 +1316,12 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       }
 
       const ref = { provider: "local" as const, uri: workspace.localPath };
-      const result = await writeWorkspaceFileFromLocalPath(ref, meta.path, uploadDataPath(uploadId), meta.overwrite);
+      const result = await writeWorkspaceFileFromLocalPath(
+        ref,
+        meta.path,
+        uploadDataPath(uploadId),
+        meta.overwrite,
+      );
       await removeUploadSession(uploadId);
       json(res, 200, result);
       return;
@@ -1242,33 +1378,185 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
 // Vault (secret storage) endpoints
 // ---------------------------------------------------------------------------
 
-function vaultCorsHeaders(req: IncomingMessage): Record<string, string> {
+function isLoopbackHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+function vaultRequestOrigin(req: IncomingMessage): string | undefined {
   const origin = req.headers.origin;
-  if (typeof origin !== "string" || !origin) return {};
+  if (typeof origin !== "string" || !origin) return "server";
   try {
     const parsed = new URL(origin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return {};
-    return {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Authorization, Content-Type",
-      "Access-Control-Max-Age": "600",
-      Vary: "Origin",
-    };
+    const host = new URL(`http://${req.headers.host ?? ""}`);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    if (
+      parsed.hostname !== host.hostname &&
+      !(isLoopbackHostname(parsed.hostname) && isLoopbackHostname(host.hostname))
+    ) {
+      return undefined;
+    }
+    return parsed.origin;
   } catch {
-    return {};
+    return undefined;
   }
+}
+
+function vaultCorsHeaders(req: IncomingMessage): Record<string, string> | undefined {
+  const origin = vaultRequestOrigin(req);
+  if (!origin) return undefined;
+  if (origin === "server") return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "600",
+    Vary: "Origin",
+  };
+}
+
+function vaultCaptureBinding(req: IncomingMessage): VaultCaptureBinding | undefined {
+  const authHeader = req.headers.authorization;
+  const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
+  const origin = vaultRequestOrigin(req);
+  if (!bearer || !origin) return undefined;
+  return {
+    authFingerprint: createHash("sha256").update(bearer, "utf8").digest("base64url"),
+    origin,
+    remoteAddress: req.socket.remoteAddress,
+  };
+}
+
+function captureOperatorContext(projectId: string | undefined): VaultAuthorizationContext {
+  return {
+    principalType: "operator",
+    principalId: "operator-ui",
+    projectId,
+    consumer: "vault-capture",
+    purpose: "store user-supplied secret material",
+    operator: true,
+  };
+}
+
+function optionalBodyString(body: Record<string, unknown>, name: string): string | undefined {
+  const value = body[name];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function captureIntentFromBody(body: Record<string, unknown>): VaultCaptureIntent {
+  const operation = body.operation;
+  const projectId = optionalBodyString(body, "projectId");
+  if (operation === "create" || operation === "replace") {
+    if (!body.metadata || typeof body.metadata !== "object" || Array.isArray(body.metadata)) {
+      throw new Error("Vault capture metadata is required");
+    }
+    const expiresAt =
+      typeof body.expiresAt === "number" && Number.isSafeInteger(body.expiresAt)
+        ? body.expiresAt
+        : undefined;
+    if (operation === "create") {
+      return {
+        operation,
+        projectId,
+        metadata: body.metadata as VaultItemMetadata,
+        expiresAt,
+      };
+    }
+    return {
+      operation,
+      projectId,
+      itemId: optionalBodyString(body, "itemId") ?? "",
+      metadata: body.metadata as VaultItemMetadata,
+      expiresAt,
+    };
+  }
+  if (operation === "user-prompt") {
+    const persist =
+      body.persist && typeof body.persist === "object" && !Array.isArray(body.persist)
+        ? (body.persist as Record<string, unknown>)
+        : undefined;
+    return {
+      operation,
+      projectId,
+      agentId: optionalBodyString(body, "agentId"),
+      promptId: optionalBodyString(body, "promptId") ?? "",
+      fieldId: optionalBodyString(body, "fieldId") ?? "",
+      fieldLabel: optionalBodyString(body, "fieldLabel") ?? "",
+      persist: persist
+        ? {
+            name: optionalBodyString(persist, "name") ?? "",
+            title: optionalBodyString(persist, "title"),
+            description: optionalBodyString(persist, "description"),
+            kind: optionalBodyString(persist, "kind"),
+            tags: Array.isArray(persist.tags)
+              ? persist.tags.filter((entry): entry is string => typeof entry === "string")
+              : undefined,
+            aliases: Array.isArray(persist.aliases)
+              ? persist.aliases.filter((entry): entry is string => typeof entry === "string")
+              : undefined,
+          }
+        : undefined,
+    };
+  }
+  throw new Error("Vault capture operation is invalid");
+}
+
+function captureReceipt(captureId: string, item: VaultStoredItem): Record<string, unknown> {
+  return {
+    id: captureId,
+    ref: { source: "vault", provider: "easy", id: item.id },
+    projectId: item.projectId,
+    itemVersion: item.currentVersion,
+    capturedAt: Date.now(),
+    expiresAt: item.expiresAt,
+  };
+}
+
+function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
+  return {
+    ref: { source: "vault", provider: "easy", id: item.id },
+    projectId: item.projectId,
+    status: item.status,
+    currentVersion: item.currentVersion,
+    policyEpoch: item.policyEpoch,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    expiresAt: item.expiresAt,
+    metadata: item.metadata,
+  };
+}
+
+async function ensureCapturedItemDiscoverable(
+  service: Awaited<ReturnType<typeof getVaultService>>,
+  context: VaultAuthorizationContext,
+  itemId: string,
+): Promise<void> {
+  const grants = await service.listItemGrants(context, itemId);
+  if (
+    grants.some(
+      (grant) =>
+        grant.principalType === "trusted-agents" && grant.actions.includes("discover"),
+    )
+  ) return;
+  await service.grantItem(context, {
+    itemId,
+    principalType: "trusted-agents",
+    actions: ["discover"],
+  });
 }
 
 async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const corsHeaders = vaultCorsHeaders(req);
+  if (!corsHeaders) {
+    json(res, 403, { error: "origin_denied", message: "Vault requests require a trusted origin" });
+    return;
+  }
   for (const [name, value] of Object.entries(corsHeaders)) {
     res.setHeader(name, value);
   }
   res.setHeader("Cache-Control", "no-store");
 
   if (req.method === "OPTIONS") {
-    res.writeHead(Object.keys(corsHeaders).length > 0 ? 204 : 403);
+    res.writeHead(204);
     res.end();
     return;
   }
@@ -1278,13 +1566,117 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     return;
   }
 
-  const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "resolve"
+  const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "invalidate"
+
+  if (action === "capture/begin" && req.method === "POST") {
+    const binding = vaultCaptureBinding(req);
+    if (!binding) {
+      json(res, 401, { error: "capture_auth_required", message: "Bearer authentication required" });
+      return;
+    }
+    try {
+      const intent = captureIntentFromBody(await readJsonBody(req));
+      const opened = vaultCaptureStore.begin(intent, binding);
+      json(res, 200, {
+        captureId: opened.captureId,
+        uploadPath: `${VAULT_BASE_PATH}/capture/${encodeURIComponent(opened.nonce)}`,
+        expiresAt: opened.expiresAt,
+        maxBytes: opened.maxBytes,
+      });
+    } catch (error) {
+      json(res, 400, {
+        error: "capture_invalid",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
+
+  if (action.startsWith("capture/") && action !== "capture/begin" && req.method === "PUT") {
+    const binding = vaultCaptureBinding(req);
+    if (!binding) {
+      json(res, 401, { error: "capture_auth_required", message: "Bearer authentication required" });
+      return;
+    }
+    const contentType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+    if (contentType !== "application/octet-stream") {
+      json(res, 415, {
+        error: "capture_content_type",
+        message: "Vault capture requires application/octet-stream",
+      });
+      return;
+    }
+    let material: Buffer | undefined;
+    try {
+      const nonce = decodeURIComponent(action.slice("capture/".length));
+      const capture = vaultCaptureStore.consume(nonce, binding);
+      material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
+      if (material.length === 0) throw new Error("Vault capture material is empty");
+      const service = await getVaultService();
+      const context = captureOperatorContext(capture.intent.projectId);
+      let item: VaultStoredItem;
+      let persisted: Record<string, unknown> | undefined;
+      if (capture.intent.operation === "create") {
+        item = await service.createItem(context, {
+          metadata: capture.intent.metadata,
+          material,
+          expiresAt: capture.intent.expiresAt,
+        });
+      } else if (capture.intent.operation === "replace") {
+        item = await service.replaceItem(context, capture.intent.itemId, {
+          metadata: capture.intent.metadata,
+          material,
+          expiresAt: capture.intent.expiresAt,
+        });
+      } else {
+        const persistent = capture.intent.persist;
+        const saved = await saveUserPromptVaultCredential(
+          {
+            name: persistent?.name ?? `capture-${capture.captureId}`,
+            value: material,
+            agentId: capture.intent.agentId,
+            projectId: capture.intent.projectId,
+            fieldId: capture.intent.fieldId,
+            title: persistent?.title ?? capture.intent.fieldLabel,
+            description: persistent?.description,
+            kind: persistent?.kind ?? "secret-text",
+            tags: persistent?.tags,
+            aliases: persistent?.aliases,
+            expiresAt: persistent ? undefined : Date.now() + TEMPORARY_CAPTURE_ITEM_TTL_MS,
+          },
+          { service, context },
+        );
+        item = saved.item;
+        if (persistent) {
+          persisted = { name: saved.name, ref: saved.ref, secretRef: saved.ref };
+        }
+      }
+      if (capture.intent.operation === "create" || capture.intent.operation === "replace") {
+        await ensureCapturedItemDiscoverable(service, context, item.id);
+      }
+      json(res, 200, {
+        receipt: captureReceipt(capture.captureId, item),
+        item: capturePublicItem(item),
+        ...(persisted ? { persisted } : {}),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      json(res, message === "body_too_large" ? 413 : 400, {
+        error: message === "body_too_large" ? "capture_too_large" : "capture_failed",
+        message,
+      });
+    } finally {
+      material?.fill(0);
+    }
+    return;
+  }
 
   if (action === "admin" && req.method === "POST") {
     const body = await readJsonBody(req);
-    const projectId = typeof body.projectId === "string" && body.projectId.trim()
-      ? body.projectId.trim()
-      : undefined;
+    const projectId =
+      typeof body.projectId === "string" && body.projectId.trim()
+        ? body.projectId.trim()
+        : undefined;
     const toolBody = { ...body };
     delete toolBody.projectId;
     let config: VaultToolContext["config"];
@@ -1317,9 +1709,8 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       json(res, 200, payload);
       return;
     }
-    const error = payload && typeof payload === "object"
-      ? (payload as { error?: unknown }).error
-      : undefined;
+    const error =
+      payload && typeof payload === "object" ? (payload as { error?: unknown }).error : undefined;
     const statusCode = error === "access_denied" ? 403 : error === "invalid_request" ? 400 : 503;
     json(res, statusCode, payload);
     return;
@@ -1348,15 +1739,17 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     // Optional persistence writes the value into the encrypted durable vault.
     // The temporary token remains independent and reusable until the agent
     // explicitly invalidates it or the TTL expires.
-    const persist = body.persist as {
-      name?: unknown;
-      fieldId?: unknown;
-      title?: unknown;
-      description?: unknown;
-      kind?: unknown;
-      tags?: unknown;
-      aliases?: unknown;
-    } | undefined;
+    const persist = body.persist as
+      | {
+          name?: unknown;
+          fieldId?: unknown;
+          title?: unknown;
+          description?: unknown;
+          kind?: unknown;
+          tags?: unknown;
+          aliases?: unknown;
+        }
+      | undefined;
     if (persist && typeof persist.name === "string" && persist.name.length > 0) {
       try {
         const saved = await saveUserPromptVaultCredential({
@@ -1387,29 +1780,14 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         return;
       } catch (err: any) {
         const code = err instanceof InvalidCredentialNameError ? 400 : 500;
-        const errorCode = err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
+        const errorCode =
+          err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
         json(res, code, { error: errorCode, message: err?.message ?? String(err) });
         return;
       }
     }
 
     json(res, 200, { token, expiresAt, ttlMs: ttl });
-    return;
-  }
-
-  if (action === "resolve" && req.method === "POST") {
-    const body = await readJsonBody(req);
-    const token = typeof body.token === "string" ? body.token : "";
-    if (!token) {
-      json(res, 400, { error: "invalid_request", message: "Missing token" });
-      return;
-    }
-    const resolved = vaultResolve(token);
-    if (resolved === null) {
-      json(res, 404, { error: "not_found", message: "Token not found or expired" });
-      return;
-    }
-    json(res, 200, { value: resolved });
     return;
   }
 
@@ -1451,7 +1829,11 @@ const DEVICE_BOOTSTRAP_OPERATOR_SCOPES = [
  * its device identity and receive a durable, revocable per-device token. This is
  * how we stop handing the shared master gateway token to browsers.
  */
-async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+async function handleDeviceBootstrap(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -1508,17 +1890,26 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     return true;
   }
 
-  if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
+  if (
+    url.pathname === WORKSPACE_UPLOAD_BASE_PATH ||
+    url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)
+  ) {
     await handleWorkspaceUpload(req, res, url);
     return true;
   }
 
-  if (url.pathname === VOICE_SESSION_BASE_PATH || url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)) {
+  if (
+    url.pathname === VOICE_SESSION_BASE_PATH ||
+    url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)
+  ) {
     await handleVoiceSession(req, res, url);
     return true;
   }
 
-  if (url.pathname === VOICE_CREDENTIAL_BASE_PATH || url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)) {
+  if (
+    url.pathname === VOICE_CREDENTIAL_BASE_PATH ||
+    url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)
+  ) {
     await handleVoiceCredential(req, res, url);
     return true;
   }
@@ -1528,7 +1919,10 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     return true;
   }
 
-  if (url.pathname === DEVICE_BOOTSTRAP_BASE_PATH || url.pathname.startsWith(`${DEVICE_BOOTSTRAP_BASE_PATH}/`)) {
+  if (
+    url.pathname === DEVICE_BOOTSTRAP_BASE_PATH ||
+    url.pathname.startsWith(`${DEVICE_BOOTSTRAP_BASE_PATH}/`)
+  ) {
     await handleDeviceBootstrap(req, res, url);
     return true;
   }

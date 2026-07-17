@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 # Fold API: writing memories
 
+Run every protected request below through the approved Fold binding described by `fold-api`, using `easy request` or `easy use`. In compatibility commands, `$FOLD_TOKEN` is only the broker-supplied harmless marker; never set it to the credential value.
+
 You write to capture **why** and **what was decided**, the things that aren't recoverable from the code itself: an architectural decision, a spec, a gotcha, a session summary. These become `source: agent` memories. Future searches surface them alongside the indexed code, so write them the way you'd want to find them.
 
 A memory you create is embedded and indexed immediately, so it's searchable straight away.

@@ -38,12 +38,12 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 Base URL: `https://kierolabs.space/api`
 
-Authentication: pass `apiKey` in the JSON body. The key is stored as `KEIRO_API_KEY` in the environment.
+Authentication is brokered. Load `vault-use` and use an approved proxy binding with JSON-pointer injection at `/apiKey` and harmless alias `KEIRO_API_KEY`; run the command through `exec` with that binding ID.
 
 ```bash
 curl -X POST https://kierolabs.space/api/search \
   -H "Content-Type: application/json" \
-  -d '{"apiKey":"$KEIRO_API_KEY","query":"your query","cache_search":true}'
+  -d "{\"apiKey\":\"$KEIRO_API_KEY\",\"query\":\"your query\",\"cache_search\":true}"
 ```
 
 Key endpoints:

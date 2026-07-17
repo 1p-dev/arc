@@ -47,6 +47,9 @@ export type GatewayBroadcastToConnIdsFn = (
 ) => void;
 
 function hasEventScope(client: GatewayWsClient, event: string): boolean {
+  if (client.internal?.localRuntimeCapability) {
+    return false;
+  }
   const required = EVENT_SCOPE_GUARDS[event];
   if (!required) {
     return true;

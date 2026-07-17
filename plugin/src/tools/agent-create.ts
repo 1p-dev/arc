@@ -96,7 +96,6 @@ import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./wo
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
-import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 import { setAgentOwner } from "../agent-ownership.js";
 import { ensureEntityLinked } from "../projects.js";
 import { resolveCreationProjectIds } from "./project-context.js";
@@ -478,22 +477,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         }
       }
 
-      // --- f) Assign to default security group ---
-      // Sandboxed agents do NOT get a CREDENTIALS.md symlink. The entire
-      // point of the sandbox is that they cannot access credentials; the
-      // main agent resolves secrets on their behalf via dynamic tools.
-      // Non-sandboxed agents retain the existing shared-credentials flow.
-      try {
-        const defaultGroup = ensureDefaultGroup();
-        assignAgentToGroup(normalised, defaultGroup.id);
-        if (!sandbox) {
-          await linkCredentials(workspace, defaultGroup.name);
-        }
-      } catch {
-        // Non-fatal
-      }
-
-      // --- f.1) Record ownership ---
+      // --- f) Record ownership ---
       // Every sandboxed agent has an owner (defaults to "main"); only the
       // owner can mutate tools/skills/prompt/workspaces. Non-sandboxed
       // agents also get an owner recorded -- callers can still use the
@@ -511,7 +495,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // tool config matches what the provisioning sweep will produce on
       // subsequent boots. Previously we wrote `profile: "research"` + a
       // hardcoded allow-list, and the sweep then inferred `worker` role
-      // and broadened tools to workspace_delete / vault_resolve / job_* /
+      // and broadened tools to workspace_delete / job_* /
       // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
       const { resolveTools } = await import("../agent-groups.js");
       const sandboxToolConfig = resolveTools("support");

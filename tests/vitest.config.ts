@@ -42,7 +42,7 @@ export default defineConfig({
       },
       {
         find: /^openclaw\/plugin-sdk\/gateway-runtime$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/gateway-runtime.js"),
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-runtime.ts"),
       },
       {
         find: /^openclaw\/plugin-sdk\/vault$/,

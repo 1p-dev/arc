@@ -1,8 +1,29 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { createFlowProviderGrant, revokeFlowProviderGrant } from "./flowProviderGrants.js";
+import {
+  issueLocalRuntimeGatewayCapability,
+  revokeLocalRuntimeGatewayCapability,
+} from "openclaw/plugin-sdk/gateway-runtime";
+import {
+  buildCleanAgentChildEnvironment,
+  prepareAgentChildLaunch,
+  type PrepareAgentChildLaunchInput,
+  type PreparedAgentChildLaunch,
+} from "./agent-child-runtime.js";
+import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./flowArtifactRunner.js";
+import {
+  createFlowProviderGrant,
+  FLOW_PROVIDER_ALLOWED_METHODS,
+  revokeFlowProviderGrant,
+} from "./flowProviderGrants.js";
+import {
+  flowProviderRuntimePrincipalId,
+  openFlowProviderVaultInvocation,
+  resolveFlowProviderProjectId,
+  type OpenedFlowProviderVaultInvocation,
+} from "./flowProviderVaultRuntime.js";
 import {
   appendFlowProviderRunOutput,
   createFlowProviderRun,
@@ -33,11 +54,56 @@ interface ProviderArtifact {
 interface ActiveProviderRun {
   child: ChildProcessWithoutNullStreams;
   grantId: string;
+  gatewayCapabilityId?: string;
+  revokeGatewayCapability: typeof revokeLocalRuntimeGatewayCapability;
+  vaultCleanup?: () => Promise<void>;
+  authorityRelease?: Promise<void>;
+  authorityReleased: boolean;
   stopping: boolean;
+}
+
+type SpawnProviderChild = (
+  command: string,
+  args: string[],
+  options: {
+    cwd: string;
+    env: Record<string, string>;
+    windowsHide: boolean;
+  },
+) => ChildProcessWithoutNullStreams;
+
+export interface FlowProviderSupervisorRuntimeDependencies {
+  prepareLaunch: (input: PrepareAgentChildLaunchInput) => Promise<PreparedAgentChildLaunch>;
+  spawnChild: SpawnProviderChild;
+  issueGatewayCapability: typeof issueLocalRuntimeGatewayCapability;
+  revokeGatewayCapability: typeof revokeLocalRuntimeGatewayCapability;
+  getRuntimeEndpoint: typeof getFlowRuntimeLocalBridgeEndpoint;
+  openVaultInvocation: typeof openFlowProviderVaultInvocation;
 }
 
 const activeProviderRuns = new Map<string, ActiveProviderRun>();
 const moduleDir = nodePath.dirname(fileURLToPath(import.meta.url));
+const PROVIDER_GATEWAY_CAPABILITY_TTL_MS = 5 * 60_000;
+let runtimeDependencyOverrides: Partial<FlowProviderSupervisorRuntimeDependencies> = {};
+
+function runtimeDependencies(): FlowProviderSupervisorRuntimeDependencies {
+  return {
+    prepareLaunch: prepareAgentChildLaunch,
+    spawnChild: nodeSpawn as SpawnProviderChild,
+    issueGatewayCapability: issueLocalRuntimeGatewayCapability,
+    revokeGatewayCapability: revokeLocalRuntimeGatewayCapability,
+    getRuntimeEndpoint: getFlowRuntimeLocalBridgeEndpoint,
+    openVaultInvocation: openFlowProviderVaultInvocation,
+    ...runtimeDependencyOverrides,
+  };
+}
+
+/** Test-only override for child-process and capability boundaries. */
+export function setFlowProviderSupervisorRuntimeForTests(
+  overrides: Partial<FlowProviderSupervisorRuntimeDependencies> | null,
+): void {
+  runtimeDependencyOverrides = overrides ?? {};
+}
 
 export async function startFlowProvider(params: StartFlowProviderParams): Promise<FlowProviderRun> {
   const provider = getFlowProvider(params.providerId);
@@ -47,37 +113,102 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
   }
 
   const artifact = resolveProviderArtifact(provider, params);
+  const runtime = runtimeDependencies();
   const grant = createFlowProviderGrant(provider);
-  const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
-  const run = createFlowProviderRun({
-    provider,
-    command: {
-      command: artifact.command,
-      args: artifact.args,
+  let gatewayCapabilityId: string | undefined;
+  let vaultInvocation: OpenedFlowProviderVaultInvocation | undefined;
+  let run: FlowProviderRun | undefined;
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    const runtimeEndpoint = await runtime.getRuntimeEndpoint();
+    run = createFlowProviderRun({
+      provider,
+      command: {
+        command: artifact.command,
+        args: artifact.args,
+        cwd: artifact.cwd,
+        dryRun: params.dryRun === true,
+      },
+    });
+    const env = buildCleanAgentChildEnvironment({
+      requestedEnv: { ...artifact.env, ...params.env },
+      trustedEnv: {
+        EASY_WORKSPACE_ID: provider.workspaceId,
+        FLOWDOWN_PROVIDER_ID: provider.id,
+        FLOWDOWN_PROVIDER_NAME: provider.name,
+        FLOWDOWN_PROVIDER_RUN_ID: run.id,
+        FLOWDOWN_PROVIDER_GRANT: grant.id,
+        FLOWDOWN_CAPABILITY_GRANT: grant.id,
+        FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
+        FLOWDOWN_RUNTIME_TRANSPORT: "cli",
+        FLOWDOWN_CLI_PATH: resolveFlowdownCliPath(),
+      },
+    });
+
+    const runtimePrincipalId = flowProviderRuntimePrincipalId(provider);
+    const projectId = resolveFlowProviderProjectId(provider);
+    const prepared = await runtime.prepareLaunch({
+      principalId: runtimePrincipalId,
+      argv: [artifact.command, ...artifact.args],
       cwd: artifact.cwd,
-      dryRun: params.dryRun === true,
-    },
-  });
+      workspaceRoot: nodePath.dirname(provider.path),
+      env,
+      requireIsolation: true,
+      augmentEnvironment: async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
+        vaultInvocation = await runtime.openVaultInvocation({
+          provider,
+          run: run!,
+          runtimeIdentity,
+        });
+        const issued = runtime.issueGatewayCapability({
+          agentId: runtimePrincipalId,
+          projectId,
+          allowedMethods: FLOW_PROVIDER_ALLOWED_METHODS,
+          ttlMs: PROVIDER_GATEWAY_CAPABILITY_TTL_MS,
+          runtimeIdentity,
+          runtimeUid: principal.uid,
+        });
+        gatewayCapabilityId = issued.capability.capabilityId;
+        return {
+          ...isolatedEnv,
+          ...(Object.keys(vaultInvocation.descriptors).length > 0
+            ? {
+                [FLOWDOWN_VAULT_BINDINGS_ENV]: JSON.stringify(vaultInvocation.descriptors),
+              }
+            : {}),
+          EASY_RUNTIME_GATEWAY_URL: resolveLocalGatewayUrl(),
+          EASY_RUNTIME_GATEWAY_CAPABILITY: issued.token,
+        };
+      },
+    });
+    child = runtime.spawnChild(prepared.command, prepared.args, {
+      cwd: prepared.cwd,
+      env: prepared.env,
+      windowsHide: true,
+    });
+  } catch (error) {
+    revokeFlowProviderGrant(grant.id);
+    if (gatewayCapabilityId) runtime.revokeGatewayCapability(gatewayCapabilityId);
+    await vaultInvocation?.cleanup().catch(() => undefined);
+    if (run) {
+      finishFlowProviderRun({
+        runId: run.id,
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    throw error;
+  }
 
-  const child = spawn(artifact.command, artifact.args, {
-    cwd: artifact.cwd,
-    env: {
-      ...process.env,
-      ...artifact.env,
-      ...params.env,
-      EASY_WORKSPACE_ID: provider.workspaceId,
-      FLOWDOWN_PROVIDER_ID: provider.id,
-      FLOWDOWN_PROVIDER_NAME: provider.name,
-      FLOWDOWN_PROVIDER_GRANT: grant.id,
-      FLOWDOWN_CAPABILITY_GRANT: grant.id,
-      FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
-      FLOWDOWN_RUNTIME_TRANSPORT: "cli",
-      FLOWDOWN_CLI_PATH: resolveFlowdownCliPath(),
-    },
-    windowsHide: true,
-  });
-
-  const active: ActiveProviderRun = { child, grantId: grant.id, stopping: false };
+  const active: ActiveProviderRun = {
+    child,
+    grantId: grant.id,
+    gatewayCapabilityId,
+    revokeGatewayCapability: runtime.revokeGatewayCapability,
+    vaultCleanup: vaultInvocation?.cleanup,
+    authorityReleased: false,
+    stopping: false,
+  };
   activeProviderRuns.set(run.id, active);
   setFlowProviderRunPid(run.id, child.pid ?? null);
 
@@ -89,12 +220,12 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
   });
   child.on("error", (err) => {
     activeProviderRuns.delete(run.id);
-    revokeFlowProviderGrant(grant.id);
+    void releaseProviderAuthority(active);
     finishFlowProviderRun({ runId: run.id, status: "failed", error: err.message });
   });
   child.on("close", (code, signal) => {
     activeProviderRuns.delete(run.id);
-    revokeFlowProviderGrant(grant.id);
+    void releaseProviderAuthority(active);
     if (active.stopping) return;
     if (code === 0) {
       finishFlowProviderRun({ runId: run.id, status: "completed" });
@@ -124,7 +255,7 @@ export async function stopFlowProviderRun(params: {
   if (active) {
     active.stopping = true;
     activeProviderRuns.delete(runId);
-    revokeFlowProviderGrant(active.grantId);
+    await releaseProviderAuthority(active);
     if (!active.child.killed) active.child.kill();
   }
   return finishFlowProviderRun({
@@ -151,6 +282,28 @@ function latestRunningProviderRunId(providerId?: string): string | null {
     limit: 1,
   });
   return runs[0]?.id ?? null;
+}
+
+function releaseProviderAuthority(active: ActiveProviderRun): Promise<void> {
+  if (active.authorityRelease) return active.authorityRelease;
+  active.authorityRelease = (async () => {
+    if (active.authorityReleased) return;
+    active.authorityReleased = true;
+    revokeFlowProviderGrant(active.grantId);
+    if (active.gatewayCapabilityId) {
+      active.revokeGatewayCapability(active.gatewayCapabilityId);
+    }
+    await active.vaultCleanup?.().catch(() => undefined);
+  })();
+  return active.authorityRelease;
+}
+
+function resolveLocalGatewayUrl(): string {
+  const rawPort = process.env.OPENCLAW_GATEWAY_PORT?.trim();
+  const parsedPort = rawPort && /^\d{1,5}$/u.test(rawPort) ? Number(rawPort) : 18789;
+  const port =
+    Number.isSafeInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 18789;
+  return `ws://127.0.0.1:${port}`;
 }
 
 function resolveProviderArtifact(provider: FlowProvider, params: StartFlowProviderParams): ProviderArtifact {

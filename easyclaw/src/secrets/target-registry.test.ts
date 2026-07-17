@@ -36,4 +36,13 @@ describe("secret target registry", () => {
   it("returns null when no config target path matches", () => {
     expect(resolveConfigSecretTargetByPath(["gateway", "auth", "mode"])).toBeNull();
   });
+
+  it("registers the shared HTTP hook token for migration and resolution", () => {
+    const target = resolveConfigSecretTargetByPath(["hooks", "token"]);
+    expect(target?.entry).toMatchObject({
+      id: "hooks.token",
+      expectedResolvedValue: "string",
+      includeInConfigure: true,
+    });
+  });
 });

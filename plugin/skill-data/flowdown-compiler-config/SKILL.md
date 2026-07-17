@@ -61,8 +61,8 @@ operator might ever want to change without rebuilding, it's config.
 - Control flow — `if/else`, `switch`, the resume dispatch.
 - State-machine step names (`__rt.step` values) — internal
   bookkeeping the runtime sees on resume.
-- File paths derived from env vars (`FLOWDOWN_APP_DATA_DIR`,
-  `<NAME>_CREDENTIALS_PATH`).
+- Runtime-owned paths such as `FLOWDOWN_APP_DATA_DIR`. Credential paths are
+  never configuration.
 
 ## Per-call entry-point args do NOT go in `defaultConfig`
 
@@ -94,13 +94,10 @@ the caller might override.
 
 ## Secrets do NOT go in `defaultConfig` or `bindings.json`
 
-`bindings.json` is editable in the UI by anyone with workspace
-access. API keys, passwords, OAuth tokens, webhook signing secrets
-all stay in `<workspace>/config/credentials/<service>.json` (see
-the `flowdown-compiler-credentials` skill). Config can refer to a
-service by name (`stripeCredentialsEnvVar: "STRIPE_CREDENTIALS_PATH"`
-or just leave the env var name hardcoded in the artifact) but never
-inlines the secret itself.
+`bindings.json` is editable in the UI by anyone with workspace access. It must
+not contain keys, passwords, tokens, secret paths or vault session descriptors.
+The manifest declares an approved broker binding; artifact code names that
+binding with `rt.credentials.use`. See `flowdown-compiler-credentials`.
 
 ## Files the compiler emits
 

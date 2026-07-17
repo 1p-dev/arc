@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import type { VaultRef } from "@/gateway/vaultApi";
 
 export type FoldSource = {
   id: string;
@@ -35,7 +36,7 @@ export type FoldSourceCreateRequest = {
   displayName: string;
   endpointUrl: string;
   foldProjectId: string;
-  apiKey?: string;
+  credentialRef?: VaultRef;
   linkToProject: boolean;
 };
 
@@ -45,7 +46,7 @@ export type FoldSourceUpdateRequest = {
   displayName?: string;
   endpointUrl?: string;
   foldProjectId?: string;
-  apiKey?: string;
+  credentialRef?: VaultRef;
   linkToProject?: boolean;
 };
 

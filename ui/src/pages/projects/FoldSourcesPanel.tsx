@@ -39,6 +39,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { type FoldSource, useFoldSourceActions, useFoldSources } from "@/gateway/foldSourcesApi";
+import { useGateway } from "@/gateway/hooks";
+import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import type { Project } from "@/monitors/projects";
 import ProjectKnowledgeStickyHeader, {
@@ -107,7 +109,7 @@ function deleteDescription(source: FoldSource): string {
       : "";
   return (
     `Delete the Easy connection for ‘${source.displayName}’${projectScope}. ` +
-    "Any saved API key will also be deleted. " +
+    "Its vault item is kept, but this Fold connection loses permission to use it. " +
     `This does not delete the Fold project ‘${source.foldProjectId}’.`
   );
 }
@@ -130,6 +132,11 @@ function useDebouncedValue(value: string, delayMs = 250): string {
 }
 
 export default function FoldSourcesPanel({ project }: { project: Project }) {
+  const gateway = useGateway();
+  const vault = useMemo(
+    () => createVaultApi(gateway, { projectId: project.id }),
+    [gateway, project.id],
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearchQuery = useDebouncedValue(searchQuery);
   const query = useFoldSources(project.id, debouncedSearchQuery, PAGE_SIZE);
@@ -330,27 +337,52 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
               onCancel={() => setEditor(null)}
               onSave={async (values) => {
                 const requestProjectId = project.id;
-                if (editingSource) {
-                  await actions.update({
-                    id: editingSource.id,
-                    displayName: values.displayName,
-                    endpointUrl: values.endpointUrl,
-                    foldProjectId: values.foldProjectId,
-                    ...(values.apiKey ? { apiKey: values.apiKey } : {}), // secret-scan-ok: transient operator input
-                    linkToProject: values.linkToProject,
-                  });
-                  if (currentProjectIdRef.current !== requestProjectId) return;
-                  toast.success(`Updated ${values.displayName}.`);
-                } else {
-                  await actions.create({
-                    displayName: values.displayName,
-                    endpointUrl: values.endpointUrl,
-                    foldProjectId: values.foldProjectId,
-                    ...(values.apiKey ? { apiKey: values.apiKey } : {}), // secret-scan-ok: transient operator input
-                    linkToProject: values.linkToProject,
-                  });
-                  if (currentProjectIdRef.current !== requestProjectId) return;
-                  toast.success(`Added ${values.displayName}.`);
+                let capturedRef: VaultRef | undefined;
+                try {
+                  if (values.apiKey) {
+                    const captured = await vault.create(
+                      {
+                        kind: "api-key",
+                        title: `${values.displayName} Fold credential`,
+                        description: `Credential for Fold project ${values.foldProjectId}.`,
+                        tags: ["fold", "context-source"],
+                        aliases: [values.displayName, values.foldProjectId, endpointLabel(values.endpointUrl)],
+                        provenance: {
+                          sourceType: "fold-source-ui-capture",
+                          sourceName: values.displayName,
+                          provider: "fold",
+                          consumers: ["fold-source"],
+                        },
+                      },
+                      values.apiKey,
+                    );
+                    capturedRef = captured.item.ref;
+                  }
+                  if (editingSource) {
+                    await actions.update({
+                      id: editingSource.id,
+                      displayName: values.displayName,
+                      endpointUrl: values.endpointUrl,
+                      foldProjectId: values.foldProjectId,
+                      ...(capturedRef ? { credentialRef: capturedRef } : {}),
+                      linkToProject: values.linkToProject,
+                    });
+                    if (currentProjectIdRef.current !== requestProjectId) return;
+                    toast.success(`Updated ${values.displayName}.`);
+                  } else {
+                    await actions.create({
+                      displayName: values.displayName,
+                      endpointUrl: values.endpointUrl,
+                      foldProjectId: values.foldProjectId,
+                      ...(capturedRef ? { credentialRef: capturedRef } : {}),
+                      linkToProject: values.linkToProject,
+                    });
+                    if (currentProjectIdRef.current !== requestProjectId) return;
+                    toast.success(`Added ${values.displayName}.`);
+                  }
+                } catch (error) {
+                  if (capturedRef) await vault.delete(capturedRef).catch(() => {});
+                  throw error;
                 }
                 setEditor(null);
               }}
@@ -609,7 +641,7 @@ function FoldSourceEditor({
                   <FormDescription>
                     {source?.hasApiKey
                       ? "A key is saved. Enter a replacement or leave this blank."
-                      : "Stored securely and never shown again."}
+                      : "Sent directly to the encrypted vault and never shown again."}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

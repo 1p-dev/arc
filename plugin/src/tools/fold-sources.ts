@@ -1,7 +1,10 @@
 import { getFoldSourcesService } from "../fold-sources/default-service.js";
 import type { FoldSourcesService } from "../fold-sources/service.js";
-import { FoldSourcesError } from "../fold-sources/types.js";
-import { vaultConsumeOnce } from "../vault.js";
+import {
+  FoldSourcesError,
+  optionalFoldSourceCredentialRef,
+  rejectLegacyFoldSourceCredentialInput,
+} from "../fold-sources/types.js";
 
 type ServiceProvider =
   | FoldSourcesService
@@ -36,24 +39,16 @@ function errorResult(error: unknown) {
   }, true);
 }
 
-function consumeSecretToken(value: unknown): string | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  const token = typeof value === "string" ? value.trim() : "";
-  if (!token.startsWith("vault:")) {
-    throw new FoldSourcesError(
-      "secret_token_required",
-      "Collect the API key with a user_prompt secret field and pass its vault token. Do not put a raw key in chat or tool arguments.",
-    );
-  }
-  const secret = vaultConsumeOnce(token); // secret-scan-ok: one-use runtime vault value
-  if (!secret) {
-    throw new FoldSourcesError(
-      "secret_token_expired",
-      "The secure API key entry expired. Ask for it again with a user_prompt secret field, then retry with the new vault token.",
-    );
-  }
-  return secret;
-}
+const NativeVaultRefSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["source", "provider", "id"],
+  properties: {
+    source: { type: "string", const: "vault" },
+    provider: { type: "string", const: "easy" },
+    id: { type: "string", minLength: 1, maxLength: 200 },
+  },
+} as const;
 
 export function createFoldSourcesTool(
   callerAgentId: string,
@@ -65,7 +60,7 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. Create/update accepts only a vault token from a user_prompt secret field, never a raw API key. The current chat project is used by default.",
+      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. Create/update accepts only a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
     parameters: {
       type: "object",
       properties: {
@@ -82,9 +77,10 @@ export function createFoldSourcesTool(
         display_name: { type: "string", description: "Human-readable name. Required for create." },
         endpoint_url: { type: "string", description: "Fold endpoint URL. HTTPS is required except for localhost." },
         fold_project_id: { type: "string", description: "Durable Fold project UUID, not its name or slug." },
-        api_key_token: {
-          type: "string",
-          description: "Optional vault: token returned by user_prompt type:secret. Never pass a raw API key.",
+        credential_ref: {
+          ...NativeVaultRefSchema,
+          description:
+            "Optional permanent native Easy VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
         },
         link_to_project: {
           type: "boolean",
@@ -129,23 +125,25 @@ export function createFoldSourcesTool(
           }, context));
         }
         if (action === "create") {
+          rejectLegacyFoldSourceCredentialInput(raw);
           return result(await service.create({
             project,
             displayName: typeof raw.display_name === "string" ? raw.display_name : "",
             endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : "",
             foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : "",
-            apiKey: consumeSecretToken(raw.api_key_token), // secret-scan-ok: one-use runtime vault value
+            credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
             linkToProject: raw.link_to_project !== false,
           }, context));
         }
         if (action === "update") {
+          rejectLegacyFoldSourceCredentialInput(raw);
           return result(await service.update({
             project,
             id: typeof raw.id === "string" ? raw.id : "",
             displayName: typeof raw.display_name === "string" ? raw.display_name : undefined,
             endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : undefined,
             foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : undefined,
-            apiKey: consumeSecretToken(raw.api_key_token), // secret-scan-ok: one-use runtime vault value
+            credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
             linkToProject: typeof raw.link_to_project === "boolean" ? raw.link_to_project : undefined,
           }, context));
         }

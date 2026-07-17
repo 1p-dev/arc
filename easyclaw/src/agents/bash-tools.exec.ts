@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
 import { loadConfig } from "../config/config.js";
+import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
+import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -17,7 +19,12 @@ import {
   resolveShellEnvFallbackTimeoutMs,
 } from "../infra/shell-env.js";
 import { logInfo } from "../logger.js";
-import { parseAgentSessionKey, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import {
+  extractCronJobIdFromSessionKey,
+  parseAgentSessionKey,
+  resolveAgentIdFromSessionKey,
+} from "../routing/session-key.js";
+import { prepareAgentExecVaultUse, type AgentExecVaultUse } from "../vault/agent-exec-use.js";
 import { markBackgrounded } from "./bash-process-registry.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
@@ -37,21 +44,17 @@ import {
   runExecProcess,
   execSchema,
 } from "./bash-tools.exec-runtime.js";
-import type {
-  ExecElevatedDefaults,
-  ExecToolDefaults,
-  ExecToolDetails,
-} from "./bash-tools.exec-types.js";
+import type { ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
 import {
   buildSandboxEnv,
   clampWithDefault,
-  coerceEnv,
   readEnvInt,
   resolveSandboxWorkdir,
   resolveWorkdir,
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
+import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult } from "./tools/common.js";
 
 export type { BashSandboxConfig } from "./bash-tools.shared.js";
@@ -65,6 +68,7 @@ function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
   warningText?: string;
+  vaultUse?: AgentExecVaultUse;
 }): AgentToolResult<ExecToolDetails> {
   const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
   if (params.outcome.status === "failed") {
@@ -74,6 +78,8 @@ function buildExecForegroundResult(params: {
       durationMs: params.outcome.durationMs,
       aggregated: params.outcome.aggregated,
       cwd: params.cwd,
+      vaultBindingId: params.vaultUse?.bindingId,
+      vaultSessionId: params.vaultUse?.sessionId,
     });
   }
   return textResult(`${warningText}${params.outcome.aggregated || "(no output)"}`, {
@@ -82,6 +88,8 @@ function buildExecForegroundResult(params: {
     durationMs: params.outcome.durationMs,
     aggregated: params.outcome.aggregated,
     cwd: params.cwd,
+    vaultBindingId: params.vaultUse?.bindingId,
+    vaultSessionId: params.vaultUse?.sessionId,
   });
 }
 
@@ -244,6 +252,7 @@ export function createExecTool(
         command: string;
         workdir?: string;
         env?: Record<string, string>;
+        vaultBinding?: string;
         yieldMs?: number;
         background?: boolean;
         timeout?: number;
@@ -258,6 +267,7 @@ export function createExecTool(
       if (!params.command) {
         throw new Error("Provide a command to start.");
       }
+      const vaultBindingId = params.vaultBinding?.trim();
 
       const maxOutput = DEFAULT_MAX_OUTPUT;
       const pendingMaxOutput = DEFAULT_PENDING_MAX_OUTPUT;
@@ -394,7 +404,10 @@ export function createExecTool(
         workdir = resolveWorkdir(rawWorkdir, warnings);
       }
 
-      const inheritedBaseEnv = coerceEnv(process.env);
+      const inheritedBaseEnv = buildAgentRuntimeBaseEnv({
+        sourceEnv: process.env,
+        platform: process.platform,
+      });
       const hostEnvResult =
         host === "sandbox"
           ? null
@@ -438,7 +451,7 @@ export function createExecTool(
         throw new Error(`Security Violation: ${suffix}.`);
       }
 
-      const env =
+      let env =
         sandbox && host === "sandbox"
           ? buildSandboxEnv({
               defaultPath: DEFAULT_PATH,
@@ -467,6 +480,11 @@ export function createExecTool(
       }
 
       if (host === "node") {
+        if (vaultBindingId) {
+          throw new Error(
+            "Secure vault use is local-only; remote node and SSH commands need a separately trusted remote broker.",
+          );
+        }
         return executeNodeHostCommand({
           command: params.command,
           workdir,
@@ -573,11 +591,79 @@ export function createExecTool(
         }
       }
 
+      let runtimeExecCommand = execCommandOverride;
+      let preparedVaultUse: AgentExecVaultUse | undefined;
+      const trustedWorkspaceRoot = defaults?.cwd?.trim();
+      if (vaultBindingId && (sandbox || host !== "gateway" || elevatedRequested)) {
+        throw new Error(
+          "Secure vault use requires an ordinary local gateway command under an isolated runtime identity.",
+        );
+      }
+      if (!sandbox && host === "gateway" && agentId) {
+        try {
+          const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+          const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
+          if (cronJobId) {
+            runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+          }
+          const shell = getShellConfig();
+          const runtimeShell = vaultBindingId
+            ? {
+                command: "/usr/local/bin/easy-vault",
+                args: ["use", "--", shell.shell, ...shell.args],
+              }
+            : { command: shell.shell, args: shell.args };
+          const runtime = await prepareAgentExecRuntime({
+            agentId,
+            command: execCommandOverride ?? params.command,
+            workdir,
+            workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
+            env: runtimeEnv,
+            usePty,
+            shell: runtimeShell,
+            augmentEnvironment: vaultBindingId
+              ? async ({ env: isolatedEnv, runtimeIdentity }) => {
+                  preparedVaultUse = await prepareAgentExecVaultUse({
+                    bindingId: vaultBindingId,
+                    agentId,
+                    sessionKey: defaults?.sessionKey,
+                    workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+                    workdir,
+                    runtimeIdentity,
+                  });
+                  return { ...isolatedEnv, ...preparedVaultUse.environment };
+                }
+              : undefined,
+          });
+          env = runtime.env;
+          runtimeExecCommand = runtime.execCommand;
+          if (runtime.mode === "direct") {
+            if (vaultBindingId) {
+              throw new Error(
+                "Secure vault use is denied because OS identity separation is unavailable.",
+              );
+            }
+            if (process.platform === "linux") {
+              throw new Error(
+                `Agent command execution requires OS identity separation (${runtime.identityReason}).`,
+              );
+            }
+            logInfo(
+              `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
+            );
+          }
+        } catch (err) {
+          releaseExecMemoryReservation(memoryReservationId);
+          memoryReservationId = undefined;
+          throw err;
+        }
+      }
+
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       try {
         run = await runExecProcess({
           command: params.command,
-          execCommand: execCommandOverride,
+          execCommand: runtimeExecCommand,
           workdir,
           env,
           sandbox,
@@ -652,6 +738,8 @@ export function createExecTool(
               startedAt: run.startedAt,
               cwd: run.session.cwd,
               tail: run.session.tail,
+              vaultBindingId: preparedVaultUse?.bindingId,
+              vaultSessionId: preparedVaultUse?.sessionId,
             },
           });
 
@@ -695,6 +783,7 @@ export function createExecTool(
                 outcome,
                 cwd: run.session.cwd,
                 warningText: getWarningText(),
+                vaultUse: preparedVaultUse,
               }),
             );
           })

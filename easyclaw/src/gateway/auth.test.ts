@@ -305,6 +305,19 @@ describe("gateway auth", () => {
     });
   });
 
+  it("never upgrades an ELRC bearer through generic HTTP auth", async () => {
+    const result = await authorizeHttpGatewayConnect({
+      auth: { mode: "none", allowTailscale: false },
+      connectAuth: { token: "elrc_not-a-real-capability", password: "elrc_not-a-real-capability" },
+      req: {
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: { host: "127.0.0.1:18789" },
+      } as never,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "unauthorized" });
+  });
+
   it("enables tailscale header auth on ws control-ui auth wrapper", async () => {
     await expectTailscaleHeaderAuthResult({
       authorize: authorizeWsControlUiGatewayConnect,

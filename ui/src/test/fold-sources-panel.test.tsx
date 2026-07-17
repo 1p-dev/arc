@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   gateway: {
     request: vi.fn(),
+    httpBaseUrl: "https://gateway.example.test",
+    token: "operator-token",
   },
   toast: {
     success: vi.fn(),
@@ -109,6 +111,38 @@ beforeEach(() => {
     }
     return Promise.resolve({ ok: true, payload: { ok: true } });
   });
+  let captureRequest = 0;
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    captureRequest += 1;
+    if (captureRequest === 1) {
+      return new Response(JSON.stringify({ uploadPath: "/__jobs__/vault/capture/capture-a" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({
+      receipt: {
+        id: "receipt-a",
+        ref: { source: "vault", provider: "easy", id: "captured-fold-key" },
+        projectId: project.id,
+        itemVersion: 1,
+        capturedAt: 1,
+      },
+      item: {
+        ref: { source: "vault", provider: "easy", id: "captured-fold-key" },
+        projectId: project.id,
+        status: "active",
+        currentVersion: 1,
+        policyEpoch: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        metadata: { kind: "api-key", title: "Fold", tags: [], aliases: [] },
+      },
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }));
 });
 
 describe("FoldSourcesPanel", () => {
@@ -148,10 +182,11 @@ describe("FoldSourcesPanel", () => {
         displayName: "Research Index",
         endpointUrl: "https://research.example.com",
         foldProjectId: "22222222-2222-4222-8222-222222222222",
-        apiKey: "secret-value", // secret-scan-ok: synthetic test fixture
+        credentialRef: { source: "vault", provider: "easy", id: "captured-fold-key" },
         linkToProject: true,
       }),
     );
+    expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("secret-value");
   });
 
   it("lists safe metadata and never prefills a saved API key while editing", async () => {

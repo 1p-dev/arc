@@ -1,5 +1,5 @@
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, Link } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import PageShell from "@/components/PageShell";
@@ -14,7 +14,7 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, listAgentSkills } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, listAgentSkills } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
@@ -226,14 +226,6 @@ export default function AgentDetail() {
   const [nameDraft, setNameDraft] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
 
-  // Security groups
-  const { groups: securityGroups, refetch: refetchGroups } = useSecurityGroups();
-  const { group: agentGroup, refetch: refetchAgentGroup } = useAgentSecurityGroup(agentId);
-  const [secGroupSaving, setSecGroupSaving] = useState(false);
-  const [newGroupName, setNewGroupName] = useState("");
-  const [creatingGroup, setCreatingGroup] = useState(false);
-  const [pendingGroupSwitch, setPendingGroupSwitch] = useState<{ groupId: string; groupName: string } | null>(null);
-
   // Agent tags
   const { tags: agentTagsList, refetch: refetchAgentTags } = useAgentTags(agentId);
   const { tags: allTagsList, refetch: refetchAllTags } = useAllTags();
@@ -251,63 +243,6 @@ export default function AgentDetail() {
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
   const [deleteMovingFiles, setDeleteMovingFiles] = useState(true);
   const [deleting, setDeleting] = useState(false);
-
-  const handleSecurityGroupChange = (groupId: string) => {
-    if (!agentId || secGroupSaving) return;
-    // Switching to "None" -- no warning needed
-    if (!groupId) {
-      doGroupSwitch(groupId);
-      return;
-    }
-    // Same group -- no-op
-    if (agentGroup?.id === groupId) return;
-    // Switching to a different existing group -- warn about credential change
-    const target = securityGroups.find((g) => g.id === groupId);
-    if (target && agentGroup) {
-      setPendingGroupSwitch({ groupId, groupName: target.name });
-    } else {
-      doGroupSwitch(groupId);
-    }
-  };
-
-  const doGroupSwitch = async (groupId: string) => {
-    if (!agentId) return;
-    setSecGroupSaving(true);
-    setPendingGroupSwitch(null);
-    try {
-      await setAgentSecurityGroup(gw, agentId, groupId || null);
-      refetchAgentGroup();
-      refetchGroups();
-      toast.success("Security group updated");
-    } catch (err) {
-      toast.error(`Failed to update security group: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSecGroupSaving(false);
-    }
-  };
-
-  const handleCreateGroup = async () => {
-    const trimmed = newGroupName.trim();
-    if (!trimmed || creatingGroup) return;
-    setCreatingGroup(true);
-    try {
-      // Copy credentials from current group so nothing is lost
-      const group = await createSecurityGroup(gw, trimmed, agentGroup?.id);
-      setNewGroupName("");
-      refetchGroups();
-      // Auto-assign to the newly created group
-      if (agentId) {
-        await setAgentSecurityGroup(gw, agentId, group.id);
-        refetchAgentGroup();
-        refetchGroups();
-      }
-      toast.success(`Created group "${trimmed}" with credentials copied from "${agentGroup?.name ?? "default"}"`);
-    } catch (err) {
-      toast.error(`Failed to create group: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setCreatingGroup(false);
-    }
-  };
 
   const handleRemoveTag = useCallback(async (tagToRemove: string) => {
     if (!agentId || tagsSaving) return;
@@ -740,39 +675,6 @@ export default function AgentDetail() {
           </div>
 
       {/* Modals -- always mounted */}
-      {pendingGroupSwitch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
-          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
-            <p className="text-sm text-muted-foreground mb-2">
-              This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
-            </p>
-            <p className="text-sm text-muted-foreground mb-4">
-              The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
-            </p>
-            <p className="text-xs text-muted-foreground/70 mb-4">
-              If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingGroupSwitch(null)}
-                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
-                className="px-3 py-1.5 text-sm rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-              >
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Delete confirmation modal -- step 1 */}
       {deleteStep === 1 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
@@ -2105,162 +2007,6 @@ function EditableName({
       >
         <Pencil className="w-3.5 h-3.5" />
       </button>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Security group label (inline dropdown)
-// ---------------------------------------------------------------------------
-
-function SecurityGroupLabel({
-  groups,
-  currentGroup,
-  saving,
-  onChange,
-  newGroupName,
-  onNewGroupNameChange,
-  onCreateGroup,
-  creatingGroup,
-}: {
-  groups: { id: string; name: string; memberCount?: number }[];
-  currentGroup: { id: string; name: string } | null;
-  saving: boolean;
-  onChange: (groupId: string) => void;
-  newGroupName: string;
-  onNewGroupNameChange: (v: string) => void;
-  onCreateGroup: () => void;
-  creatingGroup: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (ref.current?.contains(target)) return;
-      if (popRef.current?.contains(target)) return;
-      setOpen(false);
-      setShowCreate(false);
-      onNewGroupNameChange("");
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open, onNewGroupNameChange]);
-
-  // Track button position so the portal stays anchored on scroll/resize
-  useEffect(() => {
-    if (!open || !btnRef.current) return;
-    const update = () => {
-      const r = btnRef.current?.getBoundingClientRect();
-      if (r) setPos({ top: r.bottom + 4, left: r.left });
-    };
-    update();
-    window.addEventListener("scroll", update, true);
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
-    };
-  }, [open]);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={() => setOpen(!open)}
-        disabled={saving}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-      >
-        <Shield className="w-3 h-3" />
-        {saving ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : (
-          <span className="truncate max-w-[120px]">{currentGroup?.name ?? "None"}</span>
-        )}
-        <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-
-      {open && pos && createPortal(
-        <div
-          ref={popRef}
-          style={{ position: "fixed", top: pos.top, left: pos.left }}
-          className="z-50 w-52 rounded-lg border border-border bg-popover shadow-lg"
-        >
-          <div className="py-1">
-            <button
-              type="button"
-              onClick={() => { onChange(""); setOpen(false); }}
-              className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                !currentGroup ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
-              }`}
-            >
-              None
-              {!currentGroup && <Check className="w-3 h-3 ml-auto text-primary" />}
-            </button>
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => { onChange(g.id); setOpen(false); }}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                  currentGroup?.id === g.id ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
-                }`}
-              >
-                <span className="truncate">{g.name}</span>
-                {typeof g.memberCount === "number" && (
-                  <span className="text-[10px] text-muted-foreground/50 ml-auto tabular-nums">{g.memberCount}</span>
-                )}
-                {currentGroup?.id === g.id && <Check className="w-3 h-3 flex-shrink-0 text-primary" />}
-              </button>
-            ))}
-          </div>
-          <div className="border-t border-border p-2">
-            {!showCreate ? (
-              <button
-                type="button"
-                onClick={() => setShowCreate(true)}
-                className="w-full flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors rounded"
-              >
-                <Plus className="w-3 h-3" />
-                New group
-              </button>
-            ) : (
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={newGroupName}
-                  onChange={(e) => onNewGroupNameChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && newGroupName.trim()) { onCreateGroup(); setShowCreate(false); setOpen(false); }
-                    if (e.key === "Escape") { setShowCreate(false); onNewGroupNameChange(""); }
-                  }}
-                  placeholder="Group name"
-                  className="flex-1 text-xs bg-transparent border border-border rounded px-2 py-1 text-foreground outline-none focus:ring-1 focus:ring-ring"
-                  autoFocus
-                  disabled={creatingGroup}
-                />
-                <button
-                  type="button"
-                  onClick={() => { onCreateGroup(); setShowCreate(false); setOpen(false); }}
-                  disabled={creatingGroup || !newGroupName.trim()}
-                  className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                >
-                  {creatingGroup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>,
-        document.body
-      )}
     </div>
   );
 }

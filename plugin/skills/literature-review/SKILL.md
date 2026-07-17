@@ -24,14 +24,14 @@ Help write academic literature reviews using a multi-engine search integration (
 - **Abstract Reconstruction**: Reconstructs abstracts from OpenAlex inverted index format.
 - **Synthesis**: Group papers by theme and draft review sections based on metadata.
 
-## Environment Variables
+## Runtime settings
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
 | `USER_EMAIL` | Email for polite API access | `anonymous@example.org` |
 | `CLAWDBOT_EMAIL` | Fallback if USER_EMAIL not set | — |
-| `SEMANTIC_SCHOLAR_API_KEY` | Optional S2 API key for higher rate limits | — |
-| `OPENALEX_API_KEY` | Optional OpenAlex API key | — |
+
+The public endpoints work without credentials. For higher-rate Semantic Scholar or OpenAlex access, load `vault-use` and run the script with an approved destination-specific proxy binding. The corresponding key variable may exist only as the broker's harmless marker inside that wrapped process; never set a credential in the shell or `.env`.
 
 ## Workflows
 

@@ -28,14 +28,16 @@ import {
   parseToolsLoadResult,
   type ParsedToolsLoaded,
 } from "@/components/chat/ToolsLoadedCard";
-import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
+import {
+  UserPromptCard,
+  type UserPromptArgs,
+  type UserPromptResult,
+} from "@/components/chat/UserPromptCard";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { formatBytes } from "@/lib/bytes";
-import {
-  isToolResultOmission,
-  type ToolResultOmission,
-} from "@/lib/tool-result-omission";
+import { isToolResultOmission, type ToolResultOmission } from "@/lib/tool-result-omission";
 import { CopyablePre, expandedStore } from "./disclosure";
 import { formatModelLabel, formatTokenCount, maskSecrets } from "./utils";
 
@@ -184,7 +186,11 @@ function clawLineClass(line: string): string {
   return "text-gray-400";
 }
 
-const ClawConsole = ({ command, result, isRunning }: {
+const ClawConsole = ({
+  command,
+  result,
+  isRunning,
+}: {
   command: string;
   result?: unknown;
   isRunning?: boolean;
@@ -195,11 +201,8 @@ const ClawConsole = ({ command, result, isRunning }: {
   const isClaw = /\bclaw(-stream)?\b/.test(command);
   const label = isClaw ? "clawcode" : "cli_mirror";
   const detail = prompt || (command ? command.replace(/\s+/g, " ").slice(0, 80) : "");
-  const text = result == null
-    ? ""
-    : typeof result === "string"
-      ? result
-      : JSON.stringify(result, null, 2);
+  const text =
+    result == null ? "" : typeof result === "string" ? result : JSON.stringify(result, null, 2);
   const lines = useMemo(() => maskSecrets(text).split(/\r?\n/), [text]);
 
   // Smart scroll: stick to the bottom unless the operator has scrolled up.
@@ -230,7 +233,9 @@ const ClawConsole = ({ command, result, isRunning }: {
         {detail && (
           <>
             <span className="text-gray-500 shrink-0">{isClaw ? "on" : "·"}</span>
-            <span className="text-gray-300 truncate" title={detail}>{detail}</span>
+            <span className="text-gray-300 truncate" title={detail}>
+              {detail}
+            </span>
           </>
         )}
         {isRunning && <Loader2 className="w-3 h-3 animate-spin text-gray-400 ml-auto shrink-0" />}
@@ -246,16 +251,17 @@ const ClawConsole = ({ command, result, isRunning }: {
             {line || " "}
           </div>
         ))}
-        {isRunning && lines.length === 0 && (
-          <div className="text-gray-500">claw starting…</div>
-        )}
+        {isRunning && lines.length === 0 && <div className="text-gray-500">claw starting…</div>}
       </div>
     </div>
   );
 };
 
 /** Successful tools_load results are platform plumbing, not diagnostic JSON. */
-const ToolsLoadDetail = ({ loaded, className = "" }: {
+const ToolsLoadDetail = ({
+  loaded,
+  className = "",
+}: {
   loaded: ParsedToolsLoaded;
   className?: string;
 }) => (
@@ -298,7 +304,13 @@ const ToolResultOmissionNotice = ({ omission }: { omission: ToolResultOmission }
 };
 
 /** Inline tool call detail (shown inside the expanded activity group). */
-const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
+const ToolCallDetail = ({
+  toolName,
+  args,
+  result,
+  isRunning,
+  isError,
+}: {
   toolName: string;
   args?: Record<string, unknown>;
   result?: unknown;
@@ -306,9 +318,8 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isError?: boolean;
 }) => {
   const omission = isToolResultOmission(result) ? result : null;
-  const loadedTools = toolName === "tools_load" && !isError && !omission
-    ? parseToolsLoadResult(result)
-    : null;
+  const loadedTools =
+    toolName === "tools_load" && !isError && !omission ? parseToolsLoadResult(result) : null;
   if (loadedTools) return <ToolsLoadDetail loaded={loadedTools} />;
 
   // cli_mirror runs (and claw via exec) get the carbon console panel instead
@@ -317,21 +328,15 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   const tailFile = typeof args?.tailFile === "string" ? args.tailFile : "";
   const isCliMirror = toolName === "cli_mirror" || toolName.endsWith("cli_mirror");
   if (!omission && (isCliMirror || isClawExec(toolName, command))) {
-    return (
-      <ClawConsole
-        command={command || tailFile}
-        result={result}
-        isRunning={isRunning}
-      />
-    );
+    return <ClawConsole command={command || tailFile} result={result} isRunning={isRunning} />;
   }
 
-  const argsText = args && Object.keys(args).length > 0
-    ? maskSecrets(JSON.stringify(args, null, 2))
-    : "";
-  const resultText = result != null
-    ? maskSecrets(typeof result === "string" ? result : JSON.stringify(result, null, 2))
-    : "";
+  const argsText =
+    args && Object.keys(args).length > 0 ? maskSecrets(JSON.stringify(args, null, 2)) : "";
+  const resultText =
+    result != null
+      ? maskSecrets(typeof result === "string" ? result : JSON.stringify(result, null, 2))
+      : "";
 
   return (
     <details className="group/tool">
@@ -423,7 +428,9 @@ export interface ActivityPart {
  * by the parent), and falls back to parsing `childSessionKey` out of the JSON
  * result if the args version is missing.
  */
-function findSpawnedSubagent(parts: ActivityPart[]): { sessionKey: string; agentId?: string; isRunning?: boolean } | null {
+function findSpawnedSubagent(
+  parts: ActivityPart[],
+): { sessionKey: string; agentId?: string; isRunning?: boolean } | null {
   for (const p of parts) {
     if (p.type !== "tool-call") continue;
     if (p.toolName !== "oc_sessions_spawn") continue;
@@ -432,16 +439,27 @@ function findSpawnedSubagent(parts: ActivityPart[]): { sessionKey: string; agent
     const agentId = typeof args.agentId === "string" ? args.agentId : undefined;
     if (!sessionKey && p.result) {
       try {
-        const parsed = typeof p.result === "string" ? JSON.parse(p.result) : (p.result as { childSessionKey?: string });
-        if (parsed && typeof parsed.childSessionKey === "string") sessionKey = parsed.childSessionKey;
-      } catch { /* ignore */ }
+        const parsed =
+          typeof p.result === "string"
+            ? JSON.parse(p.result)
+            : (p.result as { childSessionKey?: string });
+        if (parsed && typeof parsed.childSessionKey === "string")
+          sessionKey = parsed.childSessionKey;
+      } catch {
+        /* ignore */
+      }
     }
     if (sessionKey) return { sessionKey, agentId, isRunning: p.isRunning };
   }
   return null;
 }
 
-export const ActivityGroup = ({ parts, isActive, model, usage }: {
+export const ActivityGroup = ({
+  parts,
+  isActive,
+  model,
+  usage,
+}: {
   parts: ActivityPart[];
   isActive: boolean;
   model?: string;
@@ -451,7 +469,7 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
   const spawned = findSpawnedSubagent(parts);
   const stableKey = activityGroupStableKey(parts);
   const [expanded, setExpandedRaw] = useState(() =>
-    stableKey ? expandedStore.get(stableKey) ?? false : false,
+    stableKey ? (expandedStore.get(stableKey) ?? false) : false,
   );
   const setExpanded = useCallback(
     (next: boolean) => {
@@ -502,9 +520,7 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     summaryParts.push(
-      [...counts.entries()]
-        .map(([name, n]) => n > 1 ? `${name} ×${n}` : name)
-        .join(" · "),
+      [...counts.entries()].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · "),
     );
   }
   if (failedTools.length > 0) {
@@ -522,93 +538,102 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
 
   return (
     <div className="contents">
-    {/* Standalone, always-open carbon consoles for cli_mirror / claw runs --
+      {/* Standalone, always-open carbon consoles for cli_mirror / claw runs --
         outside the collapsible tools panel so they're immediately visible. */}
-    {cliMirrorParts.map((part, i) => (
-      <ClawConsole
-        key={part.toolCallId ?? `cli-${i}`}
-        command={
-          (typeof part.args?.command === "string" ? part.args.command : "") ||
-          (typeof part.args?.tailFile === "string" ? part.args.tailFile : "")
-        }
-        result={part.result}
-        isRunning={part.isRunning}
-      />
-    ))}
-    {showBox && (
-    <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border-2 border-border"}`}>
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="relative z-[1] w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-      >
-        {isActive ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-        ) : (
-          <Check className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50" />
-        )}
-        <span className="truncate flex-1 text-left">{summary}</span>
-        {tools.length > 0 && (
-          <span className="shrink-0 flex items-center gap-1">
-            <Wrench className="w-3 h-3" />
-            <span className="tabular-nums">{tools.length}</span>
-          </span>
-        )}
-        {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        )}
-      </button>
-      {expanded && (
-        <div className="relative z-[1] px-3 pb-2 space-y-0.5">
-          {boxParts.map((part, i) => {
-            if (part.type === "tool-call") {
-              return (
-                <ToolCallDetail
-                  key={part.toolCallId ?? i}
-                  toolName={part.toolName ?? "unknown"}
-                  args={part.args}
-                  result={part.result}
-                  isRunning={part.isRunning}
-                  isError={part.isError}
-                />
-              );
-            }
-            if (part.type === "reasoning" && part.text) {
-              return <ReasoningDetail key={`r-${i}`} text={part.text} />;
-            }
-            return null;
-          })}
-          {(model || usage) && (
-            <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
-              {model && <span>{formatModelLabel(model, true)}</span>}
-              {usage && (() => {
-                const parts: string[] = [];
-                if (usage.input) parts.push(`${formatTokenCount(usage.input)} in`);
-                if (usage.output) parts.push(`${formatTokenCount(usage.output)} out`);
-                if (usage.cacheRead) parts.push(`${formatTokenCount(usage.cacheRead)} cache`);
-                return parts.length > 0 ? <span>{parts.join(" · ")}</span> : null;
-              })()}
+      {cliMirrorParts.map((part, i) => (
+        <ClawConsole
+          key={part.toolCallId ?? `cli-${i}`}
+          command={
+            (typeof part.args?.command === "string" ? part.args.command : "") ||
+            (typeof part.args?.tailFile === "string" ? part.args.tailFile : "")
+          }
+          result={part.result}
+          isRunning={part.isRunning}
+        />
+      ))}
+      {showBox && (
+        <div
+          className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border-2 border-border"}`}
+        >
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            className="relative z-[1] w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            {isActive ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Check className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50" />
+            )}
+            <span className="truncate flex-1 text-left">{summary}</span>
+            {tools.length > 0 && (
+              <span className="shrink-0 flex items-center gap-1">
+                <Wrench className="w-3 h-3" />
+                <span className="tabular-nums">{tools.length}</span>
+              </span>
+            )}
+            {expanded ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </button>
+          {expanded && (
+            <div className="relative z-[1] px-3 pb-2 space-y-0.5">
+              {boxParts.map((part, i) => {
+                if (part.type === "tool-call") {
+                  return (
+                    <ToolCallDetail
+                      key={part.toolCallId ?? i}
+                      toolName={part.toolName ?? "unknown"}
+                      args={part.args}
+                      result={part.result}
+                      isRunning={part.isRunning}
+                      isError={part.isError}
+                    />
+                  );
+                }
+                if (part.type === "reasoning" && part.text) {
+                  return <ReasoningDetail key={`r-${i}`} text={part.text} />;
+                }
+                return null;
+              })}
+              {(model || usage) && (
+                <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
+                  {model && <span>{formatModelLabel(model, true)}</span>}
+                  {usage &&
+                    (() => {
+                      const parts: string[] = [];
+                      if (usage.input) parts.push(`${formatTokenCount(usage.input)} in`);
+                      if (usage.output) parts.push(`${formatTokenCount(usage.output)} out`);
+                      if (usage.cacheRead) parts.push(`${formatTokenCount(usage.cacheRead)} cache`);
+                      return parts.length > 0 ? <span>{parts.join(" · ")}</span> : null;
+                    })()}
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
-    </div>
-    )}
-    {showInline && spawned && (
-      <SubagentInlineTranscript
-        sessionKey={spawned.sessionKey}
-        agentId={spawned.agentId}
-        isRunning={spawned.isRunning || isActive}
-      />
-    )}
+      {showInline && spawned && (
+        <SubagentInlineTranscript
+          sessionKey={spawned.sessionKey}
+          agentId={spawned.agentId}
+          isRunning={spawned.isRunning || isActive}
+        />
+      )}
     </div>
   );
 };
 
 /* Wrapper that connects UserPromptCard to the chat sendMessage. */
-export const UserPromptCardWrapper = ({ args, toolCallId, result, isRunning, agentId }: {
+export const UserPromptCardWrapper = ({
+  args,
+  toolCallId,
+  result,
+  isRunning,
+  agentId,
+}: {
   args: Record<string, unknown>;
   /** Stable tool-call id, used as the dedup key for submitted state (#33). */
   toolCallId?: string;
@@ -619,20 +644,28 @@ export const UserPromptCardWrapper = ({ args, toolCallId, result, isRunning, age
 }) => {
   const { sendMessage } = useChatComposer();
   const gateway = useGateway();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
 
   // Parse the tool result if it's a JSON string
   const parsedResult = useMemo(() => {
     if (!result) return undefined;
     if (typeof result === "object") return result as Record<string, unknown>;
     if (typeof result === "string") {
-      try { return JSON.parse(result) as Record<string, unknown>; } catch { return undefined; }
+      try {
+        return JSON.parse(result) as Record<string, unknown>;
+      } catch {
+        return undefined;
+      }
     }
     return undefined;
   }, [result]);
 
-  const handleSubmit = useCallback((text: string, displayText: string) => {
-    void sendMessage(text, undefined, undefined, displayText);
-  }, [sendMessage]);
+  const handleSubmit = useCallback(
+    (text: string, displayText: string) => {
+      void sendMessage(text, undefined, undefined, displayText);
+    },
+    [sendMessage],
+  );
 
   return (
     <UserPromptCard
@@ -644,6 +677,7 @@ export const UserPromptCardWrapper = ({ args, toolCallId, result, isRunning, age
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
       gatewayHttpToken={gateway.token /* secret-scan-ok */}
       agentId={agentId}
+      projectId={projectsEnabled ? selectedProjectId : undefined}
     />
   );
 };
@@ -676,9 +710,8 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
   const isRunning = status?.type === "running";
   const isError = status?.type === "incomplete" && status.reason === "error";
   const omission = isToolResultOmission(result) ? result : null;
-  const loadedTools = toolName === "tools_load" && !isError && !omission
-    ? parseToolsLoadResult(result)
-    : null;
+  const loadedTools =
+    toolName === "tools_load" && !isError && !omission ? parseToolsLoadResult(result) : null;
   if (loadedTools) {
     return <ToolsLoadDetail loaded={loadedTools} className="my-2" />;
   }

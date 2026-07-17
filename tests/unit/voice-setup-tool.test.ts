@@ -5,37 +5,36 @@ const {
   listProviderVoices,
   listVoiceCredentials,
   setAgentVoiceConfig,
-  upsertVoiceCredential,
   validateVoiceCredential,
-  vaultResolve,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   listProviderVoices: vi.fn(),
   listVoiceCredentials: vi.fn(),
   setAgentVoiceConfig: vi.fn(),
-  upsertVoiceCredential: vi.fn(),
   validateVoiceCredential: vi.fn(),
-  vaultResolve: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/voice-credentials.js", () => ({
   listProviderVoices,
   listVoiceCredentials,
-  upsertVoiceCredential,
   validateVoiceCredential,
 }));
 vi.mock("../../plugin/src/voice-config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig,
 }));
-vi.mock("../../plugin/src/vault.js", () => ({ vaultResolve }));
 
 import { createVoiceCredentialSaveTool } from "../../plugin/src/tools/voice-credential-save.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
+const linkCredential = vi.fn();
+const capturedRef = { source: "vault", provider: "easy", id: "voice-capture-1" } as const;
 
 async function run(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const result = await createVoiceCredentialSaveTool().execute("voice-test", params) as ToolResult;
+  const result = await createVoiceCredentialSaveTool({ linkCredential }).execute(
+    "voice-test",
+    params,
+  ) as ToolResult;
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
@@ -44,62 +43,70 @@ describe("voice_setup", () => {
     vi.clearAllMocks();
     listVoiceCredentials.mockReturnValue([]);
     validateVoiceCredential.mockResolvedValue(undefined);
-    upsertVoiceCredential.mockReturnValue({
+    linkCredential.mockResolvedValue({
       credentialId: "voice:openai:default",
       provider: "openai",
-      preview: "sk-…test",
+      preview: "Stored securely",
+      ref: capturedRef,
     });
     setAgentVoiceConfig.mockImplementation((_agentId, patch) => patch);
   });
 
-  it("resolves and validates a vault key before persisting it", async () => {
-    vaultResolve.mockReturnValue("sk-real-key");
-
+  it("links a native captured ref without exposing plaintext", async () => {
     await expect(run({
       action: "save_credential",
       provider: "openai",
-      apiKey: "vault:good",
+      credentialRef: capturedRef,
+      projectId: "project-current",
     })).resolves.toMatchObject({ validated: true, provider: "openai" });
 
-    expect(vaultResolve).toHaveBeenCalledWith("vault:good");
-    expect(validateVoiceCredential).toHaveBeenCalledWith({
+    expect(linkCredential).toHaveBeenCalledWith({
       provider: "openai",
-      apiKey: "sk-real-key",
+      credentialRef: capturedRef,
+      projectId: "project-current",
     });
-    expect(upsertVoiceCredential).toHaveBeenCalledWith({
-      provider: "openai",
-      apiKey: "sk-real-key",
-    });
-    expect(validateVoiceCredential.mock.invocationCallOrder[0])
-      .toBeLessThan(upsertVoiceCredential.mock.invocationCallOrder[0]);
+    expect(JSON.stringify(linkCredential.mock.calls[0])).not.toMatch(/sk-|vault:/);
   });
 
-  it("does not persist an expired vault reference", async () => {
-    vaultResolve.mockReturnValue(null);
+  it("rejects a legacy vault token before linking", async () => {
+    await expect(run({
+      action: "save_credential",
+      provider: "openai",
+      credentialRef: "vault:expired", // secret-scan-ok: rejected compatibility fixture
+    })).resolves.toMatchObject({ error: "invalid_credential_ref" });
+
+    expect(linkCredential).not.toHaveBeenCalled();
+  });
+
+  it("rejects a raw key before linking", async () => {
+    await expect(run({
+      action: "save_credential",
+      provider: "openai",
+      apiKey: "sk-raw-key",
+    })).resolves.toMatchObject({
+      error: "raw_credential_rejected",
+    });
+    expect(linkCredential).not.toHaveBeenCalled();
+  });
+
+  it("rejects raw credential fields before non-credential actions", async () => {
+    await expect(run({ action: "get_config", token: "vault:legacy-token" })).resolves.toMatchObject({
+      error: "raw_credential_rejected",
+    });
+    expect(getAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
+  it("does not write a binding when server-side validation fails", async () => {
+    linkCredential.mockRejectedValue(new Error("OpenAI rejected this API key."));
 
     await expect(run({
       action: "save_credential",
       provider: "openai",
-      apiKey: "vault:expired", // secret-scan-ok: test fixture
-    })).resolves.toMatchObject({ error: "expired_secret" });
-
-    expect(validateVoiceCredential).not.toHaveBeenCalled();
-    expect(upsertVoiceCredential).not.toHaveBeenCalled();
-  });
-
-  it("does not persist a key rejected by the provider", async () => {
-    vaultResolve.mockReturnValue("sk-rejected");
-    validateVoiceCredential.mockRejectedValue(new Error("OpenAI rejected this API key."));
-
-    await expect(run({
-      action: "save_credential",
-      provider: "openai",
-      apiKey: "vault:bad",
+      credentialRef: capturedRef,
     })).resolves.toMatchObject({
       error: "error",
       message: "OpenAI rejected this API key.",
     });
-    expect(upsertVoiceCredential).not.toHaveBeenCalled();
   });
 
   it("requires a provider when assigning a voice", async () => {

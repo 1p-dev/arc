@@ -22,7 +22,7 @@ One bad ticket is recorded and the batch carries on (`continueOnError`).
 |---|---|
 | `artifact.mjs` | Orchestration only: the trigger handler, resolving the batch, building the `Pipeline`, running it, and notifying the operator. No human-reply resume — the trigger IS the run. |
 | `business-logic.mjs` | **Pure** domain rules (validate a ticket, normalise a classification, tally categories, build the digest text). No `rt`, no IO. The part most likely to be wrong, isolated so it's trivially testable. |
-| `tickets-api.mjs` | The **one** place that does external IO (`fetch`). Reads credentials by env-var path, guards the real call behind test mode (returns a neutral fixture), returns a typed result. |
+| `tickets-api.mjs` | The **one** place that does external IO. Uses an approved `rt.credentials` binding, guards the real call behind test mode (returns a neutral fixture), and returns a typed result. |
 | `business-logic.test.mjs` | Unit tests for the pure rules — fast, no mocks. |
 | `scenarios.test.mjs` | The behavioural contract `flow_build` runs as a gate. Drives the real artifact for a happy batch, a mid-pipeline failure, and an empty batch. |
 | `manifest.json` | The build manifest: a cron `triggerSubscriptions`, `smokeRuns`, bindings. |

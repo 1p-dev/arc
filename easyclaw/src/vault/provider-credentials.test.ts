@@ -6,6 +6,9 @@ import { StaticVaultKeyProvider } from "./key-provider.js";
 import { storeOAuthCredential } from "./oauth-credentials.js";
 import {
   deleteProviderVaultCredentials,
+  linkProviderVaultCredential,
+  parseProviderVaultRef,
+  ProviderVaultCredentialInputError,
   storeProviderVaultCredential,
 } from "./provider-credentials.js";
 import { VaultService } from "./service.js";
@@ -74,8 +77,149 @@ describe("provider vault credentials", () => {
         actions: ["use"],
       }),
     ]);
-    const value = await service.getItem(operator, { itemId: second.ref.id, mode: "read" });
-    expect(value.mode === "read" ? value.value.toString("utf8") : "").toBe("second-secret");
+    const value = await service.resolveForIntegration(
+      {
+        principalType: "integration",
+        principalId: "provider:openai",
+        consumer: "provider:openai",
+        purpose: "test provider use",
+      },
+      second.ref.id,
+    );
+    try {
+      expect(value.toString("utf8")).toBe("second-secret");
+    } finally {
+      value.fill(0);
+    }
+  });
+
+  it("rejects raw strings and legacy vault tokens as provider references", () => {
+    expect(() => parseProviderVaultRef("provider-secret-value")).toThrow(
+      ProviderVaultCredentialInputError,
+    );
+    expect(() => parseProviderVaultRef("vault:legacy-token")).toThrow(
+      ProviderVaultCredentialInputError,
+    );
+    expect(() =>
+      parseProviderVaultRef({
+        source: "vault",
+        provider: "easy",
+        id: "item-1",
+        value: "must-not-travel",
+      }),
+    ).toThrow(/only source, provider, and id/);
+  });
+
+  it("adopts an existing project-owned ref without exposing or duplicating its material", async () => {
+    const projectOperator: VaultAuthorizationContext = {
+      ...operator,
+      projectId: "project-a",
+    };
+    const secret = "captured-provider-secret";
+    const captured = await service.createItem(projectOperator, {
+      metadata: {
+        kind: "secret-text",
+        title: "Captured work credential",
+        description: "Entered through the secure browser capture.",
+        tags: ["user-supplied"],
+        aliases: ["work account"],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:capture-1",
+          sourceName: "capture-1",
+        },
+      },
+      material: Buffer.from(secret, "utf8"),
+    });
+
+    const linked = await linkProviderVaultCredential(
+      {
+        provider: "OpenAI",
+        label: "work",
+        ref: { source: "vault", provider: "easy", id: captured.id },
+        projectId: "project-a",
+      },
+      { service, context: projectOperator },
+    );
+
+    expect(linked.ref).toEqual({ source: "vault", provider: "easy", id: captured.id });
+    expect(linked.item.id).toBe(captured.id);
+    expect(linked.item.projectId).toBe("project-a");
+    expect(await service.listItems(projectOperator)).toHaveLength(1);
+    expect(linked.item.metadata).toMatchObject({
+      kind: "api-key",
+      title: "Captured work credential",
+      provenance: {
+        sourceType: "user-prompt",
+        sourceId: "user-prompt:capture-1",
+        provider: "openai",
+        accountHint: "work",
+        consumers: ["provider:openai"],
+      },
+    });
+    expect(JSON.stringify(linked)).not.toContain(secret);
+    expect(await service.listItemGrants(projectOperator, captured.id)).toEqual([
+      expect.objectContaining({
+        principalType: "integration",
+        principalId: "provider:openai",
+        actions: ["use"],
+      }),
+    ]);
+
+    const material = await service.resolveForIntegration(
+      {
+        principalType: "integration",
+        principalId: "provider:openai",
+        projectId: "project-a",
+        consumer: "provider:openai",
+        purpose: "test provider use",
+      },
+      captured.id,
+    );
+    try {
+      expect(material.toString("utf8")).toBe(secret);
+    } finally {
+      material.fill(0);
+    }
+
+    expect(
+      await deleteProviderVaultCredentials(
+        { provider: "openai", labels: ["work"] },
+        { service, context: projectOperator },
+      ),
+    ).toEqual([]);
+    expect((await service.getManagedItem(projectOperator, captured.id)).status).toBe("active");
+    expect(await service.listItemGrants(projectOperator, captured.id)).toEqual([]);
+    expect(
+      (await service.getManagedItem(projectOperator, captured.id)).metadata.provenance?.consumers,
+    ).toEqual([]);
+  });
+
+  it("rejects a captured ref owned by another project before granting it", async () => {
+    const projectA: VaultAuthorizationContext = { ...operator, projectId: "project-a" };
+    const captured = await service.createItem(projectA, {
+      metadata: {
+        kind: "api-key",
+        title: "Project A provider credential",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "operator-ui", provider: "openai" },
+      },
+      material: Buffer.from("project-a-secret", "utf8"),
+    });
+
+    await expect(
+      linkProviderVaultCredential(
+        {
+          provider: "openai",
+          label: "default",
+          ref: { source: "vault", provider: "easy", id: captured.id },
+          projectId: "project-b",
+        },
+        { service, context: { ...operator, projectId: "project-b" } },
+      ),
+    ).rejects.toThrow(/different project/);
+    expect(await service.listItemGrants(projectA, captured.id)).toEqual([]);
   });
 
   it("deletes only provider-connect items for the disconnected labels", async () => {

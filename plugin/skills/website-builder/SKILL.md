@@ -269,68 +269,33 @@ workspace_write_file(id, "main.js", content)
 
 For npm projects, write `package.json` first, then run `npm install` via bash using the workspace's `localPath`.
 
-### 3. Start the dev server
+### 3. Prepare the dev server
 
-Get the workspace path and start a server:
-
-```bash
-cd /path/to/workspace && npx vite --host 0.0.0.0 --port 5173 &
-```
-
-For plain HTML (no npm):
-
-```bash
-cd /path/to/workspace && npx -y serve -l 5173 -s . &
-```
-
-**Important:**
-- Always bind to `0.0.0.0` so it is reachable from outside localhost
-- Pick a port that is unlikely to collide (5173, 5174, 5175, etc.)
-- Run in the background (`&`) so you keep control of the conversation
-- Note the port -- you need it for the next step
+Choose the argv and port, but do not start a second background process. `host_site host-app` launches and supervises it in the next step. For example, use `["npx", "vite", "--host", "0.0.0.0", "--port", "5173"]`, or `["npx", "-y", "serve", "-l", "5173", "-s", "."]` for plain HTML.
 
 ### 4. Expose to the operator's browser
 
-The dev server runs on the gateway host. The operator's browser needs to reach it. Two approaches, in order of preference:
+The dev server runs on the gateway host. The operator's browser reaches it through the trusted hosting tool.
 
-#### Option A: Gateway hosting (preferred)
+#### Option A: Trusted gateway hosting (preferred)
 
-If `EASY_GATEWAY_INTERNAL_URL` and `EASY_INTERNAL_SECRET` are set in the environment:
+Never call the gateway's internal hosting API or look for its credential. Register the server with `host_site` so the trusted tool performs the binding server-side:
 
-```bash
-curl -X POST "$EASY_GATEWAY_INTERNAL_URL/internal/sites" \
-  -H "X-Internal-Secret: $EASY_INTERNAL_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"port": 5173}'
+```text
+host_site({
+  action: "host-app",
+  workspaceId: "<workspace-id>",
+  argv: ["npx", "-y", "vite", "--host", "0.0.0.0", "--port", "5173"],
+  port: 5173,
+  public: true
+})
 ```
 
-This returns a public URL like `https://abc123.d656aa3d.openclaw.app`. Use that URL with `preview_url`.
+Use the returned public URL with `preview_url`. `host-app` is durable until removed; for a testing-only server, call `host_site unmount` when the session is finished.
 
-#### Option B: Gateway-relative URL
+#### Option B: Disposable static build
 
-If the gateway is already exposed on a public domain with HTTPS (e.g. `host.example.com`), and you can configure a reverse proxy, use the gateway's domain. But this is rare for dev previews.
-
-#### Option C: Direct access (fallback)
-
-If the hosting API is unavailable, the dev server is only reachable if the operator's browser can reach the gateway host directly. Use the gateway's hostname/IP with the dev server port:
-
-```bash
-# Check what the gateway's public URL is
-echo $PUBLIC_URL
-```
-
-Then construct the preview URL: `http://<gateway-host>:5173`
-
-**Security note:** For direct access without TLS, add a random path prefix as a basic guard:
-
-```bash
-# Generate a security token
-TOKEN=$(openssl rand -hex 16)
-# Use npx serve with a rewrite or vite with base path
-cd /path/to/workspace && npx -y serve -l 5173 -s . &
-```
-
-The token-in-URL approach provides minimal protection. For production, use the gateway hosting API with TLS.
+If a public app binding is unavailable and hot reload is not essential, build the site and mount its output directory with `host_site mount` plus `ttlMinutes`. Do not expose a raw host port or call the internal compatibility API; report a missing public binding to the operator.
 
 ### 5. Show in preview pane
 
@@ -362,12 +327,8 @@ The operator sees the site and asks for changes. The loop:
 When the session is over or the user is satisfied:
 
 ```bash
-# Stop the dev server
-kill %1    # or find the PID and kill it
-
-# If using gateway hosting, stop the site
-curl -X POST "$EASY_GATEWAY_INTERNAL_URL/internal/sites/5173/stop" \
-  -H "X-Internal-Secret: $EASY_INTERNAL_SECRET"
+# Remove the managed test registration and stop its process
+host_site({ action: "unmount", id: "<host-site-id>" })
 ```
 
 The workspace files persist. The user can pick up the project later.
@@ -422,9 +383,9 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 - For `npx serve`, there is no HMR -- the operator must refresh manually
 
 **Gateway hosting returns an error:**
-- Check `$EASY_GATEWAY_INTERNAL_URL` and `$EASY_INTERNAL_SECRET` are set
+- Check `host_site list` and `host_site logs`
 - Check the port is not already bound to another site
-- Fall back to direct access
+- Do not call the internal compatibility API; report a missing Easy Admin binding to the operator
 
 **npm install fails:**
 - Check network access from the gateway host

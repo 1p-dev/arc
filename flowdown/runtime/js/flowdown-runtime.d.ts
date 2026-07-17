@@ -1,3 +1,12 @@
+import type { FlowdownVaultBindingDescriptor, FlowdownVaultClient } from "./vault.d.ts";
+
+export { FlowdownVaultClient } from "./vault.d.ts";
+export type {
+  FlowdownVaultBindingDescriptor,
+  FlowdownVaultRequest,
+  FlowdownVaultResponse,
+} from "./vault.d.ts";
+
 export interface FlowRuntimeTransport {
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
 }
@@ -20,17 +29,24 @@ export interface FlowdownRuntimeOptions {
   spawnImpl?: unknown;
   fetchImpl?: typeof fetch;
   WebSocketImpl?: typeof WebSocket;
+  vault?: FlowdownVaultClient;
+  vaultOptions?: {
+    bindings?: Record<string, FlowdownVaultBindingDescriptor>;
+  };
+  testMode?: boolean;
 }
 
 export interface AgentCallOptions {
   agentId?: string;
   prompt: string;
   timeoutMs?: number;
-  responseFormat?: "text" | {
-    type: "json_schema";
-    name?: string;
-    schema: Record<string, unknown>;
-  };
+  responseFormat?:
+    | "text"
+    | {
+        type: "json_schema";
+        name?: string;
+        schema: Record<string, unknown>;
+      };
   schema?: Record<string, unknown>;
   schemaName?: string;
   maxValidationAttempts?: number;
@@ -60,7 +76,15 @@ export type AskHumanTarget =
 
 export type EventMatcher =
   | { kind: "correlation"; id: string }
-  | { kind: "channel_message"; channel?: string; accountId?: string; conversationId?: string; from?: string; text?: string; textRegex?: string }
+  | {
+      kind: "channel_message";
+      channel?: string;
+      accountId?: string;
+      conversationId?: string;
+      from?: string;
+      text?: string;
+      textRegex?: string;
+    }
   | { kind: "webhook"; correlationId: string }
   | { kind: "timer"; at: string }
   | { kind: "any_of"; matchers: EventMatcher[] };
@@ -149,13 +173,20 @@ export declare class FlowdownRuntime {
   readonly agentId: string | null;
   readonly input: Record<string, unknown>;
   readonly transport: FlowRuntimeTransport;
+  readonly vault: FlowdownVaultClient;
+  readonly credentials: FlowdownVaultClient;
+  readonly testMode: boolean;
 
   constructor(options?: FlowdownRuntimeOptions);
   static fromEnv(options?: FlowdownRuntimeOptions): FlowdownRuntime;
 
   call(method: string, params?: Record<string, unknown>): Promise<unknown>;
   log(message: string, data?: unknown): Promise<unknown>;
-  log(level: "debug" | "info" | "warn" | "error", message: string, data?: unknown): Promise<unknown>;
+  log(
+    level: "debug" | "info" | "warn" | "error",
+    message: string,
+    data?: unknown,
+  ): Promise<unknown>;
   debug(message: string, data?: unknown): Promise<unknown>;
   info(message: string, data?: unknown): Promise<unknown>;
   warn(message: string, data?: unknown): Promise<unknown>;
@@ -163,9 +194,15 @@ export declare class FlowdownRuntime {
   updateStatus(statusText: string, data?: unknown): Promise<unknown>;
   status(statusText: string, data?: unknown): Promise<unknown>;
   setProgress(completed: number, total?: number | null, label?: string | null): Promise<unknown>;
-  setProgress(completed: number, options?: { total?: number | null; label?: string | null }): Promise<unknown>;
+  setProgress(
+    completed: number,
+    options?: { total?: number | null; label?: string | null },
+  ): Promise<unknown>;
   progress(completed: number, total?: number | null, label?: string | null): Promise<unknown>;
-  progress(completed: number, options?: { total?: number | null; label?: string | null }): Promise<unknown>;
+  progress(
+    completed: number,
+    options?: { total?: number | null; label?: string | null },
+  ): Promise<unknown>;
   emitEvent(type: string, payload?: unknown): Promise<unknown>;
   event(type: string, payload?: unknown): Promise<unknown>;
   saveResult(result: unknown): Promise<unknown>;
@@ -174,12 +211,18 @@ export declare class FlowdownRuntime {
   shouldStop(): Promise<boolean>;
   throwIfStopRequested(): Promise<any>;
   callAgent(options: AgentCallOptions): Promise<any>;
-  callAgentText(prompt: string, options?: Omit<AgentCallOptions, "prompt" | "responseFormat" | "schema" | "schemaName">): Promise<any>;
+  callAgentText(
+    prompt: string,
+    options?: Omit<AgentCallOptions, "prompt" | "responseFormat" | "schema" | "schemaName">,
+  ): Promise<any>;
   callAgentJson(options: AgentCallOptions & { schema: Record<string, unknown> }): Promise<any>;
   resolveSkills(names: string[]): Promise<{ skills: ResolvedSkill[] }>;
   listTools(): Promise<any>;
   describeTool(name: string): Promise<any>;
-  probeTool(name: string, options?: { live?: boolean; input?: Record<string, unknown> }): Promise<any>;
+  probeTool(
+    name: string,
+    options?: { live?: boolean; input?: Record<string, unknown> },
+  ): Promise<any>;
   callTool(name: string, input?: Record<string, unknown>): Promise<any>;
 
   // Flow Runtime v4 surface.
@@ -191,7 +234,9 @@ export declare class FlowdownRuntime {
   askAgent(options: AskAgentOptions): Promise<{ correlationId: string }>;
   askHuman(options: AskHumanOptions): Promise<{ correlationId: string }>;
   askFlow(options: AskFlowOptions): Promise<{ correlationId: string }>;
-  notifyHuman(options: NotifyHumanOptions): Promise<{ delivered: { channel: string; ok: boolean; error?: string }[] }>;
+  notifyHuman(
+    options: NotifyHumanOptions,
+  ): Promise<{ delivered: { channel: string; ok: boolean; error?: string }[] }>;
   readonly webhook: {
     register(options: {
       correlationId?: string;
@@ -201,14 +246,30 @@ export declare class FlowdownRuntime {
       ipAllowlist?: string[];
     }): Promise<
       | { ok: true; name: string; url: string; correlationId: string; expiresAt: number }
-      | { ok: false; error: "feature_unavailable" | "invalid_input" | "name_in_use"; reason: string; feature?: string }
+      | {
+          ok: false;
+          error: "feature_unavailable" | "invalid_input" | "name_in_use";
+          reason: string;
+          feature?: string;
+        }
     >;
-    revoke(options: string | { name: string; reason?: string }): Promise<{ ok: true; revoked: boolean }>;
+    revoke(
+      options: string | { name: string; reason?: string },
+    ): Promise<{ ok: true; revoked: boolean }>;
   };
-  asksList(options?: { ownerRunId?: string; status?: string; limit?: number }): Promise<{ asks: unknown[] }>;
+  asksList(options?: {
+    ownerRunId?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<{ asks: unknown[] }>;
   awaitMatch(options: AwaitOptions): Promise<{ waitId: string; ok: true }>;
-  touch(correlationId: string): Promise<{ correlationId: string; idleDeadline: string | null; hardDeadline: string | null }>;
-  extend(correlationId: string, addMs: number): Promise<{ correlationId: string; hardDeadline: string; extendedByMs: number }>;
+  touch(
+    correlationId: string,
+  ): Promise<{ correlationId: string; idleDeadline: string | null; hardDeadline: string | null }>;
+  extend(
+    correlationId: string,
+    addMs: number,
+  ): Promise<{ correlationId: string; hardDeadline: string; extendedByMs: number }>;
   readonly contacts: {
     /**
      * Paged contact retrieval. Pass `limit`+`offset` and read `total` /
@@ -218,7 +279,16 @@ export declare class FlowdownRuntime {
      * find silently truncates). `total` counts the listId/kind/query
      * predicate (tags are a post-filter and excluded from the count).
      */
-    find(options?: { workspaceId?: string; listId?: string; kind?: string; query?: string; compact?: boolean; all?: boolean; limit?: number; offset?: number }): Promise<{
+    find(options?: {
+      workspaceId?: string;
+      listId?: string;
+      kind?: string;
+      query?: string;
+      compact?: boolean;
+      all?: boolean;
+      limit?: number;
+      offset?: number;
+    }): Promise<{
       contacts: unknown[];
       total: number;
       returned: number;
@@ -228,8 +298,16 @@ export declare class FlowdownRuntime {
       nextOffset: number | null;
     }>;
     get(id: string): Promise<{ contact: unknown } | { error: string; message: string }>;
-    primary(options?: { workspaceId?: string; listId?: string; kind?: string }): Promise<{ contact: unknown } | { error: string; message: string }>;
-    findByAddress(options: { channel: string; address: string; account?: string }): Promise<{ contact: unknown | null; channel: unknown | null }>;
+    primary(options?: {
+      workspaceId?: string;
+      listId?: string;
+      kind?: string;
+    }): Promise<{ contact: unknown } | { error: string; message: string }>;
+    findByAddress(options: {
+      channel: string;
+      address: string;
+      account?: string;
+    }): Promise<{ contact: unknown | null; channel: unknown | null }>;
   };
   readonly reason: "trigger" | "resume";
   readonly resumeEvent: FlowResumeEvent | null;
@@ -251,14 +329,18 @@ export declare class CliGatewayTransport implements FlowRuntimeTransport {
 }
 
 export declare class WebSocketGatewayTransport implements FlowRuntimeTransport {
-  constructor(options?: FlowdownRuntimeOptions & {
-    client?: Record<string, unknown>;
-    role?: string;
-    scopes?: string[];
-  });
+  constructor(
+    options?: FlowdownRuntimeOptions & {
+      client?: Record<string, unknown>;
+      role?: string;
+      scopes?: string[];
+    },
+  );
   connect(): Promise<void>;
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
   close(): void;
 }
 
-export declare function createDefaultTransport(options?: FlowdownRuntimeOptions): FlowRuntimeTransport;
+export declare function createDefaultTransport(
+  options?: FlowdownRuntimeOptions,
+): FlowRuntimeTransport;

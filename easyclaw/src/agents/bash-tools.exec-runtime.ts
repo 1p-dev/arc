@@ -104,6 +104,12 @@ export const execSchema = Type.Object({
   command: Type.String({ description: "Shell command to execute" }),
   workdir: Type.Optional(Type.String({ description: "Working directory (defaults to cwd)" })),
   env: Type.Optional(Type.Record(Type.String(), Type.String())),
+  vaultBinding: Type.Optional(
+    Type.String({
+      description:
+        "Approved vault binding ID for this command. The command stays unchanged; the runtime receives only a scoped broker session and harmless credential markers.",
+    }),
+  ),
   yieldMs: Type.Optional(
     Type.Number({
       description: "Milliseconds to wait before backgrounding (default 10000)",

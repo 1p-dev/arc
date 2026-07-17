@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
+
+describe("agent runtime environment", () => {
+  it("starts Linux children from an allowlist instead of the gateway environment", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/local/bin:/usr/bin",
+        HOME: "/home/gateway",
+        USER: "gateway",
+        LOGNAME: "gateway",
+        SHELL: "/bin/bash",
+        LANG: "en_US.UTF-8",
+        LC_TIME: "en_GB.UTF-8",
+        TERM: "xterm-256color",
+        OPENAI_API_KEY: "not-for-children",
+        OPENCLAW_GATEWAY_TOKEN: "not-for-children",
+        HTTPS_PROXY: "http://name:password@proxy.invalid",
+        SSH_AUTH_SOCK: "/run/user/1000/agent.sock",
+        DEPLOYMENT_SECRET: "not-for-children",
+      },
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/local/bin:/usr/bin",
+      HOME: "/home/gateway",
+      USER: "gateway",
+      LOGNAME: "gateway",
+      SHELL: "/bin/bash",
+      LANG: "en_US.UTF-8",
+      LC_TIME: "en_GB.UTF-8",
+      TERM: "xterm-256color",
+    });
+  });
+
+  it("pins identity-bearing variables to the isolated principal", () => {
+    const env = applyAgentRuntimePrincipalEnv(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/gateway",
+        USER: "gateway",
+        LOGNAME: "gateway",
+        SHELL: "/bin/zsh",
+      },
+      {
+        username: "ocr-1234567890abcdef12345678",
+        homeDir: "/home/ocr-1234567890abcdef12345678",
+        shell: "/bin/bash",
+      },
+    );
+
+    expect(env).toMatchObject({
+      HOME: "/home/ocr-1234567890abcdef12345678",
+      USER: "ocr-1234567890abcdef12345678",
+      LOGNAME: "ocr-1234567890abcdef12345678",
+      SHELL: "/bin/bash",
+    });
+  });
+
+  it("keeps persistent tool locations without inheriting package-manager credentials", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      platform: "linux",
+      sourceEnv: {
+        EASY_TOOLS: "/data/state/tools",
+        NPM_CONFIG_PREFIX: "/data/state/tools/npm",
+        PIPX_HOME: "/data/state/tools/pipx",
+        CARGO_HOME: "/data/state/tools/cargo",
+        UV_PYTHON_INSTALL_DIR: "/data/state/tools/uv/python",
+        YARN_GLOBAL_FOLDER: "/data/state/tools/yarn",
+        NPM_TOKEN: "not-for-children",
+        CARGO_REGISTRIES_CRATES_IO_TOKEN: "not-for-children",
+      },
+    });
+
+    expect(env).toEqual({
+      EASY_TOOLS: "/data/state/tools",
+      NPM_CONFIG_PREFIX: "/data/state/tools/npm",
+      PIPX_HOME: "/data/state/tools/pipx",
+      CARGO_HOME: "/data/state/tools/cargo",
+      UV_PYTHON_INSTALL_DIR: "/data/state/tools/uv/python",
+      YARN_GLOBAL_FOLDER: "/data/state/tools/yarn",
+    });
+  });
+
+  it("keeps Windows development variables without claiming isolation", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      platform: "win32",
+      sourceEnv: {
+        Path: "C:\\Windows\\System32",
+        SystemRoot: "C:\\Windows",
+        COMSPEC: "C:\\Windows\\System32\\cmd.exe",
+        PATHEXT: ".COM;.EXE;.BAT;.CMD",
+        USERPROFILE: "C:\\Users\\developer",
+        TEMP: "C:\\Temp",
+        PSModulePath: "C:\\Modules",
+        OPENAI_API_KEY: "not-for-children",
+      },
+    });
+
+    expect(env).toMatchObject({
+      Path: "C:\\Windows\\System32",
+      SystemRoot: "C:\\Windows",
+      COMSPEC: "C:\\Windows\\System32\\cmd.exe",
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      USERPROFILE: "C:\\Users\\developer",
+      TEMP: "C:\\Temp",
+      PSModulePath: "C:\\Modules",
+    });
+    expect(env).not.toHaveProperty("OPENAI_API_KEY");
+  });
+});

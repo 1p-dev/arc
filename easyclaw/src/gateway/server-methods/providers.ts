@@ -28,8 +28,12 @@ import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
 import {
   deleteProviderVaultCredentials,
-  storeProviderVaultCredential,
+  linkProviderVaultCredential,
+  parseProviderVaultRef,
+  ProviderVaultCredentialInputError,
+  withProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
+import type { VaultRef } from "../../vault/types.js";
 import {
   ErrorCodes,
   errorShape,
@@ -43,7 +47,6 @@ import {
   validateProvidersSetParams,
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
-  validateProvidersConnectParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -54,9 +57,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 // write-boundary and rejects any credential field; `providers.test` is a pure,
 // side-effect-free connectivity probe. The Settings -> Providers UI drives these.
 //
-// CREDENTIALS NEVER ENTER THE PROVIDERS STORE. Validation rejects them on the
-// way in; API keys live in the encrypted vault and auth-profiles contains only
-// a native vault reference.
+// SECRET MATERIAL NEVER ENTERS THE PROVIDERS STORE OR THESE RPC PARAMS.
+// Validation rejects raw strings and legacy vault tokens. The browser captures
+// material directly into the encrypted vault; provider RPCs receive only a
+// native ref, and auth-profiles contains only that ref.
 
 /**
  * Validate an inbound provider payload through the credential gate then the
@@ -78,6 +82,106 @@ function parseProviderPayload(raw: unknown):
     return { ok: false, message: `invalid provider: ${parsed.error.message}` };
   }
   return { ok: true, value: parsed.data };
+}
+
+const RAW_PROVIDER_CREDENTIAL_REJECTION =
+  "Raw provider credentials and legacy vault tokens are not accepted; use credentialRef from direct browser capture";
+const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
+  "accessToken",
+  "apiKey",
+  "apiToken",
+  "api_key",
+  "bearerToken",
+  "credential",
+  "key",
+  "secret",
+  "token",
+  "value",
+]);
+const PROVIDER_CONNECT_FIELDS = new Set(["credentialRef", "profileLabel", "projectId", "provider"]);
+
+function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
+  return Object.keys(params).some((key) => RAW_PROVIDER_CREDENTIAL_FIELDS.has(key));
+}
+
+function parseProjectId(
+  value: unknown,
+): { ok: true; value?: string } | { ok: false; message: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (typeof value !== "string" || !value.trim()) {
+    return { ok: false, message: "projectId must be a non-empty string" };
+  }
+  return { ok: true, value: value.trim() };
+}
+
+function parseDiscoverParams(
+  params: Record<string, unknown>,
+): { ok: true; credentialRef?: VaultRef; projectId?: string } | { ok: false; message: string } {
+  if (hasRawProviderCredentialField(params)) {
+    return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
+  }
+  const { credentialRef, projectId, ...base } = params;
+  if (!validateProvidersDiscoverParams(base)) {
+    return {
+      ok: false,
+      message: `invalid providers.discover params: ${formatValidationErrors(
+        validateProvidersDiscoverParams.errors,
+      )}`,
+    };
+  }
+  const parsedProject = parseProjectId(projectId);
+  if (!parsedProject.ok) return parsedProject;
+  if (credentialRef === undefined) {
+    return { ok: true, projectId: parsedProject.value };
+  }
+  try {
+    return {
+      ok: true,
+      credentialRef: parseProviderVaultRef(credentialRef),
+      projectId: parsedProject.value,
+    };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function parseConnectParams(
+  params: Record<string, unknown>,
+): { ok: true; credentialRef: VaultRef; projectId?: string } | { ok: false; message: string } {
+  if (hasRawProviderCredentialField(params)) {
+    return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
+  }
+  const unexpectedField = Object.keys(params).find((key) => !PROVIDER_CONNECT_FIELDS.has(key));
+  if (unexpectedField) {
+    return {
+      ok: false,
+      message: `invalid providers.connect params: unexpected field ${unexpectedField}`,
+    };
+  }
+  const { credentialRef, profileLabel, projectId } = params;
+  if (credentialRef === undefined) {
+    return { ok: false, message: "credentialRef is required" };
+  }
+  if (!("provider" in params)) {
+    return { ok: false, message: "provider is required" };
+  }
+  if (profileLabel !== undefined && (typeof profileLabel !== "string" || !profileLabel.trim())) {
+    return {
+      ok: false,
+      message: "profileLabel must be a non-empty string",
+    };
+  }
+  const parsedProject = parseProjectId(projectId);
+  if (!parsedProject.ok) return parsedProject;
+  try {
+    return {
+      ok: true,
+      credentialRef: parseProviderVaultRef(credentialRef),
+      projectId: parsedProject.value,
+    };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /**
@@ -221,9 +325,9 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { id } = params as { id: string };
     try {
       deleteProvider(id);
-      // "Remove a provider" removes the CREDENTIAL too, not just the store row.
-      // Otherwise hasAuthForProvider keeps seeing the key and the provider still
-      // shows as "configured" after a disconnect.
+      // "Remove a provider" removes every runtime credential binding, not just
+      // the store row. Provider-owned vault items are deleted; independently
+      // captured source items are retained with this integration grant revoked.
       const removedProfiles = await deleteAuthProfilesForProvider({
         provider: id,
         agentDir: resolveOpenClawAgentDir(),
@@ -242,8 +346,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         });
       } catch {
         // The provider and its runtime binding are already gone. A locked vault
-        // may leave an encrypted, unbound item for later operator cleanup, but
-        // must not make the disconnected credential usable again.
+        // may leave an encrypted item or stale integration grant for later
+        // operator cleanup, but the auth-profile binding is already gone.
         vaultCleanupPending = true;
       }
       emitCatalogChanged("providers.delete");
@@ -363,50 +467,54 @@ export const providersHandlers: GatewayRequestHandlers = {
   },
 
   "providers.discover": async ({ params, respond }) => {
-    if (!validateProvidersDiscoverParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.discover params: ${formatValidationErrors(
-            validateProvidersDiscoverParams.errors,
-          )}`,
-        ),
-      );
+    const credentialInput = parseDiscoverParams(params);
+    if (!credentialInput.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
       return;
     }
-    const p = params as { id?: string; provider?: unknown; apiKey?: string };
+    const p = params as { id?: string; provider?: unknown };
     const resolved = resolveProviderTarget(p);
     if (!resolved.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, resolved.message));
       return;
     }
-    // A just-entered key (pre-save UI confirm step) wins; otherwise resolve the
-    // stored key from auth-profiles. Either way the key is used only for this
-    // discovery fetch and is never persisted.
+    // A directly captured native ref wins; otherwise resolve the stored native
+    // ref from auth-profiles. Material exists only inside this server-owned
+    // provider call and is never accepted from, or returned to, the caller.
     try {
-      const apiKey =
-        typeof p.apiKey === "string" && p.apiKey.trim()
-          ? p.apiKey.trim()
-          : await resolveProviderApiKeyFromAuthStore(resolved.providerId);
-      respond(
-        true,
-        { result: await discoverProviderModels(resolved.target, { apiKey }) },
-        undefined,
-      );
+      const result = credentialInput.credentialRef
+        ? await withProviderVaultCredential(
+            {
+              provider: resolved.providerId,
+              label: "default",
+              ref: credentialInput.credentialRef,
+              projectId: credentialInput.projectId,
+            },
+            async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
+          )
+        : await discoverProviderModels(resolved.target, {
+            apiKey: await resolveProviderApiKeyFromAuthStore(resolved.providerId),
+          });
+      respond(true, { result }, undefined);
     } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      respond(
+        false,
+        undefined,
+        errorShape(
+          err instanceof ProviderVaultCredentialInputError
+            ? ErrorCodes.INVALID_REQUEST
+            : ErrorCodes.UNAVAILABLE,
+          err instanceof Error ? err.message : String(err),
+        ),
+      );
     }
   },
 
-  // Connect a provider in ONE admin-gated step: store the API key in the
-  // encrypted vault, write only its native reference to auth-profiles (via the
-  // fail-safe locked writer -- never inline, never in the connection), and save
-  // the connection. This is what lets an agent (or the UI
-  // key-entry card) connect a provider from a key the operator supplied, instead
-  // of the operator hand-entering base URL / api / model. The `provider` payload
-  // is still credential-gated; the key rides as the separate `apiKey` param.
+  // Connect a provider in ONE admin-gated step: adopt an existing browser-
+  // captured vault item, write only its native reference to auth-profiles (via
+  // the fail-safe locked writer -- never inline, never in the connection), and
+  // save the connection. The `provider` payload is still credential-gated; no
+  // secret material or legacy temporary token crosses this RPC.
   //
   // Connection facts + discovery mode come from the KNOWN_PROVIDERS registry
   // when the caller omits them: a known CURATED built-in (zai, anthropic, ...)
@@ -415,28 +523,15 @@ export const providersHandlers: GatewayRequestHandlers = {
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
   "providers.connect": async ({ params, respond }) => {
-    if (!validateProvidersConnectParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.connect params: ${formatValidationErrors(
-            validateProvidersConnectParams.errors,
-          )}`,
-        ),
-      );
+    const credentialInput = parseConnectParams(params);
+    if (!credentialInput.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
       return;
     }
-    const p = params as { provider: unknown; apiKey: string };
+    const p = params as { provider: unknown };
     const parsed = parseProviderPayload(p.provider);
     if (!parsed.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
-      return;
-    }
-    const apiKey = p.apiKey.trim();
-    if (!apiKey) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "apiKey is required"));
       return;
     }
     try {
@@ -457,13 +552,14 @@ export const providersHandlers: GatewayRequestHandlers = {
               .toLowerCase()
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
-      // 1) Key -> encrypted vault. The stable provider+label source id means
-      //    reconnecting the same account creates a new immutable version rather
-      //    than another item. The provider integration receives use-only access.
-      const storedCredential = await storeProviderVaultCredential({
+      // 1) Existing encrypted item -> provider binding. The captured item keeps
+      //    its owning project and source provenance. No plaintext is received or
+      //    copied; the provider integration receives use-only access.
+      const storedCredential = await linkProviderVaultCredential({
         provider: providerId,
         label,
-        value: apiKey,
+        ref: credentialInput.credentialRef,
+        projectId: credentialInput.projectId,
       });
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
@@ -473,7 +569,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
           vaultCutover: VAULT_CUTOVER_MARKER,
           vaultMigrationSource: storedCredential.sourceId,
-          vaultManaged: "provider-connect-v1",
+          vaultManaged: "provider-link-v2",
         }),
         agentDir: resolveOpenClawAgentDir(),
       });
@@ -487,7 +583,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       //    curated catalogue, not a live /models scan -- while still showing in
       //    the list; a custom endpoint connects discovery:TRUE so its live
       //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
-      //    built-in connects from a key alone. Explicit caller value wins.
+      //    built-in connects from a captured ref alone. Explicit caller value wins.
       const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
       upsertProvider({
         id: parsed.value.id,
@@ -512,7 +608,16 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
       );
     } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      respond(
+        false,
+        undefined,
+        errorShape(
+          err instanceof ProviderVaultCredentialInputError
+            ? ErrorCodes.INVALID_REQUEST
+            : ErrorCodes.UNAVAILABLE,
+          err instanceof Error ? err.message : String(err),
+        ),
+      );
     }
   },
 
@@ -521,8 +626,8 @@ export const providersHandlers: GatewayRequestHandlers = {
   // arbitrary OpenAI-compatible / Ollama endpoint. This is the REAL list (read
   // from the loaded plugin registry, never a hardcoded skill list) so an agent
   // can see what it can connect and pick intelligently. READ-scoped, no side
-  // effects. `connectableByAgent` is true when the agent can connect it with a
-  // pasted key/token; oauth / device_code need the browser sign-in (UI only).
+  // effects. `connectableByAgent` is true when the agent can link a captured
+  // API-key/token ref; oauth / device_code need browser sign-in (UI only).
   "providers.available": async ({ params, respond }) => {
     if (!validateProvidersListParams(params)) {
       respond(
@@ -563,13 +668,13 @@ export const providersHandlers: GatewayRequestHandlers = {
           id,
           label: plugin.label ?? id,
           authKinds,
-          // The agent can paste a key/token; oauth + device_code need the browser.
+          // The agent can link a captured ref; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
         });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
-      // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + key.
+      // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
       available.push({
         id: "custom",
         label: "Custom (OpenAI-compatible or Ollama endpoint)",

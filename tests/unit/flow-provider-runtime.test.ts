@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -6,11 +6,36 @@ import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import { getRun, listRuns } from "../../plugin/src/flowRegistry.js";
 import { registerFlowProviderGateway } from "../../plugin/src/flowProviderRuntime.js";
-import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import {
+  setFlowProviderSupervisorRuntimeForTests,
+  type FlowProviderSupervisorRuntimeDependencies,
+} from "../../plugin/src/flowProviderSupervisor.js";
+import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../plugin/src/flowProviderGrants.js";
+import {
+  registerFlowRuntimeGateway,
+  setFlowRuntimeCredentialExecutor,
+} from "../../plugin/src/flowRuntimeGateway.js";
+import {
+  clearFlowProviderVaultInvocationsForTests,
+  setFlowProviderVaultDependenciesForTests,
+} from "../../plugin/src/flowProviderVaultRuntime.js";
+import { DEFAULT_PROJECT_ID } from "../../plugin/src/projects.js";
 import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
 
 let tmpDir: string;
 let workspaceDir: string;
+let preparedProviderLaunches: Parameters<
+  FlowProviderSupervisorRuntimeDependencies["prepareLaunch"]
+>[0][];
+let issuedProviderCapabilities: Parameters<
+  FlowProviderSupervisorRuntimeDependencies["issueGatewayCapability"]
+>[0][];
+let revokedProviderCapabilities: string[];
+let preparedProviderEnvironments: Record<string, string>[];
+let vaultOpenCalls: Array<{ context: Record<string, unknown>; bindingId: string }>;
+let vaultReleaseCalls: Array<{ context: Record<string, unknown>; sessionId: string }>;
+let vaultBrokerRegistrations: Array<{ opened: Record<string, unknown>; context: Record<string, unknown> }>;
+let vaultBrokerRevocations: Array<{ scope: string; id: string }>;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-provider-runtime-"));
@@ -18,9 +43,169 @@ beforeEach(() => {
   nodeFs.mkdirSync(workspaceDir, { recursive: true });
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
+  preparedProviderLaunches = [];
+  issuedProviderCapabilities = [];
+  revokedProviderCapabilities = [];
+  preparedProviderEnvironments = [];
+  vaultOpenCalls = [];
+  vaultReleaseCalls = [];
+  vaultBrokerRegistrations = [];
+  vaultBrokerRevocations = [];
+  vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "broad-gateway-secret");
+  vi.stubEnv("OPENAI_API_KEY", "provider-secret");
+  const vaultService = {
+    async openUseSession(context: Record<string, unknown>, input: { bindingId: string }) {
+      vaultOpenCalls.push({ context: { ...context }, bindingId: input.bindingId });
+      const now = Date.now();
+      const expiresAt = now + 60_000;
+      const binding = {
+        id: input.bindingId,
+        itemId: "vault-item-test",
+        createdItemVersion: 1,
+        policyEpoch: 1,
+        revision: 1,
+        projectId: context.projectId,
+        principalType: "agent",
+        principalId: context.principalId,
+        consumer: context.consumer,
+        purpose: context.purpose,
+        policy: {
+          protocol: "http",
+          transport: "structured",
+          scheme: "https",
+          host: "api.example.com",
+          port: 443,
+          methods: ["GET"],
+          pathPrefixes: ["/v1/"],
+          injection: { type: "bearer" },
+          envAliases: [],
+          allowPrivateNetwork: false,
+          allowSameOriginRedirects: false,
+          maxRequestBytes: 1_048_576,
+          maxResponseBytes: 1_048_576,
+          responseMode: "body",
+        },
+        limits: { maxConcurrentRequests: 1 },
+        idleTimeoutMs: 30_000,
+        absoluteTimeoutMs: 60_000,
+        createdAt: now,
+      };
+      return {
+        capability: "evuc_test_provider_capability_0123456789",
+        binding,
+        session: {
+          id: `vault-session-${vaultOpenCalls.length}`,
+          bindingId: binding.id,
+          itemId: binding.itemId,
+          itemVersion: 1,
+          policyEpoch: 1,
+          bindingRevision: 1,
+          principalId: String(context.principalId),
+          runtimeIdentity: String(context.runtimeIdentity),
+          agentId: String(context.agentId),
+          projectId: String(context.projectId),
+          consumer: String(context.consumer),
+          purpose: String(context.purpose),
+          createdAt: now,
+          lastUsedAt: now,
+          idleExpiresAt: now + 30_000,
+          expiresAt,
+        },
+      };
+    },
+    releaseUseSession(context: Record<string, unknown>, sessionId: string) {
+      vaultReleaseCalls.push({ context: { ...context }, sessionId });
+      return true;
+    },
+  };
+  const vaultBroker = {
+    async register(opened: Record<string, unknown>, context: Record<string, unknown>) {
+      vaultBrokerRegistrations.push({ opened, context: { ...context } });
+    },
+    async revoke(scope: string, id: string) {
+      vaultBrokerRevocations.push({ scope, id });
+      return 1;
+    },
+  };
+  setFlowProviderVaultDependenciesForTests({
+    getService: async () => vaultService as any,
+    broker: vaultBroker as any,
+  });
+  setFlowProviderSupervisorRuntimeForTests({
+    prepareLaunch: async (input) => {
+      preparedProviderLaunches.push(input);
+      const principal = {
+        agentId: "flow-provider:test",
+        principalKey: "flow-provider-test",
+        username: "easy_provider",
+        uid: 24001,
+        gid: 24001,
+        homeDir: "/data/agent-runtime/provider",
+        shell: "/bin/sh",
+        runtimeIdentity: "uid:24001",
+        identityFile: "/run/easy/provider.key",
+      };
+      const env = input.augmentEnvironment
+        ? await input.augmentEnvironment({
+            env: input.env,
+            runtimeIdentity: principal.runtimeIdentity,
+            principal,
+          })
+        : input.env;
+      preparedProviderEnvironments.push(env);
+      const [command, ...args] = input.argv;
+      if (!command) throw new Error("provider test argv is empty");
+      return {
+        mode: "isolated",
+        identityStatus: "isolated",
+        command,
+        args,
+        cwd: input.cwd,
+        env,
+        runtimeIdentity: principal.runtimeIdentity,
+        runtimeUid: principal.uid,
+      };
+    },
+    issueGatewayCapability: (
+      input: Parameters<
+        FlowProviderSupervisorRuntimeDependencies["issueGatewayCapability"]
+      >[0],
+    ) => {
+      issuedProviderCapabilities.push(input);
+      const capabilityId = `provider-capability-${issuedProviderCapabilities.length}`;
+      return {
+        token: `elrc_test_${issuedProviderCapabilities.length}`,
+        capability: {
+          capabilityId,
+          agentId: input.agentId,
+          projectId: input.projectId,
+          sessionKey: input.sessionKey,
+          allowedMethods: input.allowedMethods ?? [],
+          allowedHttpOperations: input.allowedHttpOperations ?? [],
+          issuedAtMs: Date.now(),
+          expiresAtMs: Date.now() + (input.ttlMs ?? 0),
+          runtimeIdentity: input.runtimeIdentity,
+          runtimeUid: input.runtimeUid,
+        },
+      };
+    },
+    revokeGatewayCapability: (
+      capabilityId: Parameters<
+        FlowProviderSupervisorRuntimeDependencies["revokeGatewayCapability"]
+      >[0],
+    ) => {
+      revokedProviderCapabilities.push(capabilityId);
+      return true;
+    },
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await clearFlowProviderVaultInvocationsForTests();
+  setFlowProviderVaultDependenciesForTests(null);
+  setFlowRuntimeCredentialExecutor(undefined);
+  setFlowProviderSupervisorRuntimeForTests(null);
+  vi.unstubAllEnvs();
   closeDb();
   setDbPathForTests(null);
   try {
@@ -426,7 +611,10 @@ describe("flow provider runtime", () => {
       "console.log(JSON.stringify({",
       "  dryRun: process.argv.includes('--dry-run'),",
       "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
-      "  providerGrant: Boolean(process.env.FLOWDOWN_PROVIDER_GRANT)",
+      "  providerGrant: Boolean(process.env.FLOWDOWN_PROVIDER_GRANT),",
+      "  runtimeCapability: Boolean(process.env.EASY_RUNTIME_GATEWAY_CAPABILITY),",
+      "  broadGatewayToken: Boolean(process.env.OPENCLAW_GATEWAY_TOKEN),",
+      "  providerApiKey: Boolean(process.env.OPENAI_API_KEY)",
       "}));",
     ].join("\n"));
 
@@ -448,7 +636,27 @@ describe("flow provider runtime", () => {
       dryRun: true,
       providerId: provider.id,
       providerGrant: true,
+      runtimeCapability: true,
+      broadGatewayToken: false,
+      providerApiKey: false,
     });
+    const prepared = preparedProviderLaunches.at(-1);
+    expect(prepared).toMatchObject({
+      principalId: `flow-provider:ws_test:${provider.id}`,
+      requireIsolation: true,
+      argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
+    });
+    expect(prepared?.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
+    expect(issuedProviderCapabilities.at(-1)).toMatchObject({
+      agentId: `flow-provider:ws_test:${provider.id}`,
+      projectId: DEFAULT_PROJECT_ID,
+      allowedMethods: FLOW_PROVIDER_ALLOWED_METHODS,
+      ttlMs: 300_000,
+      runtimeIdentity: "uid:24001",
+      runtimeUid: 24001,
+    });
+    expect(revokedProviderCapabilities).toContain("provider-capability-1");
   });
 
   it("starts active provider artifacts and lets them emit events through the local bridge", async () => {
@@ -499,6 +707,86 @@ describe("flow provider runtime", () => {
       },
     });
   });
+
+  it("uses an approved provider binding without exposing its broker capability", async () => {
+    const credentialRequests: any[] = [];
+    setFlowRuntimeCredentialExecutor(async (input) => {
+      credentialRequests.push(input);
+      return { statusCode: 200, headers: [], text: "authenticated response" };
+    });
+    writeProvider("authenticated-poller", "draft", {
+      credentialBindings: [
+        {
+          name: "source-api",
+          bindingId: "binding-provider-test",
+          consumer: "flow-provider:authenticated-poller",
+          purpose: "poll source updates",
+        },
+      ],
+    });
+    writeProviderScript("authenticated-poller", [
+      "import { spawnSync } from 'node:child_process';",
+      "const common = {",
+      "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
+      "  providerRunId: process.env.FLOWDOWN_PROVIDER_RUN_ID,",
+      "  binding: 'source-api'",
+      "};",
+      "const used = spawnSync(process.execPath, [",
+      "  process.env.FLOWDOWN_CLI_PATH, 'rpc', 'flow.provider.credentials.use', '--json',",
+      "  JSON.stringify({ ...common, request: { method: 'GET', url: 'https://api.example.com/v1/items' } }),",
+      "], { encoding: 'utf8' });",
+      "if (used.status !== 0) { console.error(used.stderr || used.stdout); process.exit(used.status || 1); }",
+      "console.log(used.stdout.trim());",
+      "const released = spawnSync(process.execPath, [",
+      "  process.env.FLOWDOWN_CLI_PATH, 'rpc', 'flow.provider.credentials.release', '--json',",
+      "  JSON.stringify(common),",
+      "], { encoding: 'utf8' });",
+      "if (released.status !== 0) { console.error(released.stderr || released.stdout); process.exit(released.status || 1); }",
+    ].join("\n"));
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+      overrideApproval: true,
+    });
+    const started = await api.call("flow.providers.start", { providerId: provider.id });
+    const run = await waitForProviderRun(api, started.payload.run.id, "completed");
+
+    expect(run.stdout).toContain("authenticated response");
+    expect(vaultOpenCalls).toHaveLength(1);
+    expect(vaultOpenCalls[0]).toMatchObject({
+      bindingId: "binding-provider-test",
+      context: {
+        principalId: `flow-provider:ws_test:${provider.id}`,
+        runtimeIdentity: "uid:24001",
+        projectId: DEFAULT_PROJECT_ID,
+        consumer: "flow-provider:authenticated-poller",
+        purpose: "poll source updates",
+      },
+    });
+    expect(vaultBrokerRegistrations).toHaveLength(1);
+    expect(credentialRequests).toMatchObject([
+      {
+        bindingName: "source-api",
+        runtimeIdentity: "uid:24001",
+        capability: "evuc_test_provider_capability_0123456789",
+        request: { method: "GET", url: "https://api.example.com/v1/items" },
+      },
+    ]);
+    expect(vaultBrokerRevocations).toContainEqual({
+      scope: "session",
+      id: "vault-session-1",
+    });
+    expect(vaultReleaseCalls).toHaveLength(1);
+
+    const childEnv = preparedProviderEnvironments.at(-1) ?? {};
+    expect(JSON.parse(childEnv.FLOWDOWN_VAULT_BINDINGS_JSON ?? "{}"))
+      .toEqual({ "source-api": { expiresAt: expect.any(Number) } });
+    expect(JSON.stringify(childEnv)).not.toContain("evuc_test_provider_capability");
+    expect(JSON.stringify(childEnv)).not.toContain("provider-secret");
+  });
 });
 
 function writeProvider(
@@ -509,6 +797,12 @@ function writeProvider(
     rateLimit?: { maxEventsPerMinute?: number; maxRunsPerMinute?: number };
     description?: string | null;
     body?: string;
+    credentialBindings?: Array<{
+      name: string;
+      bindingId: string;
+      consumer: string;
+      purpose: string;
+    }>;
   } = {},
 ): string {
   const dir = nodePath.join(workspaceDir, "trigger-providers", name);
@@ -526,10 +820,22 @@ function writeProvider(
     ...(description ? [`description: ${description}`] : []),
     "eventTypes:",
     ...eventTypes.map((type) => `  - ${type}`),
-    "requiredCredentials:",
-    "  - name: imap-account",
-    "    scope: imap-read-only",
-    "    description: Read-only mailbox access.",
+    ...(options.credentialBindings
+      ? [
+          "credentialBindings:",
+          ...options.credentialBindings.flatMap((binding) => [
+            `  - name: ${binding.name}`,
+            `    bindingId: ${binding.bindingId}`,
+            `    consumer: ${binding.consumer}`,
+            `    purpose: ${binding.purpose}`,
+          ]),
+        ]
+      : [
+          "requiredCredentials:",
+          "  - name: imap-account",
+          "    scope: imap-read-only",
+          "    description: Read-only mailbox access.",
+        ]),
     "allowedHosts:",
     "  - imap.example.com",
   ];

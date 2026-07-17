@@ -1001,6 +1001,36 @@ describe("secrets runtime snapshot", () => {
     ).rejects.toThrow(/MISSING_GATEWAY_TOKEN_REF/i);
   });
 
+  it("resolves the shared HTTP hook token when hooks are enabled", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        hooks: {
+          enabled: true,
+          token: { source: "env", provider: "default", id: "HOOK_TOKEN_REF" },
+        },
+      }),
+      env: { HOOK_TOKEN_REF: "resolved-hook-token" },
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.config.hooks?.token).toBe("resolved-hook-token");
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("hooks.token");
+  });
+
+  it("does not resolve the shared HTTP hook token while hooks are disabled", async () => {
+    const ref = { source: "env" as const, provider: "default", id: "MISSING_HOOK_TOKEN_REF" };
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({ hooks: { enabled: false, token: ref } }),
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.config.hooks?.token).toEqual(ref);
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("hooks.token");
+  });
+
   it("fails when an active exec ref id contains traversal segments", async () => {
     await expect(
       prepareSecretsRuntimeSnapshot({

@@ -738,7 +738,7 @@ export function getDefaultForceLoadedSkillsForAgent(
 }
 
 function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
-  return [...new Set([...NANO_BASELINE, ...forceLoaded])];
+  return [...new Set([...NANO_BASELINE, ...SECURITY, ...forceLoaded])];
 }
 
 /** Get the effective skills config, falling back to role defaults for empty arrays.

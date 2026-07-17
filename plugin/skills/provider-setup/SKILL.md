@@ -84,9 +84,9 @@ Concrete, copy-pasteable instructions in plain English.
 If a credential is needed, prompt with `user_prompt` `secret` field
 *before* sending the operator into the source admin (so they have it
 to paste). Use `persist` with a stable name and searchable metadata so
-the credential survives in the encrypted vault. Bind the returned native
-vault reference in the provider config, verify it, then invalidate the
-temporary token.
+the credential survives in the encrypted vault. Use the returned native
+reference to request an exact provider binding for the destination and
+operations. Store only that binding ID in `credentialBindings`.
 
 For "which mailbox / which channel / which Slack workspace" choices,
 use `user_prompt` `choice` fields with the actual options, not
@@ -119,18 +119,19 @@ trigger-providers/<provider-name>/
   config.json            (kind-specific settings, optional)
 ```
 
-`cron` and most `channel-message` providers don't need a custom
-artifact. For `webhook`, `poller`, `imap`, `listener`, start from a
-template under `references/templates/` (`webhook.mjs`, `poller.mjs`,
-`imap-mailbox.mjs`). Don't write provider artifacts from scratch — the
-templates encode the gotchas.
+`cron`, `webhook` and most `channel-message` providers don't need a
+custom artifact. Use the gateway-managed webhook endpoint so signature,
+CIDR and replay checks stay in the trusted gateway. Use an existing Easy
+email channel for IMAP. A custom listener or non-HTTP credential needs a
+named broker adapter before compilation.
 
-Provider artifacts follow the same rules as flow artifacts (see
-`flowdown-compiler-system`): direct npm/library use, credentials read
-from the `<NAME>_CREDENTIALS_PATH` env var, narrow `flowdown` CLI for
-platform calls only, smoke env var stubbing. Emit via
-`flowdown rpc flow.events.emit` and persist provider-owned state via
-`flow.providerState.{get,set,delete}`.
+For a `poller`, start from `references/templates/poller.mjs`. Public
+sources may use normal `fetch`; authenticated HTTP calls use
+`flow.provider.credentials.use` with a name from `credentialBindings`.
+The provider receives only binding names and expiry metadata. It never
+receives a credential file, raw key environment variable, vault value or
+broker capability. Emit via `flowdown rpc flow.events.emit` and persist
+provider-owned state via `flow.providerState.{get,set,delete}`.
 
 Then call `flow.providers.register`. For artifact-bearing kinds this
 dispatches a small provider compile (same single-worker pattern as
@@ -180,8 +181,19 @@ Required: `name` (matches dir), `kind`, `state` (start in `draft`),
 `description` (operator-facing — what it watches and what it emits, no
 implementation jargon), `eventTypes`.
 
-Optional: `configPath`, `configDescription`, `allowedHosts`,
-`rateLimit`, `artifact`, `signature`, `schedule`, `bindings.credentials`.
+Optional: `projectId`, `configPath`, `configDescription`, `allowedHosts`,
+`rateLimit`, `artifact`, `signature`, `schedule`, `credentialBindings`.
+
+An authenticated provider declares exact approved bindings at the top
+level so the provider manifest parser can preserve them:
+
+```yaml
+credentialBindings:
+  - name: zendesk
+    bindingId: binding_...
+    consumer: flow-provider:zendesk
+    purpose: poll ticket updates
+```
 
 `description` describes the provider's *capability*, not a single
 flow. A reusable Telegram bot provider says what bot it watches, not
@@ -193,7 +205,7 @@ that it exists for one specific flow.
    events but must not start real flow runs.
 2. Only the operator promotes to `active`. No self-promotion, no
    inference, no "looks good".
-3. Declare every credential under `bindings.credentials`.
+3. Declare every approved binding under `credentialBindings`; never declare a credential value or path.
 4. Declare every network destination under `allowedHosts`.
 5. Never log secrets, never pass secrets in emitted payloads.
 6. Smallest credential scope possible.

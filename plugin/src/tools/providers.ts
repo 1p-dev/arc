@@ -1,26 +1,35 @@
 /**
- * providers -- connect an OpenAI-compatible or Ollama AI provider for the
- * operator, from chat, using a key they supply.
- *
- * Thin over the same gateway RPCs the Settings -> Providers UI uses; no local
- * logic:
- *   - `providers.list`: the connected providers.
- *   - `providers.discover`: the live model list for an endpoint (writes nothing).
- *   - `providers.connect`: store the key in auth-profiles (fail-safe writer) and
- *     save the connection with discovery on.
- *
- * The credential boundary: the operator must give the key in chat; this tool
- * never invents or fetches one. The key goes to auth-profiles, never into the
- * connection/config. The tool is main/owner-only (TOOLS_PROVISIONING, beside
- * site_admin) -- the same admin surface that already edits config -- and the
- * underlying providers.connect RPC is admin-scoped.
- *
- * Flow: discover first (show the operator the models), let them pick or take
- * all, then connect.
+ * Provider metadata and connection controls over the same gateway RPCs used by
+ * Settings. Secret material never enters this agent-facing tool. Connect and
+ * authenticated discovery accept only a native VaultRef produced by direct
+ * browser capture, and the gateway resolves it inside the provider boundary.
  */
 
+import type { VaultRef } from "openclaw/plugin-sdk/vault";
 import { withLoopbackGateway } from "../gateway-loopback.js";
-import { vaultResolve } from "../vault.js";
+
+const NativeVaultRefSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["source", "provider", "id"],
+  properties: {
+    source: { type: "string", const: "vault" },
+    provider: { type: "string", const: "easy" },
+    id: { type: "string", minLength: 1, maxLength: 200 },
+  },
+} as const;
+const RAW_CREDENTIAL_FIELDS = new Set([
+  "accessToken",
+  "apiKey",
+  "apiToken",
+  "api_key",
+  "bearerToken",
+  "credential",
+  "key",
+  "secret",
+  "token",
+  "value",
+]);
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -29,28 +38,26 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-/**
- * Resolve an apiKey input into a raw key. The operator's key reaches the agent
- * as a `vault:` secret reference (that is what a `user_prompt` secret field
- * hands over -- the raw key never enters the chat transcript), so resolve that
- * to plaintext here, plugin-side (the gateway can't -- the vault is in-process).
- * A raw key passes through unchanged. Returns `{ error }` when a vault ref can't
- * be resolved (expired, or wiped by a gateway restart since it was entered).
- */
-function resolveApiKeyInput(raw: unknown): { key: string } | { error: string } {
-  const value = typeof raw === "string" ? raw.trim() : "";
-  if (!value) return { key: "" };
-  if (value.startsWith("vault:")) {
-    const resolved = vaultResolve(value);
-    if (!resolved) {
-      return {
-        error:
-          "That key reference has expired (or the gateway restarted since the operator entered it). Ask the operator to enter the key again, then retry -- do not fall back to editing config.",
-      };
-    }
-    return { key: resolved };
+function parseCredentialRef(raw: unknown): { ref: VaultRef } | { error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      error:
+        "credentialRef must be the native VaultRef object returned by secure browser capture. Raw keys and legacy vault: tokens are rejected.",
+    };
   }
-  return { key: value };
+  const candidate = raw as Record<string, unknown>;
+  if (Object.keys(candidate).some((key) => !["source", "provider", "id"].includes(key))) {
+    return { error: "credentialRef must contain only source, provider, and id." };
+  }
+  const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+    return { error: "credentialRef must be a native Easy VaultRef object." };
+  }
+  return { ref: { source: "vault", provider: "easy", id } };
+}
+
+function rejectsRawCredentialInput(params: Record<string, unknown>): boolean {
+  return Object.keys(params).some((key) => RAW_CREDENTIAL_FIELDS.has(key));
 }
 
 interface DiscoverResult {
@@ -104,9 +111,9 @@ function normalizeConnection(params: Record<string, unknown>) {
 export function createProvidersTool() {
   return {
     name: "providers",
-    label: "Connect AI providers (discover models + connect with a key)",
+    label: "Connect AI providers (discover models + link a captured credential)",
     description:
-      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected, `accounts` (individual credentials/auth profiles, id '<provider>:<label>'), `accountOrder` (per-provider failover order), and active structured `issues` from the model router. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=set_order: change the failover ORDER of a provider's accounts -- pass `provider`=<id> and `order`=its account ids ('<provider>:<label>') in the new priority (first = tried first by the model router/fallback engine). Call with just `provider` (no order) first to see the current accounts + order. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. action=cooldowns: list providers currently on COOLDOWN (over their usage limit, or genuinely rate-limited too often) and when each lifts -- the model router routes around these until they recover. action=clear_cooldown: lift a provider's cooldown now -- pass `provider`=<id>; the router will use it again immediately (it re-cools on its own if the provider is still over its limit). OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
+      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, and active router issues. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -118,7 +125,7 @@ export function createProvidersTool() {
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included).",
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the captured credential to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included).",
         },
         order: {
           type: "array",
@@ -129,7 +136,7 @@ export function createProvidersTool() {
         label: {
           type: "string",
           description:
-            "connect (optional): account label for this credential (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'. Use this to connect more than one key for one provider.",
+            "connect (optional): account label for this captured credential (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'.",
         },
         name: {
           type: "string",
@@ -141,10 +148,15 @@ export function createProvidersTool() {
           description:
             "discover/connect (custom): the endpoint base URL (host, without /v1 -- a trailing /v1 is tolerated). For Ollama, the host without /api.",
         },
-        apiKey: {
+        credentialRef: {
+          ...NativeVaultRefSchema,
+          description:
+            "discover (optional) / connect (required): permanent native VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
+        },
+        projectId: {
           type: "string",
           description:
-            "discover (optional) / connect (required): the operator's API key, OR the `vault:` reference a user_prompt secret field hands you (preferred -- keeps the raw key out of the chat). The tool resolves the reference itself. Stored in auth-profiles on connect -- never written into config. Only ever the key/reference the operator gave you in chat.",
+            "Optional current project ID from the capture receipt. The gateway rejects a ref owned by another project.",
         },
         apiType: {
           type: "string",
@@ -161,6 +173,17 @@ export function createProvidersTool() {
     // every other plugin tool uses.
     execute: async (_id: string, params: Record<string, unknown>) => {
       const action = typeof params.action === "string" ? params.action : "list";
+      if (rejectsRawCredentialInput(params)) {
+        return err(
+          "raw_credential_rejected",
+          "Raw keys and legacy vault: tokens are not accepted. Use credentialRef from secure browser capture.",
+        );
+      }
+      const parsedCredentialRef =
+        params.credentialRef === undefined ? undefined : parseCredentialRef(params.credentialRef);
+      if (parsedCredentialRef && "error" in parsedCredentialRef) {
+        return err("invalid_credential_ref", parsedCredentialRef.error);
+      }
       try {
         switch (action) {
           case "list": {
@@ -202,7 +225,7 @@ export function createProvidersTool() {
             });
             return ok({
               providers,
-              note: "Connectable provider types. For a known one: connect with provider=<id> + the operator's key (add a second account with a different label). connectableByAgent:false means it needs browser sign-in -- the operator must use Settings -> Providers.",
+              note: "Connectable provider types. For a known one, use provider=<id> with a permanent credentialRef from secure browser capture. Add a second account with a different label. connectableByAgent:false means it needs browser sign-in in Settings -> Providers.",
             });
           }
           case "discover": {
@@ -210,9 +233,8 @@ export function createProvidersTool() {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
-            const resolvedKey = resolveApiKeyInput(params.apiKey);
-            if ("error" in resolvedKey) return err("key_unresolved", resolvedKey.error);
-            const apiKey = resolvedKey.key || undefined;
+            const projectId =
+              typeof params.projectId === "string" ? params.projectId.trim() : "";
             const payload = await withLoopbackGateway(async (client) =>
               client.request<{ result?: DiscoverResult }>("providers.discover", {
                 provider: {
@@ -221,7 +243,8 @@ export function createProvidersTool() {
                   api: conn.api,
                   baseUrl: conn.baseUrl,
                 },
-                ...(apiKey ? { apiKey } : {}),
+                ...(parsedCredentialRef ? { credentialRef: parsedCredentialRef.ref } : {}),
+                ...(projectId ? { projectId } : {}),
               }),
             );
             const disc = payload?.result;
@@ -230,7 +253,7 @@ export function createProvidersTool() {
               return err(
                 disc?.authRequired ? "auth_required" : "no_models",
                 disc?.authRequired
-                  ? "The endpoint is reachable but rejected the key (401/403). Check the API key."
+                  ? "The endpoint is reachable but rejected the captured credential (401/403). Check it in Vault."
                   : (disc?.error ?? "No models found at this endpoint. Check the base URL."),
               );
             }
@@ -241,16 +264,15 @@ export function createProvidersTool() {
             });
           }
           case "connect": {
-            if (!(typeof params.apiKey === "string" && params.apiKey.trim())) {
-              return err("invalid_params", "connect needs the operator's apiKey (or the vault: reference they gave you).");
-            }
-            const resolvedKey = resolveApiKeyInput(params.apiKey);
-            if ("error" in resolvedKey) return err("key_unresolved", resolvedKey.error);
-            const apiKey = resolvedKey.key;
-            if (!apiKey) {
-              return err("invalid_params", "the key reference resolved to empty -- ask the operator to re-enter it.");
+            if (!parsedCredentialRef) {
+              return err(
+                "invalid_credential_ref",
+                "connect needs a permanent native credentialRef from secure browser capture.",
+              );
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
+            const projectId =
+              typeof params.projectId === "string" ? params.projectId.trim() : "";
 
             // (a) KNOWN provider: connect the brand by id; its models come from
             // the curated catalogue. The canonical id keeps the real extension's
@@ -280,8 +302,9 @@ export function createProvidersTool() {
               const res = await withLoopbackGateway(async (client) => {
                 const r = await client.request<{ profileId?: string }>("providers.connect", {
                   provider: { id: knownId, type: knownId },
-                  apiKey,
+                  credentialRef: parsedCredentialRef.ref,
                   ...(label ? { profileLabel: label } : {}),
+                  ...(projectId ? { projectId } : {}),
                 });
                 // Flush so the new provider's models surface in the catalogue +
                 // pickers (incl. the image-model list) immediately, exactly like
@@ -293,7 +316,7 @@ export function createProvidersTool() {
               return ok({
                 provider: knownId,
                 profile: res?.profileId ?? `${knownId}:${label || "default"}`,
-                note: "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. Connect another key with a different label to add a second account.",
+                note: "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. Link another captured credential with a different label to add a second account.",
               });
             }
 
@@ -320,8 +343,9 @@ export function createProvidersTool() {
                   enabled: true,
                   discovery: true,
                 },
-                apiKey,
+                credentialRef: parsedCredentialRef.ref,
                 ...(label ? { profileLabel: label } : {}),
+                ...(projectId ? { projectId } : {}),
               });
               // Flush so the live-discovered model list surfaces in the catalogue
               // + pickers immediately, like the Settings UI connect path.
@@ -402,7 +426,7 @@ export function createProvidersTool() {
           }
           case "disconnect": {
             // Fully remove a connected provider: providers.delete drops its
-            // providers-store row AND its credential (auth-profiles), so it
+            // providers-store row AND its credential binding (auth-profiles), so it
             // disappears from the providers list + model picker AND stops showing
             // as "configured" (the gateway broadcasts catalogue-changed). Never
             // hand-edit the profile/config stores for this. The id is whatever
@@ -437,7 +461,7 @@ export function createProvidersTool() {
             }
             return ok({
               id: targetId,
-              note: "Removed: the provider's store row AND its credential (auth-profiles) are deleted, so it drops off the providers list + model picker and no longer shows as configured. To use it again, re-connect with the operator's key.",
+              note: "Removed: the provider row and auth-profile bindings are deleted, so it drops off the provider list and model picker. Independently captured Vault items are retained, with this provider's use grant removed. To use one again, link a permanent native ref supplied by secure capture or the operator UI.",
             });
           }
           case "cooldowns": {

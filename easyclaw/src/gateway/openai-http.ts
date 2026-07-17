@@ -19,6 +19,7 @@ import {
   type InputImageLimits,
   type InputImageSource,
 } from "../media/input-files.js";
+import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import {
@@ -31,8 +32,12 @@ import { peekAutoContinuationPending } from "./auto-continuation.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
-import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+import {
+  LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
+  type LocalRuntimeGatewayCapabilityMetadata,
+} from "./local-runtime-capability.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
 
 type OpenAiHttpOptions = {
@@ -182,6 +187,8 @@ function buildAgentCommandInput(params: {
   sessionKey: string;
   runId: string;
   messageChannel: string;
+  senderIsOwner: boolean;
+  allowModelOverride: boolean;
   clientTools?: ClientToolDefinition[];
   routingSurface?: string;
 }) {
@@ -198,9 +205,8 @@ function buildAgentCommandInput(params: {
     deliver: false as const,
     messageChannel: params.messageChannel,
     bestEffortDeliver: false as const,
-    // HTTP API callers are authenticated operator clients for this gateway context.
-    senderIsOwner: true as const,
-    allowModelOverride: true as const,
+    senderIsOwner: params.senderIsOwner,
+    allowModelOverride: params.allowModelOverride,
     // NEVER parse slash directives out of API payloads: callers embed
     // arbitrary content (Fold summarises files that legitimately CONTAIN
     // "/model ..." text), and a matched directive would poison the session's
@@ -313,6 +319,73 @@ function resolveRoutingSurface(req: IncomingMessage, clientTag: string): string 
     return declared;
   }
   return clientTag === "fold" ? "fold" : "api";
+}
+
+export function resolveOpenAiRequestExecutionContext(params: {
+  req: IncomingMessage;
+  requestedModel: string | undefined;
+  user: string | undefined;
+  clientTag: string;
+  localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+}): {
+  model: string;
+  proxyMode: boolean;
+  agentId: string;
+  sessionKey: string;
+  messageChannel: string;
+  routingSurface: string;
+  senderIsOwner: boolean;
+  allowModelOverride: boolean;
+} {
+  const capability = params.localRuntimeCapability;
+  const requestedProxyMode = params.requestedModel ? isProxyModel(params.requestedModel) : false;
+  const model =
+    capability && !requestedProxyMode
+      ? `agent:${capability.agentId}`
+      : (params.requestedModel ??
+        (capability ? `agent:${capability.agentId}` : `agent:${FALLBACK_AGENT_ID}`));
+  const proxyMode = isProxyModel(model);
+  const routingModel = proxyMode ? `agent:${FALLBACK_AGENT_ID}` : model;
+
+  if (capability) {
+    const agentId = proxyMode ? FALLBACK_AGENT_ID : capability.agentId;
+    const baseSessionKey =
+      proxyMode || !capability.sessionKey
+        ? buildAgentMainSessionKey({
+            agentId,
+            mainKey: `openai:${randomUUID()}`,
+          })
+        : capability.sessionKey;
+    return {
+      model,
+      proxyMode,
+      agentId,
+      sessionKey: proxyMode ? `${baseSessionKey}:proxy:${randomUUID()}` : baseSessionKey,
+      messageChannel: "webchat",
+      routingSurface: "cli",
+      senderIsOwner: false,
+      allowModelOverride: false,
+    };
+  }
+
+  const context = resolveGatewayRequestContext({
+    req: params.req,
+    model: routingModel,
+    user: params.user,
+    sessionPrefix: "openai",
+    defaultMessageChannel: "webchat",
+    useMessageChannelHeader: true,
+  });
+  return {
+    model,
+    proxyMode,
+    agentId: context.agentId,
+    sessionKey: proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey,
+    messageChannel: context.messageChannel,
+    routingSurface: resolveRoutingSurface(params.req, params.clientTag),
+    senderIsOwner: true,
+    allowModelOverride: true,
+  };
 }
 
 function recordCompletionUsage(clientTag: string | undefined, result: unknown): void {
@@ -667,6 +740,7 @@ export async function handleOpenAiHttpRequest(
   const limits = resolveOpenAiChatCompletionsLimits(opts.config);
   const handled = await handleGatewayPostJsonEndpoint(req, res, {
     pathname: "/v1/chat/completions",
+    localRuntimeOperation: LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
     auth: opts.auth,
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,
@@ -682,24 +756,35 @@ export async function handleOpenAiHttpRequest(
 
   const payload = coerceRequest(handled.body);
   const stream = Boolean(payload.stream);
-  // A blank/omitted model means "defer to the gateway" -- it is NOT a request
-  // for the main agent. openai_compat callers like Fold send no model, and those
-  // must route to the passthrough agent (cheap, tool-less, no system prompt),
-  // never main. Default to passthrough here instead of a bogus "openclaw" model
-  // id, which parses to no agent and falls through to the main fallback.
+  // For shared-auth callers, a blank/omitted model means "defer to the gateway"
+  // and routes to passthrough, never main. A local runtime capability instead
+  // pins non-proxy requests to its issued agent below.
   const requestedModel =
     typeof payload.model === "string" && payload.model.trim() ? payload.model : undefined;
-  const model = requestedModel ?? "agent:passthrough";
   const user = typeof payload.user === "string" ? payload.user : undefined;
   // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
   const clientTag = resolveClientUsageTag(req);
+  const {
+    model,
+    proxyMode,
+    agentId,
+    sessionKey,
+    messageChannel,
+    routingSurface,
+    senderIsOwner,
+    allowModelOverride,
+  } = resolveOpenAiRequestExecutionContext({
+    req,
+    requestedModel,
+    user,
+    clientTag,
+    localRuntimeCapability: handled.localRuntimeCapability,
+  });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
   // passthrough agent so provider/auth resolution is identical to a normal
   // single-turn completion; only the tool handling differs. The `model` value
   // is still echoed back verbatim in the response.
-  const proxyMode = isProxyModel(model);
-  const routingModel = proxyMode ? "agent:passthrough" : model;
   let proxyClientTools: ClientToolDefinition[] = [];
   let proxyExtraSystemPrompt: string | undefined;
   if (proxyMode) {
@@ -708,23 +793,6 @@ export async function handleOpenAiHttpRequest(
     proxyExtraSystemPrompt = choice.extraSystemPrompt;
   }
 
-  const {
-    agentId,
-    sessionKey: resolvedSessionKey,
-    messageChannel,
-  } = resolveGatewayRequestContext({
-    req,
-    model: routingModel,
-    user,
-    sessionPrefix: "openai",
-    defaultMessageChannel: "webchat",
-    useMessageChannelHeader: true,
-  });
-  // Each proxy request is independent (the caller resends full history every
-  // turn), so use a fresh session key to avoid accumulating/duplicating state.
-  const sessionKey = proxyMode
-    ? `${resolvedSessionKey}:proxy:${randomUUID()}`
-    : resolvedSessionKey;
   const activeTurnContext = resolveActiveTurnContext(payload.messages);
   const prompt = buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
   let images: ImageContent[] = [];
@@ -764,8 +832,10 @@ export async function handleOpenAiHttpRequest(
     sessionKey,
     runId,
     messageChannel,
+    senderIsOwner,
+    allowModelOverride,
     clientTools: proxyMode ? proxyClientTools : undefined,
-    routingSurface: resolveRoutingSurface(req, clientTag),
+    routingSurface,
   });
 
   if (!stream) {

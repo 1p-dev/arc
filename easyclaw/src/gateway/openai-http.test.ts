@@ -7,6 +7,11 @@ import {
   resetGlobalHookRunner,
 } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
+import {
+  clearLocalRuntimeGatewayCapabilitiesForTest,
+  issueLocalRuntimeGatewayCapability,
+  LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
+} from "./local-runtime-capability.js";
 import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import {
   agentCommand,
@@ -843,6 +848,69 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
     } finally {
       resetGlobalHookRunner();
       await server.close({ reason: "test done" });
+    }
+  });
+
+  it("accepts a direct ELRC chat completion without granting operator authority", async () => {
+    const issued = issueLocalRuntimeGatewayCapability({
+      agentId: "worker-1",
+      projectId: "project-1",
+      sessionKey: "agent:worker-1:issued-session",
+      allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
+      runtimeIdentity: "easy-agent-22001",
+      runtimeUid: 22_001,
+    });
+    const capabilityHeaders = {
+      authorization: `Bearer ${issued.token}`,
+      "x-easy-agent-id": "main",
+      "x-easy-session-key": "agent:main:attacker-selected",
+      "x-easy-routing-surface": "voice",
+    };
+
+    try {
+      agentCommand.mockClear();
+      agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
+      const res = await postChatCompletions(
+        enabledPort,
+        {
+          model: "openai/proxy",
+          messages: [{ role: "user", content: "hi" }],
+        },
+        capabilityHeaders,
+      );
+
+      expect(res.status).toBe(200);
+      await res.text();
+      expect(agentCommand).toHaveBeenCalledTimes(1);
+      expect(agentCommand.mock.calls[0]?.[0]).toMatchObject({
+        senderIsOwner: false,
+        allowModelOverride: false,
+        messageChannel: "webchat",
+        runContext: { routing: { surface: "cli" } },
+      });
+      const commandInput = agentCommand.mock.calls[0]?.[0] as { sessionKey?: string } | undefined;
+      expect(commandInput?.sessionKey).toMatch(/^agent:passthrough:.*:proxy:/);
+
+      agentCommand.mockClear();
+      const streamingValidation = await postChatCompletions(
+        enabledPort,
+        { model: "openai/proxy", stream: true, messages: [] },
+        capabilityHeaders,
+      );
+      expect(streamingValidation.status).toBe(400);
+      await streamingValidation.text();
+      expect(agentCommand).not.toHaveBeenCalled();
+
+      const forwarded = await postChatCompletions(
+        enabledPort,
+        { model: "openai/proxy", messages: [{ role: "user", content: "hi" }] },
+        { ...capabilityHeaders, "x-forwarded-for": "127.0.0.1" },
+      );
+      expect(forwarded.status).toBe(401);
+      await forwarded.text();
+      expect(agentCommand).not.toHaveBeenCalled();
+    } finally {
+      clearLocalRuntimeGatewayCapabilitiesForTest();
     }
   });
 });

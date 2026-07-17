@@ -58,8 +58,15 @@ export async function upsertVoiceCredential(
   return unwrap(response, "Failed to save voice credential");
 }
 
-export async function removeVoiceCredential(gateway: GatewayClient, credentialId: string): Promise<void> {
-  const response = await gateway.request("voice.credential.remove", { credentialId }) as GatewayResponse<{ removed?: boolean }>;
+export async function removeVoiceCredential(
+  gateway: GatewayClient,
+  credentialId: string,
+  projectId?: string,
+): Promise<void> {
+  const response = await gateway.request("voice.credential.remove", {
+    credentialId,
+    ...(projectId ? { projectId } : {}),
+  }) as GatewayResponse<{ removed?: boolean }>;
   unwrap(response, "Failed to remove voice credential");
 }
 

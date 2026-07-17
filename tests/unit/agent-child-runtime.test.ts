@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from "vitest";
+import type { prepareAgentExecRuntime } from "../../easyclaw/src/infra/exec-runtime.js";
+
+import {
+  buildCleanAgentChildEnvironment,
+  prepareAgentChildLaunch,
+  type AgentChildEnvironmentAugmentContext,
+} from "../../plugin/src/agent-child-runtime.js";
+
+describe("agent child runtime boundary", () => {
+  it("keeps only allowlisted host values and explicit non-secret values", () => {
+    const env = buildCleanAgentChildEnvironment({
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/bin",
+        HOME: "/gateway",
+        OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
+        OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
+        OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
+        VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
+      },
+      requestedEnv: { APP_MODE: "production" },
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/gateway",
+      APP_MODE: "production",
+    });
+  });
+
+  it("rejects requested credentials and capabilities", () => {
+    expect(() =>
+      buildCleanAgentChildEnvironment({
+        requestedEnv: {
+          OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+          FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
+        },
+      }),
+    ).toThrow(/FLOW_PROVIDER_GRANT, OPENCLAW_GATEWAY_TOKEN/u);
+  });
+
+  it("continues ordinary execution when identity isolation is unavailable", async () => {
+    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
+      mode: "direct" as const,
+      identityStatus: "unavailable" as const,
+      identityReason: "runtime helper unavailable",
+      command: input.command,
+      execCommand: input.command,
+      workdir: input.workdir,
+      env: input.env,
+      usePty: false,
+      runtimeIdentity: undefined,
+    }));
+
+    const launch = await prepareAgentChildLaunch(
+      {
+        principalId: "alpha",
+        argv: ["node", "server.js"],
+        cwd: "/workspaces/alpha",
+        workspaceRoot: "/workspaces/alpha",
+        env: { PATH: "/usr/bin" },
+        platform: "win32",
+      },
+      { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+    );
+
+    expect(launch).toMatchObject({
+      mode: "direct",
+      identityStatus: "unavailable",
+      command: "node",
+      args: ["server.js"],
+      env: { PATH: "/usr/bin" },
+    });
+  });
+
+  it("fails privileged execution closed without identity isolation", async () => {
+    const augmentEnvironment = vi.fn(async ({ env }: AgentChildEnvironmentAugmentContext) => ({
+      ...env,
+      EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_test",
+    }));
+    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
+      mode: "direct" as const,
+      identityStatus: "unavailable" as const,
+      identityReason: "runtime helper unavailable",
+      command: input.command,
+      execCommand: input.command,
+      workdir: input.workdir,
+      env: input.env,
+      usePty: false,
+      runtimeIdentity: undefined,
+    }));
+
+    await expect(
+      prepareAgentChildLaunch(
+        {
+          principalId: "provider:alpha",
+          argv: ["node", "provider.mjs"],
+          cwd: "/workspaces/alpha/provider",
+          workspaceRoot: "/workspaces/alpha",
+          env: { PATH: "/usr/bin" },
+          requireIsolation: true,
+          augmentEnvironment,
+        },
+        { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+      ),
+    ).rejects.toThrow(/requires OS identity separation/u);
+    expect(augmentEnvironment).not.toHaveBeenCalled();
+  });
+
+  it("fails agent-owned execution closed on Linux without identity isolation", async () => {
+    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
+      mode: "direct" as const,
+      identityStatus: "unavailable" as const,
+      identityReason: "runtime helper unavailable",
+      command: input.command,
+      execCommand: input.command,
+      workdir: input.workdir,
+      env: input.env,
+      usePty: false,
+      runtimeIdentity: undefined,
+    }));
+
+    await expect(
+      prepareAgentChildLaunch(
+        {
+          principalId: "alpha",
+          argv: ["node", "server.js"],
+          cwd: "/workspaces/alpha",
+          workspaceRoot: "/workspaces/alpha",
+          env: { PATH: "/usr/bin" },
+          platform: "linux",
+        },
+        { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+      ),
+    ).rejects.toThrow(/requires OS identity separation/u);
+  });
+});

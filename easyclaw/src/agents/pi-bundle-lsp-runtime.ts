@@ -4,8 +4,9 @@ import type { OpenClawConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
 import { loadEmbeddedPiLspConfig } from "./embedded-pi-lsp.js";
 import {
-  resolveStdioMcpServerLaunchConfig,
   describeStdioMcpServerLaunchConfig,
+  prepareStdioMcpServerLaunch,
+  resolveStdioMcpServerLaunchConfig,
 } from "./mcp-stdio.js";
 import type { AnyAgentTool } from "./tools/common.js";
 
@@ -278,6 +279,7 @@ function formatLspResult(
 
 export async function createBundleLspToolRuntime(params: {
   workspaceDir: string;
+  agentId?: string;
   cfg?: OpenClawConfig;
   reservedToolNames?: Iterable<string>;
 }): Promise<BundleLspToolRuntime> {
@@ -309,10 +311,15 @@ export async function createBundleLspToolRuntime(params: {
       const launchConfig = launch.config;
 
       try {
-        const child = spawn(launchConfig.command, launchConfig.args ?? [], {
+        const preparedLaunch = await prepareStdioMcpServerLaunch({
+          config: launchConfig,
+          workspaceDir: params.workspaceDir,
+          agentId: params.agentId,
+        });
+        const child = spawn(preparedLaunch.command, preparedLaunch.args, {
           stdio: ["pipe", "pipe", "pipe"],
-          env: { ...process.env, ...launchConfig.env },
-          cwd: launchConfig.cwd,
+          env: preparedLaunch.env,
+          cwd: preparedLaunch.cwd,
         });
 
         const session: LspSession = {

@@ -18,7 +18,7 @@ telling the requester it's done.
 |---|---|
 | `artifact.mjs` | Orchestration only: the wake-loop, 3-way dispatch (trigger / `ask.completed` / `webhook.fired`), and wiring the primitives to the rules. Thin. |
 | `business-logic.mjs` | **Pure** domain rules (validate, escalate, build payload, format). No `rt`, no IO. The part most likely to be wrong, isolated so it's trivially testable. |
-| `accounting-api.mjs` | The **one** place that does external IO (`fetch`). Reads credentials by env-var path, guards the real call behind test mode, returns a typed result. |
+| `accounting-api.mjs` | The **one** place that does external IO. Uses an approved `rt.credentials` binding, guards the real call behind test mode, and returns a typed result. |
 | `business-logic.test.mjs` | Unit tests for the pure rules — fast, no mocks. |
 | `scenarios.test.mjs` | The behavioural contract `flow_build` runs as a gate. Multi-wake scenarios drive the real artifact and assert on primitive observations. |
 | `manifest.json` | The build manifest: trigger subscriptions, `smokeRuns`, bindings. |

@@ -1,23 +1,15 @@
-import { timingSafeEqual } from "crypto";
 import { readdir, readFile, stat, unlink } from "fs/promises";
 import path from "path";
 import type {
   VaultAuthorizationContext,
   VaultMigrationClaim,
   VaultService,
-  VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
-import {
-  credentialsRoot,
-  USER_PROMPT_CREDENTIAL_NAME_RE,
-} from "./user-prompt-credentials.js";
-import {
-  saveUserPromptVaultCredential,
-  userPromptVaultSourceId,
-} from "./user-prompt-vault.js";
+import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
+import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "./user-prompt-vault.js";
 
 const MAX_LEGACY_CREDENTIAL_BYTES = 1024 * 1024;
-const REQUIRED_TRUSTED_ACTIONS = ["discover", "use", "read"] as const;
+const REQUIRED_TRUSTED_ACTIONS = ["discover"] as const;
 
 type LegacyArtifact = {
   name: string;
@@ -159,20 +151,6 @@ async function discoverArtifacts(root = credentialsRoot()): Promise<{
   return { ready, records };
 }
 
-async function currentMaterial(
-  service: VaultService,
-  context: VaultAuthorizationContext,
-  item: VaultStoredItem | undefined,
-): Promise<Buffer | undefined> {
-  if (!item) return undefined;
-  const result = await service.getItem(context, { itemId: item.id, mode: "read" });
-  return result.mode === "read" ? result.value : undefined;
-}
-
-function buffersEqual(left: Buffer, right: Buffer): boolean {
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
 async function ensureTrustedAgentsGrant(
   service: VaultService,
   context: VaultAuthorizationContext,
@@ -182,9 +160,7 @@ async function ensureTrustedAgentsGrant(
   const exists = grants.some(
     (grant) =>
       grant.principalType === "trusted-agents" &&
-      REQUIRED_TRUSTED_ACTIONS.every((action) =>
-        grant.actions.includes(action as "discover" | "use" | "read"),
-      ),
+      REQUIRED_TRUSTED_ACTIONS.every((action) => grant.actions.includes(action)),
   );
   if (exists) return;
   await service.grantItem(context, {
@@ -208,13 +184,14 @@ export async function importLegacyUserPromptCredentials(input: {
 }): Promise<LegacyUserPromptMigrationResult> {
   const { ready, records: discoveryRecords } = await discoverArtifacts(input.root);
   const blockedNames = new Set(
-    discoveryRecords.filter((record) => record.status === "review-required").map((record) => record.name),
+    discoveryRecords
+      .filter((record) => record.status === "review-required")
+      .map((record) => record.name),
   );
   const records = discoveryRecords.filter((record) => blockedNames.has(record.name));
 
   for (const artifact of ready) {
     let legacyMaterial: Buffer | undefined;
-    let vaultMaterial: Buffer | undefined;
     try {
       legacyMaterial = await readFile(artifact.filePath);
       if (legacyMaterial.length === 0) {
@@ -231,8 +208,10 @@ export async function importLegacyUserPromptCredentials(input: {
         input.context,
         userPromptVaultSourceId(artifact.canonicalName),
       );
-      vaultMaterial = await currentMaterial(input.service, input.context, existing);
-      if (vaultMaterial && buffersEqual(vaultMaterial, legacyMaterial)) {
+      const matchingItems = existing
+        ? await input.service.findItemsWithMaterial(input.context, legacyMaterial)
+        : [];
+      if (existing && matchingItems.some((item) => item.id === existing.id)) {
         await ensureTrustedAgentsGrant(input.service, input.context, existing!.id);
         records.push({
           name: artifact.name,
@@ -273,7 +252,6 @@ export async function importLegacyUserPromptCredentials(input: {
       });
     } finally {
       legacyMaterial?.fill(0);
-      vaultMaterial?.fill(0);
     }
   }
 
@@ -291,15 +269,16 @@ export async function cutoverLegacyUserPromptCredentials(input: {
 
   for (const artifact of ready) {
     let legacyMaterial: Buffer | undefined;
-    let vaultMaterial: Buffer | undefined;
     try {
       legacyMaterial = await readFile(artifact.filePath);
       const item = await input.service.findImportedItem(
         input.context,
         userPromptVaultSourceId(artifact.canonicalName),
       );
-      vaultMaterial = await currentMaterial(input.service, input.context, item);
-      if (!item || !vaultMaterial || !buffersEqual(vaultMaterial, legacyMaterial)) {
+      const matchingItems = item
+        ? await input.service.findItemsWithMaterial(input.context, legacyMaterial)
+        : [];
+      if (!item || !matchingItems.some((candidate) => candidate.id === item.id)) {
         records.push({
           name: artifact.name,
           artifact: artifact.artifact,
@@ -326,7 +305,6 @@ export async function cutoverLegacyUserPromptCredentials(input: {
       });
     } finally {
       legacyMaterial?.fill(0);
-      vaultMaterial?.fill(0);
     }
   }
 

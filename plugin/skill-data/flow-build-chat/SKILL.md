@@ -93,9 +93,11 @@ matter for pre-flight, in this order:
 
 For each declared requirement (`## What This Process Needs`) and each Setup
 expectation (`## Setup`), check the live state: providers (`flow.providers.list`),
-credentials (`<workspace>/config/credentials/<service>.json`), contacts directory
-(`flow.runtime.contacts.find` / `.primary`), skills (workspace + global), and
-any data file the flow declares (`*Path` in expected bindings).
+declared `manifest.bindings.credentials` and approved binding availability,
+contacts directory (`flow.runtime.contacts.find` / `.primary`), skills
+(workspace + global), and any non-secret data file the flow declares (`*Path`
+in expected bindings). Existing ENV or credential-file consumers go through
+`heal-vault-migration` before compilation.
 
 **ALSO inventory operator routing if the flow notifies the operator.** If the
 FLOW.md (any step body, or `## On Flow Error`) contains "notify the operator",
@@ -131,20 +133,21 @@ Two classes of gap, handle differently:
   `bindings.json` if the operator hasn't decided. Confirm the default with the
   operator in one short message ("I'll use 1000 as the high-value threshold —
   OK?"), then proceed.
-- **Un-defaultable** (recipient/roster/credential): no safe default. Resolve
+- **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve
   WITH the operator before continuing. A missing contact list, a missing
-  credential file, a missing list member — all need an answer or an action.
+  approved binding, a missing list member — all need an answer or an action.
 
 Execute the `## Setup` steps the same way: read the instruction, ask the
 operator any answers it needs, take the actions you can (populate `list_team`,
-create the credential file via `provider-setup`, etc.), confirm.
+  collect a new secret through `user_prompt` and request the exact binding,
+  etc.), confirm.
 
 **Record EVERY decision and action to `REVIEW.md`** before moving past it:
 
 - Operator answers (a chosen threshold, a list they nominated, a credential
-  filename).
+  binding name).
 - Actions you took (populated `list_team` with 5 people, created
-  `config/credentials/zendesk.json`).
+  an approved `zendesk-api` binding).
 - One short line per amendment, dated, plain English.
 
 If the decision is a `bindings.json` value, prefer `flow_patch({set, note})` —

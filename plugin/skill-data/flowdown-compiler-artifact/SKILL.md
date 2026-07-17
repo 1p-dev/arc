@@ -124,7 +124,7 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape` (or `smo
     { "for": "ask_human:step=decide_refund", "payload": { "outcome": "approved", "amount": 25.00 } }
   ],
   "bindings": {
-    "credentials": [{ "envVar": "ZENDESK_CREDENTIALS_PATH", "name": "zendesk" }]
+    "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }]
   },
   "entryPoint": {
     "inputSchema": {
@@ -203,14 +203,14 @@ Webhook trigger (persistent URL — `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`, pa
   "eventType": "webhook.fired",
   "name": "github-push",
   "filter": { "name": "github-push" },
-  "signingSecretEnv": "GITHUB_WEBHOOK_SECRET",
+  "signingSecretRef": { "source": "vault", "provider": "easy", "id": "<item-id>" },
   "signingHeader": "x-hub-signature-256",
   "signingAlgorithm": "sha256",
   "maxBytes": 1000000
 }
 ```
 
-`name` is the path segment after `/webhooks/`. Two flows with the same name both fire on each delivery (intentional). When `signingSecretEnv` is set the gateway verifies `${signingAlgorithm}(secret, body)` against `signingHeader` (default `x-webhook-signature`). Provider-specific signing schemes (Stripe's prefix-and-timestamp etc.) need verification IN the artifact — the gateway only does plain HMAC. Without `signingSecretEnv` the URL is path-as-secret only.
+`name` is the path segment after `/webhooks/`. Two flows with the same name both fire on each delivery. `signingSecretRef` is a native vault reference with a `use` grant for `flow-webhook:<workspaceId>:<flowName>:<name>`; the gateway verifies simple HMAC without exposing the value. Provider-specific schemes need a trusted verifier. Without the reference, the URL is path-as-secret only. Legacy `signingSecretEnv` fails closed and routes through `heal-vault-migration`.
 
 **Capability gate**: BEFORE emitting any `eventType:"webhook.fired"`, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see dev-skills/operations/SKILL.md → Public URL configuration). Otherwise the trigger row gets created but the URL is unreachable.
 

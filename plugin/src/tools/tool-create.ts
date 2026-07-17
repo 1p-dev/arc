@@ -24,7 +24,7 @@ import {
   deleteSecret,
   hasSecret,
   listSecretNames,
-  setSecret,
+  setSecretFromVaultRef,
 } from "../dynamic-tools/secret-store.js";
 import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
@@ -454,18 +454,28 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
 
 // ── tool_secret_set / list / delete ──────────────────────────────────
 
-export function createToolSecretSetTool(callerAgentId: string) {
+export function createToolSecretSetTool(callerAgentId: string, projectId?: string) {
   return {
     name: "tool_secret_set",
     label: "Register a secret for dynamic tools",
     description:
-      "Store an API key / token under a named slot so dynamic tools can reference it as {{secret:<name>}}. Overwrites existing values. The value never appears in any response. Owner-only.",
+      "Attach an existing Easy Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent user_prompt secret field, then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
     parameters: {
       type: "object",
-      required: ["name", "value"],
+      additionalProperties: false,
+      required: ["name", "ref"],
       properties: {
         name: { type: "string", description: "Secret slot name (snake_case)." },
-        value: { type: "string", description: "The secret value. Will not be logged or echoed back." },
+        ref: {
+          type: "object",
+          additionalProperties: false,
+          required: ["source", "provider", "id"],
+          properties: {
+            source: { type: "string", enum: ["vault"] },
+            provider: { type: "string", enum: ["easy"] },
+            id: { type: "string", description: "Opaque vault item ID returned by user_prompt." },
+          },
+        },
         description: { type: "string" },
       },
     },
@@ -473,21 +483,32 @@ export function createToolSecretSetTool(callerAgentId: string) {
       const notOwner = ownerCheck(callerAgentId);
       if (notOwner) return notOwner;
 
-      const { name, value, description } = params as { name: string; value: string; description?: string };
-      if (!name || !value) return err("missing_params", "name and value required");
+      if ("value" in params) {
+        return err(
+          "raw_secret_rejected",
+          "Raw secret values are not accepted. Collect the value with user_prompt and pass its native vault ref.",
+        );
+      }
+      const { name, ref, description } = params as {
+        name: string;
+        ref: unknown;
+        description?: string;
+      };
+      if (!name || !ref) return err("missing_params", "name and ref required");
 
       try {
-        await setSecret({
+        await setSecretFromVaultRef({
           name,
-          value,
+          ref,
           createdBy: callerAgentId,
+          projectId,
           ...(description !== undefined && { description }),
         });
       } catch (e) {
         return err("set_failed", e instanceof Error ? e.message : String(e));
       }
 
-      return ok({ ok: true, name, message: `Secret '${name}' registered.` });
+      return ok({ ok: true, name, message: `Vault item attached to secret slot '${name}'.` });
     },
   };
 }

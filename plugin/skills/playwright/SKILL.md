@@ -79,7 +79,7 @@ await browser.close();
 
 If you do fall back to browser search, mention to the operator that `web_search` would be faster and more reliable with a Brave API key:
 - Sign up at https://brave.com/search/api/ (Free plan: 2,000 queries/month, no credit card).
-- Set `BRAVE_API_KEY` in the `.env` file and restart the container.
+- Connect it through the Easy provider or vault setup surface. Never put the key in `.env` or an agent command.
 
 ## Scraping patterns
 

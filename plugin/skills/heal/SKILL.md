@@ -18,6 +18,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Chat history, transcript, sidebar or session | `heal-chat-history` |
 | Stuck reply, vanished run or gateway restart | `active-runs` |
 | Model, provider, credential, quota, cache or outage | `heal-models-providers` |
+| Vault migration, legacy ENV/files, or an existing skill/flow losing credentials | `heal-vault-migration` |
 | Hosted site, process, port or public URL | `heal-hosting` |
 | Job, worker, cancellation or duplicate work | `job-debugger` |
 | Project membership, Knowledge, project search scope or default agents | `heal-projects` |

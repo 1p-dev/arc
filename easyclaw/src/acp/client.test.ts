@@ -1,18 +1,26 @@
+import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import type {
+  issueLocalRuntimeGatewayCapability,
+  revokeLocalRuntimeGatewayCapability,
+} from "../plugin-sdk/gateway-runtime.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
-  buildAcpClientStripKeys,
+  attachAcpRuntimeCapabilityLifecycle,
+  prepareAcpClientRuntime,
   resolveAcpClientSpawnEnv,
   resolveAcpClientSpawnInvocation,
   resolvePermissionRequest,
-  shouldStripProviderAuthEnvVarsForAcpServer,
 } from "./client.js";
 import { extractAttachmentsFromPrompt, extractTextFromPrompt } from "./event-mapper.js";
-
-const envVar = (...parts: string[]) => parts.join("_");
+import {
+  ACP_RUNTIME_GATEWAY_METHODS,
+  readAcpRuntimeGatewayCapability,
+} from "./runtime-capability.js";
 
 function makePermissionRequest(
   overrides: Partial<RequestPermissionRequest> = {},
@@ -47,184 +55,228 @@ afterEach(async () => {
 });
 
 describe("resolveAcpClientSpawnEnv", () => {
-  it("sets OPENCLAW_SHELL marker and preserves existing env values", () => {
+  it("sets the ACP marker and preserves allowlisted compatibility values", () => {
     const env = resolveAcpClientSpawnEnv({
       PATH: "/usr/bin",
-      USER: "openclaw",
+      USERPROFILE: "C:\\Users\\openclaw",
     });
 
     expect(env.OPENCLAW_SHELL).toBe("acp-client");
     expect(env.PATH).toBe("/usr/bin");
-    expect(env.USER).toBe("openclaw");
+    expect(env.USERPROFILE).toBe("C:\\Users\\openclaw");
   });
 
-  it("overrides pre-existing OPENCLAW_SHELL to acp-client", () => {
-    const env = resolveAcpClientSpawnEnv({
-      OPENCLAW_SHELL: "wrong",
-    });
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
-  });
-
-  it("strips skill-injected env keys when stripKeys is provided", () => {
-    const openAiApiKeyEnv = envVar("OPENAI", "API", "KEY");
-    const elevenLabsApiKeyEnv = envVar("ELEVENLABS", "API", "KEY");
-    const anthropicApiKeyEnv = envVar("ANTHROPIC", "API", "KEY");
-    const stripKeys = new Set([openAiApiKeyEnv, elevenLabsApiKeyEnv]);
-    const env = resolveAcpClientSpawnEnv(
-      {
-        PATH: "/usr/bin",
-        [openAiApiKeyEnv]: "openai-test-value", // pragma: allowlist secret
-        [elevenLabsApiKeyEnv]: "elevenlabs-test-value", // pragma: allowlist secret
-        [anthropicApiKeyEnv]: "anthropic-test-value", // pragma: allowlist secret
-      },
-      { stripKeys },
-    );
-
-    expect(env.PATH).toBe("/usr/bin");
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
-    expect(env.ANTHROPIC_API_KEY).toBe("anthropic-test-value");
-    expect(env.OPENAI_API_KEY).toBeUndefined();
-    expect(env.ELEVENLABS_API_KEY).toBeUndefined();
-  });
-
-  it("does not modify the original baseEnv when stripping keys", () => {
-    const openAiApiKeyEnv = envVar("OPENAI", "API", "KEY");
+  it("does not modify the source environment", () => {
     const baseEnv: NodeJS.ProcessEnv = {
-      [openAiApiKeyEnv]: "openai-original", // pragma: allowlist secret
+      OPENAI_API_KEY: "openai-original", // pragma: allowlist secret
       PATH: "/usr/bin",
     };
-    const stripKeys = new Set([openAiApiKeyEnv]);
-    resolveAcpClientSpawnEnv(baseEnv, { stripKeys });
+    resolveAcpClientSpawnEnv(baseEnv);
 
     expect(baseEnv.OPENAI_API_KEY).toBe("openai-original");
   });
 
-  it("preserves OPENCLAW_SHELL even when stripKeys contains it", () => {
-    const openAiApiKeyEnv = envVar("OPENAI", "API", "KEY");
-    const env = resolveAcpClientSpawnEnv(
-      {
-        OPENCLAW_SHELL: "skill-overridden",
-        [openAiApiKeyEnv]: "openai-leaked", // pragma: allowlist secret
-      },
-      { stripKeys: new Set(["OPENCLAW_SHELL", openAiApiKeyEnv]) },
-    );
-
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
-    expect(env.OPENAI_API_KEY).toBeUndefined();
-  });
-
-  it("strips provider auth env vars for the default OpenClaw bridge", () => {
-    const stripKeys = new Set(["OPENAI_API_KEY", "GITHUB_TOKEN", "HF_TOKEN"]);
-    const env = resolveAcpClientSpawnEnv(
-      {
-        OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
-        GITHUB_TOKEN: "gh-secret", // pragma: allowlist secret
-        HF_TOKEN: "hf-secret", // pragma: allowlist secret
-        OPENCLAW_API_KEY: "keep-me",
-        PATH: "/usr/bin",
-      },
-      { stripKeys },
-    );
+  it("does not project credentials or privileged runtime state", () => {
+    const env = resolveAcpClientSpawnEnv({
+      PATH: "/usr/bin",
+      OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
+      GITHUB_TOKEN: "github-secret", // pragma: allowlist secret
+      OPENCLAW_API_KEY: "openclaw-secret", // pragma: allowlist secret
+      OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
+      OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
+      VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
+      HTTP_PROXY: "http://proxy.example",
+      CUSTOM_VALUE: "not-projected",
+    });
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.HF_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_API_KEY).toBe("keep-me");
+    expect(env.OPENCLAW_API_KEY).toBeUndefined();
+    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
+    expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
+    expect(env.VAULT_CAPABILITY).toBeUndefined();
+    expect(env.HTTP_PROXY).toBeUndefined();
+    expect(env.CUSTOM_VALUE).toBeUndefined();
     expect(env.PATH).toBe("/usr/bin");
     expect(env.OPENCLAW_SHELL).toBe("acp-client");
   });
 
-  it("strips provider auth env vars case-insensitively", () => {
-    const env = resolveAcpClientSpawnEnv(
-      {
-        OpenAI_Api_Key: "openai-secret", // pragma: allowlist secret
-        Github_Token: "gh-secret", // pragma: allowlist secret
-        OPENCLAW_API_KEY: "keep-me",
-      },
-      { stripKeys: new Set(["OPENAI_API_KEY", "GITHUB_TOKEN"]) },
-    );
-
-    expect(env.OpenAI_Api_Key).toBeUndefined();
-    expect(env.Github_Token).toBeUndefined();
-    expect(env.OPENCLAW_API_KEY).toBe("keep-me");
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
-  });
-
-  it("preserves provider auth env vars for explicit custom ACP servers", () => {
+  it("uses the clean boundary for custom ACP servers too", () => {
     const env = resolveAcpClientSpawnEnv({
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
-      GITHUB_TOKEN: "gh-secret", // pragma: allowlist secret
-      HF_TOKEN: "hf-secret", // pragma: allowlist secret
-      OPENCLAW_API_KEY: "keep-me",
+      OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
     });
 
-    expect(env.OPENAI_API_KEY).toBe("openai-secret");
-    expect(env.GITHUB_TOKEN).toBe("gh-secret");
-    expect(env.HF_TOKEN).toBe("hf-secret");
-    expect(env.OPENCLAW_API_KEY).toBe("keep-me");
+    expect(env.OPENAI_API_KEY).toBeUndefined();
+    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_SHELL).toBe("acp-client");
   });
 });
 
-describe("shouldStripProviderAuthEnvVarsForAcpServer", () => {
-  it("strips provider auth env vars for the default bridge", () => {
-    expect(shouldStripProviderAuthEnvVarsForAcpServer()).toBe(true);
-    expect(
-      shouldStripProviderAuthEnvVarsForAcpServer({
-        serverCommand: "openclaw",
-        serverArgs: ["acp"],
-        defaultServerCommand: "openclaw",
-        defaultServerArgs: ["acp"],
-      }),
-    ).toBe(true);
-  });
+describe("ACP runtime capability boundary", () => {
+  it("binds exact gateway methods to the isolated UID and revokes on child exit", async () => {
+    const issueGatewayCapability = vi.fn((input) => ({
+      token: "elrc_acp_test",
+      capability: {
+        capabilityId: "acp-capability-1",
+        agentId: input.agentId,
+        allowedMethods: input.allowedMethods ?? [],
+        allowedHttpOperations: [],
+        issuedAtMs: 1,
+        expiresAtMs: 300_001,
+        runtimeIdentity: input.runtimeIdentity,
+        runtimeUid: input.runtimeUid,
+      },
+    }));
+    const revokeGatewayCapability = vi.fn(() => true);
+    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => {
+      const principal = {
+        agentId: "acp-client:test",
+        principalKey: "acp-client-test",
+        username: "easy_acp",
+        uid: 25001,
+        gid: 25001,
+        homeDir: "/data/agent-runtime/acp",
+        shell: "/bin/sh",
+        runtimeIdentity: "runtime:acp",
+        identityFile: "/run/easy/acp.key",
+      };
+      const env = input.augmentEnvironment
+        ? await input.augmentEnvironment({
+            env: input.env,
+            runtimeIdentity: principal.runtimeIdentity,
+            principal,
+          })
+        : input.env;
+      return {
+        mode: "isolated" as const,
+        identityStatus: "isolated" as const,
+        command: input.command,
+        execCommand: "exec ssh",
+        workdir: input.workdir,
+        env,
+        usePty: false,
+        runtimeIdentity: principal.runtimeIdentity,
+        transportArgv: ["ssh", "easy_acp@127.0.0.1", "remote-command"],
+        principal,
+      };
+    });
+    const env = resolveAcpClientSpawnEnv({
+      PATH: "/usr/bin",
+      OPENCLAW_GATEWAY_TOKEN: "broad-gateway-secret", // pragma: allowlist secret
+      OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
+    }) as Record<string, string>;
 
-  it("preserves provider auth env vars for explicit custom ACP servers", () => {
-    expect(
-      shouldStripProviderAuthEnvVarsForAcpServer({
-        serverCommand: "custom-acp-server",
-        serverArgs: ["serve"],
-        defaultServerCommand: "openclaw",
-        defaultServerArgs: ["acp"],
-      }),
-    ).toBe(false);
-  });
+    const prepared = await prepareAcpClientRuntime(
+      {
+        command: "openclaw",
+        args: ["acp"],
+        cwd: "/workspaces/alpha",
+        env,
+        gatewayAccess: true,
+      },
+      {
+        prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
+        issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
+        revokeGatewayCapability:
+          revokeGatewayCapability as typeof revokeLocalRuntimeGatewayCapability,
+      },
+    );
 
-  it("preserves provider auth env vars when an explicit override uses the default executable with different args", () => {
-    expect(
-      shouldStripProviderAuthEnvVarsForAcpServer({
-        serverCommand: process.execPath,
-        serverArgs: ["custom-entry.js"],
-        defaultServerCommand: process.execPath,
-        defaultServerArgs: ["dist/entry.js", "acp"],
+    expect(prepareRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: expect.stringMatching(/^acp-client:[a-f0-9]{16}$/u),
+        command: "'openclaw' 'acp'",
+        workdir: "/workspaces/alpha",
+        workspaceRoot: "/workspaces/alpha",
+        env: expect.not.objectContaining({
+          OPENCLAW_GATEWAY_TOKEN: expect.anything(),
+          OPENAI_API_KEY: expect.anything(),
+        }),
       }),
-    ).toBe(false);
-  });
-});
-
-describe("buildAcpClientStripKeys", () => {
-  it("always includes active skill env keys", () => {
-    const stripKeys = buildAcpClientStripKeys({
-      stripProviderAuthEnvVars: false,
-      activeSkillEnvKeys: ["SKILL_SECRET", "OPENAI_API_KEY"],
+    );
+    expect(issueGatewayCapability).toHaveBeenCalledWith({
+      agentId: expect.stringMatching(/^acp-client:[a-f0-9]{16}$/u),
+      allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
+      ttlMs: 300_000,
+      runtimeIdentity: "runtime:acp",
+      runtimeUid: 25001,
+    });
+    expect(prepared).toMatchObject({
+      mode: "isolated",
+      command: "ssh",
+      args: ["easy_acp@127.0.0.1", "remote-command"],
+      capabilityId: "acp-capability-1",
+      env: expect.objectContaining({
+        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
+        EASY_RUNTIME_GATEWAY_URL: "ws://127.0.0.1:18789",
+      }),
+    });
+    expect(prepared.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(prepared.env.OPENAI_API_KEY).toBeUndefined();
+    expect(readAcpRuntimeGatewayCapability(prepared.env)).toEqual({
+      token: "elrc_acp_test",
+      url: "ws://127.0.0.1:18789",
     });
 
-    expect(stripKeys.has("SKILL_SECRET")).toBe(true);
-    expect(stripKeys.has("OPENAI_API_KEY")).toBe(true);
-    expect(stripKeys.has("GITHUB_TOKEN")).toBe(false);
+    const child = new EventEmitter();
+    attachAcpRuntimeCapabilityLifecycle(
+      child as unknown as Pick<import("node:child_process").ChildProcess, "once">,
+      prepared.revokeCapability,
+    );
+    child.emit("exit", 0, null);
+    child.emit("error", new Error("late error"));
+    expect(revokeGatewayCapability).toHaveBeenCalledTimes(1);
+    expect(revokeGatewayCapability).toHaveBeenCalledWith("acp-capability-1");
   });
 
-  it("adds provider auth env vars for the default bridge", () => {
-    const stripKeys = buildAcpClientStripKeys({
-      stripProviderAuthEnvVars: true,
-      activeSkillEnvKeys: ["SKILL_SECRET"],
-    });
+  it("fails gateway access closed when the ACP principal is unavailable", async () => {
+    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
+      mode: "direct" as const,
+      identityStatus: "unavailable" as const,
+      identityReason: "runtime helper unavailable",
+      command: input.command,
+      execCommand: input.command,
+      workdir: input.workdir,
+      env: input.env,
+      usePty: false,
+      runtimeIdentity: undefined,
+    }));
+    const issueGatewayCapability = vi.fn();
 
-    expect(stripKeys.has("SKILL_SECRET")).toBe(true);
-    expect(stripKeys.has("OPENAI_API_KEY")).toBe(true);
-    expect(stripKeys.has("GITHUB_TOKEN")).toBe(true);
-    expect(stripKeys.has("HF_TOKEN")).toBe(true);
-    expect(stripKeys.has("OPENCLAW_API_KEY")).toBe(false);
+    await expect(
+      prepareAcpClientRuntime(
+        {
+          command: "openclaw",
+          args: ["acp"],
+          cwd: "/workspaces/alpha",
+          env: { PATH: "/usr/bin" },
+          gatewayAccess: true,
+        },
+        {
+          prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
+          issueGatewayCapability:
+            issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
+        },
+      ),
+    ).rejects.toThrow(/requires OS identity separation/u);
+    expect(issueGatewayCapability).not.toHaveBeenCalled();
+  });
+
+  it("rejects incomplete or non-loopback runtime capability transport", () => {
+    expect(() =>
+      readAcpRuntimeGatewayCapability({
+        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
+      }),
+    ).toThrow(/requires both token and URL/u);
+    expect(() =>
+      readAcpRuntimeGatewayCapability({
+        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
+        EASY_RUNTIME_GATEWAY_URL: "ws://gateway.example.test:18789",
+      }),
+    ).toThrow(/loopback-only/u);
   });
 });
 

@@ -185,17 +185,20 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
 
   if (source.isManual) {
     if (!url) return null;
-    const { readFoldSourceCredential } = await import("./fold-source-credentials.js");
-    // Some operator-managed Fold endpoints are intentionally unauthenticated.
-    // Keep an absent credential distinct from a missing endpoint: FoldClient
-    // sends an empty bearer value and the endpoint decides whether that is
-    // acceptable. The create/update probe has already verified the project.
-    const token = await readFoldSourceCredential(source.id) ?? "";
     const normUrl = url.replace(/\/+$/, "");
     const cacheKey = `manual:${source.id}`;
     let client = _clientCache.get(cacheKey);
     if (!client) {
-      client = new FoldClient(normUrl, token);
+      const { withFoldSourceCredential } = await import("./fold-source-credentials.js");
+      // Native refs resolve only while constructing the trusted Fold client.
+      // A missing ref and legacy item deliberately produces an unauthenticated
+      // client. Existing pre-cutover items remain a read fallback.
+      client = await withFoldSourceCredential(
+        source.id,
+        (cfg as Record<string, unknown>).credentialRef,
+        undefined,
+        (credential) => new FoldClient(normUrl, credential),
+      );
       _clientCache.set(cacheKey, client);
     }
     return client;

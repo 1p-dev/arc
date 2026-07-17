@@ -4,7 +4,7 @@
   "reasoningAgentId": "main",
   "operatorUrgency": "normal",
   "ticketsBaseUrl": "https://tickets.example.com/api",
-  "ticketsCredsEnvVar": "TICKETS_CREDENTIALS_PATH",
+  "ticketsBinding": "tickets",
   "classifyPromptTemplate": "Classify this support ticket.\n\nSubject: {subject}\n\n{body}",
   "digestEmptyNote": "Support ticket digest — {date}\n\nNo tickets to process today.",
   "agentTimeoutMs": 180000,

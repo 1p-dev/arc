@@ -6,7 +6,16 @@
   "triggerSubscriptions": [
     { "providerName": "cron-default", "eventType": "schedule.fired", "filter": { "cron": "0 7 * * *" } }
   ],
-  "bindings": { "credentials": ["tickets.json"] },
+  "bindings": {
+    "credentials": [
+      {
+        "name": "tickets",
+        "bindingId": "binding_example_tickets",
+        "consumer": "flowdown:tickets",
+        "purpose": "read daily support tickets"
+      }
+    ]
+  },
   "smokeRuns": [
     { "tape": [] },
     { "input": { "payload": { "message": { "date": "2026-05-22", "items": [] } } }, "tape": [] }

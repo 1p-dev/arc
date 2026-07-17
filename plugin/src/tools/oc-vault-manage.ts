@@ -20,7 +20,6 @@ import {
   type VaultRef,
   type VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
-import { vaultResolve } from "../vault.js";
 import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   cutoverLegacyUserPromptCredentials,
@@ -32,6 +31,7 @@ import {
   isVaultManagementSurfaceAllowed,
   type VaultToolContext,
 } from "../vault-access.js";
+import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 
 const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;
 const VAULT_PRINCIPAL_TYPES = [
@@ -172,7 +172,6 @@ function jsonResult(value: unknown) {
 type ManagementError =
   | "invalid_request"
   | "access_denied"
-  | "material_unavailable"
   | "vault_unavailable";
 
 function errorResult(error: ManagementError) {
@@ -182,7 +181,14 @@ function errorResult(error: ManagementError) {
   };
 }
 
-export function createOcVaultManageTool(context: VaultToolContext) {
+type OcVaultManageDependencies = {
+  broker?: Pick<VaultBrokerControlClient, "revoke">;
+};
+
+export function createOcVaultManageTool(
+  context: VaultToolContext,
+  dependencies: OcVaultManageDependencies = {},
+) {
   // The plugin registry probes factories with this reserved identity to index
   // schemas. Execution still performs the real owner/default-agent check.
   const registryProbe = context.agentId === "__registry_probe__";
@@ -193,7 +199,7 @@ export function createOcVaultManageTool(context: VaultToolContext) {
     label: "Manage Secure Vault",
     ownerOnly: true,
     description:
-      "Operator vault administration for the default agent. Check lock status, create or rotate items from temporary user_prompt vault tokens, inspect and change grants, and read the redacted audit log. Material must arrive as a vault: token and is never returned by this tool. Trusted agents may discover metadata, but use and read access require an explicit agent, project, integration or trusted-agents grant.",
+      "Operator vault administration for the default agent. Check lock status, inspect metadata, manage grants and bindings, decide exact-use requests, revoke sessions, and read the redacted audit log. New or replacement material must use the direct browser capture surface and never enters an agent tool call.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -205,8 +211,6 @@ export function createOcVaultManageTool(context: VaultToolContext) {
             "status",
             "item",
             "items",
-            "create",
-            "replace",
             "update",
             "enable",
             "disable",
@@ -216,6 +220,12 @@ export function createOcVaultManageTool(context: VaultToolContext) {
             "grants",
             "grant",
             "revoke",
+            "bindings",
+            "binding_revoke",
+            "requests",
+            "request_decide",
+            "sessions",
+            "session_revoke",
             "audit",
             "migration_status",
             "migration_import",
@@ -224,11 +234,6 @@ export function createOcVaultManageTool(context: VaultToolContext) {
         },
         ref: VAULT_REF_SCHEMA,
         metadata: METADATA_SCHEMA,
-        materialToken: {
-          type: "string",
-          description: "Temporary vault: token returned by a secret user_prompt field.",
-        },
-        expiresAt: { type: "integer", description: "Optional Unix timestamp in milliseconds." },
         principalType: { type: "string", enum: [...VAULT_PRINCIPAL_TYPES] },
         principalId: {
           type: "string",
@@ -241,10 +246,20 @@ export function createOcVaultManageTool(context: VaultToolContext) {
           uniqueItems: true,
         },
         grantId: { type: "string" },
+        bindingId: { type: "string" },
+        sessionId: { type: "string" },
+        requestId: { type: "string" },
+        decision: { type: "string", enum: ["approve", "deny"] },
+        reason: { type: "string", maxLength: 1000 },
+        status: {
+          type: "string",
+          enum: ["pending", "approved", "denied", "cancelled", "expired"],
+        },
         query: {
           type: "string",
           maxLength: 500,
-          description: "Metadata search for item names, descriptions, tags, aliases and provenance.",
+          description:
+            "Metadata search for item names, descriptions, tags, aliases and provenance.",
         },
         kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
         cursor: {
@@ -400,38 +415,6 @@ export function createOcVaultManageTool(context: VaultToolContext) {
           });
         }
 
-        if (action === "create" || action === "replace") {
-          const metadata = parseMetadata(raw.metadata);
-          const materialToken = nonEmptyString(raw.materialToken); // secret-scan-ok
-          const ref = action === "replace" ? parseRef(raw.ref) : undefined;
-          if (!metadata || !materialToken?.startsWith("vault:") || (action === "replace" && !ref)) {
-            return errorResult("invalid_request");
-          }
-          const material = vaultResolve(materialToken);
-          if (material === null) return errorResult("material_unavailable");
-          const materialBytes = Buffer.from(material, "utf8");
-          const input = {
-            metadata,
-            material: materialBytes,
-            expiresAt: typeof raw.expiresAt === "number" ? raw.expiresAt : undefined,
-          };
-          let item: VaultStoredItem;
-          try {
-            item =
-              action === "create"
-                ? await service.createItem(authorization, input)
-                : await service.replaceItem(authorization, ref!.id, input);
-          } finally {
-            materialBytes.fill(0);
-          }
-          return jsonResult({
-            ok: true,
-            item: publicItem(item),
-            temporaryTokenRetained: true,
-            next: "Verify the saved credential, then invalidate the temporary token with vault_resolve action=invalidate.",
-          });
-        }
-
         if (action === "update") {
           const ref = parseRef(raw.ref);
           const metadata = parseMetadata(raw.metadata);
@@ -492,6 +475,67 @@ export function createOcVaultManageTool(context: VaultToolContext) {
           if (!grantId) return errorResult("invalid_request");
           await service.revokeGrant(authorization, grantId);
           return jsonResult({ ok: true, revoked: grantId });
+        }
+
+        if (action === "bindings") {
+          const ref = parseRef(raw.ref);
+          if (!ref) return errorResult("invalid_request");
+          const bindings = await service.listItemUseBindings(authorization, ref.id);
+          return jsonResult({ ok: true, ref, bindings });
+        }
+
+        if (action === "binding_revoke") {
+          const bindingId = nonEmptyString(raw.bindingId);
+          if (!bindingId) return errorResult("invalid_request");
+          const binding = await service.revokeUseBinding(authorization, bindingId);
+          const brokerRevoked = await (dependencies.broker ?? getVaultBrokerControl())
+            .revoke("binding", bindingId)
+            .then(() => true)
+            .catch(() => false);
+          return jsonResult({ ok: true, binding, brokerRevoked });
+        }
+
+        if (action === "requests") {
+          const status = nonEmptyString(raw.status) as
+            | "pending"
+            | "approved"
+            | "denied"
+            | "cancelled"
+            | "expired"
+            | undefined;
+          const requests = await service.listUseRequests(authorization, {
+            projectId: authorization.projectId,
+            status,
+          });
+          return jsonResult({ ok: true, requests });
+        }
+
+        if (action === "request_decide") {
+          const requestId = nonEmptyString(raw.requestId);
+          const decision =
+            raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
+          if (!requestId || !decision) return errorResult("invalid_request");
+          const request = await service.decideUseRequest(authorization, requestId, {
+            decision,
+            reason: nonEmptyString(raw.reason),
+          });
+          return jsonResult({ ok: true, request });
+        }
+
+        if (action === "sessions") {
+          const sessions = await service.listUseSessions(authorization);
+          return jsonResult({ ok: true, sessions });
+        }
+
+        if (action === "session_revoke") {
+          const sessionId = nonEmptyString(raw.sessionId);
+          if (!sessionId) return errorResult("invalid_request");
+          const session = await service.revokeUseSession(authorization, sessionId);
+          const brokerRevoked = await (dependencies.broker ?? getVaultBrokerControl())
+            .revoke("session", sessionId)
+            .then(() => true)
+            .catch(() => false);
+          return jsonResult({ ok: true, revoked: Boolean(session), session, brokerRevoked });
         }
 
         if (action === "audit") {

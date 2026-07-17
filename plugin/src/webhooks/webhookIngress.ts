@@ -12,14 +12,15 @@
 // to a different service), but registration is blocked elsewhere so
 // no rows ever exist to match.
 //
-// Per-provider signature verification (Stripe, GitHub, etc.) lives in
-// the artifact, not here — every provider signs differently and the
-// artifact already has access to the request body + headers via the
-// payload we publish.
+// Simple HMAC verification is gateway-owned and resolves a native vault
+// reference through an integration grant. Provider-specific signing schemes
+// need a trusted verifier; secret material never enters the artifact.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getVaultService, type VaultRef } from "openclaw/plugin-sdk/vault";
+import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../projects.js";
 import { publishEvent } from "../runtime/eventBus.js";
 import {
   lookupActiveWebhook,
@@ -219,7 +220,7 @@ async function deliverFiredEvent(
 //     eventType: "webhook.fired",
 //     name: "github-push",                   // path segment after /webhooks/
 //     filter: { name: "github-push" },       // matches by name
-//     signingSecretEnv: "GITHUB_WEBHOOK_SECRET",   // optional; if set,
+//     signingSecretRef: { source: "vault", provider: "easy", id: "..." },
 //     signingHeader: "x-hub-signature-256",        // verify HMAC against header
 //     signingAlgorithm: "sha256",                  // sha256 default
 //   }
@@ -276,7 +277,7 @@ async function tryFireTriggerSubscription(
   let firedCount = 0;
   let firstAuthFailure: { reason: string; subscriptionId: string } | null = null;
   for (const sub of subscriptions) {
-    const verify = verifyHmacIfConfigured(sub, body, headers);
+    const verify = await verifyHmacIfConfigured(sub, body, headers);
     if (!verify.ok) {
       if (!firstAuthFailure) firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
       continue;
@@ -321,20 +322,67 @@ function webhookSubscriptionName(sub: FlowTriggerSubscription): string | null {
   return fromFilter ?? fromDecl;
 }
 
-function verifyHmacIfConfigured(
+type ResolveWebhookSigningSecret = (
+  subscription: FlowTriggerSubscription,
+  ref: VaultRef,
+) => Promise<Buffer>;
+
+function parseWebhookVaultRef(value: unknown): VaultRef | null {
+  if (!isPlainObject(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.some((key) => !["source", "provider", "id"].includes(key))) return null;
+  return value.source === "vault" &&
+    value.provider === "easy" &&
+    typeof value.id === "string" &&
+    value.id.trim()
+    ? { source: "vault", provider: "easy", id: value.id.trim() }
+    : null;
+}
+
+function webhookIntegrationPrincipal(sub: FlowTriggerSubscription): string {
+  return `flow-webhook:${sub.workspaceId}:${sub.flowName}:${webhookSubscriptionName(sub) ?? "unnamed"}`;
+}
+
+async function resolveWebhookSigningSecret(
+  sub: FlowTriggerSubscription,
+  ref: VaultRef,
+): Promise<Buffer> {
+  const projects = listProjectsForEntity("workspace", sub.workspaceId);
+  if (projects.length > 1) throw new Error("webhook_project_required");
+  const principalId = webhookIntegrationPrincipal(sub);
+  const service = await getVaultService();
+  return await service.resolveForIntegration(
+    {
+      principalType: "integration",
+      principalId,
+      projectId: projects[0]?.id ?? DEFAULT_PROJECT_ID,
+      consumer: principalId,
+      purpose: "verify inbound webhook HMAC",
+    },
+    ref.id,
+  );
+}
+
+export async function verifyHmacIfConfigured(
   sub: FlowTriggerSubscription,
   body: Buffer,
   headers: Record<string, string>,
-): { ok: true } | { ok: false; reason: string } {
+  resolveSecret: ResolveWebhookSigningSecret = resolveWebhookSigningSecret,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
   const decl = sub.declaration ?? {};
-  const secretEnv = typeof decl.signingSecretEnv === "string" ? decl.signingSecretEnv : null;
-  if (!secretEnv) return { ok: true }; // no signing configured; trust path-by-name
-  const secret = process.env[secretEnv];
-  if (!secret) {
+  const configuredRef = decl.signingSecretRef;
+  const secretRef = parseWebhookVaultRef(configuredRef);
+  if (configuredRef !== undefined && !secretRef) {
     return {
       ok: false,
-      reason: `signing secret env var ${secretEnv} is unset on the gateway`,
+      reason: "signingSecretRef is invalid",
     };
+  }
+  if (!secretRef) {
+    if (typeof decl.signingSecretEnv === "string") {
+      return { ok: false, reason: "legacy signingSecretEnv requires heal-vault-migration" };
+    }
+    return { ok: true };
   }
   const headerName = (typeof decl.signingHeader === "string" ? decl.signingHeader : "x-webhook-signature").toLowerCase();
   const algorithm = typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : "sha256";
@@ -344,16 +392,19 @@ function verifyHmacIfConfigured(
   }
   // Provider conventions vary on prefix ("sha256=...", "v1=,t=...", etc).
   // For the common "sha256=<hex>" GitHub form, strip the prefix; for any
-  // other shape, the artifact must do its own verification (compiler
-  // skill should set signingSecretEnv only for simple HMAC providers).
+  // other shape, use a provider-specific trusted verifier.
   const providedHex = provided.startsWith(`${algorithm}=`)
     ? provided.slice(algorithm.length + 1)
     : provided;
+  let secret: Buffer | undefined;
   let expectedHex: string;
   try {
+    secret = await resolveSecret(sub, secretRef);
     expectedHex = createHmac(algorithm, secret).update(body).digest("hex");
   } catch (err) {
-    return { ok: false, reason: `hmac_compute_failed_${algorithm}: ${(err as Error).message}` };
+    return { ok: false, reason: `hmac_verification_unavailable_${algorithm}` };
+  } finally {
+    secret?.fill(0);
   }
   // timingSafeEqual requires equal-length buffers
   const a = Buffer.from(providedHex, "hex");
@@ -397,9 +448,8 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 // Looked up in subscription_registrations. Same matching shape as flow
 // triggers (filter.name === path segment), but firing routes through
 // fireConsumer() in subscriptionConsumers.ts to a callback or event
-// topic. HMAC verification is artifact-side for these consumers — the
-// gateway doesn't currently honour signingSecretEnv on subscription_
-// registrations rows; the in-process callback owns its own auth.
+// topic. Generic in-process callbacks own their authentication and do not
+// receive a flow signing credential.
 
 async function tryFireConsumerSubscriptions(
   api: OpenClawPluginApi,

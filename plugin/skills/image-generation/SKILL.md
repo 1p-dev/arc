@@ -37,9 +37,9 @@ For richer catalogue detail (release date, cost tier, descriptions), the `models
 
 A provider marked **`needs key configuration`** (or one that isn't listed) needs a key. To add one:
 
-1. Ask the user for the key in a secure `user_prompt` (a `secret` field — it reaches you as a `vault:` reference; the raw key never enters the chat).
-2. Call **`providers` with `action=connect`, `provider=<id>`** (id from `providers action=available`) and that `vault:` ref as `apiKey`. It stores the key in the encrypted vault, writes a native vault reference into auth-profiles and applies **LIVE**.
-3. Verify with `image_generate action="list"` or a generation, then explicitly invalidate the temporary token with `vault_resolve action="invalidate"`. Reusing the token during setup does not consume it.
+1. Ask the user for the key in a secure `user_prompt` secret field. It returns a native vault reference; the raw key never enters chat.
+2. Call **`providers` with `action=connect`, `provider=<id>`** (id from `providers action=available`) and that native reference as `credentialRef`. The trusted tool validates and links it server-side, writes the reference into auth-profiles and applies **LIVE**.
+3. Verify with `image_generate action="list"` or a generation. The native reference is reusable during setup and is not auto-consumed. These trusted server-side actions do not open an agent broker session.
 
 - **NEVER** write a provider's key into `env` / config via `site_admin update_config`, and **NEVER restart the gateway** to pick up a key. The `providers` tool applies immediately. Existing deployment ENV keys are legacy migration inputs, not a storage path for new credentials.
 - OAuth / subscription providers (browser sign-in) can't be connected from chat — tell the user to use **Settings → Providers**.
@@ -59,7 +59,7 @@ Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` / `reso
 
 ## The gotchas that actually bite — this is why the skill exists
 
-- **`configured with key` means a key is PRESENT, not VALID.** `action="list"` marks each built-in `configured with key` when its vault-backed profile, OAuth account or pre-cutover legacy source is present. Pin a `model:` only from a configured provider, or omit `model` to auto-pick one. If generation then fails with **"API key not valid"** (or 401/403), ask for a correct key, reconnect through `providers`, verify it and invalidate the temporary token. Do not loop on the same bad key.
+- **`configured with key` means a key is PRESENT, not VALID.** `action="list"` marks each built-in `configured with key` when its vault-backed profile, OAuth account or pre-cutover legacy source is present. Pin a `model:` only from a configured provider, or omit `model` to auto-pick one. If generation then fails with **"API key not valid"** (or 401/403), ask for a correct key, reconnect through `providers` and verify it. Do not loop on the same bad key.
 - **Geometry differs by provider. Do not send `aspectRatio` to OpenAI.** OpenAI takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google and fal take `aspectRatio` + `resolution`. Unsure → `action="list"` first, or `size` for OpenAI and `aspectRatio` for Google/fal.
 - **OpenAI image gen needs an OpenAI API key — Codex / ChatGPT OAuth does NOT grant it.** If `openai/*` fails with "No API key found for provider openai" even though OpenAI chat works, connect an OpenAI key via the `providers` tool. Never assume OpenAI images work just because OpenAI chat does.
 - **`action="list"` is the discovery + recovery move.** Which providers are present, their default model, connection status, and per-provider capabilities. Run it when unsure, and the moment a call fails.

@@ -6,7 +6,16 @@
   "triggerSubscriptions": [
     { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
   ],
-  "bindings": { "credentials": ["accounting.json"] },
+  "bindings": {
+    "credentials": [
+      {
+        "name": "accounting",
+        "bindingId": "binding_example_accounting",
+        "consumer": "flowdown:accounting",
+        "purpose": "create approved reimbursements"
+      }
+    ]
+  },
   "smokeRuns": [
     { "tape": [
       { "for": "ask_human:step=approve", "payload": { "outcome": "approved", "reason": "within budget" } }

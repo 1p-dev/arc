@@ -62,7 +62,7 @@ curl -sS -X POST "$URL" -H 'Content-Type: application/json' \
   | sed -n 's/^data: //p'
 ```
 
-Context7 needs no key for normal use. If you ever hit a paid or authenticated endpoint, pass a key through the secret/vault flow as an `Authorization: Bearer <token>` (or `CONTEXT7_API_KEY`) header — never paste a key into chat or a file.
+Context7 needs no key for normal use. If an authenticated endpoint is ever required, collect the credential through secure user entry and follow `vault-use` with an exact Context7 destination binding. Never place the value in a header, command, environment variable or file yourself.
 
 ## Reporting back
 

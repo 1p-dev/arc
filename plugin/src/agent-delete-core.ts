@@ -141,20 +141,7 @@ export async function teardownAgentRegistration(params: {
     record("workspace_remotes", false, String(err));
   }
 
-  // 4) Security group unassign + remove the live credentials symlink. The
-  //    symlink is credential ACCESS wiring, not data — leaving it in a kept
-  //    workspace means a same-id recreate (or any leftover executor) inherits
-  //    live credentials it was never assigned.
-  try {
-    const { unassignAgentFromGroup, unlinkCredentials } = await import("./security-groups.js");
-    unassignAgentFromGroup(agentId);
-    await unlinkCredentials(agentWorkspace);
-    record("security_group_and_credentials", true);
-  } catch (err) {
-    record("security_group_and_credentials", false, String(err));
-  }
-
-  // 5) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
+  // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
   //    "attempted" — `sandbox-agent check <id>` is the ground truth.
   if (agentEntry?.sandbox?.mode && agentEntry.sandbox.mode !== "off") {

@@ -183,14 +183,7 @@ curl -s http://localhost:8080/health        -- pod-level readiness signal
 
 **Fold admin API (port 3030):**
 
-```
-curl -s -H "Authorization: Bearer $ADMIN_API_KEY" \
-  http://localhost:3030/providers/embedding   -- empty array = fold paused
-curl -s -H "Authorization: Bearer $ADMIN_API_KEY" \
-  http://localhost:3030/health
-```
-
-`providers/embedding` returning `[]` together with `providers_unavailable` in the fold log = pattern "fold paused, needs an embedding provider configured". Recovery is fold-side, not gateway-side.
+Do not inspect an admin key or call this API directly from an agent process. Use the Fold tools routed by `fold-api` and the Fold service log. A `providers_unavailable` log entry with no configured embedding provider means Fold is paused; recovery is Fold-side, not gateway-side. If the trusted tools cannot expose the required health detail, hand the check to `main` or the operator.
 
 **Gateway (port 18789):**
 

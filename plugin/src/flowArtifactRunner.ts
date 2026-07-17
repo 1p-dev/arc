@@ -3,9 +3,18 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import {
+  ensureAgentRuntimePrincipal,
+  getVaultService,
+  type IsolatedAgentRuntimePrincipal,
+  type VaultAuthorizationContext,
+  type VaultService,
+  type VaultUseSession,
+} from "openclaw/plugin-sdk/vault";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
+import { getVaultBrokerControl } from "./vault-broker-control.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -36,6 +45,15 @@ export interface FlowArtifactSpec {
   cwd?: string;
   env?: Record<string, string>;
 }
+
+export interface FlowVaultBindingDefinition {
+  name: string;
+  bindingId: string;
+  consumer: string;
+  purpose: string;
+}
+
+export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
 
 export interface StartArtifactRunParams {
   workspaceId: string;
@@ -86,6 +104,557 @@ export interface StartArtifactRunParams {
 interface ActiveArtifact {
   child: ChildProcessWithoutNullStreams;
   stopping: boolean;
+  cleanup: () => Promise<void>;
+}
+
+type RuntimeIsolation =
+  | { mode: "direct"; platform: NodeJS.Platform }
+  | { mode: "isolated"; platform: "linux"; principal: IsolatedAgentRuntimePrincipal };
+
+export interface FlowVaultInvocationBinding {
+  name: string;
+  expiresAt: number;
+  runtimeIdentity: string;
+  context: VaultAuthorizationContext;
+  session: VaultUseSession;
+  /** Trusted gateway memory only. Never project this into an artifact. */
+  capability: string;
+}
+
+type FlowVaultInvocation = {
+  descriptors: Record<string, { expiresAt: number }>;
+  bindings: Map<string, FlowVaultInvocationBinding>;
+  release: (name: string) => Promise<void>;
+  cleanup: () => Promise<void>;
+};
+
+type FlowArtifactRuntimeDependencies = {
+  platform: NodeJS.Platform;
+  ensurePrincipal: typeof ensureAgentRuntimePrincipal;
+  getService: typeof getVaultService;
+  broker?: ReturnType<typeof getVaultBrokerControl>;
+};
+
+let runtimeDependencyOverrides: Partial<FlowArtifactRuntimeDependencies> | undefined;
+
+/** Test-only dependency seam. Passing null restores production behaviour. */
+export function setFlowArtifactRuntimeDependenciesForTests(
+  overrides: Partial<FlowArtifactRuntimeDependencies> | null,
+): void {
+  runtimeDependencyOverrides = overrides ?? undefined;
+}
+
+function runtimeDependencies(): FlowArtifactRuntimeDependencies {
+  return {
+    platform: runtimeDependencyOverrides?.platform ?? process.platform,
+    ensurePrincipal: runtimeDependencyOverrides?.ensurePrincipal ?? ensureAgentRuntimePrincipal,
+    getService: runtimeDependencyOverrides?.getService ?? getVaultService,
+    broker: runtimeDependencyOverrides?.broker,
+  };
+}
+
+const SAFE_ARTIFACT_ENV = new Set([
+  "FLOWDOWN_ACCEPTANCE_SMOKE",
+  "FLOWDOWN_TEST_MODE",
+  "FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS",
+  "FLOWDOWN_DRY_RUN",
+  "FLOWDOWN_RUNTIME_TIMEOUT_MS",
+]);
+const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
+const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
+
+/** Returns a trusted binding only for its owning run. Do not serialise it. */
+export function getFlowVaultInvocationBinding(
+  runId: string,
+  name: string,
+): FlowVaultInvocationBinding | undefined {
+  const binding = flowVaultInvocations.get(runId)?.bindings.get(name);
+  if (!binding || binding.expiresAt <= Date.now()) return undefined;
+  return binding;
+}
+
+/** Explicit artifact release and process cleanup both converge on this path. */
+export async function releaseFlowVaultInvocationBinding(
+  runId: string,
+  name: string,
+): Promise<boolean> {
+  const invocation = flowVaultInvocations.get(runId);
+  if (!invocation?.bindings.has(name)) return false;
+  await invocation.release(name);
+  return true;
+}
+
+/** The complete vault projection allowed across the artifact boundary. */
+export function serialiseFlowVaultChildMetadata(
+  descriptors: Record<string, { expiresAt: number }>,
+): Record<string, { expiresAt: number }> {
+  return Object.fromEntries(
+    Object.entries(descriptors).map(([name, descriptor]) => [
+      name,
+      {
+        expiresAt: descriptor.expiresAt,
+      },
+    ]),
+  );
+}
+
+/** Test-only registry seam. Production entries are created by openFlowVaultInvocation. */
+export function registerFlowVaultInvocationForTests(params: {
+  runId: string;
+  bindings: Array<{
+    name: string;
+    expiresAt?: number;
+    runtimeIdentity?: string;
+    capability?: string;
+    sessionId?: string;
+  }>;
+}): void {
+  const bindings = new Map<string, FlowVaultInvocationBinding>();
+  const descriptors: FlowVaultInvocation["descriptors"] = {};
+  for (const entry of params.bindings) {
+    const expiresAt = entry.expiresAt ?? Date.now() + 60_000;
+    bindings.set(entry.name, {
+      name: entry.name,
+      expiresAt,
+      runtimeIdentity: entry.runtimeIdentity ?? "flow-test-uid",
+      capability: entry.capability ?? "test-capability",
+      context: {} as VaultAuthorizationContext,
+      session: { id: entry.sessionId ?? `session_${entry.name}` } as VaultUseSession,
+    });
+    descriptors[entry.name] = { expiresAt };
+  }
+  const release = async (name: string) => {
+    bindings.delete(name);
+    delete descriptors[name];
+  };
+  flowVaultInvocations.set(params.runId, {
+    descriptors,
+    bindings,
+    release,
+    cleanup: async () => {
+      flowVaultInvocations.delete(params.runId);
+      bindings.clear();
+    },
+  });
+}
+
+export function clearFlowVaultInvocationsForTests(): void {
+  flowVaultInvocations.clear();
+}
+
+export function flowRuntimePrincipalId(workspaceId: string, flowName: string): string {
+  return `flow:${requiredString(workspaceId, "workspaceId")}:${requiredString(flowName, "flowName")}`;
+}
+
+export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindingDefinition[] {
+  const credentials =
+    isPlainObject(value) && Array.isArray(value.credentials)
+      ? value.credentials
+      : Array.isArray(value)
+        ? value
+        : [];
+  if (credentials.length > 32) {
+    throw new Error("Flowdown vault bindings exceed the per-artifact limit of 32");
+  }
+
+  const definitions: FlowVaultBindingDefinition[] = [];
+  const names = new Set<string>();
+  for (const entry of credentials) {
+    const legacy =
+      typeof entry === "string" ||
+      (isPlainObject(entry) &&
+        (typeof entry.envVar === "string" ||
+          typeof entry.path === "string" ||
+          typeof entry.file === "string" ||
+          typeof entry.credentialsPath === "string" ||
+          (typeof entry.name === "string" && /\.json$/iu.test(entry.name))));
+    if (legacy) {
+      throw new Error(
+        "Flowdown credential files and *_CREDENTIALS_PATH bindings are retired. " +
+          "Use heal-vault-migration, approve an exact broker binding, then recompile with " +
+          "{name, bindingId, consumer, purpose}. Plaintext fallback is disabled.",
+      );
+    }
+    if (!isPlainObject(entry)) {
+      throw new Error("Flowdown vault binding must be an object");
+    }
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const bindingId = typeof entry.bindingId === "string" ? entry.bindingId.trim() : "";
+    const consumer = typeof entry.consumer === "string" ? entry.consumer.trim() : "";
+    const purpose = typeof entry.purpose === "string" ? entry.purpose.trim() : "";
+    if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(name)) {
+      throw new Error(
+        "Flowdown vault binding name must use 1-64 lowercase letters, numbers, '_' or '-'",
+      );
+    }
+    if (!bindingId || !consumer || !purpose) {
+      throw new Error(
+        `Flowdown vault binding '${name || "unnamed"}' requires bindingId, consumer and purpose`,
+      );
+    }
+    if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+    names.add(name);
+    definitions.push({ name, bindingId, consumer, purpose });
+  }
+  return definitions;
+}
+
+function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
+  const encoded = artifact.env?.[FLOWDOWN_VAULT_BINDINGS_ENV];
+  if (encoded) {
+    try {
+      return parseFlowVaultBindingDefinitions(JSON.parse(encoded));
+    } catch (cause) {
+      if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
+      throw new Error("Flowdown vault binding metadata is invalid; recompile via heal-vault-migration", {
+        cause,
+      });
+    }
+  }
+  if (!artifact.cwd) return [];
+  const manifestPath = nodePath.join(artifact.cwd, "manifest.json");
+  if (!nodeFs.existsSync(manifestPath)) return [];
+  try {
+    const manifest = JSON.parse(nodeFs.readFileSync(manifestPath, "utf8")) as unknown;
+    const bindings =
+      isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
+    return parseFlowVaultBindingDefinitions(bindings);
+  } catch (cause) {
+    if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
+    throw new Error("Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration", {
+      cause,
+    });
+  }
+}
+
+function safeArtifactEnvironment(env: Record<string, string> | undefined): Record<string, string> {
+  const safe: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) continue;
+    if (!SAFE_ARTIFACT_ENV.has(key)) {
+      const migration = /(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY|CREDENTIALS_PATH)/iu.test(key)
+        ? " Migrate credentials with heal-vault-migration; plaintext fallback is disabled."
+        : " Move runtime configuration to bindings.json.";
+      throw new Error(`Flowdown artifact env '${key}' is not allowed.${migration}`);
+    }
+    safe[key] = value;
+  }
+  return safe;
+}
+
+function cleanPlatformEnvironment(platform: NodeJS.Platform): Record<string, string> {
+  if (platform === "win32") {
+    const source = process.env;
+    const result: Record<string, string> = {};
+    for (const key of [
+      "SystemRoot",
+      "WINDIR",
+      "ComSpec",
+      "PATHEXT",
+      "TEMP",
+      "TMP",
+      "Path",
+      "PATH",
+    ]) {
+      const value = source[key];
+      if (value) result[key] = value;
+    }
+    return result;
+  }
+  return {
+    PATH: DEFAULT_FLOW_PATH,
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8",
+    TMPDIR: "/tmp",
+  };
+}
+
+function isolatedIdentityEnvironment(
+  platform: NodeJS.Platform,
+  principal?: IsolatedAgentRuntimePrincipal,
+): Record<string, string> {
+  const env = cleanPlatformEnvironment(platform);
+  if (principal) {
+    env.HOME = principal.homeDir;
+    env.USER = principal.username;
+    env.LOGNAME = principal.username;
+    env.SHELL = principal.shell;
+  } else if (platform !== "win32") {
+    env.HOME = homedir();
+  }
+  return env;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+function remoteArtifactCommand(params: {
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+}): string {
+  const assignments = Object.entries(params.env)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => shellQuote(`${key}=${value}`));
+  return [
+    "cd",
+    "--",
+    shellQuote(params.cwd),
+    "&&",
+    "exec",
+    "/usr/bin/env",
+    "-i",
+    "--",
+    ...assignments,
+    shellQuote(params.command),
+    ...params.args.map(shellQuote),
+  ].join(" ");
+}
+
+function runtimeSshArgs(principal: IsolatedAgentRuntimePrincipal, command: string): string[] {
+  return [
+    "-T",
+    "-F",
+    "/dev/null",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "ConnectionAttempts=1",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ExitOnForwardFailure=yes",
+    "-o",
+    "IdentitiesOnly=yes",
+    "-o",
+    "LogLevel=ERROR",
+    "-o",
+    "PasswordAuthentication=no",
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "UserKnownHostsFile=/dev/null",
+    "-i",
+    principal.identityFile,
+    `${principal.username}@127.0.0.1`,
+    command,
+  ];
+}
+
+function spawnWithIsolation(params: {
+  isolation: RuntimeIsolation;
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+}): ChildProcessWithoutNullStreams {
+  if (params.isolation.mode === "direct") {
+    return spawn(params.command, params.args, {
+      cwd: params.cwd,
+      env: params.env,
+      windowsHide: true,
+    });
+  }
+  const remote = remoteArtifactCommand(params);
+  return spawn("ssh", runtimeSshArgs(params.isolation.principal, remote), {
+    env: {
+      PATH: DEFAULT_FLOW_PATH,
+      HOME: homedir(),
+      LANG: "C.UTF-8",
+      LC_ALL: "C.UTF-8",
+    },
+    windowsHide: true,
+  });
+}
+
+async function resolveRuntimeIsolation(params: {
+  principalId: string;
+  workspaceRoot: string;
+  additionalWorkspace?: string;
+}): Promise<RuntimeIsolation> {
+  const dependencies = runtimeDependencies();
+  if (dependencies.platform !== "linux") {
+    return { mode: "direct", platform: dependencies.platform };
+  }
+  const workspaceRoot = nodePath.resolve(params.workspaceRoot);
+  const resolution = await dependencies.ensurePrincipal({
+    agentId: params.principalId,
+    workspaceRoot,
+    platform: "linux",
+  });
+  if (resolution.status !== "isolated") {
+    const reason =
+      resolution.status === "unavailable"
+        ? resolution.reason
+        : `unsupported platform ${resolution.platform}`;
+    throw new Error(
+      `Flowdown execution denied: Linux runtime isolation is unavailable (${reason})`,
+    );
+  }
+  if (params.additionalWorkspace) {
+    const additional = await dependencies.ensurePrincipal({
+      agentId: params.principalId,
+      workspaceRoot: nodePath.resolve(params.additionalWorkspace),
+      platform: "linux",
+    });
+    if (
+      additional.status !== "isolated" ||
+      additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
+    ) {
+      throw new Error("Flowdown execution denied: app-data isolation could not be established");
+    }
+  }
+  return { mode: "isolated", platform: "linux", principal: resolution.principal };
+}
+
+async function releaseFlowVaultSessions(
+  service: VaultService,
+  broker: ReturnType<typeof getVaultBrokerControl>,
+  sessions: Iterable<FlowVaultInvocationBinding>,
+): Promise<void> {
+  for (const entry of sessions) {
+    await broker.revoke("session", entry.session.id).catch(() => 0);
+    try {
+      service.releaseUseSession(entry.context, entry.session.id);
+    } catch {
+      // A broker disconnect or an explicit artifact release may have won the race.
+    }
+  }
+}
+
+async function openFlowVaultInvocation(params: {
+  run: FlowRun;
+  definitions: FlowVaultBindingDefinition[];
+  isolation: RuntimeIsolation;
+}): Promise<FlowVaultInvocation> {
+  if (params.definitions.length === 0) {
+    return {
+      descriptors: {},
+      bindings: new Map(),
+      release: async () => undefined,
+      cleanup: async () => undefined,
+    };
+  }
+  if (params.isolation.mode !== "isolated") {
+    throw new Error(
+      "Flowdown vault use requires Linux runtime isolation; Windows development runs cannot use credentials",
+    );
+  }
+
+  const dependencies = runtimeDependencies();
+  const service = await dependencies.getService();
+  const broker = dependencies.broker ?? getVaultBrokerControl();
+  const principalId = flowRuntimePrincipalId(params.run.workspaceId, params.run.flowName);
+  const bindings = new Map<string, FlowVaultInvocationBinding>();
+  const descriptors: FlowVaultInvocation["descriptors"] = {};
+  const release = async (name: string) => {
+    const entry = bindings.get(name);
+    if (!entry) return;
+    bindings.delete(name);
+    delete descriptors[name];
+    await releaseFlowVaultSessions(service, broker, [entry]);
+  };
+  let cleanupPromise: Promise<void> | undefined;
+  const cleanup = () =>
+    (cleanupPromise ??= (async () => {
+      flowVaultInvocations.delete(params.run.id);
+      for (const name of [...bindings.keys()]) await release(name);
+    })());
+
+  try {
+    for (const definition of params.definitions) {
+      const context: VaultAuthorizationContext = {
+        principalType: "agent",
+        principalId,
+        agentId: principalId,
+        projectId: params.run.projectId,
+        sessionKey: `flow-run:${params.run.id}`,
+        runtimeIdentity: params.isolation.principal.runtimeIdentity,
+        consumer: definition.consumer,
+        purpose: definition.purpose,
+        mainAgent: false,
+        sandboxed: false,
+        passthrough: false,
+      };
+      const opened = await service.openUseSession(context, { bindingId: definition.bindingId });
+      const sessionEntry: FlowVaultInvocationBinding = {
+        name: definition.name,
+        expiresAt: opened.session.expiresAt,
+        runtimeIdentity: params.isolation.principal.runtimeIdentity,
+        context,
+        session: opened.session,
+        capability: opened.capability,
+      };
+      if (
+        opened.binding.policy.protocol !== "http" ||
+        opened.binding.policy.transport !== "structured"
+      ) {
+        throw new Error(
+          `Flowdown vault binding '${definition.name}' must use the structured HTTP broker policy`,
+        );
+      }
+      await broker.register(opened, context);
+      bindings.set(definition.name, sessionEntry);
+      descriptors[definition.name] = {
+        expiresAt: opened.session.expiresAt,
+      };
+    }
+    const invocation = { descriptors, bindings, release, cleanup };
+    flowVaultInvocations.set(params.run.id, invocation);
+    return invocation;
+  } catch (cause) {
+    await cleanup();
+    throw new Error(
+      `Flowdown vault session setup failed for ${principalId}. Use heal-vault-migration if the approved binding is missing or stale.`,
+      { cause },
+    );
+  }
+}
+
+function buildFlowInvocationEnvironment(params: {
+  platform: NodeJS.Platform;
+  principal?: IsolatedAgentRuntimePrincipal;
+  artifactEnv?: Record<string, string>;
+  run: FlowRun;
+  invocationReason: "trigger" | "direct" | "resume";
+  runtimeEndpoint: string;
+  runtimeGrantId: string;
+  flowdownCliPath: string;
+  appDataDir: string;
+  inputEnvironment: Record<string, string>;
+  resumeEnvironment?: Record<string, string>;
+  configPath?: string | null;
+  vaultDescriptors?: FlowVaultInvocation["descriptors"];
+}): Record<string, string> {
+  const env: Record<string, string> = {
+    ...isolatedIdentityEnvironment(params.platform, params.principal),
+    ...safeArtifactEnvironment(params.artifactEnv),
+    EASY_RUN_ID: params.run.id,
+    EASY_WORKSPACE_ID: params.run.workspaceId,
+    EASY_FLOW_NAME: params.run.flowName,
+    EASY_AGENT_ID: params.run.agentId,
+    EASY_INVOCATION_REASON: params.invocationReason,
+    ...params.resumeEnvironment,
+    ...params.inputEnvironment,
+    FLOWDOWN_RUNTIME_ENDPOINT: params.runtimeEndpoint,
+    FLOWDOWN_CAPABILITY_GRANT: params.runtimeGrantId,
+    FLOWDOWN_RUNTIME_TRANSPORT: "cli",
+    FLOWDOWN_CLI_PATH: params.flowdownCliPath,
+    FLOWDOWN_APP_DATA_DIR: params.appDataDir,
+    ...(params.configPath ? { FLOWDOWN_FLOW_CONFIG_PATH: params.configPath } : {}),
+  };
+  if (params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0) {
+    // Names and expiry are informational only. Binding IDs and broker
+    // capabilities remain in the gateway-memory invocation registry.
+    env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(
+      serialiseFlowVaultChildMetadata(params.vaultDescriptors),
+    );
+  }
+  return env;
 }
 
 const activeArtifacts = new Map<string, ActiveArtifact>();
@@ -178,59 +747,101 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
-      message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
+      message:
+        "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
     });
   }
 
-  const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
     ...params.runtimeGrant,
-    agents: params.runtimeGrant?.agents ?? Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
+    agents:
+      params.runtimeGrant?.agents ??
+      Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
-  const flowdownCliPath = resolveFlowdownCliPath();
   const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
   nodeFs.mkdirSync(appDataDir, { recursive: true });
-  ensureExecutableIfPossible(flowdownCliPath);
-  const triggerSmoke = (artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1")
-    || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
+  const triggerSmoke =
+    artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const triggerConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, triggerSmoke);
   const inputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input");
-  const child = spawn(artifact.command, artifact.args ?? [], {
-    cwd: artifact.cwd,
-    env: {
-      ...process.env,
-      ...artifact.env,
-      EASY_RUN_ID: run.id,
-      EASY_RUN_TOKEN: runToken,
-      EASY_WORKSPACE_ID: run.workspaceId,
-      EASY_FLOW_NAME: run.flowName,
-      EASY_AGENT_ID: run.agentId,
-      EASY_INVOCATION_REASON: params.invocationReason ?? "trigger",
-      ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
-      ...inputDelivery.env,
-      FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
-      FLOWDOWN_CAPABILITY_GRANT: grant.id,
-      FLOWDOWN_RUNTIME_TRANSPORT: "cli",
-      FLOWDOWN_CLI_PATH: flowdownCliPath,
-      FLOWDOWN_APP_DATA_DIR: appDataDir,
-      ...(triggerConfigPath ? { FLOWDOWN_FLOW_CONFIG_PATH: triggerConfigPath } : {}),
-    },
-    windowsHide: true,
-  });
+  const cwd = nodePath.resolve(
+    artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd(),
+  );
+  let vaultInvocation: FlowVaultInvocation | undefined;
+  let child: ChildProcessWithoutNullStreams;
+  let isolation: RuntimeIsolation;
+  let runtimeEndpoint: string;
+  let flowdownCliPath: string;
+  try {
+    const definitions = readArtifactVaultBindings(artifact);
+    isolation = await resolveRuntimeIsolation({
+      principalId: flowRuntimePrincipalId(run.workspaceId, run.flowName),
+      workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
+      additionalWorkspace: appDataDir,
+    });
+    vaultInvocation = triggerSmoke
+      ? {
+          descriptors: {},
+          bindings: new Map(),
+          release: async () => undefined,
+          cleanup: async () => undefined,
+        }
+      : await openFlowVaultInvocation({ run, definitions, isolation });
+    runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
+    flowdownCliPath = resolveFlowdownCliPath();
+    ensureExecutableIfPossible(flowdownCliPath);
+    const environment = buildFlowInvocationEnvironment({
+      platform: isolation.platform,
+      principal: isolation.mode === "isolated" ? isolation.principal : undefined,
+      artifactEnv: artifact.env,
+      run,
+      invocationReason: params.invocationReason ?? "trigger",
+      runtimeEndpoint,
+      runtimeGrantId: grant.id,
+      flowdownCliPath,
+      appDataDir,
+      inputEnvironment: inputDelivery.env,
+      configPath: triggerConfigPath,
+      vaultDescriptors: vaultInvocation.descriptors,
+    });
+    child = spawnWithIsolation({
+      isolation,
+      command: artifact.command,
+      args: artifact.args ?? [],
+      cwd,
+      env: environment,
+    });
+  } catch (cause) {
+    await vaultInvocation?.cleanup();
+    revokeFlowRuntimeGrant(grant.id);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    await finishRun(
+      run.id,
+      "failed",
+      "artifact_failed",
+      { error: message },
+      "runtime_isolation_failed",
+    );
+    throw cause;
+  }
 
-  const active: ActiveArtifact = { child, stopping: false };
+  let cleanupPromise: Promise<void> | undefined;
+  const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
+  const active: ActiveArtifact = { child, stopping: false, cleanup };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_started", {
     command: artifact.command,
     args: artifact.args ?? [],
-    cwd: artifact.cwd ?? process.cwd(),
+    cwd,
     pid: child.pid ?? null,
     runtimeEndpoint,
     grantId: grant.id,
     flowdownCliPath,
     appDataDir,
+    isolation: isolation.mode,
+    runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
+    vaultBindings: vaultInvocation.bindings.size,
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
   });
@@ -245,7 +856,9 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
     };
-    void finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error")
+    void active
+      .cleanup()
+      .then(() => finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error"))
       .then(() => notifyRuntimeError(params, run.id, "artifact_error", err.message, payload))
       .catch(() => undefined);
   });
@@ -254,13 +867,17 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
     if (active.stopping) {
+      void active.cleanup();
       return;
     }
     if (code === 0) {
       // v4 exit-and-resume: an artifact that called rt.await exits 0 to suspend;
       // one that called rt.result is already terminal. settleArtifactExit0
       // routes both (open waits → suspended, none → completed).
-      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
+      void active
+        .cleanup()
+        .then(() => settleArtifactExit0(run.id, code, signal))
+        .catch(() => undefined);
       return;
     }
     const payload = {
@@ -268,7 +885,9 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       signal,
     };
     const reason = signal ? `signal_${signal}` : `exit_${code ?? "unknown"}`;
-    void finishRun(run.id, "failed", "artifact_failed", payload, reason)
+    void active
+      .cleanup()
+      .then(() => finishRun(run.id, "failed", "artifact_failed", payload, reason))
       .then(() => notifyRuntimeError(params, run.id, "artifact_failed", undefined, payload))
       .catch(() => undefined);
   });
@@ -337,7 +956,13 @@ export async function settleArtifactExit0(
       if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
       return {
         runAfter: { ...current, status: "suspended" },
-        events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
+        events: [
+          {
+            kind: "artifact_yielded",
+            payload: { code, signal, waits: openWaits.length },
+            triggeredBy: "runtime",
+          },
+        ],
       };
     });
     return;
@@ -407,61 +1032,109 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
-      message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
+      message:
+        "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
     });
   }
-  const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
     agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
-  const flowdownCliPath = resolveFlowdownCliPath();
   const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
   nodeFs.mkdirSync(appDataDir, { recursive: true });
-  ensureExecutableIfPossible(flowdownCliPath);
-  const resumeSmoke = (artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1")
-    || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
+  const resumeSmoke =
+    artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const resumeConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, resumeSmoke);
 
-  const resumeInputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input-resume");
-  const resumeEventDelivery = serialiseLargeInput(params.resumeEvent, appDataDir, run.id, "resume-event", {
-    inlineEnv: "EASY_RESUME_EVENT_JSON",
-    pathEnv: "EASY_RESUME_EVENT_PATH",
-  });
-  const child = spawn(artifact.command, artifact.args ?? [], {
-    cwd: artifact.cwd,
-    env: {
-      ...process.env,
-      ...artifact.env,
-      EASY_RUN_ID: run.id,
-      EASY_RUN_TOKEN: runToken,
-      EASY_WORKSPACE_ID: run.workspaceId,
-      EASY_FLOW_NAME: run.flowName,
-      EASY_AGENT_ID: run.agentId,
-      EASY_INVOCATION_REASON: "resume",
-      ...resumeEventDelivery.env,
-      ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
-      ...resumeInputDelivery.env,
-      FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
-      FLOWDOWN_CAPABILITY_GRANT: grant.id,
-      FLOWDOWN_RUNTIME_TRANSPORT: "cli",
-      FLOWDOWN_CLI_PATH: flowdownCliPath,
-      FLOWDOWN_APP_DATA_DIR: appDataDir,
-      ...(resumeConfigPath ? { FLOWDOWN_FLOW_CONFIG_PATH: resumeConfigPath } : {}),
+  const resumeInputDelivery = serialiseLargeInput(
+    run.inputs ?? {},
+    appDataDir,
+    run.id,
+    "input-resume",
+  );
+  const resumeEventDelivery = serialiseLargeInput(
+    params.resumeEvent,
+    appDataDir,
+    run.id,
+    "resume-event",
+    {
+      inlineEnv: "EASY_RESUME_EVENT_JSON",
+      pathEnv: "EASY_RESUME_EVENT_PATH",
     },
-    windowsHide: true,
-  });
+  );
+  const cwd = nodePath.resolve(
+    artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd(),
+  );
+  let vaultInvocation: FlowVaultInvocation | undefined;
+  let child: ChildProcessWithoutNullStreams;
+  let isolation: RuntimeIsolation;
+  try {
+    const definitions = readArtifactVaultBindings(artifact);
+    isolation = await resolveRuntimeIsolation({
+      principalId: flowRuntimePrincipalId(run.workspaceId, run.flowName),
+      workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
+      additionalWorkspace: appDataDir,
+    });
+    vaultInvocation = resumeSmoke
+      ? {
+          descriptors: {},
+          bindings: new Map(),
+          release: async () => undefined,
+          cleanup: async () => undefined,
+        }
+      : await openFlowVaultInvocation({ run, definitions, isolation });
+    const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
+    const flowdownCliPath = resolveFlowdownCliPath();
+    ensureExecutableIfPossible(flowdownCliPath);
+    child = spawnWithIsolation({
+      isolation,
+      command: artifact.command,
+      args: artifact.args ?? [],
+      cwd,
+      env: buildFlowInvocationEnvironment({
+        platform: isolation.platform,
+        principal: isolation.mode === "isolated" ? isolation.principal : undefined,
+        artifactEnv: artifact.env,
+        run,
+        invocationReason: "resume",
+        runtimeEndpoint,
+        runtimeGrantId: grant.id,
+        flowdownCliPath,
+        appDataDir,
+        inputEnvironment: resumeInputDelivery.env,
+        resumeEnvironment: resumeEventDelivery.env,
+        configPath: resumeConfigPath,
+        vaultDescriptors: vaultInvocation.descriptors,
+      }),
+    });
+  } catch (cause) {
+    await vaultInvocation?.cleanup();
+    revokeFlowRuntimeGrant(grant.id);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    await finishRun(
+      run.id,
+      "failed",
+      "artifact_failed",
+      { error: message },
+      "runtime_isolation_failed",
+    );
+    throw cause;
+  }
 
-  const active: ActiveArtifact = { child, stopping: false };
+  let cleanupPromise: Promise<void> | undefined;
+  const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
+  const active: ActiveArtifact = { child, stopping: false, cleanup };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_resumed", {
     command: artifact.command,
     args: artifact.args ?? [],
-    cwd: artifact.cwd ?? process.cwd(),
+    cwd,
     pid: child.pid ?? null,
     matchedAwait: params.resumeEvent.matchedAwait,
     eventType: (params.resumeEvent.event as { type?: string }).type ?? null,
+    isolation: isolation.mode,
+    runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
+    vaultBindings: vaultInvocation!.bindings.size,
   });
 
   child.stdout.on("data", (chunk) => appendOutput(run.id, "artifact_stdout", chunk));
@@ -474,13 +1147,19 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
     };
-    void finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error").catch(() => undefined);
+    void active
+      .cleanup()
+      .then(() => finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error"))
+      .catch(() => undefined);
   });
 
   child.on("close", (code, signal) => {
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
-    if (active.stopping) return;
+    if (active.stopping) {
+      void active.cleanup();
+      return;
+    }
     if (code === 0) {
       // Exit 0 from a resume means the artifact either called rt.result
       // (saveResult already marked it completed) OR called rt.await —
@@ -490,18 +1169,27 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       // open waits → back to "suspended" (the dispatcher resumes on the next
       // match); none → completed. Before this a re-suspending resume was left
       // stuck in "running" forever and never woke again.
-      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
+      void active
+        .cleanup()
+        .then(() => settleArtifactExit0(run.id, code, signal))
+        .catch(() => undefined);
       return;
     }
     const payload = { code, signal };
     const reason = signal ? `signal_${signal}` : `exit_${code ?? "unknown"}`;
-    void finishRun(run.id, "failed", "artifact_failed", payload, reason).catch(() => undefined);
+    void active
+      .cleanup()
+      .then(() => finishRun(run.id, "failed", "artifact_failed", payload, reason))
+      .catch(() => undefined);
   });
 
   return run;
 }
 
-export async function stopArtifactRun(runId: string, reason = "stopped_by_request"): Promise<FlowRun> {
+export async function stopArtifactRun(
+  runId: string,
+  reason = "stopped_by_request",
+): Promise<FlowRun> {
   const run = getRun(runId);
   if (!run) throw new Error(`flow run not found: ${runId}`);
 
@@ -511,16 +1199,83 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
     activeArtifacts.delete(runId);
   }
 
-  const stopped = await finishRun(runId, "stopped", "artifact_stop_requested", {
+  const stopped = await finishRun(
+    runId,
+    "stopped",
+    "artifact_stop_requested",
+    {
+      reason,
+      hadActiveProcess: Boolean(active),
+    },
     reason,
-    hadActiveProcess: Boolean(active),
-  }, reason);
+  );
 
   if (active && !active.child.killed) {
     active.child.kill();
   }
+  await active?.cleanup();
 
   return stopped;
+}
+
+export async function runIsolatedFlowCheck(params: {
+  workspaceId: string;
+  flowName: string;
+  cwd: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}): Promise<{
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+}> {
+  const cwd = nodePath.resolve(params.cwd);
+  const isolation = await resolveRuntimeIsolation({
+    principalId: flowRuntimePrincipalId(params.workspaceId, params.flowName),
+    workspaceRoot: cwd,
+  });
+  const child = spawnWithIsolation({
+    isolation,
+    command: params.command,
+    args: params.args ?? [],
+    cwd,
+    env: {
+      ...isolatedIdentityEnvironment(
+        isolation.platform,
+        isolation.mode === "isolated" ? isolation.principal : undefined,
+      ),
+      ...safeArtifactEnvironment(params.env),
+    },
+  });
+  child.stdin.end();
+  return await new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    const append = (current: string, chunk: Buffer) =>
+      `${current}${chunk.toString("utf8")}`.slice(-1_000_000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout = append(stdout, chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr = append(stderr, chunk);
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`Flowdown isolated check timed out after ${params.timeoutMs ?? 120_000}ms`));
+    }, params.timeoutMs ?? 120_000);
+    timer.unref?.();
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("close", (status, signal) => {
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr });
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -563,7 +1318,13 @@ export async function reconcileOrphanedRunsOnBoot(): Promise<{
           }
           return {
             runAfter: { ...current, status: "suspended" },
-            events: [{ kind: "artifact_yielded", payload: { reason: "orphaned_on_boot_has_waits" }, triggeredBy: "runtime" }],
+            events: [
+              {
+                kind: "artifact_yielded",
+                payload: { reason: "orphaned_on_boot_has_waits" },
+                triggeredBy: "runtime",
+              },
+            ],
           };
         });
         result.suspended.push(run.id);
@@ -579,7 +1340,13 @@ export async function reconcileOrphanedRunsOnBoot(): Promise<{
               completedAt: new Date().toISOString(),
               terminalReason: "orphaned_on_boot",
             },
-            events: [{ kind: "run_interrupted", payload: { reason: "orphaned_on_boot" }, triggeredBy: "runtime" }],
+            events: [
+              {
+                kind: "run_interrupted",
+                payload: { reason: "orphaned_on_boot" },
+                triggeredBy: "runtime",
+              },
+            ],
           };
         });
         result.failed.push(run.id);
@@ -597,15 +1364,34 @@ function resolveFlowdownCliPath(): string {
 
   const moduleDir = typeof __dirname === "string" ? __dirname : null;
   const candidates = [
-    ...(moduleDir ? [
-      nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
-      nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
-      nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
-      nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    ] : []),
+    ...(moduleDir
+      ? [
+          nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
+          nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
+          nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
+          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
+        ]
+      : []),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flowdown",
+      "runtime",
+      "cli",
+      "flowdown.mjs",
+    ),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "dist",
+      "flowdown",
+      "flowdown.mjs",
+    ),
     nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
@@ -639,18 +1425,30 @@ function resolveRuntimeJsDir(): string | null {
   if (fromEnv && nodeFs.existsSync(nodePath.join(fromEnv, "flowdown-runtime.mjs"))) return fromEnv;
   const moduleDir = typeof __dirname === "string" ? __dirname : null;
   const candidates = [
-    ...(moduleDir ? [
-      nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
-      nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
-      nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
-    ] : []),
+    ...(moduleDir
+      ? [
+          nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
+          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
+          nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
+        ]
+      : []),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flowdown",
+      "runtime",
+      "js",
+    ),
     nodePath.resolve(process.cwd(), "flowdown", "runtime", "js"),
     nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "js"),
     nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "js"),
   ];
-  return candidates.find((c) => nodeFs.existsSync(nodePath.join(c, "flowdown-runtime.mjs"))) ?? null;
+  return (
+    candidates.find((c) => nodeFs.existsSync(nodePath.join(c, "flowdown-runtime.mjs"))) ?? null
+  );
 }
 
 let _runtimeVersionCache: { dir: string; version: string } | null = null;
@@ -660,14 +1458,23 @@ function computeRuntimeVersion(runtimeDir: string): string {
   if (_runtimeVersionCache?.dir === runtimeDir) return _runtimeVersionCache.version;
   const hash = createHash("sha256");
   const walk = (dir: string): void => {
-    const entries = nodeFs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    const entries = nodeFs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const full = nodePath.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.isFile()) { hash.update(nodePath.relative(runtimeDir, full)); hash.update(nodeFs.readFileSync(full)); }
+      else if (entry.isFile()) {
+        hash.update(nodePath.relative(runtimeDir, full));
+        hash.update(nodeFs.readFileSync(full));
+      }
     }
   };
-  try { walk(runtimeDir); } catch { return "unknown"; }
+  try {
+    walk(runtimeDir);
+  } catch {
+    return "unknown";
+  }
   const version = hash.digest("hex").slice(0, 16);
   _runtimeVersionCache = { dir: runtimeDir, version };
   return version;
@@ -711,13 +1518,21 @@ function resolveBackboneDir(name: string): string | null {
   const moduleDir = typeof __dirname === "string" ? __dirname : null;
   const roots = [
     ...(fromEnv ? [fromEnv] : []),
-    ...(moduleDir ? [
-      nodePath.resolve(moduleDir, "flow-backbones"),
-      nodePath.resolve(moduleDir, "..", "flow-backbones"),
-      nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
-    ] : []),
+    ...(moduleDir
+      ? [
+          nodePath.resolve(moduleDir, "flow-backbones"),
+          nodePath.resolve(moduleDir, "..", "flow-backbones"),
+          nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
+        ]
+      : []),
     nodePath.resolve("/app", "team-orchestration", "flow-backbones"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flow-backbones"),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flow-backbones",
+    ),
     nodePath.resolve(process.cwd(), "plugin", "flow-backbones"),
     nodePath.resolve(process.cwd(), "flow-backbones"),
   ];
@@ -730,7 +1545,9 @@ function resolveBackboneDir(name: string): string | null {
 
 function workspaceLocalPath(workspaceId: string): string | null {
   try {
-    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as { localPath?: string } | undefined;
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath?: string }
+      | undefined;
     return row?.localPath?.trim() || null;
   } catch {
     return null;
@@ -756,33 +1573,47 @@ export function instantiateAgentFlowArtifact(params: {
 } {
   const backboneName = params.backbone || "concierge";
   const backboneDir = resolveBackboneDir(backboneName);
-  if (!backboneDir) throw new Error(`agent backbone '${backboneName}' source not found (looked for flow-backbones/${backboneName}/artifact.mjs)`);
+  if (!backboneDir)
+    throw new Error(
+      `agent backbone '${backboneName}' source not found (looked for flow-backbones/${backboneName}/artifact.mjs)`,
+    );
 
   // Resolve the absolute flow dir. flowPath is either absolute or
   // workspace-relative (e.g. "flows/<name>/FLOW.md").
   const normalised = params.flowPath.replace(/\\/g, "/");
-  const flowDirRel = normalised.includes("/") ? normalised.slice(0, normalised.lastIndexOf("/")) : "";
+  const flowDirRel = normalised.includes("/")
+    ? normalised.slice(0, normalised.lastIndexOf("/"))
+    : "";
   let flowDir: string;
   if (nodePath.isAbsolute(normalised)) {
     flowDir = nodePath.dirname(normalised);
   } else {
     const wsLocal = workspaceLocalPath(params.workspaceId);
-    if (!wsLocal) throw new Error(`cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`);
+    if (!wsLocal)
+      throw new Error(
+        `cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`,
+      );
     flowDir = nodePath.resolve(wsLocal, flowDirRel);
   }
 
   nodeFs.mkdirSync(flowDir, { recursive: true });
-  nodeFs.copyFileSync(nodePath.join(backboneDir, "artifact.mjs"), nodePath.join(flowDir, "artifact.mjs"));
+  nodeFs.copyFileSync(
+    nodePath.join(backboneDir, "artifact.mjs"),
+    nodePath.join(flowDir, "artifact.mjs"),
+  );
 
   let entryPointInputSchema: Record<string, unknown> | null = null;
   let smokeInput: Record<string, unknown> = { action: "status", campaignRef: "agent-smoke" };
   try {
-    const manifest = JSON.parse(nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8")) as {
+    const manifest = JSON.parse(
+      nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8"),
+    ) as {
       entryPoint?: { inputSchema?: Record<string, unknown> };
       smokeRuns?: Array<{ input?: Record<string, unknown> }>;
     };
     entryPointInputSchema = manifest.entryPoint?.inputSchema ?? null;
-    if (manifest.smokeRuns?.[0]?.input) smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
+    if (manifest.smokeRuns?.[0]?.input)
+      smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
   } catch {
     // manifest optional — fall back to the defaults above
   }
@@ -832,9 +1663,9 @@ function resolveFlowConfigPath(
 ): string | null {
   let workspaceLocalPath: string | null;
   try {
-    const row = getDb()
-      .prepare("SELECT localPath FROM workspaces WHERE id = ?")
-      .get(workspaceId) as { localPath?: string } | undefined;
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath?: string }
+      | undefined;
     workspaceLocalPath = row?.localPath?.trim() || null;
   } catch {
     return null;
@@ -848,9 +1679,7 @@ function resolveFlowConfigPath(
     ? normalisedFlowPath.slice(0, normalisedFlowPath.lastIndexOf("/"))
     : "";
 
-  const candidates = smokeMode
-    ? ["bindings.smoke.json", "bindings.json"]
-    : ["bindings.json"];
+  const candidates = smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
   for (const filename of candidates) {
     const absolute = nodePath.resolve(workspaceLocalPath, flowDir, filename);
     try {
@@ -863,8 +1692,9 @@ function resolveFlowConfigPath(
 }
 
 function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
-  const root = process.env.FLOWDOWN_APP_DATA_ROOT
-    || (process.env.OPENCLAW_STATE_DIR
+  const root =
+    process.env.FLOWDOWN_APP_DATA_ROOT ||
+    (process.env.OPENCLAW_STATE_DIR
       ? nodePath.join(process.env.OPENCLAW_STATE_DIR, "flowdown-app-data")
       : nodePath.join(homedir(), ".openclaw", "flowdown-app-data"));
   return nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
@@ -935,7 +1765,10 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   if (value.cwd != null && typeof value.cwd !== "string") {
     throw new Error("artifact.cwd must be a string");
   }
-  if (value.env != null && (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))) {
+  if (
+    value.env != null &&
+    (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))
+  ) {
     throw new Error("artifact.env must be an object of string values");
   }
   return {
@@ -946,7 +1779,11 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   };
 }
 
-function appendOutput(runId: string, kind: "artifact_stdout" | "artifact_stderr", chunk: Buffer): void {
+function appendOutput(
+  runId: string,
+  kind: "artifact_stdout" | "artifact_stderr",
+  chunk: Buffer,
+): void {
   const text = chunk.toString("utf8");
   for (let i = 0; i < text.length; i += MAX_OUTPUT_CHUNK) {
     appendRuntimeEvent(runId, kind, {
@@ -974,11 +1811,13 @@ async function finishRun(
         completedAt: new Date().toISOString(),
         terminalReason,
       },
-      events: [{
-        kind,
-        payload,
-        triggeredBy: "runtime",
-      }],
+      events: [
+        {
+          kind,
+          payload,
+          triggeredBy: "runtime",
+        },
+      ],
     };
   });
   // Note: we deliberately do NOT release conversation locks on run end.

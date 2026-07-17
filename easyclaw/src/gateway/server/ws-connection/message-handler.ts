@@ -39,6 +39,10 @@ import {
 } from "../../canvas-capability.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import {
+  authenticateLocalRuntimeGatewayCapability,
+  type LocalRuntimeGatewayCapabilityMetadata,
+} from "../../local-runtime-capability.js";
+import {
   isLocalishHost,
   isLoopbackAddress,
   isTrustedProxyAddress,
@@ -46,7 +50,7 @@ import {
 } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
-import { GATEWAY_CLIENT_IDS } from "../../protocol/client-info.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../../protocol/client-info.js";
 import {
   ConnectErrorDetailCodes,
   resolveDeviceAuthConnectErrorDetailCode,
@@ -59,6 +63,7 @@ import {
   errorShape,
   formatValidationErrors,
   PROTOCOL_VERSION,
+  type Snapshot,
   validateConnectParams,
   validateRequestFrame,
 } from "../../protocol/index.js";
@@ -82,7 +87,11 @@ import {
   refreshGatewayHealthSnapshot,
 } from "../health-state.js";
 import type { GatewayWsClient } from "../ws-types.js";
-import { resolveConnectAuthDecision, resolveConnectAuthState } from "./auth-context.js";
+import {
+  type ConnectAuthState,
+  resolveConnectAuthDecision,
+  resolveConnectAuthState,
+} from "./auth-context.js";
 import { formatGatewayAuthFailureMessage } from "./auth-messages.js";
 import {
   evaluateMissingDeviceIdentity,
@@ -102,6 +111,15 @@ import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
 const DEVICE_SIGNATURE_SKEW_MS = 2 * 60 * 1000;
+
+function buildLocalRuntimeSnapshot(): Snapshot {
+  return {
+    presence: [],
+    health: {},
+    stateVersion: { presence: 0, health: 0 },
+    uptimeMs: Math.round(process.uptime() * 1000),
+  };
+}
 
 export type WsOriginCheckMetrics = {
   hostHeaderFallbackAccepted: number;
@@ -402,7 +420,34 @@ export function attachGatewayWsMessageHandler(params: {
           return;
         }
 
-        const roleRaw = connectParams.role ?? "operator";
+        const localRuntimeCapabilityAuth = authenticateLocalRuntimeGatewayCapability({
+          token: connectParams.auth?.token,
+          remoteAddress: remoteAddr,
+          isDirectConnection: isLocalClient && isLoopbackAddress(remoteAddr) && !hasProxyHeaders,
+        });
+        const localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined =
+          localRuntimeCapabilityAuth.kind === "authenticated"
+            ? localRuntimeCapabilityAuth.capability
+            : undefined;
+        if (localRuntimeCapability) {
+          connectParams.client = {
+            ...connectParams.client,
+            id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+            mode: GATEWAY_CLIENT_MODES.BACKEND,
+            platform: "local-runtime",
+            displayName: undefined,
+            deviceFamily: undefined,
+            modelIdentifier: undefined,
+            instanceId: undefined,
+          };
+          connectParams.device = undefined;
+          connectParams.caps = [];
+          connectParams.commands = [];
+          connectParams.permissions = {};
+          connectParams.pathEnv = undefined;
+        }
+
+        const roleRaw = localRuntimeCapability ? "operator" : (connectParams.role ?? "operator");
         const role = parseGatewayRole(roleRaw);
         if (!role) {
           markHandshakeFailure("invalid-role", {
@@ -415,7 +460,11 @@ export function attachGatewayWsMessageHandler(params: {
         // Default-deny: scopes must be explicit. Empty/missing scopes means no permissions.
         // Note: If the client does not present a device identity, we can't bind scopes to a paired
         // device/token, so we will clear scopes after auth to avoid self-declared permissions.
-        let scopes = Array.isArray(connectParams.scopes) ? connectParams.scopes : [];
+        let scopes = localRuntimeCapability
+          ? []
+          : Array.isArray(connectParams.scopes)
+            ? connectParams.scopes
+            : [];
         connectParams.role = role;
         connectParams.scopes = scopes;
 
@@ -461,7 +510,7 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
-        const deviceRaw = connectParams.device;
+        const deviceRaw = localRuntimeCapability ? undefined : connectParams.device;
         let devicePublicKey: string | null = null;
         let deviceAuthPayloadVersion: "v2" | "v3" | null = null;
         const hasTokenAuth = Boolean(connectParams.auth?.token);
@@ -474,6 +523,32 @@ export function attachGatewayWsMessageHandler(params: {
         });
         const device = controlUiAuthPolicy.device;
 
+        const connectAuthState: ConnectAuthState = localRuntimeCapability
+          ? {
+              authResult: { ok: true, method: "token" },
+              authOk: true,
+              authMethod: "token",
+              sharedAuthOk: true,
+              sharedAuthProvided: true,
+            }
+          : localRuntimeCapabilityAuth.kind === "denied"
+            ? {
+                authResult: { ok: false, reason: "token_mismatch" },
+                authOk: false,
+                authMethod: "token",
+                sharedAuthOk: false,
+                sharedAuthProvided: true,
+              }
+            : await resolveConnectAuthState({
+                resolvedAuth,
+                connectAuth: connectParams.auth,
+                hasDeviceIdentity: Boolean(device),
+                req: upgradeReq,
+                trustedProxies,
+                allowRealIpFallback,
+                rateLimiter: authRateLimiter,
+                clientIp: browserRateLimitClientIp,
+              });
         let {
           authResult,
           authOk,
@@ -482,16 +557,7 @@ export function attachGatewayWsMessageHandler(params: {
           bootstrapTokenCandidate,
           deviceTokenCandidate,
           deviceTokenCandidateSource,
-        } = await resolveConnectAuthState({
-          resolvedAuth,
-          connectAuth: connectParams.auth,
-          hasDeviceIdentity: Boolean(device),
-          req: upgradeReq,
-          trustedProxies,
-          allowRealIpFallback,
-          rateLimiter: authRateLimiter,
-          clientIp: browserRateLimitClientIp,
-        });
+        } = connectAuthState;
         const rejectUnauthorized = (failedAuth: GatewayAuthResult) => {
           const { authProvided, canRetryWithDeviceToken, recommendedNextStep } =
             resolveUnauthorizedHandshakeContext({
@@ -694,6 +760,9 @@ export function attachGatewayWsMessageHandler(params: {
         if (!authOk) {
           rejectUnauthorized(authResult);
           return;
+        }
+        if (localRuntimeCapability) {
+          connectParams.auth = undefined;
         }
 
         const trustedProxyAuthOk = isTrustedProxyControlUiOperatorAuth({
@@ -985,7 +1054,8 @@ export function attachGatewayWsMessageHandler(params: {
           connectParams.commands = filtered;
         }
 
-        const shouldTrackPresence = !isGatewayCliClient(connectParams.client);
+        const shouldTrackPresence =
+          !localRuntimeCapability && !isGatewayCliClient(connectParams.client);
         const clientId = connectParams.client.id;
         const instanceId = connectParams.client.instanceId;
         const presenceKey = shouldTrackPresence ? (device?.id ?? instanceId ?? connId) : undefined;
@@ -1025,12 +1095,14 @@ export function attachGatewayWsMessageHandler(params: {
           incrementPresenceVersion();
         }
 
-        const snapshot = buildGatewaySnapshot();
+        const snapshot = localRuntimeCapability
+          ? buildLocalRuntimeSnapshot()
+          : buildGatewaySnapshot();
         // Embed the slim health snapshot in hello: the UI reads only the agent
         // roster, and the full snapshot (channels/probes/session detail) stays
         // behind the `health` RPC for the CLI.
         const cachedHealth = getSlimHealthCache();
-        if (cachedHealth) {
+        if (cachedHealth && !localRuntimeCapability) {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();
         }
@@ -1050,7 +1122,12 @@ export function attachGatewayWsMessageHandler(params: {
             version: resolveRuntimeServiceVersion(process.env),
             connId,
           },
-          features: { methods: gatewayMethods, events },
+          features: {
+            methods: localRuntimeCapability
+              ? [...localRuntimeCapability.allowedMethods]
+              : gatewayMethods,
+            events: localRuntimeCapability ? [] : events,
+          },
           snapshot,
           canvasHostUrl: scopedCanvasHostUrl,
           auth: deviceToken
@@ -1078,6 +1155,7 @@ export function attachGatewayWsMessageHandler(params: {
           canvasHostUrl,
           canvasCapability,
           canvasCapabilityExpiresAtMs,
+          internal: localRuntimeCapability ? { localRuntimeCapability } : undefined,
         };
         setSocketMaxPayload(socket, MAX_PAYLOAD_BYTES);
         setClient(nextClient);

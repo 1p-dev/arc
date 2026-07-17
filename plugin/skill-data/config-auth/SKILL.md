@@ -81,8 +81,8 @@ When a profile fails with a billing-related error:
 ### Add a fallback account / set failover order -- the `providers` tool
 
 ```
-// add a second OpenAI account from a key (becomes openai:fallback)
-providers({ action: "connect", provider: "openai", label: "fallback", apiKey: "<key the operator gave you>" })
+// first collect the key with user_prompt persist:true; it returns metadata + this native ref
+providers({ action: "connect", provider: "openai", label: "fallback", credentialRef: <persisted.api_key.secretRef> })
 
 // then set which account the fallback engine tries first
 providers({ action: "set_order", provider: "openai", order: ["openai:primary", "openai:fallback"] })

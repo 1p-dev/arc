@@ -94,7 +94,7 @@ skill, no architecture change.
   edit at `/manage/flows → Configs`. If you find yourself
   recompiling to change a number or a recipient, that knob should
   have been in `defaultConfig`. Secrets stay in
-  `<workspace>/config/credentials/` — never in `bindings.json`.
+  approved broker bindings — never in `bindings.json`, environment variables or credential files.
 - The runtime owns: run records, logs, events, stop requests, the run
   state store (`rt.state.*`), `pending_asks` + `flow_run_waits` for
   suspension/resume, the contacts directory (per-workspace primary

@@ -78,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetSupervisorForTests();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -89,6 +90,95 @@ describe("host-app supervisor", () => {
     expect(h.spawnCount()).toBe(1);
     expect(appRuntime("site1").running).toBe(true);
     expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("uses the owner principal, exact transport argv and a clean environment", async () => {
+    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "broad-gateway-secret");
+    vi.stubEnv("OPENAI_API_KEY", "provider-secret");
+    const child = new FakeChild();
+    const h = harness([child]);
+    const spawn = vi.fn(
+      (_argv: string[], _opts: { cwd?: string; env?: Record<string, string> }) =>
+        child as unknown as SpawnedChild,
+    );
+    const prepareLaunch = vi.fn(
+      async (input: Parameters<NonNullable<SupervisorDeps["prepareLaunch"]>>[0]) => ({
+        mode: "isolated" as const,
+        identityStatus: "isolated" as const,
+        command: "ssh",
+        args: ["easy_alpha@127.0.0.1", "remote-command"],
+        cwd: input.cwd,
+        env: {
+          ...input.env,
+          HOME: "/data/agent-runtime/alpha",
+          USER: "easy_alpha",
+        },
+        runtimeIdentity: "runtime:alpha",
+        runtimeUid: 23001,
+      }),
+    );
+    h.deps.spawn = spawn;
+    h.deps.prepareLaunch = prepareLaunch;
+    h.deps.resolveWorkspaceRoot = async () => "/workspaces/alpha";
+
+    const mount = appMount({
+      ownerAgentId: "alpha",
+      app: {
+        argv: ["node", "server.js", "--port", "5173"],
+        env: { APP_MODE: "production" },
+        port: 5173,
+        autostart: true,
+        respawn: { maxRetries: 3, windowMs: 600_000 },
+      },
+    });
+    await launchApp(mount, h.deps);
+
+    expect(prepareLaunch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principalId: "alpha",
+        argv: ["node", "server.js", "--port", "5173"],
+        cwd: "/tmp/app",
+        workspaceRoot: "/workspaces/alpha",
+        requireIsolation: true,
+      }),
+    );
+    const preparedEnv = prepareLaunch.mock.calls[0]?.[0].env;
+    expect(preparedEnv.APP_MODE).toBe("production");
+    expect(preparedEnv.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(preparedEnv.OPENAI_API_KEY).toBeUndefined();
+    expect(spawn).toHaveBeenCalledWith(
+      ["ssh", "easy_alpha@127.0.0.1", "remote-command"],
+      expect.objectContaining({
+        cwd: "/tmp/app",
+        env: expect.objectContaining({
+          APP_MODE: "production",
+          HOME: "/data/agent-runtime/alpha",
+          USER: "easy_alpha",
+        }),
+      }),
+    );
+    const spawnedEnv = spawn.mock.calls[0]?.[1].env;
+    expect(spawnedEnv?.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(spawnedEnv?.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it("fails closed when an app requests a credential", async () => {
+    const h = harness([new FakeChild()]);
+    const mount = appMount({
+      app: {
+        argv: ["node", "server.js"],
+        env: { OPENCLAW_GATEWAY_TOKEN: "requested-secret" },
+        port: 5173,
+        autostart: true,
+        respawn: { maxRetries: 3, windowMs: 600_000 },
+      },
+    });
+
+    await expect(launchApp(mount, h.deps)).resolves.toEqual({
+      error: expect.stringContaining("OPENCLAW_GATEWAY_TOKEN"),
+    });
+    expect(h.spawnCount()).toBe(0);
+    expect(h.states.at(-1)?.status).toBe("failed");
   });
 
   it("is idempotent while already running", async () => {

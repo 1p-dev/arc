@@ -138,12 +138,13 @@ CREATE INDEX idx_posts_view_count ON posts(view_count);
 
 5. **Connection Pooling**
 ```typescript
-// Supabase with connection pooling
+// Supabase with connection pooling. These are non-secret runtime inputs;
+// authenticated calls must run through the approved connector or vault binding.
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
-  process.env.SUPABASE_URL!,
-  process.env.SUPABASE_ANON_KEY!,
+  supabaseUrl,
+  brokerMarker,
   {
     db: {
       schema: 'public',
@@ -155,7 +156,7 @@ const supabase = createClient(
 );
 
 // Use transaction pooler for serverless
-const pooledUrl = process.env.DATABASE_URL?.replace(
+const pooledUrl = databasePoolUrl.replace(
   '5432',
   '6543' // Transaction mode port
 );

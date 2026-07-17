@@ -1876,116 +1876,6 @@ export async function saveAgentFile(
   return (res.payload as FileGetPayload).file;
 }
 
-// ---------------------------------------------------------------------------
-// Security groups
-// ---------------------------------------------------------------------------
-
-export interface SecurityGroup {
-  id: string;
-  name: string;
-  createdAt: string;
-  memberCount?: number;
-}
-
-export function useSecurityGroups(): {
-  groups: SecurityGroup[];
-  loading: boolean;
-  refetch: () => void;
-} {
-  const gw = useContext(GatewayContext);
-  const [groups, setGroups] = useState<SecurityGroup[]>([]);
-  const [loading, setLoading] = useState(true);
-  const fetchRef = useRef(0);
-
-  const doFetch = useCallback(() => {
-    if (gw.status !== "connected") {
-      setGroups([]);
-      setLoading(false);
-      return;
-    }
-    const id = ++fetchRef.current;
-    setLoading(true);
-    gw.request("security-groups.list", {}).then(
-      (res) => {
-        if (id !== fetchRef.current) return;
-        if (res.ok && res.payload) {
-          setGroups((res.payload as { groups: SecurityGroup[] }).groups ?? []);
-        }
-        setLoading(false);
-      },
-      () => {
-        if (id !== fetchRef.current) return;
-        setLoading(false);
-      },
-    );
-  }, [gw]);
-
-  useEffect(() => {
-    doFetch();
-    const unsub = gw.onStatus((status) => {
-      if (status === "connected") doFetch();
-    });
-    return unsub;
-  }, [gw, doFetch]);
-
-  return { groups, loading, refetch: doFetch };
-}
-
-export function useAgentSecurityGroup(agentId: string | undefined): {
-  group: SecurityGroup | null;
-  loading: boolean;
-  refetch: () => void;
-} {
-  const gw = useContext(GatewayContext);
-  const [group, setGroup] = useState<SecurityGroup | null>(null);
-  const [loading, setLoading] = useState(true);
-  const fetchRef = useRef(0);
-
-  const doFetch = useCallback(() => {
-    if (!agentId || gw.status !== "connected") {
-      setGroup(null);
-      setLoading(false);
-      return;
-    }
-    const id = ++fetchRef.current;
-    setLoading(true);
-    gw.request("security-groups.agent.get", { agentId }).then(
-      (res) => {
-        if (id !== fetchRef.current) return;
-        if (res.ok && res.payload) {
-          setGroup((res.payload as { group: SecurityGroup | null }).group);
-        }
-        setLoading(false);
-      },
-      () => {
-        if (id !== fetchRef.current) return;
-        setLoading(false);
-      },
-    );
-  }, [gw, agentId]);
-
-  useEffect(() => {
-    doFetch();
-    const unsub = gw.onStatus((status) => {
-      if (status === "connected") doFetch();
-    });
-    return unsub;
-  }, [gw, agentId, doFetch]);
-
-  return { group, loading, refetch: doFetch };
-}
-
-export async function setAgentSecurityGroup(
-  gw: GatewayClient,
-  agentId: string,
-  groupId: string | null,
-): Promise<void> {
-  const res = await gw.request("security-groups.agent.set", { agentId, groupId });
-  if (!res.ok) {
-    throw new Error(res.error?.message ?? "security-groups.agent.set failed");
-  }
-}
-
 export async function deleteAgent(
   gw: GatewayClient,
   agentId: string,
@@ -1997,18 +1887,6 @@ export async function deleteAgent(
   }
   await agentsMonitor.refresh();
   return res.payload as { deleted: boolean; agentId: string };
-}
-
-export async function createSecurityGroup(
-  gw: GatewayClient,
-  name: string,
-  copyFromGroupId?: string,
-): Promise<SecurityGroup> {
-  const res = await gw.request("security-groups.create", { name, copyFromGroupId });
-  if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "security-groups.create failed");
-  }
-  return (res.payload as { group: SecurityGroup }).group;
 }
 
 // ---------------------------------------------------------------------------

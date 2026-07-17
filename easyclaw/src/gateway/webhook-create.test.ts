@@ -97,7 +97,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     expect(resolveTarget).not.toHaveBeenCalled();
   });
 
-  it("carries an HMAC auth spec and an expiry through to the row", async () => {
+  it("rejects legacy ENV-backed HMAC auth on the agent creation path", async () => {
     const r = await createWebhookEndpoint(
       {
         name: "signed",
@@ -109,10 +109,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
       } as never,
       deps({ now: 1_000 }),
     );
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.auth).toMatchObject({ mode: "hmac", secretRef: "GH_SECRET" });
-      expect(r.expiresAt).toBe(61_000);
-    }
+    expect(r).toMatchObject({ ok: false, error: "invalid_auth" });
+    expect(getEndpointByName("signed")).toBeNull();
   });
 });

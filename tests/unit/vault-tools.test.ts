@@ -7,7 +7,6 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
-import { redactSensitiveToolResult } from "../../easyclaw/src/agents/sensitive-tool-result";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider";
 import {
   closeVaultRuntimeForTests,
@@ -19,10 +18,9 @@ import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config";
 import { recordPluginTool } from "../../plugin/src/tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage";
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault";
-import { createVaultResolveTool } from "../../plugin/src/tools/vault-resolve";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility";
-import { vaultClear, vaultStore } from "../../plugin/src/vault";
 import { createVaultAgentContext } from "../../plugin/src/vault-access";
+import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;
@@ -90,6 +88,7 @@ describe("secure vault agent tools", () => {
   const context = (agentId: string, senderIsOwner = false) => ({
     agentId,
     sessionKey: `agent:${agentId}:test:vault`,
+    workspaceDir: root,
     projectId: "project-a",
     senderIsOwner,
     config: config as any,
@@ -104,36 +103,44 @@ describe("secure vault agent tools", () => {
     expect(createOcVaultManageTool(context("main", true))).not.toBeNull();
   });
 
-  it("keeps temporary user-prompt tokens reusable until explicit invalidation", async () => {
+  it("keeps trusted temporary transport reusable until explicit invalidation", () => {
     const token = vaultStore("reusable-temporary-secret");
-    const resolver = createVaultResolveTool();
-    const first = (await resolver.execute("first", { token })) as ToolResult;
-    const second = (await resolver.execute("second", { token, action: "resolve" })) as ToolResult;
-    expect(payload(first).value).toBe("reusable-temporary-secret");
-    expect(payload(second).value).toBe("reusable-temporary-secret");
-    expect(JSON.stringify(redactSensitiveToolResult(first))).not.toContain(
-      "reusable-temporary-secret",
-    );
-
-    expect(
-      payload(
-        (await resolver.execute("invalidate", { token, action: "invalidate" })) as ToolResult,
-      ).invalidated,
-    ).toBe(true);
-    expect(
-      payload((await resolver.execute("after", { token })) as ToolResult).error,
-    ).toBe("expired_or_not_found");
+    expect(vaultResolve(token)).toBe("reusable-temporary-secret");
+    expect(vaultResolve(token)).toBe("reusable-temporary-secret");
+    expect(vaultInvalidate(token)).toBe(true);
+    expect(vaultResolve(token)).toBeNull();
   });
 
-  it("creates, shares, searches and leases material without returning it", async () => {
+  it("creates, searches and requests exact brokered use without returning material", async () => {
     const secret = "not-present-in-safe-tool-results"; // secret-scan-ok
+    const policy = {
+      protocol: "http" as const,
+      transport: "structured" as const,
+      scheme: "https" as const,
+      host: "api.openai.com",
+      port: 443,
+      methods: ["POST"],
+      pathPrefixes: ["/v1/"],
+      injection: { type: "bearer" as const },
+      envAliases: ["OPENAI_API_KEY"],
+      allowPrivateNetwork: false,
+      allowSameOriginRedirects: false,
+      maxRequestBytes: 1_048_576,
+      maxResponseBytes: 4_194_304,
+      responseMode: "full" as const,
+    };
     const manage = requireTool(createOcVaultManageTool(context("main", true)));
     const status = payload((await manage.execute("status", { action: "status" })) as ToolResult);
     expect(status.status).toMatchObject({ state: "unlocked", itemCount: 0 });
 
-    const createdResult = (await manage.execute("create", {
-      action: "create",
-      materialToken: vaultStore(secret), // secret-scan-ok
+    const service = await getVaultService();
+    const material = Buffer.from(secret, "utf8");
+    const createdItem = await service.createItem(
+      createVaultAgentContext(context("main", true), {
+        consumer: "test-seed",
+        purpose: "seed a synthetic credential without an agent plaintext path",
+      }),
+      {
       metadata: {
         kind: "api-key",
         title: "OpenAI production key",
@@ -142,12 +149,16 @@ describe("secure vault agent tools", () => {
         aliases: ["primary model key"],
         provenance: { sourceType: "operator" },
       },
-    })) as ToolResult;
-    const created = payload(createdResult);
-    expect(created.ok).toBe(true);
-    expect(created.item.ref).toMatchObject({ source: "vault", provider: "easy" });
+        material,
+      },
+    ).finally(() => material.fill(0));
+    const created = {
+      item: {
+        ref: { source: "vault" as const, provider: "easy" as const, id: createdItem.id },
+        projectId: createdItem.projectId,
+      },
+    };
     expect(created.item.projectId).toBe("project-a");
-    expect(JSON.stringify(createdResult)).not.toContain(secret);
 
     const itemPage = payload(
       (await manage.execute("items", {
@@ -170,7 +181,31 @@ describe("secure vault agent tools", () => {
       token: "request-token", // secret-scan-ok
       deduplicated: false,
     }));
-    const worker = requireTool(createOcVaultTool(context("worker-a"), { notifyMain }));
+    const broker = { revoke: vi.fn(async () => 1) };
+    const operatorManage = requireTool(
+      createOcVaultManageTool(context("main", true), { broker }),
+    );
+    const ensureRuntimePrincipal = vi.fn(async () => ({
+      status: "isolated" as const,
+      principal: {
+        agentId: "worker-a",
+        principalKey: "a".repeat(64),
+        username: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+        uid: 22001,
+        gid: 22001,
+        homeDir: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+        shell: "/bin/bash",
+        identityFile: "/state/runtime-principals/keys/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+        runtimeIdentity: "uid:22001",
+      },
+    }));
+    const worker = requireTool(
+      createOcVaultTool(context("worker-a"), {
+        notifyMain,
+        broker,
+        ensureRuntimePrincipal,
+      }),
+    );
     const privateSearch = payload(
       (await worker.execute("search-private", { action: "search", query: "OpenAI" })) as ToolResult,
     );
@@ -178,31 +213,24 @@ describe("secure vault agent tools", () => {
       expect.objectContaining({ ref: created.item.ref, title: "OpenAI production key" }),
     ]);
 
-    const denied = payload(
-      (await worker.execute("use-denied", {
-        action: "get",
-        ref: created.item.ref,
-        mode: "use",
-        consumer: "provider:test",
-        purpose: "chat completion",
-      })) as ToolResult,
-    );
-    expect(denied).toMatchObject({ error: "access_denied", canRequest: true });
-
     const requested = payload(
       (await worker.execute("request", {
         action: "request",
         ref: created.item.ref,
-        mode: "use",
         consumer: "provider:test",
         purpose: "chat completion",
+        policy,
       })) as ToolResult,
     );
     expect(requested).toMatchObject({
       ok: true,
       status: "pending_main_approval",
-      requestId: "vault-request-1",
       targetAgentId: "main",
+      request: expect.objectContaining({
+        status: "pending",
+        consumer: "provider:test",
+        policy,
+      }),
     });
     expect(notifyMain).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -212,28 +240,72 @@ describe("secure vault agent tools", () => {
     );
     expect(JSON.stringify(notifyMain.mock.calls)).not.toContain(secret);
 
-    const grant = payload(
-      (await manage.execute("grant", {
-        action: "grant",
-        ref: created.item.ref,
-        principalType: "agent",
-        principalId: "worker-a",
-        actions: ["use", "read"],
+    const approved = payload(
+      (await manage.execute("approve-request", {
+        action: "request_decide",
+        requestId: requested.request.id,
+        decision: "approve",
       })) as ToolResult,
     );
-    expect(grant.grant).toMatchObject({ principalId: "worker-a" });
+    expect(approved.request).toMatchObject({
+      id: requested.request.id,
+      status: "approved",
+      bindingId: expect.any(String),
+    });
 
     const alreadyGranted = payload(
       (await worker.execute("request-granted", {
         action: "request",
         ref: created.item.ref,
-        mode: "use",
         consumer: "provider:test",
         purpose: "chat completion",
+        policy,
       })) as ToolResult,
     );
     expect(alreadyGranted).toMatchObject({ ok: true, status: "already_granted" });
     expect(notifyMain).toHaveBeenCalledTimes(1);
+
+    const workerAuthorization = createVaultAgentContext(context("worker-a"), {
+      consumer: "provider:test",
+      purpose: "chat completion",
+      runtimeIdentity: "uid:22001",
+    });
+    const opened = await service.openUseSession(workerAuthorization, {
+      bindingId: approved.request.bindingId,
+    });
+    expect(opened.session).toMatchObject({ runtimeIdentity: "uid:22001" });
+
+    const released = payload(
+      (await worker.execute("release", {
+        action: "release",
+        sessionId: opened.session.id,
+      })) as ToolResult,
+    );
+    expect(released).toMatchObject({ ok: true, released: true, brokerRevoked: true });
+    expect(broker.revoke).toHaveBeenCalledWith("session", opened.session.id);
+
+    const operatorOpened = await service.openUseSession(workerAuthorization, {
+      bindingId: approved.request.bindingId,
+    });
+    const activeSessions = payload(
+      (await operatorManage.execute("sessions", { action: "sessions" })) as ToolResult,
+    );
+    expect(activeSessions.sessions).toEqual([
+      expect.objectContaining({ id: operatorOpened.session.id }),
+    ]);
+    const operatorReleased = payload(
+      (await operatorManage.execute("session-revoke", {
+        action: "session_revoke",
+        sessionId: operatorOpened.session.id,
+      })) as ToolResult,
+    );
+    expect(operatorReleased).toMatchObject({
+      ok: true,
+      revoked: true,
+      brokerRevoked: true,
+      session: expect.objectContaining({ id: operatorOpened.session.id }),
+    });
+    expect(broker.revoke).toHaveBeenCalledWith("session", operatorOpened.session.id);
 
     const search = payload(
       (await worker.execute("search", {
@@ -250,41 +322,36 @@ describe("secure vault agent tools", () => {
     ]);
     expect(JSON.stringify(search)).not.toContain(secret);
 
-    const leased = payload(
-      (await worker.execute("use", {
-        action: "get",
-        ref: created.item.ref,
-        mode: "use",
-        consumer: "provider:test",
-        purpose: "chat completion",
-      })) as ToolResult,
-    );
-    expect(leased).toMatchObject({ ok: true, mode: "use" });
-    expect(leased.lease).toMatch(/^vault-lease:/);
-    expect(JSON.stringify(leased)).not.toContain(secret);
-
-    const service = await getVaultService();
-    const authorization = createVaultAgentContext(context("worker-a"), {
-      consumer: "provider:test",
-      purpose: "chat completion",
-    });
-    await expect(service.consumeLease(leased.lease, authorization)).resolves.toEqual(
-      Buffer.from(secret),
-    );
-
     const readResult = (await worker.execute("read", {
-      action: "get",
+      action: "read",
       ref: created.item.ref,
-      mode: "read",
       purpose: "inspect credential",
     })) as ToolResult;
-    expect(readResult.content[0]?.text).toBe(secret);
-    expect(JSON.stringify(redactSensitiveToolResult(readResult))).not.toContain(secret);
+    expect(payload(readResult)).toMatchObject({ ok: false, error: "access_denied" });
 
     const grants = payload(
       (await manage.execute("grants", { action: "grants", ref: created.item.ref })) as ToolResult,
     );
-    expect(grants.grants).toEqual([expect.objectContaining({ id: grant.grant.id })]);
+    expect(grants.grants).toEqual([
+      expect.objectContaining({
+        principalType: "agent",
+        principalId: "worker-a",
+        actions: ["discover", "use"],
+      }),
+    ]);
+    const bindings = payload(
+      (await manage.execute("bindings", {
+        action: "bindings",
+        ref: created.item.ref,
+      })) as ToolResult,
+    );
+    expect(bindings.bindings).toEqual([
+      expect.objectContaining({
+        id: approved.request.bindingId,
+        principalId: "worker-a",
+        policy,
+      }),
+    ]);
     const itemDetails = payload(
       (await manage.execute("item", { action: "item", ref: created.item.ref })) as ToolResult,
     );
@@ -299,7 +366,8 @@ describe("secure vault agent tools", () => {
       expect.arrayContaining([
         expect.objectContaining({ action: "create" }),
         expect.objectContaining({ action: "grant" }),
-        expect.objectContaining({ action: "get_use" }),
+        expect.objectContaining({ action: "binding_create" }),
+        expect.objectContaining({ action: "use_request_approve" }),
       ]),
     );
     expect(JSON.stringify(audit)).not.toContain(secret);
@@ -328,11 +396,7 @@ describe("secure vault agent tools", () => {
       description: "Secure item administration",
       ownerOnly: true,
     });
-    const workerVisibility = resolveToolVisibility(
-      empty,
-      "worker-a",
-      "agent:worker-a:test:vault",
-    );
+    const workerVisibility = resolveToolVisibility(empty, "worker-a", "agent:worker-a:test:vault");
     expect(workerVisibility.forceLoaded.map((entry) => entry.name)).toContain("oc_vault");
     expect(
       [

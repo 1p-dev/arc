@@ -1,6 +1,6 @@
 ---
 name: ui-vault
-description: "Page skill for the Easy Vault UI at /manage/vault. Use for its searchable secure-item inventory, safe metadata, creation, rotation, access, deletion, lock status, redacted audit and migration controls. Routes migration failures to the hidden vault-migration skill."
+description: "Page skill for the Easy Vault UI at /manage/vault. Use for its searchable secure-item inventory, safe metadata, creation, rotation, access, deletion, lock status, redacted audit and migration controls. Routes migration failures to the hidden heal-vault-migration skill."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -17,4 +17,4 @@ Open Vault from [System → Vault](/manage/vault).
 - **Access** shares use with one agent, project, integration or all trusted agents. Leave model-readable access off for API keys and passwords.
 - **Rotate** writes a new encrypted version. **Disable** stops use without deleting history. **Delete** permanently removes encrypted versions and grants after explicit confirmation; consumers using that reference will stop working.
 - If the vault is locked, restore the separately mounted key or KMS access and reload the provider. Never recreate the key beside `vault.db` or re-enter every credential as a workaround.
-- For legacy ENV/config discovery, collisions, partial cutover or a missing migrated provider, load the hidden `vault-migration` skill and follow its dry-report-first recovery.
+- For legacy ENV/config discovery, collisions, partial cutover or a missing migrated provider, load the hidden `heal-vault-migration` skill and follow its dry-report-first recovery.

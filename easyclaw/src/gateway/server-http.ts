@@ -66,6 +66,10 @@ import {
 } from "./hooks.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
+import {
+  isLocalRuntimeGatewayCapabilityToken,
+  resolveLocalRuntimeGatewayHttpOperation,
+} from "./local-runtime-capability.js";
 import { resolveRequestClientIp } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
@@ -961,6 +965,20 @@ export function createGatewayHttpServer(opts: {
     }
 
     try {
+      const initialRequestPath = new URL(req.url ?? "/", "http://localhost").pathname;
+      const bearerToken = getBearerToken(req);
+      if (
+        isLocalRuntimeGatewayCapabilityToken(bearerToken) &&
+        (!openAiChatCompletionsEnabled ||
+          !resolveLocalRuntimeGatewayHttpOperation({
+            method: req.method,
+            pathname: initialRequestPath,
+          }))
+      ) {
+        sendGatewayAuthFailure(res, { ok: false, reason: "unauthorized" });
+        return;
+      }
+
       // Easy authentication and warm-up health are core routes. Handle them
       // before loading gateway config so /health can still explain a failed
       // warm-up, and before plugins or the Control UI can claim /api paths.
@@ -1172,6 +1190,10 @@ export function createEasyCompatibilityHttpServer(opts: {
       strictTransportSecurity: opts.strictTransportSecurityHeader,
     });
     try {
+      if (isLocalRuntimeGatewayCapabilityToken(getBearerToken(req))) {
+        sendGatewayAuthFailure(res, { ok: false, reason: "unauthorized" });
+        return;
+      }
       if (await opts.handleEasyRequest(req, res)) {
         return;
       }

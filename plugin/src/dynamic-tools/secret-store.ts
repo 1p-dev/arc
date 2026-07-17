@@ -7,6 +7,7 @@ import {
   getVaultService,
   type VaultAuthorizationContext,
   type VaultItemMetadata,
+  type VaultRef,
   type VaultService,
   type VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
@@ -14,6 +15,7 @@ import { getStateDir } from "../tools/debug-utils.js";
 
 const SOURCE_TYPE = "dynamic-tool-secret";
 const INTEGRATION_ID = "dynamic-tools";
+const SLOT_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
 
 interface LegacySecretEntry {
   value: string;
@@ -41,10 +43,11 @@ function validateName(name: string): string {
   return normalized;
 }
 
-function operatorContext(purpose: string): VaultAuthorizationContext {
+function operatorContext(purpose: string, projectId?: string): VaultAuthorizationContext {
   return {
     principalType: "operator",
     principalId: "dynamic-tools",
+    projectId,
     operator: true,
     consumer: "dynamic-tools",
     purpose,
@@ -62,6 +65,113 @@ function integrationContext(purpose: string): VaultAuthorizationContext {
 
 function legacyFilePath(): string {
   return path.join(getStateDir(), "tool-secrets.json");
+}
+
+function slotAlias(name: string): string {
+  return `${SLOT_ALIAS_PREFIX}${name}`;
+}
+
+function slotNames(item: VaultStoredItem): string[] {
+  const names = item.metadata.aliases
+    .filter((alias) => alias.startsWith(SLOT_ALIAS_PREFIX))
+    .map((alias) => alias.slice(SLOT_ALIAS_PREFIX.length))
+    .filter((name) => /^[a-z][a-z0-9_]{1,63}$/.test(name));
+  const provenance = item.metadata.provenance;
+  if (
+    provenance?.sourceType === SOURCE_TYPE &&
+    provenance.sourceId?.startsWith(`${SOURCE_TYPE}:`)
+  ) {
+    const legacyName = provenance.sourceId.slice(SOURCE_TYPE.length + 1);
+    if (/^[a-z][a-z0-9_]{1,63}$/.test(legacyName)) names.push(legacyName);
+  }
+  return [...new Set(names)];
+}
+
+async function findSlotItems(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  name: string,
+): Promise<VaultStoredItem[]> {
+  return (await service.listItems(context)).filter(
+    (item) => item.status !== "deleted" && slotNames(item).includes(name),
+  );
+}
+
+function parseVaultRef(value: unknown): VaultRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("ref must be a native Easy VaultRef object");
+  }
+  const candidate = value as Record<string, unknown>;
+  const keys = Object.keys(candidate);
+  const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+  if (
+    keys.some((key) => key !== "source" && key !== "provider" && key !== "id") ||
+    candidate.source !== "vault" ||
+    candidate.provider !== "easy" ||
+    !id ||
+    id.length > 200 ||
+    /[\r\n\0]/u.test(id)
+  ) {
+    throw new Error("ref must be a native Easy VaultRef object");
+  }
+  return { source: "vault", provider: "easy", id };
+}
+
+function metadataWithSlot(
+  item: VaultStoredItem,
+  name: string,
+  description: string | undefined,
+): VaultItemMetadata {
+  return {
+    ...item.metadata,
+    description: item.metadata.description ?? description,
+    tags: [...new Set([...item.metadata.tags, "dynamic-tool", "tool-secret"])],
+    aliases: [...new Set([...item.metadata.aliases, name, slotAlias(name)])],
+  };
+}
+
+function metadataWithoutSlot(item: VaultStoredItem, name: string): VaultItemMetadata {
+  const aliases = item.metadata.aliases.filter((alias) => alias !== slotAlias(name));
+  const remainingSlots = aliases
+    .filter((alias) => alias.startsWith(SLOT_ALIAS_PREFIX))
+    .map((alias) => alias.slice(SLOT_ALIAS_PREFIX.length));
+  const provenance = item.metadata.provenance;
+  const removingLegacySource = provenance?.sourceId === sourceId(name);
+  return {
+    ...item.metadata,
+    tags:
+      remainingSlots.length > 0
+        ? item.metadata.tags
+        : item.metadata.tags.filter((tag) => tag !== "dynamic-tool" && tag !== "tool-secret"),
+    aliases,
+    ...(removingLegacySource && remainingSlots.length > 0
+      ? {
+          provenance: {
+            ...provenance,
+            sourceId: sourceId(remainingSlots[0]!),
+            sourceName: remainingSlots[0],
+          },
+        }
+      : {}),
+  };
+}
+
+async function revokeIntegrationGrantIfUnused(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  item: VaultStoredItem,
+): Promise<void> {
+  if (slotNames(item).length > 0) return;
+  const grants = await service.listItemGrants(context, item.id);
+  for (const grant of grants) {
+    if (
+      grant.principalType === "integration" &&
+      grant.principalId === INTEGRATION_ID &&
+      grant.actions.includes("use")
+    ) {
+      await service.revokeGrant(context, grant.id);
+    }
+  }
 }
 
 async function ensureIntegrationGrant(
@@ -107,7 +217,7 @@ async function saveSecret(
     title: existing?.metadata.title ?? name,
     description: params.description ?? existing?.metadata.description,
     tags: [...new Set([...(existing?.metadata.tags ?? []), "dynamic-tool", "tool-secret"])],
-    aliases: [...new Set([...(existing?.metadata.aliases ?? []), name])],
+    aliases: [...new Set([...(existing?.metadata.aliases ?? []), name, slotAlias(name)])],
     provenance: {
       ...existing?.metadata.provenance,
       sourceType: SOURCE_TYPE,
@@ -147,7 +257,6 @@ async function migrateLegacyStore(): Promise<void> {
     return;
   }
   const service = await getVaultService();
-  const context = operatorContext("verify dynamic-tool secret migration");
   for (const [name, entry] of entries) {
     if (!entry || typeof entry.value !== "string" || !entry.value) {
       throw new Error(`legacy dynamic-tool secret '${name}' is invalid`);
@@ -159,16 +268,18 @@ async function migrateLegacyStore(): Promise<void> {
       description: entry.description,
       importedAt: entry.createdAt ? Date.parse(entry.createdAt) || Date.now() : Date.now(),
     });
-    const result = await service.getItem(context, { itemId: item.id, mode: "read" });
-    if (result.mode !== "read") throw new Error("dynamic-tool migration verification failed");
+    const value = await service.resolveForIntegration(
+      integrationContext("verify dynamic-tool secret migration"),
+      item.id,
+    );
     const expected = Buffer.from(entry.value, "utf8");
     try {
       if (
-        result.value.length !== expected.length ||
-        !timingSafeEqual(result.value, expected)
+        value.length !== expected.length ||
+        !timingSafeEqual(value, expected)
       ) throw new Error("dynamic-tool migration verification failed");
     } finally {
-      result.value.fill(0);
+      value.fill(0);
       expected.fill(0);
     }
   }
@@ -197,9 +308,8 @@ export function loadSecretStoreCache(): void {
 export async function hasSecret(name: string): Promise<boolean> {
   const normalized = validateName(name);
   const service = await readyService();
-  return Boolean(
-    await service.findImportedItem(operatorContext("check dynamic-tool secret"), sourceId(normalized)),
-  );
+  return (await findSlotItems(service, operatorContext("check dynamic-tool secret"), normalized))
+    .some((item) => item.status === "active" && (item.expiresAt === undefined || item.expiresAt > Date.now()));
 }
 
 /** List names and non-secret metadata only. */
@@ -212,13 +322,15 @@ export async function listSecretNames(): Promise<Array<{
   const service = await readyService();
   const items = await service.listItems(operatorContext("list dynamic-tool secrets"));
   return items
-    .filter((item) => item.metadata.provenance?.sourceType === SOURCE_TYPE)
-    .map((item) => ({
-      name: item.metadata.provenance?.sourceName ?? item.metadata.title,
-      createdAt: new Date(item.createdAt).toISOString(),
-      lastUsedAt: null,
-      ...(item.metadata.description ? { description: item.metadata.description } : {}),
-    }))
+    .filter((item) => item.status === "active")
+    .flatMap((item) =>
+      slotNames(item).map((name) => ({
+        name,
+        createdAt: new Date(item.createdAt).toISOString(),
+        lastUsedAt: null,
+        ...(item.metadata.description ? { description: item.metadata.description } : {}),
+      })),
+    )
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -228,10 +340,11 @@ export async function resolveSecrets(names: string[]): Promise<Record<string, st
   const out: Record<string, string> = {};
   for (const rawName of names) {
     const name = validateName(rawName);
-    const item = await service.findImportedItem(
+    const item = (await findSlotItems(
+      service,
       operatorContext("locate a dynamic-tool secret"),
-      sourceId(name),
-    );
+      name,
+    )).find((candidate) => candidate.status === "active");
     if (!item || item.status !== "active") continue;
     const value = await service.resolveForIntegration(
       integrationContext(`execute dynamic tool with ${name}`),
@@ -246,22 +359,77 @@ export async function resolveSecrets(names: string[]): Promise<Record<string, st
   return out;
 }
 
-export async function setSecret(params: {
+/**
+ * Attach a dynamic-tool slot to an existing vault item without copying or
+ * returning its material. The model supplies only the opaque native reference
+ * produced by the isolated browser-to-gateway capture path.
+ */
+export async function setSecretFromVaultRef(params: {
   name: string;
-  value: string;
+  ref: unknown;
   createdBy: string;
   description?: string;
+  projectId?: string;
 }): Promise<void> {
+  const name = validateName(params.name);
+  const ref = parseVaultRef(params.ref);
   const service = await readyService();
-  await saveSecret(service, params);
+  const context = operatorContext("attach a vault item to a dynamic-tool secret slot", params.projectId);
+  const target = await service.getManagedItem(context, ref.id);
+  if (target.status !== "active") throw new Error("ref must reference an active vault item");
+  if (target.expiresAt !== undefined && target.expiresAt <= Date.now()) {
+    throw new Error("ref has expired");
+  }
+  if (params.projectId && target.projectId && target.projectId !== params.projectId) {
+    throw new Error("ref belongs to a different project");
+  }
+
+  const previous = await findSlotItems(service, context, name);
+  const metadata = metadataWithSlot(target, name, params.description);
+  const linked =
+    JSON.stringify(metadata) === JSON.stringify(target.metadata)
+      ? target
+      : await service.updateItemMetadata(context, target.id, metadata);
+  await ensureIntegrationGrant(service, context, linked.id);
+
+  for (const item of previous) {
+    if (item.id === linked.id) continue;
+    const remainingSlots = slotNames(item).filter((slot) => slot !== name);
+    if (
+      item.metadata.provenance?.sourceType === SOURCE_TYPE &&
+      item.metadata.provenance.sourceId === sourceId(name) &&
+      remainingSlots.length === 0
+    ) {
+      await service.deleteItem(context, item.id);
+      continue;
+    }
+    const updated = await service.updateItemMetadata(context, item.id, metadataWithoutSlot(item, name));
+    await revokeIntegrationGrantIfUnused(service, context, updated);
+  }
 }
 
 export async function deleteSecret(name: string): Promise<boolean> {
   const normalized = validateName(name);
   const service = await readyService();
   const context = operatorContext("delete a dynamic-tool secret");
-  const item = await service.findImportedItem(context, sourceId(normalized));
-  if (!item) return false;
-  await service.deleteItem(context, item.id);
+  const items = await findSlotItems(service, context, normalized);
+  if (items.length === 0) return false;
+  for (const item of items) {
+    const remainingSlots = slotNames(item).filter((slot) => slot !== normalized);
+    if (
+      item.metadata.provenance?.sourceType === SOURCE_TYPE &&
+      item.metadata.provenance.sourceId === sourceId(normalized) &&
+      remainingSlots.length === 0
+    ) {
+      await service.deleteItem(context, item.id);
+      continue;
+    }
+    const updated = await service.updateItemMetadata(
+      context,
+      item.id,
+      metadataWithoutSlot(item, normalized),
+    );
+    await revokeIntegrationGrantIfUnused(service, context, updated);
+  }
   return true;
 }

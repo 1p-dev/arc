@@ -77,7 +77,7 @@ For each dependency from step 3, check in order:
 
 1. source-adjacent `compilation-notes.md` (prior decisions)
 2. `flow.providers.list({workspaceId})` (channels + external sources, also workspace `*` for channel adapters)
-3. credential files at `<workspace>/config/credentials/<service>.json`
+3. approved exact broker bindings for each active external integration
 4. contacts directory via `flow.runtime.contacts.primary` / `flow.runtime.contacts.find` — primary operator in `list_main`, named contacts FLOW.md mentions, plus any list the flow is wired to (`bindings.listId` or `contactListId` Entry Point arg). For CRUD load [[contacts-manage]] — it has the batch-paste-and-add recipe (dedup, cohort-list suggestion, channel attachment). Read [[contacts-system]] first for the mental model.
 5. skills FLOW.md references via `**RUN SKILL:**` — present in workspace skills dir or global catalogue?
 6. existing flow config / accepted build manifest in this workspace
@@ -141,7 +141,7 @@ entry-point:
 This is the breadcrumb back to the design conversation. Three months from now, the next agent walks flow dir → `compilation-notes.md` → chat URL → full design context.
 
 For new compiles, also persist:
-- credentials at `<workspace>/config/credentials/<service>.json` (never echo, never log)
+- approved broker bindings (never echo descriptors, never log, never project secrets)
 - provider settings at `trigger-providers/<name>/PROVIDER.md`
 
 ### Step 8 — Spawn the compile job
@@ -149,7 +149,7 @@ For new compiles, also persist:
 Two rules before `oc_sessions_spawn`:
 
 - **If you looped back to Step 5, re-run Step 4 inventory.** A fix in one place can change inventory (freshly-added skill flips a `RUN SKILL:` from missing to present; freshly-saved credential changes the check). Spawning against stale inventory ships the same doomed compile twice.
-- **Recompile-after-setup-fix = REUSE the prior compile job.** Adding a missing skill, dropping a credential file, or wiring a provider doesn't change artifact shape — it changes the environment. Per "Spawning the compile job" below.
+- **Recompile-after-setup-fix = REUSE the prior compile job.** Adding a missing skill, approving a broker binding, or wiring a provider does not change the flow design. Per "Spawning the compile job" below.
 
 ### Step 9 — Wait for coordinator, deliver in plain English
 
@@ -210,7 +210,7 @@ A fresh job is not free:
 - Fixing a typo or rephrasing prose
 - Raising/lowering a numeric threshold
 - Adding / removing a single skill name from a step that already had a `**RUN SKILL:**` reference
-- **Recompile after setup fix** — installed a missing skill / added a credential file / wired a provider, and FLOW.md itself didn't change. Previous coordinator's plan still valid.
+- **Recompile after setup fix** — installed a missing skill, approved a broker binding or wired a provider, and FLOW.md itself did not change. The previous coordinator's plan is still valid.
 
 > "Small change — I'll reuse the existing compile job (id `<job-id>`) so we keep the worker's context. Recompiling now."
 

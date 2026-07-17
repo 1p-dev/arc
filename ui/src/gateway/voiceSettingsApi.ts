@@ -21,9 +21,7 @@ export type VoiceProviderVoiceRecord = {
 
 export type VoiceCredentialUpsertRequest = {
   provider: string;
-  apiKey: string;
-  profileName?: string;
-  credentialId?: string;
-  kind?: "shared" | "stt" | "tts";
-  baseUrl?: string;
+  credentialRef: VaultRef;
+  projectId?: string;
 };
+import type { VaultRef } from "./vaultApi";

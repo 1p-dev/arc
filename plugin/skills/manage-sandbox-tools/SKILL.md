@@ -39,10 +39,11 @@ territory; the value here is 3-7.
 ## 1. Register the secret (HTTP tools only)
 
 Alias tools reference no secret -- skip to step 2. For `http` tools:
-`tool_secret_set({ name, value })`, one slot per external system (per
-tool where the scopes differ). The value never leaves the vault; the
-tool references it as `{{secret:<name>}}`. `tool_secret_list` shows what
-already exists so you don't double-register.
+collect the credential with a persistent `user_prompt` secret field, then call
+`tool_secret_set({ name, ref })` with the returned native vault reference. Use
+one slot per external system, or per tool where scopes differ. The value never
+passes through the model; the tool references it as `{{secret:<name>}}`.
+`tool_secret_list` shows what already exists so you don't double-register.
 
 ## 2. Author the tool
 
@@ -172,8 +173,9 @@ add the row back once it re-verifies. A version bump that silently
 changes the response whitelist is exactly the kind of drift that breaks
 the agent without erroring.
 
-Rotating a key is a `tool_secret_set` overwrite -- no tool edit needed,
-same slot name. Deleting a slot (`tool_secret_delete`) leaves every tool
+Rotating a key means securely capturing the replacement and attaching its
+native reference with `tool_secret_set` -- no tool edit needed, same slot name.
+Deleting a slot (`tool_secret_delete`) leaves every tool
 that references it failing with `missing_secrets` until you re-register;
 that's a live outage for the agent, so only delete a slot after retiring
 its tools.

@@ -53,7 +53,11 @@ describe("legacy user_prompt credential migration", () => {
     const sourcePath = path.join(legacyRoot, "service-api-key");
     await writeFile(sourcePath, secret, { mode: 0o600 });
 
-    const first = await importLegacyUserPromptCredentials({ service, context: operator, root: legacyRoot });
+    const first = await importLegacyUserPromptCredentials({
+      service,
+      context: operator,
+      root: legacyRoot,
+    });
     expect(first.records).toEqual([
       expect.objectContaining({ name: "service-api-key", status: "imported" }),
     ]);
@@ -65,25 +69,32 @@ describe("legacy user_prompt credential migration", () => {
     expect(grants).toEqual([
       expect.objectContaining({
         principalType: "trusted-agents",
-        actions: expect.arrayContaining(["discover", "use", "read"]),
+        actions: ["discover"],
       }),
     ]);
 
-    const second = await importLegacyUserPromptCredentials({ service, context: operator, root: legacyRoot });
+    const second = await importLegacyUserPromptCredentials({
+      service,
+      context: operator,
+      root: legacyRoot,
+    });
     expect(second.records).toEqual([
       expect.objectContaining({ name: "service-api-key", status: "already-imported" }),
     ]);
     expect(item!.currentVersion).toBe(1);
 
-    const cutover = await cutoverLegacyUserPromptCredentials({ service, context: operator, root: legacyRoot });
+    const cutover = await cutoverLegacyUserPromptCredentials({
+      service,
+      context: operator,
+      root: legacyRoot,
+    });
     expect(cutover.records).toEqual([
       expect.objectContaining({ name: "service-api-key", status: "removed" }),
     ]);
     await expect(readFile(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
 
-    const resolved = await service.getItem(operator, { itemId: item!.id, mode: "read" });
-    expect(resolved.mode).toBe("read");
-    if (resolved.mode === "read") expect(resolved.value.toString("utf8")).toBe(secret);
+    const matchingItems = await service.findItemsWithMaterial(operator, Buffer.from(secret));
+    expect(matchingItems).toEqual([expect.objectContaining({ id: item!.id })]);
   });
 
   it("recovers a lone atomic-write temp file but requires review for case collisions", async () => {
@@ -92,18 +103,39 @@ describe("legacy user_prompt credential migration", () => {
     await writeFile(path.join(legacyRoot, "collision.tmp"), "second", { mode: 0o600 });
 
     const scan = await scanLegacyUserPromptCredentials({ root: legacyRoot });
-    expect(scan.records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "recover-me", artifact: "temporary", status: "ready" }),
-      expect.objectContaining({ name: "Collision", status: "review-required", reason: "name-collision" }),
-      expect.objectContaining({ name: "collision", artifact: "temporary", status: "review-required", reason: "name-collision" }),
-    ]));
+    expect(scan.records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "recover-me", artifact: "temporary", status: "ready" }),
+        expect.objectContaining({
+          name: "Collision",
+          status: "review-required",
+          reason: "name-collision",
+        }),
+        expect.objectContaining({
+          name: "collision",
+          artifact: "temporary",
+          status: "review-required",
+          reason: "name-collision",
+        }),
+      ]),
+    );
 
-    const imported = await importLegacyUserPromptCredentials({ service, context: operator, root: legacyRoot });
-    expect(imported.records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "recover-me", artifact: "temporary", status: "imported" }),
-      expect.objectContaining({ name: "Collision", status: "review-required" }),
-      expect.objectContaining({ name: "collision", artifact: "temporary", status: "review-required" }),
-    ]));
+    const imported = await importLegacyUserPromptCredentials({
+      service,
+      context: operator,
+      root: legacyRoot,
+    });
+    expect(imported.records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "recover-me", artifact: "temporary", status: "imported" }),
+        expect.objectContaining({ name: "Collision", status: "review-required" }),
+        expect.objectContaining({
+          name: "collision",
+          artifact: "temporary",
+          status: "review-required",
+        }),
+      ]),
+    );
   });
 
   it("cuts over once at boot and persists completion only after verification", async () => {
@@ -113,8 +145,8 @@ describe("legacy user_prompt credential migration", () => {
     const marker = {
       claimMigration: async () =>
         complete
-          ? ({ status: "complete" as const })
-          : ({ status: "acquired" as const, token: "process:test" }),
+          ? { status: "complete" as const }
+          : { status: "acquired" as const, token: "process:test" },
       completeMigration: async () => {
         complete = true;
       },

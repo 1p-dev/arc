@@ -220,7 +220,7 @@ skills_load({names: [
 
 | Sub-skill | Why every compile needs it |
 |---|---|
-| `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, credential file existence, env-var wiring, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
+| `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, approved bindings, forbidden secret-projection scan, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
 | `flowdown-compiler-artifact` | Manifest contract (incl. `entryPoint` for direct-callable flows), smoke tape responsibilities, `flow_build` call shape, worker-context anti-patterns, runtime contract (three-way `rt.reason` branch — `trigger` / `resume` / `direct` — `main()` shape, smoke guards, long-loop patterns), shared helpers (`validateEntryPointInput`, `sanitiseAgentText`, ...), gotchas. |
 | `flowdown-compiler-config` | What goes in `defaultConfig` (everything operator-tunable), what stays in code (control flow, schemas), per-call entry-point args (NOT config), what NEVER goes in config (secrets), files the compiler emits, durable state. |
 | `flowdown-compiler-logging` | Required log points, helper-script log relay, operator-tunable `config.logLevel`. Dense logging is mandatory — silent happy-path runs are broken on their own merits. |
@@ -229,7 +229,7 @@ skills_load({names: [
 
 | Sub-skill | Load when |
 |---|---|
-| `flowdown-compiler-credentials` | The flow needs external-service credentials (`process.env.<X>_TOKEN`, etc.) OR references skills via `**RUN SKILL:**` |
+| `flowdown-compiler-credentials` | The flow needs an external integration or references skills via `**RUN SKILL:**` |
 | `flowdown-compiler-triggers` | The flow connects to an external service (Zendesk, Stripe, GitHub, etc.) — decides webhook vs polling and offers programmatic webhook registration |
 | `flowdown-compiler-email-channel` | The flow triggers on inbound email OR sends email — self-loop guard, allowFrom allowlist, UID cursor (not \\Seen), subject-prefix loop protection, inbound payload shape |
 | `flowdown-compiler-contacts` | The flow talks to people (`**ASK OPERATOR:**`, named-person sends, `channel:operator`, contact ids) — verifies contacts before emitting `target:{kind:"contact"}` |
@@ -275,8 +275,8 @@ endpoints, arbitrary HTTP APIs — is normal language code:
 
 - `import` a real npm package (e.g. `import { ZendeskClient } from
   "node-zendesk"`) or `fetch` directly
-- Read the service's credentials from the `<NAME>_CREDENTIALS_PATH`
-  shared workspace file (see `flowdown-compiler-credentials`)
+- Use the service's approved opaque broker binding through `rt.credentials`; never read credential files or raw secret environment variables.
+  See `flowdown-compiler-credentials` for the exact manifest and runtime contract.
 - Honour `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` by stubbing the
   real client during smoke
 - Call the service's API and translate to whatever the flow needs

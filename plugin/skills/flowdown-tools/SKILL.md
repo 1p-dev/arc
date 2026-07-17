@@ -57,7 +57,7 @@ Three surfaces:
   - `flow.runtime.<verb>` gateway RPC (canonical wire; SDK + CLI both speak this)
 - **Gateway management methods** — RPCs the build chat, coordinator, UI, and tests use. NOT for use from inside an artifact.
 
-For everything that isn't platform-mediated, artifacts use normal npm libs and read credentials from `<workspace>/config/credentials/<service>.json`.
+For authenticated external calls, artifacts use `rt.credentials.request/use/release` with an approved broker binding. They never read credentials from files or environment variables.
 
 Full spec: [SURFACE.md](../../planning/runtime/SURFACE.md).
 

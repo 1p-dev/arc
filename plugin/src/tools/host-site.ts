@@ -656,6 +656,12 @@ async function resolveAppCwd(m: {
   return m.dirPath ? path.resolve(ws.localPath, m.dirPath) : ws.localPath;
 }
 
+async function resolveAppWorkspaceRoot(m: { workspaceId?: string }): Promise<string | undefined> {
+  if (!m.workspaceId) return undefined;
+  const ws = await workspaceGet(m.workspaceId);
+  return ws?.localPath;
+}
+
 /** Merge a patch onto a mount's durable appState. */
 async function setAppState(id: string, patch: AppState): Promise<void> {
   const map = await loadMounts();
@@ -707,6 +713,7 @@ function supervisorDeps(): SupervisorDeps {
   return {
     spawn: defaultSpawn,
     resolveCwd: (m) => resolveAppCwd(m),
+    resolveWorkspaceRoot: (m) => resolveAppWorkspaceRoot(m),
     persistAppState: setAppState,
     notifyOwner: async (m, msg) => {
       const full = (await loadMounts()).get(m.id);
@@ -816,7 +823,7 @@ const HostSiteInput = {
     },
     env: {
       type: "object",
-      description: "host-app: extra environment variables merged over the gateway env.",
+      description: "host-app: extra non-secret environment variables merged over the clean runtime allowlist.",
       additionalProperties: { type: "string" },
     },
     public: {

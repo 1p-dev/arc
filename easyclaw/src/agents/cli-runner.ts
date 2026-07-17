@@ -3,7 +3,9 @@ import { resolveSentryPrompt } from "../auto-reply/sentry.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
+import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
+import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -48,10 +50,43 @@ import {
   resolveBootstrapTotalMaxChars,
 } from "./pi-embedded-helpers.js";
 import type { EmbeddedPiRunResult } from "./pi-embedded-runner.js";
+import { sanitizeEnvVars } from "./sandbox/sanitize-env-vars.js";
 import { buildSystemPromptReport } from "./system-prompt-report.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "./workspace-run.js";
 
 const log = createSubsystemLogger("agent/claude-cli");
+
+const CLI_BACKEND_SENSITIVE_ENV_PATTERNS: readonly RegExp[] = [
+  /(?:^|_)(?:API_?KEY|ACCESS_?KEY(?:_ID)?|KEY|KEY_ID|TOKEN|PASSWORD|SECRET|PRIVATE_?KEY|OAUTH|CREDENTIALS?|AUTH_?PROFILES?|VAULT|CAPABILITY|GRANT)(?:_|$)/iu,
+  /^SIDECAR__/iu,
+  /^(?:HTTP|HTTPS|ALL)_PROXY$/iu,
+  /^SSH_AUTH_SOCK$/iu,
+];
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+function renderCliCommand(command: string, args: readonly string[]): string {
+  return [command, ...args].map(shellQuote).join(" ");
+}
+
+function buildCliBackendEnv(
+  backendEnv: Record<string, string> | undefined,
+): Record<string, string> {
+  const sanitized = sanitizeEnvVars(backendEnv ?? {}, {
+    customBlockedPatterns: CLI_BACKEND_SENSITIVE_ENV_PATTERNS,
+  });
+  if (sanitized.blocked.length > 0) {
+    throw new Error(
+      `CLI backend environment cannot contain credentials or runtime capabilities: ${sanitized.blocked.toSorted().join(", ")}`,
+    );
+  }
+  return {
+    ...buildAgentRuntimeBaseEnv({ sourceEnv: process.env, platform: process.platform }),
+    ...sanitized.allowed,
+  };
+}
 
 export async function runCliAgent(params: {
   sessionId: string;
@@ -328,13 +363,26 @@ export async function runCliAgent(params: {
             log.info(`cli argv: ${backend.command} ${logArgs.join(" ")}`);
           }
 
-          const env = (() => {
-            const next = { ...process.env, ...backend.env };
-            for (const key of backend.clearEnv ?? []) {
-              delete next[key];
-            }
-            return next;
-          })();
+          const baseEnv = buildCliBackendEnv(backend.env);
+          for (const key of backend.clearEnv ?? []) {
+            delete baseEnv[key];
+          }
+          const runtime = await prepareAgentExecRuntime({
+            agentId: workspaceResolution.agentId,
+            command: renderCliCommand(backend.command, args),
+            workdir: workspaceDir,
+            workspaceRoot: workspaceDir,
+            env: baseEnv,
+            usePty: false,
+            shell: { command: "/bin/sh", args: ["-lc"] },
+          });
+          if (runtime.mode !== "isolated" && process.platform === "linux") {
+            throw new Error(
+              `CLI backend execution requires OS identity separation (${runtime.identityReason})`,
+            );
+          }
+          const argv =
+            runtime.mode === "isolated" ? runtime.transportArgv : [backend.command, ...args];
           const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
             backend,
             timeoutMs: params.timeoutMs,
@@ -353,11 +401,11 @@ export async function runCliAgent(params: {
             scopeKey,
             replaceExistingScope: Boolean(useResume && scopeKey),
             mode: "child",
-            argv: [backend.command, ...args],
+            argv,
             timeoutMs: params.timeoutMs,
             noOutputTimeoutMs,
-            cwd: workspaceDir,
-            env,
+            cwd: runtime.workdir,
+            env: runtime.env,
             input: stdinPayload,
           });
           const cancelOnAbort = () => managedRun.cancel("manual-cancel");

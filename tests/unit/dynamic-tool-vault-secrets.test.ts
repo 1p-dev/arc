@@ -5,20 +5,56 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
+  getVaultService,
   setVaultRuntimeOptionsForTests,
 } from "../../easyclaw/src/vault/runtime.js";
+import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.js";
 import {
   deleteSecret,
   hasSecret,
   listSecretNames,
   resetDynamicToolSecretStoreForTests,
   resolveSecrets,
-  setSecret,
+  setSecretFromVaultRef,
 } from "../../plugin/src/dynamic-tools/secret-store.js";
 import { setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 describe("dynamic-tool vault secrets", () => {
   let root: string;
+
+  function operatorContext(projectId = "project-a"): VaultAuthorizationContext {
+    return {
+      principalType: "operator",
+      principalId: "test-operator",
+      projectId,
+      operator: true,
+      consumer: "test",
+      purpose: "test dynamic-tool vault links",
+    };
+  }
+
+  async function createSource(value: string, title: string, projectId = "project-a") {
+    const service = await getVaultService();
+    const material = Buffer.from(value, "utf8");
+    try {
+      return await service.createItem(operatorContext(projectId), {
+        metadata: {
+          kind: "api-key",
+          title,
+          description: `${title} description`,
+          tags: ["user-supplied"],
+          aliases: [title.toLowerCase().replaceAll(" ", "-")],
+          provenance: {
+            sourceType: "user-prompt",
+            sourceId: `user-prompt:${title.toLowerCase().replaceAll(" ", "-")}`,
+          },
+        },
+        material,
+      });
+    } finally {
+      material.fill(0);
+    }
+  }
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "easy-dynamic-vault-"));
@@ -69,11 +105,55 @@ describe("dynamic-tool vault secrets", () => {
     expect((await readFile(path.join(root, "vault.db"))).includes(Buffer.from("legacy-dynamic-secret"))).toBe(false);
   });
 
-  it("stores, rotates and deletes through the vault", async () => {
-    await setSecret({ name: "service_key", value: "first", createdBy: "main" });
-    await setSecret({ name: "service_key", value: "second", createdBy: "main" });
+  it("links, rotates and unlinks native vault references without deleting source items", async () => {
+    const first = await createSource("first", "First service key");
+    await setSecretFromVaultRef({
+      name: "service_key",
+      ref: { source: "vault", provider: "easy", id: first.id },
+      createdBy: "main",
+      projectId: "project-a",
+    });
+    expect(await resolveSecrets(["service_key"])).toEqual({ service_key: "first" });
+
+    const second = await createSource("second", "Second service key");
+    await setSecretFromVaultRef({
+      name: "service_key",
+      ref: { source: "vault", provider: "easy", id: second.id },
+      createdBy: "main",
+      projectId: "project-a",
+    });
     expect(await resolveSecrets(["service_key"])).toEqual({ service_key: "second" });
+    await expect(
+      (await getVaultService()).getManagedItem(operatorContext(), first.id),
+    ).resolves.toMatchObject({ status: "active" });
+
     expect(await deleteSecret("service_key")).toBe(true);
     expect(await hasSecret("service_key")).toBe(false);
+    await expect(
+      (await getVaultService()).getManagedItem(operatorContext(), second.id),
+    ).resolves.toMatchObject({ status: "active" });
+    const db = await readFile(path.join(root, "vault.db"));
+    expect(db.includes(Buffer.from("first"))).toBe(false);
+    expect(db.includes(Buffer.from("second"))).toBe(false);
+  });
+
+  it("rejects malformed and cross-project references", async () => {
+    await expect(
+      setSecretFromVaultRef({
+        name: "service_key",
+        ref: "not-a-vault-ref",
+        createdBy: "main",
+      }),
+    ).rejects.toThrow("native Easy VaultRef");
+
+    const foreign = await createSource("foreign", "Foreign key", "project-b");
+    await expect(
+      setSecretFromVaultRef({
+        name: "service_key",
+        ref: { source: "vault", provider: "easy", id: foreign.id },
+        createdBy: "main",
+        projectId: "project-a",
+      }),
+    ).rejects.toThrow("different project");
   });
 });

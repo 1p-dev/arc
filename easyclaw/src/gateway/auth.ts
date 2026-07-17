@@ -13,6 +13,7 @@ import {
   type RateLimitCheckResult,
 } from "./auth-rate-limit.js";
 import { resolveGatewayCredentialsFromValues } from "./credentials.js";
+import { isLocalRuntimeGatewayCapabilityToken } from "./local-runtime-capability.js";
 import {
   isLocalishHost,
   isLoopbackAddress,
@@ -372,6 +373,13 @@ export async function authorizeGatewayConnect(
   const tailscaleWhois = params.tailscaleWhois ?? readTailscaleWhoisIdentity;
   const authSurface = params.authSurface ?? "http";
   const allowTailscaleHeaderAuth = shouldAllowTailscaleHeaderAuth(authSurface);
+  if (
+    authSurface === "http" &&
+    (isLocalRuntimeGatewayCapabilityToken(connectAuth?.token) ||
+      isLocalRuntimeGatewayCapabilityToken(connectAuth?.password))
+  ) {
+    return { ok: false, reason: "unauthorized" };
+  }
   const localDirect = isLocalDirectRequest(
     req,
     trustedProxies,

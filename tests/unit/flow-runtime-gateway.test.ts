@@ -5,16 +5,18 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import {
-  createRun,
-  getRun,
-  listEvents,
-} from "../../plugin/src/flowRegistry.js";
-import {
+  collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,
+  setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
+import {
+  clearFlowVaultInvocationsForTests,
+  registerFlowVaultInvocationForTests,
+} from "../../plugin/src/flowArtifactRunner.js";
 
 let tmpDb: string;
 
@@ -26,6 +28,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setFlowRuntimeCredentialExecutor(undefined);
+  clearFlowVaultInvocationsForTests();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -46,6 +50,7 @@ function createTestRun() {
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
     workspaceId: "ws_test",
+    projectId: "project_test",
   });
 }
 
@@ -100,6 +105,181 @@ function makeApi(options: { assistantText?: string } = {}) {
 }
 
 describe("flow runtime gateway", () => {
+  it("executes a named credential request through the run grant without returning authority", async () => {
+    const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
+    registerFlowVaultInvocationForTests({
+      runId: run.id,
+      bindings: [
+        {
+          name: "billing",
+          capability: "gateway-only-capability",
+          runtimeIdentity: "flow-runtime-42",
+        },
+      ],
+    });
+    const calls: Array<Record<string, unknown>> = [];
+    setFlowRuntimeCredentialExecutor(async (input) => {
+      calls.push(input as unknown as Record<string, unknown>);
+      expect(input.runtimeIdentity).toBe("flow-runtime-42");
+      expect(input.capability).toBe("gateway-only-capability");
+      return { statusCode: 201, text: '{"created":true}' };
+    });
+    const api = makeApi();
+
+    const response = await api.call("flow.runtime.credentials.request", {
+      runId: run.id,
+      capabilityGrant: grant.id,
+      binding: "billing",
+      request: {
+        method: "POST",
+        url: "https://billing.example.test/v1/invoices",
+        body: { total: 42 },
+      },
+    });
+
+    expect(response).toEqual({ ok: true, payload: { statusCode: 201, text: '{"created":true}' } });
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(response)).not.toContain("gateway-only-capability");
+
+    await expect(
+      api.call("flow.runtime.credentials.release", {
+        runId: run.id,
+        capabilityGrant: grant.id,
+        binding: "billing",
+      }),
+    ).resolves.toEqual({ ok: true, payload: { ok: true, binding: "billing", released: true } });
+    await expect(
+      api.call("flow.runtime.credentials.request", {
+        runId: run.id,
+        capabilityGrant: grant.id,
+        binding: "billing",
+        request: { url: "https://billing.example.test/v1/invoices" },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      payload: { message: expect.stringMatching(/missing|expired|released/iu) },
+    });
+  });
+
+  it("fails closed for stale names, missing runs, and grants outside credential scope", async () => {
+    const run = createTestRun();
+    const requestOnly = createFlowRuntimeGrant(run, {
+      allowedMethods: ["flow.runtime.credentials.request"],
+    });
+    registerFlowVaultInvocationForTests({
+      runId: run.id,
+      bindings: [{ name: "expired", expiresAt: Date.now() - 1 }],
+    });
+    const api = makeApi();
+
+    await expect(
+      api.call("flow.runtime.credentials.request", {
+        runId: run.id,
+        capabilityGrant: requestOnly.id,
+        binding: "unknown",
+        request: { url: "https://billing.example.test/v1/invoices" },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      payload: { message: expect.stringMatching(/missing|expired|released/iu) },
+    });
+    await expect(
+      api.call("flow.runtime.credentials.request", {
+        runId: run.id,
+        capabilityGrant: requestOnly.id,
+        binding: "expired",
+        request: { url: "https://billing.example.test/v1/invoices" },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      payload: { message: expect.stringMatching(/missing|expired|released/iu) },
+    });
+    await expect(
+      api.call("flow.runtime.credentials.use", {
+        runId: run.id,
+        capabilityGrant: requestOnly.id,
+        binding: "expired",
+        request: { url: "https://billing.example.test/v1/invoices" },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      payload: { message: expect.stringMatching(/does not allow/iu) },
+    });
+    await expect(
+      api.call("flow.runtime.credentials.request", {
+        runId: "run_missing",
+        capabilityGrant: requestOnly.id,
+        binding: "expired",
+        request: { url: "https://billing.example.test/v1/invoices" },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      payload: { message: expect.stringMatching(/does not match run/iu) },
+    });
+  });
+
+  it("reports deterministic agent-safe credential violations", () => {
+    const flowDir = nodePath.join(nodePath.dirname(tmpDb), "unsafe-flow");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "FLOW.md"), "# Unsafe flow\n");
+    nodeFs.writeFileSync(
+      nodePath.join(flowDir, "artifact.mjs"),
+      [
+        "const key = process.env.BILLING_API_KEY;",
+        "const legacy = process.env.BILLING_CREDENTIALS_PATH;",
+        "const child = spawn('tool', [], { env: { ...process.env } });",
+        "await fetch(url, { headers: { Authorization: `Bearer ${key}` } });",
+        "await vaultResolve('billing');",
+      ].join("\n"),
+    );
+
+    const findings = collectFlowArtifactSecurityFindings({
+      flowPath: nodePath.join(flowDir, "FLOW.md"),
+      artifactCwd: flowDir,
+    });
+
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      "raw_secret_environment",
+      "credential_file",
+      "environment_inheritance",
+      "credential_header",
+      "vault_resolve",
+    ]);
+    expect(findings.map((finding) => `${finding.file}:${finding.line}`)).toEqual([
+      "artifact.mjs:1",
+      "artifact.mjs:2",
+      "artifact.mjs:3",
+      "artifact.mjs:4",
+      "artifact.mjs:5",
+    ]);
+  });
+
+  it("accepts structured broker requests through rt.vault", () => {
+    const flowDir = nodePath.join(nodePath.dirname(tmpDb), "safe-flow");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "FLOW.md"), "# Safe flow\n");
+    nodeFs.writeFileSync(
+      nodePath.join(flowDir, "artifact.mjs"),
+      [
+        "const response = await rt.vault.request('billing', {",
+        "  method: 'POST',",
+        "  url: 'https://billing.example.test/v1/invoices',",
+        "  headers: { 'content-type': 'application/json' },",
+        "  body: { total: 42 },",
+        "});",
+        "await rt.vault.release('billing');",
+      ].join("\n"),
+    );
+
+    expect(
+      collectFlowArtifactSecurityFindings({
+        flowPath: nodePath.join(flowDir, "FLOW.md"),
+        artifactCwd: flowDir,
+      }),
+    ).toEqual([]);
+  });
+
   it("filters run pages and totals by project membership", async () => {
     const project = createProject({ name: "Launch" });
     const included = createTestRun();
@@ -111,6 +291,7 @@ describe("flow runtime gateway", () => {
       agentId: "main",
       sessionId: "other-project-session",
       workspaceId: "other-workspace",
+      projectId: "other-project",
     });
     linkEntity("flow", `${included.workspaceId}::${included.flowName}`, project.id);
     const api = makeApi();
@@ -129,29 +310,37 @@ describe("flow runtime gateway", () => {
     const run = createTestRun();
     const api = makeApi();
 
-    await expect(api.call("flow.runtime.log", {
-      runId: run.id,
-      level: "info",
-      message: "reading inbox",
-      data: { inbox: "support" },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.call("flow.runtime.log", {
+        runId: run.id,
+        level: "info",
+        message: "reading inbox",
+        data: { inbox: "support" },
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
-    await expect(api.call("flow.runtime.updateStatus", {
-      runId: run.id,
-      statusText: "Reviewing support emails",
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.call("flow.runtime.updateStatus", {
+        runId: run.id,
+        statusText: "Reviewing support emails",
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
-    await expect(api.call("flow.runtime.setProgress", {
-      runId: run.id,
-      completed: 2,
-      total: 5,
-      label: "emails",
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.call("flow.runtime.setProgress", {
+        runId: run.id,
+        completed: 2,
+        total: 5,
+        label: "emails",
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
-    await expect(api.call("flow.runtime.saveResult", {
-      runId: run.id,
-      result: { processed: 5, escalated: 1 },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.call("flow.runtime.saveResult", {
+        runId: run.id,
+        result: { processed: 5, escalated: 1 },
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
     const loaded = getRun(run.id);
     expect(loaded?.output).toEqual({ processed: 5, escalated: 1 });
@@ -183,12 +372,14 @@ describe("flow runtime gateway", () => {
     const run = createTestRun();
     const api = makeApi();
 
-    await expect(api.call("flow.runtime.log", {
-      runId: run.id,
-      level: "error",
-      message: "agent response failed validation",
-      data: { phase: "classify-email" },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.call("flow.runtime.log", {
+        runId: run.id,
+        level: "error",
+        message: "agent response failed validation",
+        data: { phase: "classify-email" },
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
     await waitFor(() => api.subagentRuns.length === 1);
 
@@ -277,10 +468,7 @@ describe("flow runtime gateway", () => {
     expect(api.subagentRuns[0].sessionKey).toContain("agent:passthrough:flow-runtime:");
 
     const events = listEvents({ runId: run.id });
-    expect(events.map((e) => e.kind)).toEqual([
-      "agent_call_started",
-      "agent_call_completed",
-    ]);
+    expect(events.map((e) => e.kind)).toEqual(["agent_call_started", "agent_call_completed"]);
     expect(events[0].payload).toMatchObject({ agentId: "passthrough" });
   });
 
@@ -377,7 +565,9 @@ describe("flow runtime gateway", () => {
         message: expect.stringContaining("smokeInput"),
       },
     });
-    const builds = getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get() as { count: number };
+    const builds = getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get() as {
+      count: number;
+    };
     expect(builds.count).toBe(0);
   });
 
@@ -411,17 +601,25 @@ describe("validateJsonSchema", () => {
   };
 
   it("accepts values that match the schema", () => {
-    expect(validateJsonSchema({
-      category: "support",
-      shouldReply: true,
-    }, schema)).toEqual({ valid: true, errors: [] });
+    expect(
+      validateJsonSchema(
+        {
+          category: "support",
+          shouldReply: true,
+        },
+        schema,
+      ),
+    ).toEqual({ valid: true, errors: [] });
   });
 
   it("reports missing, enum, and additional property errors", () => {
-    const result = validateJsonSchema({
-      category: "billing",
-      extra: true,
-    }, schema);
+    const result = validateJsonSchema(
+      {
+        category: "billing",
+        extra: true,
+      },
+      schema,
+    );
 
     expect(result.valid).toBe(false);
     if (!result.valid) {

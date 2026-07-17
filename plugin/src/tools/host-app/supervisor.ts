@@ -14,6 +14,12 @@
 
 import { spawn as nodeSpawn } from "node:child_process";
 
+import {
+  buildCleanAgentChildEnvironment,
+  prepareAgentChildLaunch,
+  type PrepareAgentChildLaunchInput,
+  type PreparedAgentChildLaunch,
+} from "../../agent-child-runtime.js";
 import { attachChildProcessBridge } from "./child-bridge.js";
 import { decideRespawn } from "./respawn-policy.js";
 import type { AppSpec, AppState } from "./types.js";
@@ -34,15 +40,20 @@ export interface AppMountView {
   name?: string;
   workspaceId?: string;
   dirPath?: string;
+  ownerAgentId?: string;
   app?: AppSpec;
   appState?: AppState;
 }
 
 export interface SupervisorDeps {
-  /** Spawn a child for `argv` in `cwd` with `env` merged over the ambient env. */
+  /** Spawn a child for exact `argv`, `cwd` and clean `env`. */
   spawn(argv: string[], opts: { cwd?: string; env?: Record<string, string> }): SpawnedChild;
   /** Resolve the working directory for a mount (e.g. workspace dir + dirPath). */
   resolveCwd(mount: AppMountView): Promise<string | undefined>;
+  /** Resolve the owning workspace root for runtime-principal provisioning. */
+  resolveWorkspaceRoot?(mount: AppMountView): Promise<string | undefined>;
+  /** Test seam for runtime-principal preparation. */
+  prepareLaunch?(input: PrepareAgentChildLaunchInput): Promise<PreparedAgentChildLaunch>;
   /** Persist a patch onto the mount's durable appState. */
   persistAppState(id: string, appState: AppState): Promise<void>;
   /** Tell the owner the site gave up (best-effort; never throws into the supervisor). */
@@ -87,7 +98,7 @@ export function defaultSpawn(
   if (!cmd) throw new Error("app argv is empty");
   const child = nodeSpawn(cmd, args, {
     cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
+    env: opts.env ?? buildCleanAgentChildEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
   });
   // Forward gateway shutdown signals to the child (no orphans on pod stop).
@@ -142,7 +153,20 @@ async function spawnAndWire(
 
   let child: SpawnedChild;
   try {
-    child = deps.spawn(app.argv, { cwd, env: app.env });
+    const workspaceRoot = (await deps.resolveWorkspaceRoot?.(mount)) ?? cwd ?? process.cwd();
+    const cleanEnv = buildCleanAgentChildEnvironment({ requestedEnv: app.env });
+    const prepared = await (deps.prepareLaunch ?? prepareAgentChildLaunch)({
+      principalId: mount.ownerAgentId,
+      argv: app.argv,
+      cwd: cwd ?? workspaceRoot,
+      workspaceRoot,
+      env: cleanEnv,
+      requireIsolation: Boolean(mount.ownerAgentId),
+    });
+    child = deps.spawn([prepared.command, ...prepared.args], {
+      cwd: prepared.cwd,
+      env: prepared.env,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await deps.persistAppState(mount.id, {

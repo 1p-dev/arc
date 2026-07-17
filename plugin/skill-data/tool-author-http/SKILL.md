@@ -36,7 +36,8 @@ impl: {
 
 Any header or body field that needs an API key, token, or password uses
 `{{secret:<name>}}`. If the vault slot doesn't exist yet, call
-`tool_secret_set` first. Inlining a literal key means it lives in
+`user_prompt` with a persistent secret field, then pass its returned native
+vault reference to `tool_secret_set`. Inlining a literal key means it lives in
 plaintext in `definition.json` and gets exposed to anyone who reads the
 file. Don't.
 
@@ -132,7 +133,17 @@ required field, strictly formatted.
 
 **3. Secret:**
 ```
-tool_secret_set({ name: "acme_api_key", value: "..." })
+user_prompt({ fields: [{
+  type: "secret",
+  id: "acme_api_key",
+  label: "ACME API key",
+  persist: { name: "acme-api-key", kind: "api-key", default: true }
+}] })
+
+tool_secret_set({
+  name: "acme_api_key",
+  ref: { source: "vault", provider: "easy", id: "<returned item id>" }
+})
 ```
 
 **4. Definition:**

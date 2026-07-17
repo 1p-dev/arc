@@ -568,7 +568,6 @@ const AGENT_PROTECTED_PATHS = [
   "SENTRY.md",
   "HEARTBEAT.md",
   "MEMORY.md",
-  "CREDENTIALS.md",
   "ENGRAM.md",
   "engram",
   "AUDIO.md",

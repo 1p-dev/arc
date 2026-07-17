@@ -124,19 +124,14 @@ to ElevenLabs). Instead:
    })
    ```
 
-2. Stop after `user_prompt`. On the next turn, pass its opaque, reusable `vault:`
-   value directly to `voice_setup`. Do not inspect its shape or read its value.
+2. Stop after `user_prompt`. On the next turn, pass its native vault reference directly to `voice_setup`. Do not inspect or resolve the value.
 
 3. **Save and validate the credential** with the selected provider:
    ```
-   voice_setup({ action: "save_credential", provider: "<provider>", apiKey: "<vault reference>" })
+   voice_setup({ action: "save_credential", provider: "<provider>", credentialRef: "<vault reference>" })
    ```
 
-4. Continue only when the result includes `validated: true`, then retry
-   `audio_say` with the same text. After that succeeds, invalidate the temporary
-   token with `vault_resolve(action: "invalidate", token: "<vault reference>")`.
-   Saving does not consume the token. If it expired first, issue the same secure
-   prompt again. If provider validation fails, show its actionable error.
+4. Continue only when the result includes `validated: true`, then retry `audio_say` with the same text. Validation does not consume the native reference. If it expired first, issue the same secure prompt again. If provider validation fails, show its actionable error. Release any separate broker session you opened for diagnostics when finished.
 
 Never repeat the API key back to the operator -- `voice_setup` returns a
 masked preview which is what you confirm against.

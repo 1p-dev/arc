@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-credentials
-description: How a Flowdown Node artifact loads credentials (workspace config/credentials/<service>.json + <NAME>_CREDENTIALS_PATH env var) and how RUN SKILL references in the source flow flow through to the bound LLM (artifact passes config.skills as the `skills:` option to rt.callAgentText / rt.ask_agent / rt.ask_human; the gateway resolves bodies and auto-prepends them - no hand-rolled skillPreamble, no inlining at compile time). Load when the source flow needs external-service credentials or references skills via RUN SKILL.
+description: How a Flowdown Node artifact uses approved opaque vault bindings through `rt.credentials`, and how RUN SKILL references reach the bound LLM. Load when the source flow needs an external integration or references skills via RUN SKILL.
 color: indigo
 emoji: "🔑"
 disable-model-invocation: true
@@ -13,38 +13,28 @@ metadata:
 
 ## Credentials
 
-Live at `<workspace>/config/credentials/<service>.json` as plain JSON.
-Declare what the artifact needs in `manifest.bindings.credentials`. The
-runtime sets `<NAME>_CREDENTIALS_PATH`; the artifact does
-`fs.readFileSync` and parses.
+Artifacts never read credential files, raw key environment variables, vault values or gateway tokens. Declare each integration in `manifest.bindings.credentials` with an approved opaque broker binding:
 
-```js
-const creds = JSON.parse(readFileSync(process.env.ZENDESK_CREDENTIALS_PATH, "utf8"));
-// creds.subdomain, creds.email, creds.token  -- whatever the operator wrote
+```json
+{ "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }] }
 ```
 
-If a credential file is missing, stop and tell the build chat — the
-chat collects from the operator via `user_prompt secret`. Don't collect
-secrets from inside the worker.
+Use the named binding only through the runtime. The broker injects authentication and enforces its destination, method and path policy:
 
-### Common service / credential names
+```js
+const response = await rt.credentials.use("zendesk", {
+  method: "POST",
+  url: `${config.zendeskBaseUrl}/api/v2/tickets/${ticketId}/comments`,
+  body: { body: note },
+});
+await rt.credentials.release("zendesk");
+```
 
-These are the names the rest of the stack already uses. Reuse them so
-the build chat and provider artifacts find the same files:
+`request` is an equivalent structured HTTP verb. Never set `Authorization`, `x-api-key` or similar headers. Do not access `process.env` for credentials, spread it into a child process, or resolve a vault item directly.
 
-| Service                                  | Credentials file                              | Env var                                    |
-|------------------------------------------|-----------------------------------------------|--------------------------------------------|
-| Telegram bot                             | `telegram.json` (`{ botToken }`)              | `TELEGRAM_CREDENTIALS_PATH`                |
-| IMAP mailbox (Gmail, Fastmail, ...)      | `imap.json` (`{ host, port, secure, user, pass }`) | `IMAP_CREDENTIALS_PATH`                |
-| SMTP outbound (direct from artifact)     | `smtp.json` (`{ host, port, secure, user, pass, from }`) | `SMTP_CREDENTIALS_PATH`            |
-| Zendesk / Stripe / GitHub / Notion / ... | `<service>.json` whatever shape the operator filled in | `<SERVICE>_CREDENTIALS_PATH`        |
+New artifacts use `rt.credentials`. `rt.vault` remains the compatibility alias for already-built safe artifacts.
 
-For email specifically: inbound monitoring (channel.message events)
-flows through the email channel plugin; direct outbound from the
-artifact (IMAP APPEND-to-Drafts, raw SMTP) uses the credential files
-above. Operator-bound outbound goes through `rt.notify_human` /
-`rt.ask_human` — those resolve the channel via the contacts directory
-and don't need credential files in the artifact.
+If the exact binding is missing, stale, file-based or needs an unsupported protocol, stop the compile and return it to the build chat via `heal-vault-migration`. Plaintext fallback is disabled. Dormant integrations are not migrated merely because a template mentions them.
 
 ## Skills referenced from the flow — pass them through to the bound LLM
 

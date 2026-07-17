@@ -1,4 +1,7 @@
 import { readFileSync as nodeReadFileSync } from "node:fs";
+import { FlowdownVaultClient } from "./vault.mjs";
+
+export { FlowdownVaultClient } from "./vault.mjs";
 
 // Base per-RPC transport timeout. Most runtime calls return in well under a
 // second, so 30s is a generous default. Overridable via env so an operator can
@@ -14,7 +17,12 @@ const DEFAULT_TIMEOUT_MS = Number(globalThis.process?.env?.FLOWDOWN_RUNTIME_TIME
 // Margin covers gateway round-trip + subagent teardown after its own deadline.
 const CALL_AGENT_TIMEOUT_MARGIN_MS = 30_000;
 function transportTimeoutFor(base, method, params) {
-  if (method === "flow.runtime.callAgent" && params && typeof params.timeoutMs === "number" && params.timeoutMs > 0) {
+  if (
+    method === "flow.runtime.callAgent" &&
+    params &&
+    typeof params.timeoutMs === "number" &&
+    params.timeoutMs > 0
+  ) {
     return Math.max(base, params.timeoutMs + CALL_AGENT_TIMEOUT_MARGIN_MS);
   }
   return base;
@@ -25,10 +33,22 @@ export class FlowdownRuntime {
     this.runId = requiredString(options.runId ?? env("EASY_RUN_ID"), "runId");
     this.runToken = optionalString(options.runToken ?? env("EASY_RUN_TOKEN"));
     this.workspaceId = optionalString(options.workspaceId ?? env("EASY_WORKSPACE_ID"));
-    this.flowName = optionalString(options.flowName ?? env("EASY_FLOW_NAME") ?? env("EASY_FLOW_ID"));
+    this.flowName = optionalString(
+      options.flowName ?? env("EASY_FLOW_NAME") ?? env("EASY_FLOW_ID"),
+    );
     this.agentId = optionalString(options.agentId ?? env("EASY_AGENT_ID"));
     this.input = options.input ?? parseJsonEnvOrPath("EASY_FLOW_INPUT_JSON", {});
     this.transport = options.transport ?? createDefaultTransport(options);
+    this.vault =
+      options.vault ??
+      FlowdownVaultClient.fromEnv({
+        ...options.vaultOptions,
+        call: (method, params) => this.call(method, params),
+      });
+    // Keep the credential surface explicit in generated artifacts. `vault`
+    // remains as a compatibility alias for already-built safe artifacts.
+    this.credentials = this.vault;
+    this.testMode = options.testMode ?? isTestMode();
   }
 
   static fromEnv(options = {}) {
@@ -70,10 +90,18 @@ export class FlowdownRuntime {
     });
   }
 
-  debug(message, data) { return this.log("debug", message, data); }
-  info(message, data) { return this.log("info", message, data); }
-  warn(message, data) { return this.log("warn", message, data); }
-  error(message, data) { return this.log("error", message, data); }
+  debug(message, data) {
+    return this.log("debug", message, data);
+  }
+  info(message, data) {
+    return this.log("info", message, data);
+  }
+  warn(message, data) {
+    return this.log("warn", message, data);
+  }
+  error(message, data) {
+    return this.log("error", message, data);
+  }
 
   // Accept rt.status("text", data) AND rt.status({ message: "text", data }).
   // The legacy object key was `message`; map it to `statusText` for the RPC.
@@ -81,9 +109,8 @@ export class FlowdownRuntime {
     let statusText;
     let statusData = data ?? null;
     if (isPlainObject(statusTextOrOptions)) {
-      statusText = statusTextOrOptions.statusText
-        ?? statusTextOrOptions.message
-        ?? statusTextOrOptions.text;
+      statusText =
+        statusTextOrOptions.statusText ?? statusTextOrOptions.message ?? statusTextOrOptions.text;
       if (statusTextOrOptions.data !== undefined) statusData = statusTextOrOptions.data;
     } else {
       statusText = statusTextOrOptions;
@@ -107,9 +134,7 @@ export class FlowdownRuntime {
       opts = completedOrOptions;
     } else {
       completed = completedOrOptions;
-      opts = isPlainObject(totalOrOptions)
-        ? totalOrOptions
-        : { total: totalOrOptions, label };
+      opts = isPlainObject(totalOrOptions) ? totalOrOptions : { total: totalOrOptions, label };
     }
     return this.call("flow.runtime.setProgress", {
       completed,
@@ -287,7 +312,7 @@ export class FlowdownRuntime {
     },
     set: async (keyOrOpts, value) => {
       const key = typeof keyOrOpts === "string" ? keyOrOpts : keyOrOpts?.key;
-      const v   = typeof keyOrOpts === "string" ? value     : keyOrOpts?.value;
+      const v = typeof keyOrOpts === "string" ? value : keyOrOpts?.value;
       return this.call("flow.runtime.state.set", {
         key: requiredString(key, "key"),
         value: v,
@@ -376,7 +401,8 @@ export class FlowdownRuntime {
   webhook = {
     register: async (options) => {
       if (!isPlainObject(options)) throw new Error("webhook.register options are required");
-      const correlationId = optionalString(options.correlationId) ?? `wh_${randomId().replace(/-/g, "")}`;
+      const correlationId =
+        optionalString(options.correlationId) ?? `wh_${randomId().replace(/-/g, "")}`;
       return this.call("webhook.register", {
         correlationId,
         expiryMs: options.expiryMs ?? options.expiry ?? undefined,
@@ -420,12 +446,24 @@ export class FlowdownRuntime {
   // canonical method names are camelCase; the verb names mirror the
   // gateway-side RPC labels so templates/examples can stay readable
   // and language-agnostic-looking. Both forms are supported.
-  ask_agent(options)    { return this.askAgent(options); }
-  ask_human(options)    { return this.askHuman(options); }
-  ask_flow(options)     { return this.askFlow(options); }
-  notify_human(options) { return this.notifyHuman(options); }
-  asks_list(options)    { return this.asksList(options); }
-  await(options)        { return this.awaitMatch(options); }
+  ask_agent(options) {
+    return this.askAgent(options);
+  }
+  ask_human(options) {
+    return this.askHuman(options);
+  }
+  ask_flow(options) {
+    return this.askFlow(options);
+  }
+  notify_human(options) {
+    return this.notifyHuman(options);
+  }
+  asks_list(options) {
+    return this.asksList(options);
+  }
+  await(options) {
+    return this.awaitMatch(options);
+  }
 
   /** Mediator-side timer verbs (only the bound mediator session may call). */
   async touch(correlationId) {
@@ -442,26 +480,35 @@ export class FlowdownRuntime {
 
   /** Contacts — read-side only from flows; mutations are agent-tool-only. */
   contacts = {
-    find: async (options = {}) => this.call("flow.runtime.contacts.find", {
-      workspaceId: requiredString(options.workspaceId ?? this.workspaceId ?? "default", "workspaceId"),
-      listId: optionalString(options.listId) ?? undefined,
-      kind: optionalString(options.kind) ?? undefined,
-      query: optionalString(options.query) ?? undefined,
-      compact: options.compact === true ? true : undefined,
-      // Paged retrieval: pass limit+offset and read {total,hasMore,nextOffset}
-      // off the result, or pass all:true to get every member (paged
-      // internally) — the right primitive for "reach the whole list".
-      all: options.all === true ? true : undefined,
-      limit: options.limit ?? undefined,
-      offset: options.offset ?? undefined,
-    }),
-    get: async (id) => this.call("flow.runtime.contacts.get", {
-      id: requiredString(id, "id"),
-    }),
-    primary: async (options = {}) => this.call("flow.runtime.contacts.primary", {
-      workspaceId: requiredString(options.workspaceId ?? this.workspaceId ?? "default", "workspaceId"),
-      kind: optionalString(options.kind) ?? undefined,
-    }),
+    find: async (options = {}) =>
+      this.call("flow.runtime.contacts.find", {
+        workspaceId: requiredString(
+          options.workspaceId ?? this.workspaceId ?? "default",
+          "workspaceId",
+        ),
+        listId: optionalString(options.listId) ?? undefined,
+        kind: optionalString(options.kind) ?? undefined,
+        query: optionalString(options.query) ?? undefined,
+        compact: options.compact === true ? true : undefined,
+        // Paged retrieval: pass limit+offset and read {total,hasMore,nextOffset}
+        // off the result, or pass all:true to get every member (paged
+        // internally) — the right primitive for "reach the whole list".
+        all: options.all === true ? true : undefined,
+        limit: options.limit ?? undefined,
+        offset: options.offset ?? undefined,
+      }),
+    get: async (id) =>
+      this.call("flow.runtime.contacts.get", {
+        id: requiredString(id, "id"),
+      }),
+    primary: async (options = {}) =>
+      this.call("flow.runtime.contacts.primary", {
+        workspaceId: requiredString(
+          options.workspaceId ?? this.workspaceId ?? "default",
+          "workspaceId",
+        ),
+        kind: optionalString(options.kind) ?? undefined,
+      }),
     findByAddress: async (options) => {
       if (!isPlainObject(options)) throw new Error("contacts.findByAddress options are required");
       return this.call("flow.runtime.contacts.findByAddress", {
@@ -514,7 +561,10 @@ export class HttpJsonGatewayTransport {
 
   async request(method, params = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), transportTimeoutFor(this.timeoutMs, method, params));
+    const timer = setTimeout(
+      () => controller.abort(),
+      transportTimeoutFor(this.timeoutMs, method, params),
+    );
     try {
       const response = await this.fetchImpl(this.url, {
         method: "POST",
@@ -539,7 +589,8 @@ export class HttpJsonGatewayTransport {
 export class CliGatewayTransport {
   constructor(options = {}) {
     this.cliPath = options.cliPath ?? env("FLOWDOWN_CLI_PATH") ?? null;
-    this.command = options.command ?? env("FLOWDOWN_CLI") ?? (this.cliPath ? process.execPath : "flowdown");
+    this.command =
+      options.command ?? env("FLOWDOWN_CLI") ?? (this.cliPath ? process.execPath : "flowdown");
     this.commandArgsPrefix = options.commandArgsPrefix ?? (this.cliPath ? [this.cliPath] : []);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.spawnImpl = options.spawnImpl ?? null;
@@ -555,11 +606,15 @@ export class CliGatewayTransport {
     // result rather than being killed mid-flight.
     const childTimeoutMs = transportTimeoutFor(this.timeoutMs, method, params);
     const parentTimeoutMs = childTimeoutMs + 5_000;
-    const child = spawnImpl(this.command, [...this.commandArgsPrefix, "rpc", method, "--json-stdin"], {
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-      env: { ...process.env, FLOWDOWN_RUNTIME_TIMEOUT_MS: String(childTimeoutMs) },
-    });
+    const child = spawnImpl(
+      this.command,
+      [...this.commandArgsPrefix, "rpc", method, "--json-stdin"],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        env: { ...process.env, FLOWDOWN_RUNTIME_TIMEOUT_MS: String(childTimeoutMs) },
+      },
+    );
 
     return new Promise((resolve, reject) => {
       let stdout = "";
@@ -569,8 +624,12 @@ export class CliGatewayTransport {
         reject(new Error(`flowdown CLI timed out: ${method}`));
       }, parentTimeoutMs);
 
-      child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
-      child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk.toString("utf8");
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk.toString("utf8");
+      });
       child.on("error", (err) => {
         clearTimeout(timer);
         reject(err);
@@ -595,7 +654,9 @@ export class CliGatewayTransport {
 export class WebSocketGatewayTransport {
   constructor(options = {}) {
     this.url = requiredString(options.url ?? env("EASY_GATEWAY_URL"), "gateway URL");
-    this.token = optionalString(options.token ?? env("EASY_GATEWAY_TOKEN") ?? env("EASY_RUN_TOKEN"));
+    this.token = optionalString(
+      options.token ?? env("EASY_GATEWAY_TOKEN") ?? env("EASY_RUN_TOKEN"),
+    );
     this.WebSocketImpl = options.WebSocketImpl ?? globalThis.WebSocket;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.client = options.client ?? {
@@ -623,7 +684,11 @@ export class WebSocketGatewayTransport {
       this.ws = ws;
       const timeout = setTimeout(() => {
         reject(new Error("Gateway WebSocket connect timed out"));
-        try { ws.close(); } catch { /* ignore */ }
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
       }, this.timeoutMs);
 
       ws.onopen = () => {
@@ -701,17 +766,24 @@ export class WebSocketGatewayTransport {
     await this.connect();
     const id = randomId();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`Gateway request timed out: ${method}`));
-      }, transportTimeoutFor(this.timeoutMs, method, params));
+      const timer = setTimeout(
+        () => {
+          this.pending.delete(id);
+          reject(new Error(`Gateway request timed out: ${method}`));
+        },
+        transportTimeoutFor(this.timeoutMs, method, params),
+      );
       this.pending.set(id, { resolve, reject, timer, method });
       this.send({ type: "req", id, method, params });
     });
   }
 
   close() {
-    try { this.ws?.close(); } catch { /* ignore */ }
+    try {
+      this.ws?.close();
+    } catch {
+      /* ignore */
+    }
     this.ws = null;
     this.connected = false;
   }
@@ -735,7 +807,11 @@ export class WebSocketGatewayTransport {
 
 export function createDefaultTransport(options = {}) {
   if (options.transport) return options.transport;
-  const transport = options.transportType ?? env("FLOWDOWN_RUNTIME_TRANSPORT") ?? env("EASY_RUNTIME_TRANSPORT") ?? "cli";
+  const transport =
+    options.transportType ??
+    env("FLOWDOWN_RUNTIME_TRANSPORT") ??
+    env("EASY_RUNTIME_TRANSPORT") ??
+    "cli";
   if (transport === "cli") return new CliGatewayTransport(options);
   if (transport === "http") return new HttpJsonGatewayTransport(options);
   if (transport === "websocket") return new WebSocketGatewayTransport(options);
@@ -755,7 +831,11 @@ function normaliseResponseFormat(options) {
 }
 
 function unwrapGatewayResponse(response, method) {
-  if (isPlainObject(response) && typeof response.ok === "boolean" && ("payload" in response || "error" in response)) {
+  if (
+    isPlainObject(response) &&
+    typeof response.ok === "boolean" &&
+    ("payload" in response || "error" in response)
+  ) {
     if (response.ok) return response.payload;
     throw new Error(response.error?.message ?? response.message ?? `Gateway error: ${method}`);
   }
@@ -802,6 +882,14 @@ function requiredString(value, name) {
     throw new Error(`${name} is required`);
   }
   return value.trim();
+}
+
+function isTestMode() {
+  return (
+    globalThis.process?.env?.FLOWDOWN_TEST_MODE === "1" ||
+    globalThis.process?.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" ||
+    globalThis.process?.env?.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1"
+  );
 }
 
 function optionalString(value) {

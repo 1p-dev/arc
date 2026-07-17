@@ -14,6 +14,10 @@
       "types": "./helpers.d.ts",
       "default": "./helpers.mjs"
     },
+    "./vault": {
+      "types": "./vault.d.ts",
+      "default": "./vault.mjs"
+    },
     "./conversation": { "default": "./lib/conversation.mjs" },
     "./inbound": { "default": "./lib/inbound.mjs" },
     "./state": { "default": "./lib/state.mjs" },

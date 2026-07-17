@@ -30,7 +30,7 @@ operator-visible step status, `rt.progress()` for batch progress, and
 |---|---|---|
 | Trigger entry | `info` | Kind of event, key fields (sender, channel, subject, webhook name, cron tick), run id is auto-attached |
 | Config loaded | `debug` | Which override sources merged (defaults vs `bindings.json` vs run input.config) — useful when operator-edited bindings cause unexpected behaviour |
-| Pre-flight checks (in-artifact) | `info` per check, `error` on fail | Each pre-flight gate the artifact does itself: contact exists, credential file present, threshold valid, sample event shape matches expected |
+| Pre-flight checks (in-artifact) | `info` per check, `error` on fail | Each pre-flight gate the artifact does itself: contact exists, approved binding available, threshold valid, sample event shape matches expected |
 | Each `**IF**` branch entry | `debug` | Which branch fired and the condition value |
 | Before every `rt.ask_*` / `rt.await` | `info` | Who's being asked (target kind + id), smoke key, schema name, timeout — so a hang is immediately diagnosable |
 | Resume entry | `info` | Which `__rt.step` resumed, which event type matched, branch chosen |

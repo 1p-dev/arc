@@ -11,6 +11,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
+  getVaultService,
   setVaultRuntimeOptionsForTests,
 } from "../../easyclaw/src/vault/runtime.js";
 import {
@@ -21,8 +22,8 @@ import {
 } from "../../plugin/src/context-sources.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
+  linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
-  setFoldSourceCredential,
 } from "../../plugin/src/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
 import { setStateDir } from "../../plugin/src/openclaw-paths.js";
@@ -60,15 +61,36 @@ afterEach(() => {
 describe("manual Fold source client cache", () => {
   it("invalidates the per-source client after a metadata-only source update", async () => {
     const project = createProject({ name: "Fold cache" });
+    const vaultService = await getVaultService();
+    const material = Buffer.from("test-key", "utf8");
+    const item = await vaultService.createItem({
+      principalType: "operator",
+      principalId: "fold-cache-test",
+      projectId: project.id,
+      operator: true,
+      consumer: "fold-cache-test",
+      purpose: "test Fold client cache",
+    }, {
+      projectId: project.id,
+      metadata: {
+        kind: "api-key",
+        title: "Fold cache key",
+        tags: [],
+        aliases: [],
+      },
+      material,
+    });
+    material.fill(0);
+    const credentialRef = { source: "vault" as const, provider: "easy" as const, id: item.id };
     listSources();
     createOrPromoteManualFoldSource({
       id: "manual-fold:cache-test",
       name: "Before",
       endpointUrl: "https://fold.example.test",
       foldProjectId: "33333333-3333-4333-8333-333333333333",
-      config: { slug: "cache-test" },
+      config: { slug: "cache-test", credentialRef },
     }, { projectId: project.id });
-    await setFoldSourceCredential("manual-fold:cache-test", "test-key");
+    await linkFoldSourceCredential("manual-fold:cache-test", credentialRef, project.id);
 
     const beforeSource = getSource("manual-fold:cache-test");
     expect(beforeSource).not.toBeNull();
@@ -83,6 +105,8 @@ describe("manual Fold source client cache", () => {
 
     const afterSource = getSource("manual-fold:cache-test");
     expect(afterSource?.name).toBe("After");
+    expect((afterSource?.config as Record<string, unknown>).credentialRef).toEqual(credentialRef);
+    expect(JSON.stringify(afterSource?.config)).not.toContain("test-key");
     const after = await getClientForSource(afterSource!);
     expect(after).not.toBe(before);
   });

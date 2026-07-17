@@ -41,7 +41,7 @@ Recommended defaults:
 
 1. Pick a tight file set (fewest files that still contain the truth).
 2. Preview payload + token spend (`--dry-run` + `--files-report`).
-3. Use browser mode for the usual GPT‑5.2 Pro workflow; use API only when you explicitly want it.
+3. Use browser mode for the usual GPT‑5.2 Pro workflow. An agent-managed API run is allowed only through a reviewed broker adapter.
 4. If the run detaches/timeouts: reattach to the stored session (don’t re-run).
 
 ## Commands (preferred)
@@ -85,13 +85,12 @@ Recommended defaults:
 
 ## Engines (API vs browser)
 
-- Auto-pick: `api` when `OPENAI_API_KEY` is set; otherwise `browser`.
-- Browser supports GPT + Gemini only; use `--engine api` for Claude/Grok/Codex or multi-model runs.
+- Always pass `--engine browser` in an agent-managed run so Oracle cannot auto-select an API key from its environment.
+- Browser supports GPT + Gemini. Claude, Grok, Codex and multi-model API runs require a reviewed Easy vault broker adapter; never supply their key through an environment variable, argument or file.
 - Browser attachments:
   - `--browser-attachments auto|never|always` (auto pastes inline up to ~60k chars then uploads).
 - Remote browser host:
-  - Host: `oracle serve --host 0.0.0.0 --port 9473 --token <secret>`
-  - Client: `oracle --engine browser --remote-host <host:port> --remote-token <secret> -p "<task>" --file "src/**"`
+  - Do not configure raw remote tokens from an agent process. Ask main for a named broker adapter if a remote browser is required.
 
 ## Sessions + slugs
 

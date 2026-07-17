@@ -24,11 +24,11 @@ describe("vault HTTP API", () => {
     expect(detailsModule.VaultItemDetails).toBeTypeOf("function");
   });
 
-  it("uses a reusable temporary token and never sends raw material to management", async () => {
+  it("captures material through the isolated upload channel", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ token: "vault:temporary", expiresAt: Date.now() + 1000 }), { // secret-scan-ok
+        new Response(JSON.stringify({ uploadPath: "/__jobs__/vault/capture/one-use-nonce" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -36,12 +36,17 @@ describe("vault HTTP API", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            ok: true,
-            temporaryTokenRetained: true,
+            receipt: {
+              id: "receipt-1",
+              ref: { source: "vault", provider: "easy", id: "item-1" },
+              itemVersion: 1,
+              capturedAt: 1,
+            },
             item: {
               ref: { source: "vault", provider: "easy", id: "item-1" },
               status: "active",
               currentVersion: 1,
+              policyEpoch: 1,
               createdAt: 1,
               updatedAt: 1,
               metadata,
@@ -56,21 +61,34 @@ describe("vault HTTP API", () => {
       token: "device-token", // secret-scan-ok
     } as GatewayClient;
 
-    await createVaultApi(gateway).create(metadata, "raw-secret-value");
+    await createVaultApi(gateway, { projectId: "project-current" }).create(
+      metadata,
+      "raw-secret-value",
+    );
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [storeUrl, storeInit] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const [manageUrl, manageInit] = fetchMock.mock.calls[1] as [string, RequestInit];
-    expect(storeUrl).toBe("https://gateway.example.test/__jobs__/vault/store");
-    expect(JSON.parse(String(storeInit.body))).toMatchObject({ value: "raw-secret-value" });
-    expect(manageUrl).toBe("https://gateway.example.test/__jobs__/vault/admin");
-    expect(JSON.parse(String(manageInit.body))).toMatchObject({
-      action: "create",
-      materialToken: "vault:temporary", // secret-scan-ok
+    const [beginUrl, beginInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [uploadUrl, uploadInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(beginUrl).toBe("https://gateway.example.test/__jobs__/vault/capture/begin");
+    expect(JSON.parse(String(beginInit.body))).toEqual({
+      operation: "create",
+      projectId: "project-current",
       metadata,
     });
-    expect(String(manageInit.body)).not.toContain("raw-secret-value");
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/invalidate"))).toBe(false);
+    expect(String(beginInit.body)).not.toContain("raw-secret-value");
+    expect(uploadUrl).toBe("https://gateway.example.test/__jobs__/vault/capture/one-use-nonce");
+    expect(uploadInit.method).toBe("PUT");
+    expect(uploadInit.headers).toMatchObject({
+      "Content-Type": "application/octet-stream",
+    });
+    expect(uploadInit.body).toBeInstanceOf(Blob);
+    const uploadedMaterial = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error);
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(uploadInit.body as Blob);
+    });
+    expect(uploadedMaterial).toBe("raw-secret-value");
   });
 
   it("requests a bounded searchable item page with an opaque cursor", async () => {
@@ -136,6 +154,29 @@ describe("vault HTTP API", () => {
     expect(JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
       action: "item",
       ref: item.ref,
+      projectId: "project-current",
+    });
+  });
+
+  it("releases a live broker session through the selected project", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ ok: true, revoked: true, brokerRevoked: true }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const gateway = {
+      httpBaseUrl: "https://gateway.example.test",
+      token: "device-token", // secret-scan-ok
+    } as GatewayClient;
+
+    await expect(
+      createVaultApi(gateway, { projectId: "project-current" }).revokeSession("session-1"),
+    ).resolves.toMatchObject({ revoked: true, brokerRevoked: true });
+    expect(JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+      action: "session_revoke",
+      sessionId: "session-1",
       projectId: "project-current",
     });
   });

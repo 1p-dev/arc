@@ -63,6 +63,9 @@ const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.contacts.get",
   "flow.runtime.contacts.primary",
   "flow.runtime.contacts.findByAddress",
+  "flow.runtime.credentials.request",
+  "flow.runtime.credentials.use",
+  "flow.runtime.credentials.release",
 ];
 
 const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {
@@ -80,7 +83,10 @@ const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
 const grants = new Map<string, FlowRuntimeGrant>();
 
-export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
+export function createFlowRuntimeGrant(
+  run: FlowRun,
+  options: CreateFlowRuntimeGrantOptions = {},
+): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
   const limits = { ...DEFAULT_LIMITS, ...(options.limits ?? {}) };
   const defaultAgents = Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID]));
@@ -127,9 +133,10 @@ export function validateFlowRuntimeGrant(params: {
   }
 
   if (params.method === "flow.runtime.callAgent") {
-    const agentId = typeof params.payload.agentId === "string" && params.payload.agentId.trim()
-      ? params.payload.agentId.trim()
-      : null;
+    const agentId =
+      typeof params.payload.agentId === "string" && params.payload.agentId.trim()
+        ? params.payload.agentId.trim()
+        : null;
     if (agentId && !grant.agents.has(agentId)) {
       return { ok: false, status: 403, message: `runtime grant does not allow agent ${agentId}` };
     }

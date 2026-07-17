@@ -1003,6 +1003,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           required: ["source", "provider", "id"],
                           additionalProperties: false,
                         },
+                        {
+                          type: "object",
+                          properties: {
+                            source: {
+                              type: "string",
+                              const: "vault",
+                            },
+                            provider: {
+                              type: "string",
+                              const: "easy",
+                            },
+                            id: {
+                              type: "string",
+                              minLength: 1,
+                              maxLength: 128,
+                            },
+                          },
+                          required: ["source", "provider", "id"],
+                          additionalProperties: false,
+                        },
                       ],
                     },
                   ],
@@ -1105,6 +1125,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               id: {
                                 type: "string",
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "vault",
+                              },
+                              provider: {
+                                type: "string",
+                                const: "easy",
+                              },
+                              id: {
+                                type: "string",
+                                minLength: 1,
+                                maxLength: 128,
                               },
                             },
                             required: ["source", "provider", "id"],
@@ -1998,6 +2038,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -3263,6 +3323,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                 required: ["source", "provider", "id"],
                                 additionalProperties: false,
                               },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
                             ],
                           },
                         ],
@@ -3329,6 +3409,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                 required: ["source", "provider", "id"],
                                 additionalProperties: false,
                               },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
                             ],
                           },
                         ],
@@ -3390,6 +3490,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -3715,6 +3835,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     id: {
                                       type: "string",
+                                    },
+                                  },
+                                  required: ["source", "provider", "id"],
+                                  additionalProperties: false,
+                                },
+                                {
+                                  type: "object",
+                                  properties: {
+                                    source: {
+                                      type: "string",
+                                      const: "vault",
+                                    },
+                                    provider: {
+                                      type: "string",
+                                      const: "easy",
+                                    },
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 128,
                                     },
                                   },
                                   required: ["source", "provider", "id"],
@@ -4542,6 +4682,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   required: ["source", "provider", "id"],
                                   additionalProperties: false,
                                 },
+                                {
+                                  type: "object",
+                                  properties: {
+                                    source: {
+                                      type: "string",
+                                      const: "vault",
+                                    },
+                                    provider: {
+                                      type: "string",
+                                      const: "easy",
+                                    },
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 128,
+                                    },
+                                  },
+                                  required: ["source", "provider", "id"],
+                                  additionalProperties: false,
+                                },
                               ],
                             },
                           ],
@@ -4608,6 +4768,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   required: ["source", "provider", "id"],
                                   additionalProperties: false,
                                 },
+                                {
+                                  type: "object",
+                                  properties: {
+                                    source: {
+                                      type: "string",
+                                      const: "vault",
+                                    },
+                                    provider: {
+                                      type: "string",
+                                      const: "easy",
+                                    },
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 128,
+                                    },
+                                  },
+                                  required: ["source", "provider", "id"],
+                                  additionalProperties: false,
+                                },
                               ],
                             },
                           ],
@@ -4669,6 +4849,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     id: {
                                       type: "string",
+                                    },
+                                  },
+                                  required: ["source", "provider", "id"],
+                                  additionalProperties: false,
+                                },
+                                {
+                                  type: "object",
+                                  properties: {
+                                    source: {
+                                      type: "string",
+                                      const: "vault",
+                                    },
+                                    provider: {
+                                      type: "string",
+                                      const: "easy",
+                                    },
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 128,
                                     },
                                   },
                                   required: ["source", "provider", "id"],
@@ -5326,6 +5526,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             required: ["source", "provider", "id"],
                             additionalProperties: false,
                           },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "vault",
+                              },
+                              provider: {
+                                type: "string",
+                                const: "easy",
+                              },
+                              id: {
+                                type: "string",
+                                minLength: 1,
+                                maxLength: 128,
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
                         ],
                       },
                     ],
@@ -5390,6 +5610,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -5476,6 +5716,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                 required: ["source", "provider", "id"],
                                 additionalProperties: false,
                               },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
                             ],
                           },
                         ],
@@ -5554,6 +5814,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                 required: ["source", "provider", "id"],
                                 additionalProperties: false,
                               },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
                             ],
                           },
                         ],
@@ -5627,6 +5907,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -5713,6 +6013,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                 required: ["source", "provider", "id"],
                                 additionalProperties: false,
                               },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
                             ],
                           },
                         ],
@@ -5786,6 +6106,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -5906,6 +6246,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   id: {
                                     type: "string",
+                                  },
+                                },
+                                required: ["source", "provider", "id"],
+                                additionalProperties: false,
+                              },
+                              {
+                                type: "object",
+                                properties: {
+                                  source: {
+                                    type: "string",
+                                    const: "vault",
+                                  },
+                                  provider: {
+                                    type: "string",
+                                    const: "easy",
+                                  },
+                                  id: {
+                                    type: "string",
+                                    minLength: 1,
+                                    maxLength: 128,
                                   },
                                 },
                                 required: ["source", "provider", "id"],
@@ -8458,6 +8818,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             required: ["source", "provider", "id"],
                             additionalProperties: false,
                           },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "vault",
+                              },
+                              provider: {
+                                type: "string",
+                                const: "easy",
+                              },
+                              id: {
+                                type: "string",
+                                minLength: 1,
+                                maxLength: 128,
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
                         ],
                       },
                     ],
@@ -8575,6 +8955,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               id: {
                                 type: "string",
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "vault",
+                              },
+                              provider: {
+                                type: "string",
+                                const: "easy",
+                              },
+                              id: {
+                                type: "string",
+                                minLength: 1,
+                                maxLength: 128,
                               },
                             },
                             required: ["source", "provider", "id"],
@@ -9443,6 +9843,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     required: ["source", "provider", "id"],
                     additionalProperties: false,
                   },
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "vault",
+                      },
+                      provider: {
+                        type: "string",
+                        const: "easy",
+                      },
+                      id: {
+                        type: "string",
+                        minLength: 1,
+                        maxLength: 128,
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
                 ],
               },
             ],
@@ -9729,7 +10149,90 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             type: "string",
           },
           token: {
-            type: "string",
+            anyOf: [
+              {
+                type: "string",
+              },
+              {
+                oneOf: [
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "env",
+                      },
+                      provider: {
+                        type: "string",
+                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                      },
+                      id: {
+                        type: "string",
+                        pattern: "^[A-Z][A-Z0-9_]{0,127}$",
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "file",
+                      },
+                      provider: {
+                        type: "string",
+                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                      },
+                      id: {
+                        type: "string",
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "exec",
+                      },
+                      provider: {
+                        type: "string",
+                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                      },
+                      id: {
+                        type: "string",
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "vault",
+                      },
+                      provider: {
+                        type: "string",
+                        const: "easy",
+                      },
+                      id: {
+                        type: "string",
+                        minLength: 1,
+                        maxLength: 128,
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
+                ],
+              },
+            ],
           },
           defaultSessionKey: {
             type: "string",
@@ -10374,6 +10877,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           required: ["source", "provider", "id"],
                           additionalProperties: false,
                         },
+                        {
+                          type: "object",
+                          properties: {
+                            source: {
+                              type: "string",
+                              const: "vault",
+                            },
+                            provider: {
+                              type: "string",
+                              const: "easy",
+                            },
+                            id: {
+                              type: "string",
+                              minLength: 1,
+                              maxLength: 128,
+                            },
+                          },
+                          required: ["source", "provider", "id"],
+                          additionalProperties: false,
+                        },
                       ],
                     },
                   ],
@@ -10457,6 +10980,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       },
                       id: {
                         type: "string",
+                      },
+                    },
+                    required: ["source", "provider", "id"],
+                    additionalProperties: false,
+                  },
+                  {
+                    type: "object",
+                    properties: {
+                      source: {
+                        type: "string",
+                        const: "vault",
+                      },
+                      provider: {
+                        type: "string",
+                        const: "easy",
+                      },
+                      id: {
+                        type: "string",
+                        minLength: 1,
+                        maxLength: 128,
                       },
                     },
                     required: ["source", "provider", "id"],
@@ -10639,6 +11182,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         required: ["source", "provider", "id"],
                         additionalProperties: false,
                       },
+                      {
+                        type: "object",
+                        properties: {
+                          source: {
+                            type: "string",
+                            const: "vault",
+                          },
+                          provider: {
+                            type: "string",
+                            const: "easy",
+                          },
+                          id: {
+                            type: "string",
+                            minLength: 1,
+                            maxLength: 128,
+                          },
+                        },
+                        required: ["source", "provider", "id"],
+                        additionalProperties: false,
+                      },
                     ],
                   },
                 ],
@@ -10700,6 +11263,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           id: {
                             type: "string",
+                          },
+                        },
+                        required: ["source", "provider", "id"],
+                        additionalProperties: false,
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          source: {
+                            type: "string",
+                            const: "vault",
+                          },
+                          provider: {
+                            type: "string",
+                            const: "easy",
+                          },
+                          id: {
+                            type: "string",
+                            minLength: 1,
+                            maxLength: 128,
                           },
                         },
                         required: ["source", "provider", "id"],
@@ -10903,6 +11486,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         required: ["source", "provider", "id"],
                         additionalProperties: false,
                       },
+                      {
+                        type: "object",
+                        properties: {
+                          source: {
+                            type: "string",
+                            const: "vault",
+                          },
+                          provider: {
+                            type: "string",
+                            const: "easy",
+                          },
+                          id: {
+                            type: "string",
+                            minLength: 1,
+                            maxLength: 128,
+                          },
+                        },
+                        required: ["source", "provider", "id"],
+                        additionalProperties: false,
+                      },
                     ],
                   },
                 ],
@@ -10964,6 +11567,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           id: {
                             type: "string",
+                          },
+                        },
+                        required: ["source", "provider", "id"],
+                        additionalProperties: false,
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          source: {
+                            type: "string",
+                            const: "vault",
+                          },
+                          provider: {
+                            type: "string",
+                            const: "easy",
+                          },
+                          id: {
+                            type: "string",
+                            minLength: 1,
+                            maxLength: 128,
                           },
                         },
                         required: ["source", "provider", "id"],
@@ -11790,6 +12413,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           required: ["source", "provider", "id"],
                           additionalProperties: false,
                         },
+                        {
+                          type: "object",
+                          properties: {
+                            source: {
+                              type: "string",
+                              const: "vault",
+                            },
+                            provider: {
+                              type: "string",
+                              const: "easy",
+                            },
+                            id: {
+                              type: "string",
+                              minLength: 1,
+                              maxLength: 128,
+                            },
+                          },
+                          required: ["source", "provider", "id"],
+                          additionalProperties: false,
+                        },
                       ],
                     },
                   ],
@@ -11800,7 +12443,90 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     type: "string",
                   },
                   additionalProperties: {
-                    type: "string",
+                    anyOf: [
+                      {
+                        type: "string",
+                      },
+                      {
+                        oneOf: [
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "env",
+                              },
+                              provider: {
+                                type: "string",
+                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                              },
+                              id: {
+                                type: "string",
+                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "file",
+                              },
+                              provider: {
+                                type: "string",
+                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                              },
+                              id: {
+                                type: "string",
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "exec",
+                              },
+                              provider: {
+                                type: "string",
+                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
+                              },
+                              id: {
+                                type: "string",
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                          {
+                            type: "object",
+                            properties: {
+                              source: {
+                                type: "string",
+                                const: "vault",
+                              },
+                              provider: {
+                                type: "string",
+                                const: "easy",
+                              },
+                              id: {
+                                type: "string",
+                                minLength: 1,
+                                maxLength: 128,
+                              },
+                            },
+                            required: ["source", "provider", "id"],
+                            additionalProperties: false,
+                          },
+                        ],
+                      },
+                    ],
                   },
                 },
                 config: {
@@ -16832,6 +17558,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "skills.entries.*.apiKey": {
       sensitive: true,
       tags: ["security", "auth"],
+    },
+    "skills.entries.*.env.*": {
+      sensitive: true,
+      tags: ["security"],
     },
   },
   version: "0.0.0",

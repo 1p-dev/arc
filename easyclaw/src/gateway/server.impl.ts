@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
@@ -32,7 +33,7 @@ import {
 } from "../config/config.js";
 import { enableConfigRecoveryForThisProcess } from "../config/io-recovery.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
-import { resolveConfigPath } from "../config/paths.js";
+import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -103,6 +104,16 @@ import {
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { runAutomaticVaultBootMigration } from "../vault/migration/boot.js";
+import {
+  protectLegacyAgentCredentialFiles,
+  runAutomaticLegacyAgentCredentialFileMigration,
+} from "../vault/migration/legacy-agent-credential-file.js";
+import {
+  claimVaultMigration,
+  completeVaultMigration,
+  getVaultService,
+  releaseVaultMigration,
+} from "../vault/runtime.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
@@ -505,6 +516,42 @@ export async function startGatewayServer(
     } else if (migration.status === "deferred") {
       log.warn(
         `gateway: automatic vault migration deferred (${migration.reason}); verified changes remain safe and the migration will retry next boot`,
+      );
+    }
+
+    const legacyAgentCredentialFileInput = {
+      stateDir: resolveStateDir(),
+      workspacesDir: path.join(os.homedir(), ".openclaw", "workspaces"),
+      configPath: resolveConfigPath(),
+    };
+    try {
+      await protectLegacyAgentCredentialFiles(legacyAgentCredentialFileInput);
+      const retiredFileMigration = await runAutomaticLegacyAgentCredentialFileMigration({
+        service: await getVaultService(),
+        context: {
+          principalType: "operator",
+          principalId: "system:gateway-boot",
+          consumer: "vault-migration",
+          purpose: "automatic one-time retired agent credential-file migration",
+          operator: true,
+        },
+        ...legacyAgentCredentialFileInput,
+        claimMigration: claimVaultMigration,
+        completeMigration: completeVaultMigration,
+        releaseMigration: releaseVaultMigration,
+      });
+      if (retiredFileMigration.status === "completed") {
+        log.info(
+          `gateway: retired agent credential-file migration completed (imported=${retiredFileMigration.imported} removed=${retiredFileMigration.removed})`,
+        );
+      } else if (retiredFileMigration.status === "deferred") {
+        log.warn(
+          `gateway: retired agent credential-file migration deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
+        );
+      }
+    } catch (err) {
+      log.warn(
+        `gateway: retired agent credential-file migration deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
       );
     }
   }

@@ -29,7 +29,6 @@ webhook  action: "create"
     messageTemplate: "{{payload.text}}"   // notify: what to send; supports {{payload.*}}, {{headers.*}}
   }
   // name?      omit it to get an unguessable path-as-secret URL (recommended)
-  // auth?      { mode: "hmac", secretRef: "ENV_VAR_NAME" } for signed providers (GitHub/Stripe)
   // ipAllowlist?, expiresMs?
 ```
 
@@ -42,7 +41,8 @@ Notes:
 - Requires `OPENCLAW_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
 - The target must resolve to an already-configured channel/account -- the abuse
   guard rejects free-form recipients. Default auth is `path` (the random name is
-  the secret); use `hmac` for external providers that sign requests.
+  the secret). For signed providers, use a persistent Flowdown webhook with a
+  native `signingSecretRef`; its trusted gateway verifier holds the secret.
 
 **When to use config `hooks.mappings` (the rest of this skill) instead of the tool:**
 - Operator-declared hooks that should live in `openclaw.json` as part of the tenant
@@ -76,7 +76,7 @@ External service (e.g. GitHub)
 ## Prerequisites
 
 - Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
-- A strong random token for hook auth (do NOT reuse the gateway auth token)
+- A dedicated hook token captured directly into the Easy vault. Never reuse the gateway auth token.
 
 ---
 
@@ -84,18 +84,26 @@ External service (e.g. GitHub)
 
 ### 1. Enable hooks
 
-```bash
-# Generate a strong token
-openssl rand -hex 32
+Collect the token without putting it in chat or an agent process:
+
+```
+user_prompt({
+  title: "Webhook token",
+  description: "Create or paste a long, unique token for this webhook endpoint.",
+  fields: [{
+    type: "secret", id: "hook_token", label: "Webhook token",
+    persist: { name: "hooks-shared", default: true }
+  }]
+})
 ```
 
-Then patch the config:
+Use only the returned native reference when patching config:
 
 ```json5
 // gateway config.patch path: "hooks"
 {
   "enabled": true,
-  "token": "<generated-token>",
+  "token": <persisted.hook_token.secretRef>,
   "path": "/hooks",
   "defaultSessionKey": "hook:ingress",
   "allowRequestSessionKey": false,
@@ -108,7 +116,7 @@ Use the `gateway` tool:
 ```
 gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
   enabled: true,
-  token: "<token>",
+  token: <persisted.hook_token.secretRef>,
   path: "/hooks",
   defaultSessionKey: "hook:ingress",
   allowRequestSessionKey: false,
@@ -119,14 +127,11 @@ gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
 
 ### 2. Test the endpoint
 
-```bash
-curl -X POST https://<your-domain>/hooks/wake \
-  -H 'Authorization: Bearer <token>' \
-  -H 'Content-Type: application/json' \
-  -d '{"text":"Webhook test — if you see this, hooks are working","mode":"now"}'
-```
-
-Expected: `200 OK`. The main session receives a system event and triggers a heartbeat.
+Ask the operator or configured external service to send the test request. If an
+agent must test it, load `vault-use`, request an exact localhost/HTTPS binding
+for the hook item, and run the unchanged client command through that binding.
+Never obtain or place the token in the command. A successful wake returns `200`
+and triggers the main session.
 
 ---
 
@@ -191,6 +196,9 @@ Every request **must** include the hook token:
 - `x-openclaw-token: <token>` (alternative)
 - Query-string tokens (`?token=...`) are **rejected** (returns `400`)
 
+These are caller-side protocol details. Agents configure only the native vault
+reference and must not read, print or paste the token into a client command.
+
 **Security:**
 - `401` on auth failure
 - `429` after repeated failures from the same IP (rate-limited, check `Retry-After`)
@@ -208,7 +216,7 @@ Mappings let you create named endpoints that transform arbitrary payloads into `
 {
   hooks: {
     enabled: true,
-    token: "...",
+    token: { source: "vault", provider: "easy", id: "<item-id>" },
     transformsDir: "~/.openclaw/hooks/transforms",
     mappings: [
       {
@@ -396,30 +404,15 @@ In the GitHub repo settings → Webhooks → Add webhook:
 **Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from Easy's Bearer token auth. You have two options:
 
 **Option A — Custom header (simplest):**
-GitHub webhooks don't support custom `Authorization` headers natively. Instead, configure a proxy/middleware (e.g. Cloudflare Worker) that adds the `Authorization: Bearer <token>` header before forwarding to your gateway.
+GitHub webhooks don't support custom `Authorization` headers natively. An operator may configure a separate trusted proxy that adds the bearer header, but the token must remain outside agent commands and model context.
 
-**Option B — Transform-based HMAC validation:**
-Add HMAC signature verification in your transform module:
-
-```javascript
-import { createHmac } from 'crypto';
-
-export default function transform(payload, headers) {
-  // Verify GitHub signature
-  const signature = headers['x-hub-signature-256'];
-  const secret = process.env.GITHUB_WEBHOOK_SECRET;
-  if (secret && signature) {
-    const hmac = createHmac('sha256', secret);
-    hmac.update(JSON.stringify(payload));
-    const expected = `sha256=${hmac.digest('hex')}`;
-    if (signature !== expected) {
-      return null; // Reject invalid signatures silently
-    }
-  }
-
-  // ... rest of transform logic
-}
-```
+**Option B — Gateway-owned HMAC validation:**
+Use a persistent Flowdown webhook trigger with `signingSecretRef` and grant its
+`flow-webhook:<workspaceId>:<flowName>:<name>` integration principal permission
+to use that vault item. The gateway verifies the raw request before the payload
+reaches the transform or agent. Transform modules must never read ENV, files or
+vault values. Load `flow-webhooks` for the declaration and
+`heal-vault-migration` when converting an existing transform.
 
 **Option C — Token in URL path (if supported by your proxy):**
 Some setups pass the token as part of the path, but Easy explicitly rejects query-string tokens. This option requires proxy rewriting.
@@ -447,14 +440,14 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 
 ## Security Checklist
 
-- [ ] **Strong token** — use `openssl rand -hex 32` or equivalent (≥32 chars)
+- [ ] **Strong token** — capture a unique value of at least 32 characters through `user_prompt`
 - [ ] **Dedicated token** — do NOT reuse the gateway auth token
 - [ ] **HTTPS only** — never expose hooks over plain HTTP
 - [ ] **Restrict agent routing** — set `allowedAgentIds` to limit which agents can be targeted
 - [ ] **Disable session key overrides** — keep `allowRequestSessionKey: false` unless needed
 - [ ] **Restrict session key prefixes** — if overrides enabled, set `allowedSessionKeyPrefixes: ["hook:"]`
 - [ ] **Keep behind proxy** — hooks should be behind Traefik/Caddy/Cloudflare, not exposed directly
-- [ ] **Validate signatures** — for GitHub, verify `X-Hub-Signature-256` in your transform
+- [ ] **Validate signatures** — use the gateway-owned HMAC verifier; transforms never receive signing secrets
 - [ ] **Don't trust content** — payloads are wrapped with safety boundaries by default; only set `allowUnsafeExternalContent: true` for fully trusted internal sources
 
 ---
@@ -466,7 +459,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
   hooks: {
     // HTTP webhook endpoint (external triggers)
     enabled: false,                          // Enable/disable the /hooks endpoint
-    token: "",                               // Required auth token
+    token: { source: "vault", provider: "easy", id: "<item-id>" }, // Required native vault ref
     path: "/hooks",                          // Base path (default: /hooks)
     defaultSessionKey: "hook:ingress",       // Default session key for agent runs
     allowRequestSessionKey: false,           // Allow callers to set sessionKey (default: false)
@@ -514,12 +507,8 @@ gateway({ action: "config.get", path: "hooks" })
 
 ### Test wake endpoint locally
 
-```bash
-curl -X POST http://127.0.0.1:18789/hooks/wake \
-  -H 'Authorization: Bearer <token>' \
-  -H 'Content-Type: application/json' \
-  -d '{"text":"Test webhook","mode":"now"}'
-```
+Use an operator-owned client or an approved `vault-use` HTTP binding. Do not
+copy the hook token into `curl`, shell history, logs or model context.
 
 ### Check gateway logs for hook activity
 

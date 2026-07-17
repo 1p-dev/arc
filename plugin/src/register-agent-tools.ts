@@ -124,8 +124,6 @@ import { createDebugJobTraceTool } from "./tools/debug-job-trace.js";
 import { createLogsQueryTool } from "./tools/logs-query.js";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
-import { createVaultResolveTool } from "./tools/vault-resolve.js";
-import { createVaultResolveNamedTool } from "./tools/vault-resolve-named.js";
 import { createOcVaultTool } from "./tools/oc-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import {
@@ -343,7 +341,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     api.registerTool((ctx: any) => createToolRetireTool(ctx.agentId));
     api.registerTool((_ctx: any) => createToolListTool());
     api.registerTool((ctx: any) => createToolTestTool(ctx.agentId, apiHandle));
-    api.registerTool((ctx: any) => createToolSecretSetTool(ctx.agentId));
+    api.registerTool((ctx: any) => createToolSecretSetTool(ctx.agentId, ctx.projectId));
     api.registerTool((ctx: any) => createToolSecretListTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolSecretDeleteTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolReachableTool(ctx.agentId));
@@ -471,7 +469,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // CLI mirror: run a command / tail a file, stream output into the session
   // live. Scoped to active agents via TOOLS_ANY_ACTIVE (not sandbox/passthrough).
-  api.registerTool((_ctx: any) => createCliMirrorTool());
+  api.registerTool((ctx: any) => createCliMirrorTool(ctx));
 
   // --- Session digest (clean transcript for Engram) ---
   api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
@@ -579,8 +577,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- User prompt (interactive UI input) ---
   api.registerTool((_ctx: any) => createUserPromptTool());
-  api.registerTool((_ctx: any) => createVaultResolveTool());
-  api.registerTool((ctx: any) => createVaultResolveNamedTool(ctx));
   api.registerTool((ctx: any) => createOcVaultTool(ctx));
   api.registerTool((ctx: any) => createOcVaultManageTool(ctx));
 }

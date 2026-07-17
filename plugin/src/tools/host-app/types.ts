@@ -39,7 +39,7 @@ export interface AppSpec {
    * mount's workspaceId + dirPath (same resolution as static serving).
    */
   cwd?: string;
-  /** Extra env merged over process.env. */
+  /** Non-secret environment variables merged over the clean runtime allowlist. */
   env?: Record<string, string>;
   /** Local port the server binds. */
   port: number;

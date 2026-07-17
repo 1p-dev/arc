@@ -4,7 +4,12 @@ import type { FoldSourcesService } from "../../plugin/src/fold-sources/service.j
 import { FoldSourcesError } from "../../plugin/src/fold-sources/types.js";
 import { registerFoldSourcesRpcs } from "../../plugin/src/rpc/fold-sources.js";
 import { createFoldSourcesTool } from "../../plugin/src/tools/fold-sources.js";
-import { vaultClear, vaultStore } from "../../plugin/src/vault.js";
+
+const CAPTURED_REF = {
+  source: "vault",
+  provider: "easy",
+  id: "captured-fold-item",
+} as const;
 
 function payload(value: Awaited<ReturnType<ReturnType<typeof createFoldSourcesTool>["execute"]>>) {
   return JSON.parse(value.content[0]?.text ?? "{}") as Record<string, unknown>;
@@ -14,7 +19,6 @@ describe("fold_sources agent tool", () => {
   let service: FoldSourcesService;
 
   beforeEach(() => {
-    vaultClear();
     service = {
       list: vi.fn(async () => ({
         project: { id: "project-a", name: "Alpha" },
@@ -57,8 +61,7 @@ describe("fold_sources agent tool", () => {
     );
   });
 
-  it("accepts a one-use vault token without returning the API key", async () => {
-    const token = vaultStore("fold-secret");
+  it("passes only a permanent native ref to the service", async () => {
     const tool = createFoldSourcesTool("main", "session-a", service, async () => "project-a");
 
     const output = await tool.execute("call-a", {
@@ -66,27 +69,36 @@ describe("fold_sources agent tool", () => {
       display_name: "Handbook",
       endpoint_url: "https://fold.example.com",
       fold_project_id: "20282ba8-2222-4222-8222-222222222222",
-      api_key_token: token,
+      credential_ref: CAPTURED_REF,
     });
 
     expect(payload(output)).toMatchObject({ ok: true });
-    expect(JSON.stringify(output)).not.toContain("fold-secret");
+    expect(JSON.stringify(output)).not.toContain("fold-secret-value");
     expect(service.create).toHaveBeenCalledWith(
-      expect.objectContaining({ apiKey: "fold-secret", linkToProject: true }),
+      expect.objectContaining({ credentialRef: CAPTURED_REF, linkToProject: true }),
       expect.any(Object),
     );
-
-    const second = await tool.execute("call-b", {
-      action: "create",
-      display_name: "Handbook",
-      endpoint_url: "https://fold.example.com",
-      fold_project_id: "20282ba8-2222-4222-8222-222222222222",
-      api_key_token: token,
-    });
-    expect(payload(second)).toMatchObject({ error: "secret_token_expired" });
   });
 
-  it("rejects raw API keys in agent tool arguments", async () => {
+  it.each(["raw-fold-secret", "vault:legacy-token"])(
+    "rejects a string credential ref without calling the service: %s",
+    async (credentialRef) => {
+      const tool = createFoldSourcesTool("main", "session-a", service, async () => "project-a");
+
+      const output = await tool.execute("call-a", {
+        action: "create",
+        display_name: "Handbook",
+        endpoint_url: "https://fold.example.com",
+        fold_project_id: "20282ba8-2222-4222-8222-222222222222",
+        credential_ref: credentialRef,
+      });
+
+      expect(payload(output)).toMatchObject({ error: "invalid_credential_ref" });
+      expect(service.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects the legacy api_key_token field without consuming it", async () => {
     const tool = createFoldSourcesTool("main", "session-a", service, async () => "project-a");
 
     const output = await tool.execute("call-a", {
@@ -94,10 +106,10 @@ describe("fold_sources agent tool", () => {
       display_name: "Handbook",
       endpoint_url: "https://fold.example.com",
       fold_project_id: "20282ba8-2222-4222-8222-222222222222",
-      api_key_token: "raw-secret",
+      api_key_token: "vault:legacy-token",
     });
 
-    expect(payload(output)).toMatchObject({ error: "secret_token_required" });
+    expect(payload(output)).toMatchObject({ error: "raw_credential_rejected" });
     expect(service.create).not.toHaveBeenCalled();
   });
 
@@ -129,6 +141,7 @@ describe("fold_sources agent tool", () => {
     expect(tool.description).toContain("Lists exclude discovered catalogue sources");
     expect(tool.description).toContain("explicit create may register");
     expect(tool.description).toContain("resource-derived sources");
+    expect(tool.description).toContain("permanent native credential_ref");
   });
 
   it("registers read and mutation RPCs without exposing service errors", async () => {

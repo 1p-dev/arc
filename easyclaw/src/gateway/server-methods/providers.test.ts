@@ -205,26 +205,24 @@ describe("providers.* handlers", () => {
     expect(payload?.result?.models).toEqual(["alpha", "beta"]);
   });
 
-  it("discover sends a just-entered apiKey for an unsaved provider (pre-save confirm)", async () => {
-    const fetchMock = vi.fn(
-      async () => new Response(JSON.stringify({ data: [{ id: "gpt-x" }] }), { status: 200 }),
-    );
+  it("discover rejects raw credential strings before any provider request", async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const disc = call("providers.discover", {
       provider: { id: "new", type: "openai_compat", baseUrl: "http://h/v1" },
       apiKey: "sk-just-typed",
     });
     await disc.run();
-    const payload = ok(disc.respond)?.[1] as { result?: { models?: string[] } } | undefined;
-    expect(payload?.result?.models).toEqual(["gpt-x"]);
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-just-typed");
+    expect(ok(disc.respond)?.[0]).toBe(false);
+    expect(ok(disc.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(ok(disc.respond)?.[2]?.message).toMatch(/raw provider credentials/i);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   // providers.connect's happy path writes to auth-profiles (real single-store), so
-  // it is exercised live on mai, not here. These cover the gates that short-circuit
-  // BEFORE any auth-store write.
-  it("connect requires an apiKey", async () => {
+  // the provider credential service covers ref linkage. These cases prove the
+  // RPC rejects unsafe input before any auth-store write.
+  it("connect requires a native credentialRef", async () => {
     const { respond, run } = call("providers.connect", {
       provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1" },
     });
@@ -236,11 +234,30 @@ describe("providers.* handlers", () => {
   it("connect rejects a credential field inside the provider payload", async () => {
     const { respond, run } = call("providers.connect", {
       provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1", apiKey: "sk-inner" },
-      apiKey: "sk-outer",
+      credentialRef: { source: "vault", provider: "easy", id: "captured-item" },
     });
     await run();
     expect(ok(respond)?.[0]).toBe(false);
     expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
     expect(readProviders()).toHaveLength(0); // nothing persisted
+  });
+
+  it("connect rejects raw strings and legacy vault tokens", async () => {
+    for (const params of [
+      {
+        provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1" },
+        apiKey: "sk-raw",
+      },
+      {
+        provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1" },
+        credentialRef: "vault:legacy-token",
+      },
+    ]) {
+      const { respond, run } = call("providers.connect", params);
+      await run();
+      expect(ok(respond)?.[0]).toBe(false);
+      expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    }
+    expect(readProviders()).toHaveLength(0);
   });
 });

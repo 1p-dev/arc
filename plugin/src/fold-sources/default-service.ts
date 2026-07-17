@@ -4,6 +4,7 @@ import {
   type ManualFoldSourceRecord,
   type ManualFoldSourceWrite,
 } from "./service.js";
+import { optionalFoldSourceCredentialRef } from "./types.js";
 
 let singleton: Promise<FoldSourcesService> | undefined;
 
@@ -24,6 +25,7 @@ function toRecord(source: {
   if (!source.endpointUrl || !source.foldProjectId) {
     throw new Error(`manual_fold_source_identity_missing:${source.id}`);
   }
+  const credentialRef = optionalFoldSourceCredentialRef(source.config.credentialRef);
   return {
     id: source.id,
     displayName: source.name,
@@ -32,6 +34,7 @@ function toRecord(source: {
     slug: typeof source.config.slug === "string" ? source.config.slug : "",
     ...(typeof source.config.provider === "string" ? { provider: source.config.provider } : {}),
     ...(typeof source.config.rootPath === "string" ? { rootPath: source.config.rootPath } : {}),
+    ...(credentialRef ? { credentialRef } : {}),
     custom: source.isManual === true,
     updatedAt: source.updatedAt,
   };
@@ -50,6 +53,7 @@ function storeInput(source: ManualFoldSourceWrite) {
       url: source.endpointUrl,
       ...(source.provider ? { provider: source.provider } : {}),
       ...(source.rootPath ? { rootPath: source.rootPath } : {}),
+      ...(source.credentialRef ? { credentialRef: source.credentialRef } : {}),
     },
   };
 }
@@ -149,28 +153,38 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return listFoldSourceCredentialIds(sourceIds);
     },
 
-    async readCredential(sourceId) {
-      const { readFoldSourceCredential } = await import("../fold-source-credentials.js");
-      return readFoldSourceCredential(sourceId);
+    async linkCredential(sourceId, credentialRef, projectId) {
+      const { linkFoldSourceCredential } = await import("../fold-source-credentials.js");
+      const linked = await linkFoldSourceCredential(sourceId, credentialRef, projectId);
+      const { clearFoldSourceClientCache } = await import("../context-sources.js");
+      clearFoldSourceClientCache(sourceId);
+      return { grantCreated: linked.grantCreated };
     },
 
-    async setCredential(sourceId, apiKey) {
-      const { setFoldSourceCredential } = await import("../fold-source-credentials.js");
-      await setFoldSourceCredential(sourceId, apiKey);
+    async unlinkCredential(sourceId, credentialRef) {
+      const { revokeFoldSourceCredentialGrant } = await import("../fold-source-credentials.js");
+      await revokeFoldSourceCredentialGrant(sourceId, credentialRef);
       const { clearFoldSourceClientCache } = await import("../context-sources.js");
       clearFoldSourceClientCache(sourceId);
     },
 
-    async deleteCredential(sourceId) {
+    async deleteLegacyCredential(sourceId) {
       const { deleteFoldSourceCredential } = await import("../fold-source-credentials.js");
       await deleteFoldSourceCredential(sourceId);
       const { clearFoldSourceClientCache } = await import("../context-sources.js");
       clearFoldSourceClientCache(sourceId);
     },
 
-    async getFoldProject(endpointUrl, apiKey, projectId) {
+    async probeFoldProject(input) {
+      const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
       const { FoldClient } = await import("../tools/fold-client.js");
-      return new FoldClient(endpointUrl, apiKey).getProject(projectId);
+      return withFoldSourceCredential(
+        input.sourceId,
+        input.credentialRef,
+        input.projectId,
+        (credential) =>
+          new FoldClient(input.endpointUrl, credential).getProject(input.foldProjectId),
+      );
     },
 
     async emitUpdated(projectIds, payload) {

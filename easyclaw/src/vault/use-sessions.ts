@@ -217,6 +217,12 @@ export class VaultUseSessionStore {
     return this.#invalidate((record) => record.bindingId === bindingId);
   }
 
+  invalidateSession(sessionId: string): number {
+    const normalizedId = sessionId.trim();
+    if (!normalizedId) return 0;
+    return this.#invalidate((record) => record.session.id === normalizedId);
+  }
+
   pruneExpired(): number {
     const now = this.#now();
     return this.#invalidate(

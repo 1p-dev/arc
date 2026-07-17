@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Fold indexes source files (and agent notes, and git history) into a semantic store: each chunk gets an LLM summary and an embedding. You ask in natural language, it returns the chunks that mean what you asked, with their file paths and scores. You then read the actual files.
 
-These are the skills for driving Fold **directly over its HTTP API** -- you have a URL and a token, everything is `curl`. Pick one child and stop reading; each is self-contained.
+These are the skills for driving Fold **directly over its HTTP API**. Protected calls use an approved Fold broker binding, never a token held by the agent or its shell. Pick one child and stop reading; each is self-contained.
 
 ## First, decide: context_search or the raw API?
 
@@ -35,7 +35,7 @@ For how `context_search` itself works and which Fold projects feed it, see the `
 | Find code / answer "where is X", "how does Y work"; read indexed files; get an AI-ready context bundle | `fold-api-search` |
 | Save a note, decision, or spec back into Fold; update or delete a memory you own | `fold-api-write` |
 | List, inspect, create, relocate or explicitly remove an orphaned Fold project; trigger a reindex or git sync; watch a job | `fold-api-projects` |
-| Get, verify, or mint a bearer token; understand 401 vs 403 | `fold-api-auth` |
+| Verify Fold authentication, request a binding, or understand 401 vs 403 | `fold-api-auth` |
 | Health check, decode an error, work out why search is empty, or pause/throttle Fold for token reasons | `fold-api-troubleshooting` |
 | Use Easy's `fold.*` gateway methods, attach/detach Fold to a workspace, or read attachment state from the DB | `fold-tools` |
 
@@ -43,20 +43,17 @@ If a request straddles two (e.g. "search is empty because the project never inde
 
 ## The three values every child assumes
 
-These skills reference three shell variables. On Easy, **clients always have a token** -- you do not mint one:
+These skills need two non-secret values and one approved authority:
 
 1. **`$FOLD_URL`** -- the instance base URL, no `/api` prefix, routes sit on root (default `http://localhost:8765`). Public probe: `GET $FOLD_URL/health` (no auth).
-2. **`$FOLD_TOKEN`** -- a bearer token, shaped `fold_<prefix>_<secret>`, sent as `Authorization: Bearer $FOLD_TOKEN`.
+2. **A Fold broker binding** -- exact project, destination, methods and path scope approved for this principal. Use `easy request` for structured calls or `easy use <binding> -- <command>` for the compatibility examples in the children.
 3. **`$PROJECT`** -- the project slug (preferred, e.g. `fold-example`) or UUID. Almost every route is scoped: `/projects/$PROJECT/...`. If you don't know it, list projects (`fold-api-projects`).
 
 ### Where the values come from on Easy
 
-The gateway is provisioned with both. Read them, in order:
+Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item and binding; if the exact authority is absent, request it from main through `oc_vault`. Never inspect gateway ENV, `openclaw.json` or a process environment for the bearer value.
 
-1. `process.env.FOLD_URL` / `process.env.FOLD_TOKEN` if the gateway has them on the environment;
-2. otherwise `env.vars.FOLD_URL` / `env.vars.FOLD_TOKEN` in `openclaw.json` (the usual place on bare-metal deploys; in Docker they're on the gateway container's env).
-
-If Fold is configured at all, a token is present -- you should not need to create one. If neither is set, Fold is simply not configured on this deploy; say so rather than trying to mint a token. Token minting (and 401/403 decoding) is in `fold-api-auth`, mostly for the operator-on-the-server case.
+Some child examples retain `$FOLD_TOKEN` only as the conventional harmless marker supplied inside `easy use`. Never set or expand it outside the brokered command. If Fold is not configured, say so rather than trying to mint or recover a token in an agent process.
 
 ## Quirks that bite, stated once
 

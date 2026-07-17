@@ -1,7 +1,6 @@
 import { randomUUID } from "crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { getConfigPath } from "./openclaw-paths.js";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
 import { listAsks } from "./runtime/pendingAsks.js";
@@ -19,8 +18,23 @@ import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
-import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
-import { startArtifactRun, stopArtifactRun, vendorRuntimeIntoFlow, instantiateAgentFlowArtifact, type FlowArtifactSpec } from "./flowArtifactRunner.js";
+import {
+  startFlowRuntimeLocalBridge,
+  type FlowRuntimeMethodHandler,
+} from "./flowRuntimeLocalBridge.js";
+import {
+  FLOWDOWN_VAULT_BINDINGS_ENV,
+  getFlowVaultInvocationBinding,
+  instantiateAgentFlowArtifact,
+  parseFlowVaultBindingDefinitions,
+  releaseFlowVaultInvocationBinding,
+  runIsolatedFlowCheck,
+  startArtifactRun,
+  stopArtifactRun,
+  vendorRuntimeIntoFlow,
+  type FlowArtifactSpec,
+  type FlowVaultBindingDefinition,
+} from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   claimConversationForRun,
@@ -62,13 +76,14 @@ import {
   buildSkillsPreamble,
 } from "./runtime/skills-injection.js";
 
-type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
+type GatewayHandler = (args: {
+  params?: Record<string, unknown>;
+  respond: (ok: boolean, payload?: unknown) => void;
+}) => Promise<void> | void;
 
 type JsonSchema = Record<string, unknown>;
 
-type ValidationResult =
-  | { valid: true; errors: [] }
-  | { valid: false; errors: string[] };
+type ValidationResult = { valid: true; errors: [] } | { valid: false; errors: string[] };
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
@@ -76,58 +91,87 @@ const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 const RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
-    description: "Send a text message through an already configured Easy channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
+    description:
+      "Send a text message through an already configured Easy channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],
       properties: {
-        channel: { type: "string", description: "Normalised channel id, such as telegram, slack, whatsapp, discord, signal, imessage, or line." },
-        to: { type: "string", description: "Conversation, chat, user, address, phone, or channel target accepted by the configured channel." },
+        channel: {
+          type: "string",
+          description:
+            "Normalised channel id, such as telegram, slack, whatsapp, discord, signal, imessage, or line.",
+        },
+        to: {
+          type: "string",
+          description:
+            "Conversation, chat, user, address, phone, or channel target accepted by the configured channel.",
+        },
         text: { type: "string", description: "Message text to send." },
-        accountId: { type: "string", description: "Optional channel account id when the gateway has multiple accounts for the same channel." },
-        idempotencyKey: { type: "string", description: "Optional idempotency key. The runtime supplies one when omitted." },
+        accountId: {
+          type: "string",
+          description:
+            "Optional channel account id when the gateway has multiple accounts for the same channel.",
+        },
+        idempotencyKey: {
+          type: "string",
+          description: "Optional idempotency key. The runtime supplies one when omitted.",
+        },
       },
     },
     probe: {
       safeByDefault: true,
       liveRequires: "live: true with channel, to, and text in input",
-      description: "Default probe validates the tool contract without sending a message. live: true sends the supplied test message.",
+      description:
+        "Default probe validates the tool contract without sending a message. live: true sends the supplied test message.",
     },
   },
   operator_notify: {
     name: "operator_notify",
-    description: "Send a one-way notification through the operator's configured channels, including Telegram when configured.",
+    description:
+      "Send a one-way notification through the operator's configured channels, including Telegram when configured.",
     parameters: {
       type: "object",
       required: ["message"],
       properties: {
         message: { type: "string", description: "Notification text." },
-        urgency: { type: "string", enum: ["critical", "normal", "fyi"], description: "Routing hint. Default: normal." },
+        urgency: {
+          type: "string",
+          enum: ["critical", "normal", "fyi"],
+          description: "Routing hint. Default: normal.",
+        },
       },
     },
     probe: {
       safeByDefault: true,
       liveRequires: "live: true",
-      description: "Default probe validates the tool contract without sending a message. live: true sends a test notification.",
+      description:
+        "Default probe validates the tool contract without sending a message. live: true sends a test notification.",
     },
   },
   operator_ask: {
     name: "operator_ask",
-    description: "Ask the operator a question through configured channels and return the request id for reply tracking.",
+    description:
+      "Ask the operator a question through configured channels and return the request id for reply tracking.",
     parameters: {
       type: "object",
       required: ["question"],
       properties: {
         question: { type: "string", description: "Question for the operator." },
         context: { type: "string", description: "Optional supporting context." },
-        urgency: { type: "string", enum: ["critical", "normal", "fyi"], description: "Routing hint. Default: normal." },
+        urgency: {
+          type: "string",
+          enum: ["critical", "normal", "fyi"],
+          description: "Routing hint. Default: normal.",
+        },
         timeoutMs: { type: "number", description: "Optional operator request deadline." },
       },
     },
     probe: {
       safeByDefault: true,
       liveRequires: "live: true",
-      description: "Default probe validates the tool contract without asking the operator. live: true creates a test ask.",
+      description:
+        "Default probe validates the tool contract without asking the operator. live: true creates a test ask.",
     },
   },
 } as const;
@@ -138,6 +182,43 @@ type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 // (a standalone export that isn't passed api) to parse scripted replies during the
 // live-resume build check.
 let _gatewayApi: OpenClawPluginApi | null = null;
+
+export interface FlowRuntimeCredentialExecutorInput {
+  /** Present for normal flow runs; provider runtimes use the same broker executor. */
+  run?: FlowRun;
+  bindingName: string;
+  runtimeIdentity: string;
+  /** Trusted gateway memory only. Never return or log this capability. */
+  capability: string;
+  sessionId: string;
+  request: Record<string, unknown>;
+}
+
+export type FlowRuntimeCredentialExecutor = (
+  input: FlowRuntimeCredentialExecutorInput,
+) => Promise<unknown>;
+
+let flowRuntimeCredentialExecutor: FlowRuntimeCredentialExecutor | undefined;
+
+/**
+ * Main supplies the narrow broker/helper implementation. It must execute as
+ * input.runtimeIdentity and must never expose input.capability to the artifact.
+ */
+export function setFlowRuntimeCredentialExecutor(
+  executor: FlowRuntimeCredentialExecutor | undefined,
+): void {
+  flowRuntimeCredentialExecutor = executor;
+}
+
+/** Shared trusted execution seam for flow and trigger-provider runtimes. */
+export function executeInstalledFlowRuntimeCredentialRequest(
+  input: FlowRuntimeCredentialExecutorInput,
+): Promise<unknown> {
+  if (!flowRuntimeCredentialExecutor) {
+    throw new Error("Flowdown credential executor is unavailable");
+  }
+  return flowRuntimeCredentialExecutor(input);
+}
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   _gatewayApi = api;
@@ -151,7 +232,9 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   });
 }
 
-export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, FlowRuntimeMethodHandler> {
+export function createFlowRuntimeHandlers(
+  api: OpenClawPluginApi,
+): Map<string, FlowRuntimeMethodHandler> {
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
   handlers.set("flow.build", async (params) => runFlowBuild(params));
@@ -167,7 +250,8 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: params.status === "built" || params.status === "failed" ? params.status : undefined,
-      artifactAvailable: typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
+      artifactAvailable:
+        typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
       offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
     }),
@@ -179,9 +263,18 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     return {
       cleanup: cleanupFlowBuildArtifacts({
         buildsRoot: `${stateDir}/flowdown-builds`,
-        failedOlderThanMs: params.failedOlderThanMs == null ? undefined : numberParam(params.failedOlderThanMs, "failedOlderThanMs"),
-        unreferencedOlderThanMs: params.unreferencedOlderThanMs == null ? undefined : numberParam(params.unreferencedOlderThanMs, "unreferencedOlderThanMs"),
-        keepLatestPerFlow: params.keepLatestPerFlow == null ? undefined : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
+        failedOlderThanMs:
+          params.failedOlderThanMs == null
+            ? undefined
+            : numberParam(params.failedOlderThanMs, "failedOlderThanMs"),
+        unreferencedOlderThanMs:
+          params.unreferencedOlderThanMs == null
+            ? undefined
+            : numberParam(params.unreferencedOlderThanMs, "unreferencedOlderThanMs"),
+        keepLatestPerFlow:
+          params.keepLatestPerFlow == null
+            ? undefined
+            : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
         dryRun: params.dryRun === true,
       }),
     };
@@ -190,7 +283,8 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   handlers.set("flow.runs.start", async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const flowName = requiredString(params.flowName, "flowName");
-    const explicitBuildId = typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
+    const explicitBuildId =
+      typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
     const build = explicitBuildId
       ? getFlowBuild(explicitBuildId)
       : params.artifact
@@ -204,7 +298,9 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       throw new Error(`flow build ${build.id} does not match ${workspaceId}/${flowName}`);
     }
     if (!params.artifact && !build) {
-      throw new Error(`artifact is required because no successful build exists for ${workspaceId}/${flowName}`);
+      throw new Error(
+        `artifact is required because no successful build exists for ${workspaceId}/${flowName}`,
+      );
     }
     const run = await startArtifactRun({
       workspaceId,
@@ -219,7 +315,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
       gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
       triggeredBy: isPlainObject(params.triggeredBy)
-        ? params.triggeredBy as any
+        ? (params.triggeredBy as any)
         : build
           ? { kind: "manual", ref: `flow.build:${build.id}` }
           : undefined,
@@ -231,7 +327,10 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   handlers.set("flow.runs.stop", async (params) => {
-    const run = await stopArtifactRun(requiredString(params.runId, "runId"), stringParam(params.reason, "stopped_by_request"));
+    const run = await stopArtifactRun(
+      requiredString(params.runId, "runId"),
+      stringParam(params.reason, "stopped_by_request"),
+    );
     return { run };
   });
 
@@ -241,9 +340,10 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   handlers.set("flow.runs.list", async (params) => {
-    const projectEntityIds = typeof params.projectId === "string"
-      ? [...projectMembershipSet(params.projectId, "flow")]
-      : undefined;
+    const projectEntityIds =
+      typeof params.projectId === "string"
+        ? [...projectMembershipSet(params.projectId, "flow")]
+        : undefined;
     const filter = {
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
@@ -276,7 +376,8 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: parseRunStatusFilter(params.status),
-      olderThanMs: params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
+      olderThanMs:
+        params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
     }),
   );
 
@@ -300,11 +401,14 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       params.channel.trim() &&
       params.conversationId.trim()
     ) {
-      const ok = await releaseConversationLock({
-        channel: params.channel.trim(),
-        accountId: typeof params.accountId === "string" ? params.accountId : null,
-        conversationId: params.conversationId.trim(),
-      }, reason);
+      const ok = await releaseConversationLock(
+        {
+          channel: params.channel.trim(),
+          accountId: typeof params.accountId === "string" ? params.accountId : null,
+          conversationId: params.conversationId.trim(),
+        },
+        reason,
+      );
       return { removed: ok ? 1 : 0, mode: "byConversation" as const };
     }
     const removed = await clearAllConversationLocks(reason);
@@ -313,9 +417,8 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
 
   handlers.set("flow.runtime.doctor", async (params) => {
     const toolNames = Object.keys(RUNTIME_TOOL_DESCRIPTORS);
-    const run = typeof params.runId === "string" && params.runId.trim()
-      ? getRun(params.runId.trim())
-      : null;
+    const run =
+      typeof params.runId === "string" && params.runId.trim() ? getRun(params.runId.trim()) : null;
     return {
       ok: true,
       runtime: "flowdown",
@@ -384,23 +487,48 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       const run = requireRun(params);
       const { requestId, notifiedChannels, failedChannels } = await askOperator({
         question: "Flowdown runtime tool probe: operator_notify is available.",
-        source: { kind: "flow", runId: run.id, dispatchId: "tool-probe", stepName: "operator_notify probe" },
+        source: {
+          kind: "flow",
+          runId: run.id,
+          dispatchId: "tool-probe",
+          stepName: "operator_notify probe",
+        },
         urgency: "fyi",
         expectReply: false,
       });
       await cancelOperatorRequest({ requestId, reason: "runtime_tool_probe" });
-      return { ok: true, status: "live_probe_sent", tool: tool.name, requestId, notifiedChannels, failedChannels };
+      return {
+        ok: true,
+        status: "live_probe_sent",
+        tool: tool.name,
+        requestId,
+        notifiedChannels,
+        failedChannels,
+      };
     }
 
     if (tool.name === "operator_ask") {
       const run = requireRun(params);
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
         question: "Flowdown runtime tool probe: operator_ask is available. No reply is required.",
-        source: { kind: "flow", runId: run.id, dispatchId: "tool-probe", stepName: "operator_ask probe" },
+        source: {
+          kind: "flow",
+          runId: run.id,
+          dispatchId: "tool-probe",
+          stepName: "operator_ask probe",
+        },
         urgency: "fyi",
         timeoutMs: 60_000,
       });
-      return { ok: true, status: "live_probe_created", tool: tool.name, requestId, token, notifiedChannels, failedChannels };
+      return {
+        ok: true,
+        status: "live_probe_created",
+        tool: tool.name,
+        requestId,
+        token,
+        notifiedChannels,
+        failedChannels,
+      };
     }
 
     if (tool.name === "channel_send") {
@@ -411,9 +539,10 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         to: requiredString(input.to, "input.to"),
         text: requiredString(input.text, "input.text"),
         accountId: typeof input.accountId === "string" ? input.accountId : undefined,
-        idempotencyKey: typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
-          ? input.idempotencyKey.trim()
-          : `flow_probe_${run.id}_${randomUUID()}`,
+        idempotencyKey:
+          typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+            ? input.idempotencyKey.trim()
+            : `flow_probe_${run.id}_${randomUUID()}`,
       });
       if (!result.ok) throw new Error(result.error);
       return {
@@ -452,7 +581,12 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       }
       const { requestId, notifiedChannels, failedChannels } = await askOperator({
         question: message,
-        source: { kind: "flow", runId: run.id, dispatchId: "runtime-tool", stepName: "operator_notify" },
+        source: {
+          kind: "flow",
+          runId: run.id,
+          dispatchId: "runtime-tool",
+          stepName: "operator_notify",
+        },
         urgency,
         expectReply: false,
       });
@@ -471,7 +605,8 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       const question = requiredString(input.question, "question");
       const context = typeof input.context === "string" ? input.context : undefined;
       const urgency = parseUrgency(input.urgency);
-      const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
+      const timeoutMs =
+        input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
       if (isAcceptanceSmokeRun(run)) {
         return {
           tool: tool.name,
@@ -488,7 +623,12 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
         question,
         context,
-        source: { kind: "flow", runId: run.id, dispatchId: "runtime-tool", stepName: "operator_ask" },
+        source: {
+          kind: "flow",
+          runId: run.id,
+          dispatchId: "runtime-tool",
+          stepName: "operator_ask",
+        },
         urgency,
         timeoutMs,
       });
@@ -521,9 +661,10 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         to,
         text,
         accountId: typeof input.accountId === "string" ? input.accountId : undefined,
-        idempotencyKey: typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
-          ? input.idempotencyKey.trim()
-          : `flow_${run.id}_channel_send_${randomUUID()}`,
+        idempotencyKey:
+          typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+            ? input.idempotencyKey.trim()
+            : `flow_${run.id}_channel_send_${randomUUID()}`,
       });
       if (!result.ok) throw new Error(result.error);
       // Lock + bind only when the artifact opts in via opts.awaitReply
@@ -579,7 +720,9 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         runId: run.id,
         reason: "runtime_error_log",
         error: message,
-        payload: isPlainObject(params.data) ? params.data as Record<string, unknown> : { data: params.data ?? null },
+        payload: isPlainObject(params.data)
+          ? (params.data as Record<string, unknown>)
+          : { data: params.data ?? null },
       });
     }
     return { event };
@@ -641,6 +784,39 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     };
   });
 
+  const executeCredentialRequest = async (method: string, params: Record<string, unknown>) => {
+    validateRuntimeGrantIfPresent(method, params);
+    const run = requireRun(params);
+    const bindingName = requiredString(params.binding, "binding");
+    const request = isPlainObject(params.request) ? params.request : null;
+    if (!request) throw new Error("credential request must be an object");
+    const binding = getFlowVaultInvocationBinding(run.id, bindingName);
+    if (!binding) throw new Error("credential binding is missing, expired, or released");
+    return executeInstalledFlowRuntimeCredentialRequest({
+      run,
+      bindingName,
+      runtimeIdentity: binding.runtimeIdentity,
+      capability: binding.capability,
+      sessionId: binding.session.id,
+      request,
+    });
+  };
+
+  handlers.set("flow.runtime.credentials.request", (params) =>
+    executeCredentialRequest("flow.runtime.credentials.request", params),
+  );
+  handlers.set("flow.runtime.credentials.use", (params) =>
+    executeCredentialRequest("flow.runtime.credentials.use", params),
+  );
+  handlers.set("flow.runtime.credentials.release", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.credentials.release", params);
+    const run = requireRun(params);
+    const bindingName = requiredString(params.binding, "binding");
+    const released = await releaseFlowVaultInvocationBinding(run.id, bindingName);
+    if (!released) throw new Error("credential binding is missing, expired, or released");
+    return { ok: true, binding: bindingName, released: true };
+  });
+
   handlers.set("flow.runtime.callAgent", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.callAgent", params);
     return callAgent(api, params);
@@ -659,9 +835,10 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     const run = requireRun(params);
     const sessionKey = requiredString(params.sessionKey, "sessionKey");
     const message = requiredString(params.message, "message");
-    const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
-      ? params.idempotencyKey
-      : `inject_${run.id}_${newId()}`;
+    const idempotencyKey =
+      typeof params.idempotencyKey === "string" && params.idempotencyKey
+        ? params.idempotencyKey
+        : `inject_${run.id}_${newId()}`;
     return injectMessageIntoSession(api, { runId: run.id, sessionKey, message, idempotencyKey });
   });
 
@@ -698,8 +875,15 @@ export async function injectMessageIntoSession(
     chars: args.message.length,
     idempotencyKey: args.idempotencyKey,
   });
-  const runRequest = { sessionKey: args.sessionKey, message: args.message, deliver: false, idempotencyKey: args.idempotencyKey };
-  let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
+  const runRequest = {
+    sessionKey: args.sessionKey,
+    message: args.message,
+    deliver: false,
+    idempotencyKey: args.idempotencyKey,
+  };
+  let backend = createPluginSubagentBackend(
+    api as Parameters<typeof createPluginSubagentBackend>[0],
+  );
   try {
     let started;
     try {
@@ -726,9 +910,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function resolveWorkspaceId(input: string): string {
   if (UUID_RE.test(input)) return input;
   try {
-    const row = getDb()
-      .prepare("SELECT id FROM workspaces WHERE slug = ? LIMIT 1")
-      .get(input) as { id?: string } | undefined;
+    const row = getDb().prepare("SELECT id FROM workspaces WHERE slug = ? LIMIT 1").get(input) as
+      | { id?: string }
+      | undefined;
     if (row?.id) return row.id;
   } catch {
     // fall through to original input
@@ -752,9 +936,12 @@ function resolveBuildShape(params: Record<string, unknown>, flowPath: string): F
   const explicit = typeof params.shape === "string" ? params.shape.trim() : "";
   if ((known as string[]).includes(explicit)) return explicit as FlowShape;
   try {
-    const src = typeof params.sourceText === "string" && params.sourceText
-      ? params.sourceText
-      : (existsSync(flowPath) ? readFileSync(flowPath, "utf8") : "");
+    const src =
+      typeof params.sourceText === "string" && params.sourceText
+        ? params.sourceText
+        : existsSync(flowPath)
+          ? readFileSync(flowPath, "utf8")
+          : "";
     if (src) return parseFlow(src, flowPath).shape;
   } catch {
     // unreadable / unparseable source -- fall through to the default
@@ -805,6 +992,15 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     agentSmokeInput = inst.smokeInput;
   }
 
+  if (status === "built") {
+    artifact = attachFlowVaultBindings(artifact, resolveFlowVaultBindings(params, artifact));
+    validateAgentSafeFlowArtifact({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+      artifactEnv: artifact?.env,
+    });
+  }
+
   if (status === "built" && shape === "agent") {
     // Agent build: skip the state-machine acceptance validators (coverage
     // contract / primitive usage / scenarios assume codegen and don't apply).
@@ -822,7 +1018,6 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       smokeInput: smokeInputUsed,
       smokeTape: smokeTapeUsed,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-      credentialEnv: resolveCredentialEnv(params),
     });
   } else if (status === "built" && shape === "llm-stepped") {
     // llm-stepped build: a hand-written backbone (the conductor), NOT codegen — so
@@ -846,27 +1041,46 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       smokeInput: smokeInputUsed,
       smokeTape,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-      credentialEnv: resolveCredentialEnv(params),
     });
   } else if (status === "built") {
     const smokeInput = resolveSmokeInput(params);
     const smokeTape = resolveSmokeTape(params);
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
-    validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
-    validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
-    validateEntryInvocation({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateCoverageContract({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
+    validateCoverageReachability({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
+    validateEntryInvocation({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
     validatePrimitiveUsage({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
-      triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
+      triggerSubscriptions: Array.isArray(params.triggerSubscriptions)
+        ? params.triggerSubscriptions
+        : [],
     });
     // Recipient gate teeth: the smoke stubs the contact boundary, so enforce
     // the canonical recipient shape + that named lists actually resolve.
-    validateRecipientShapes({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
-    validateRecipientResolution({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateRecipientShapes({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
+    validateRecipientResolution({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
     // Entry-point gate: a declared `## Entry Point` must produce an inputSchema,
     // or the build is accepted-but-not_direct_callable.
-    validateEntryPointSchema({ flowPath, entryPointInputSchema: resolveEntryPointInputSchema(params) });
+    validateEntryPointSchema({
+      flowPath,
+      entryPointInputSchema: resolveEntryPointInputSchema(params),
+    });
     // Grounded acceptance (Piece 4): the smoke stubs the recipient + grounding
     // boundary, so a flow that would contact no-one, or read a data source that
     // is not there, would still pass. Enforce it. This is a new system (no fleet
@@ -878,17 +1092,25 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     //     compiler cannot invent them; the rejection is escalated to the operator
     //     via the coordinator pre-flight chain (in a test the agent populates the
     //     list itself). Either way "accepted" means "will contact someone".
-    const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    const groundedIssues = collectGroundedAcceptanceWarnings({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
     if (groundedIssues.length > 0) {
       throw new Error(
         `Flowdown build acceptance failed (grounded acceptance): ${flowName} would not work as built:\n` +
-        groundedIssues.map((w) => `  - ${w}`).join("\n") +
-        `\nResolve each: populate the contact list (contact_lists_manage) and give members a channel, ` +
-        `provide the missing data file, or switch to a config-default source — then re-accept. ` +
-        `In a test you may create + populate the list yourself via the gateway.`,
+          groundedIssues.map((w) => `  - ${w}`).join("\n") +
+          `\nResolve each: populate the contact list (contact_lists_manage) and give members a channel, ` +
+          `provide the missing data file, or switch to a config-default source — then re-accept. ` +
+          `In a test you may create + populate the list yourself via the gateway.`,
       );
     }
-    validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
+    await validateScenarios({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+    });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
@@ -902,7 +1124,6 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       smokeInput: smokeInputUsed,
       smokeTape,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-      credentialEnv: resolveCredentialEnv(params),
     });
   }
 
@@ -915,25 +1136,35 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
     artifact,
     compileReport: effectiveCompileReport,
-    specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
+    specHashes: isPlainObject(params.specHashes)
+      ? (params.specHashes as Record<string, string>)
+      : undefined,
     status,
     entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
   });
 
   if (status === "built") {
-    const infoDir = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
-    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build", { smokeInput: smokeInputUsed, smokeTape: smokeTapeUsed });
+    const infoDir =
+      typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
+    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build", {
+      smokeInput: smokeInputUsed,
+      smokeTape: smokeTapeUsed,
+    });
     snapshotFlowMdIfChanged(dirname(flowPath));
   }
 
-  const triggers = status === "built"
-    ? registerFlowTriggerStatesForFlow({
-      workspaceId,
-      flowName,
-      flowPath,
-      state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(effectiveCompileReport) ?? "active",
-    })
-    : [];
+  const triggers =
+    status === "built"
+      ? registerFlowTriggerStatesForFlow({
+          workspaceId,
+          flowName,
+          flowPath,
+          state:
+            parseTriggerState(params.triggerState) ??
+            triggerStateFromCompileReport(effectiveCompileReport) ??
+            "active",
+        })
+      : [];
 
   return {
     build,
@@ -989,19 +1220,20 @@ export async function runFlowPatchConfig(params: {
   if (!prior) {
     throw new Error(
       `flow_patch: no accepted build exists for "${flowName}" — a config patch reuses the existing build. ` +
-      "Compile the flow first.",
+        "Compile the flow first.",
     );
   }
   if (prior.shape !== "state-machine") {
     throw new Error(
       `flow_patch: config patch supports state-machine builds; "${flowName}" is shape "${prior.shape}". ` +
-      "Use the normal recompile path.",
+        "Use the normal recompile path.",
     );
   }
 
   const artifact = prior.artifact as FlowArtifactSpec;
   const flowDir = dirname(prior.flowPath);
-  const artifactCwd = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : flowDir;
+  const artifactCwd =
+    typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : flowDir;
 
   // bindings.json is the runtime config the artifact reads (loadFlowConfig ->
   // FLOWDOWN_FLOW_CONFIG_PATH). Editing it changes behaviour with no codegen.
@@ -1009,7 +1241,7 @@ export async function runFlowPatchConfig(params: {
   if (!existsSync(bindingsPath)) {
     throw new Error(
       `flow_patch: "${flowName}" has no bindings.json at ${bindingsPath} — it has no externalised config to ` +
-      "patch. This correction needs a recompile.",
+        "patch. This correction needs a recompile.",
     );
   }
   let current: Record<string, unknown>;
@@ -1026,15 +1258,17 @@ export async function runFlowPatchConfig(params: {
   const schemaPath = join(artifactCwd, "bindings.schema.json");
   if (existsSync(schemaPath)) {
     try {
-      const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as { properties?: Record<string, unknown> };
+      const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as {
+        properties?: Record<string, unknown>;
+      };
       if (isPlainObject(schema.properties)) {
         const known = Object.keys(schema.properties);
         const unknown = keys.filter((k) => !known.includes(k));
         if (unknown.length > 0) {
           throw new Error(
             `flow_patch: key(s) not in "${flowName}"'s bindings schema: ${unknown.join(", ")}. ` +
-            "A config patch can only change declared bindings; this correction needs a code change (recompile). " +
-            `Declared keys: ${known.join(", ")}.`,
+              "A config patch can only change declared bindings; this correction needs a code change (recompile). " +
+              `Declared keys: ${known.join(", ")}.`,
           );
         }
       }
@@ -1059,7 +1293,10 @@ export async function runFlowPatchConfig(params: {
   // compile and the artifact code didn't change.
   validateRecipientShapes({ flowPath: prior.flowPath, artifactCwd });
   validateRecipientResolution({ flowPath: prior.flowPath, artifactCwd });
-  validateEntryPointSchema({ flowPath: prior.flowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
+  validateEntryPointSchema({
+    flowPath: prior.flowPath,
+    entryPointInputSchema: prior.entryPointInputSchema ?? null,
+  });
 
   const acceptance = await runAcceptanceSmoke({
     workspaceId,
@@ -1069,7 +1306,6 @@ export async function runFlowPatchConfig(params: {
     smokeInput: {},
     smokeTape: [],
     smokeTimeoutMs: params.smokeTimeoutMs,
-    credentialEnv: {},
   });
 
   const build = createFlowBuild({
@@ -1093,7 +1329,20 @@ export async function runFlowPatchConfig(params: {
 
 /** Lowercase month abbreviations for the backup filename format
  *  (`YYYY-mmm-DD-HH-MM-SS.FLOW.md` per the operator's convention). */
-const BACKUP_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
+const BACKUP_MONTHS = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "may",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "oct",
+  "nov",
+  "dec",
+] as const;
 
 function formatBackupStamp(d: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -1140,7 +1389,11 @@ function snapshotFlowMdIfChanged(flowDir: string | null | undefined): void {
 /** "Inherited from <source>" preamble we prepend to REVIEW.md / TESTING.md when
  *  a variant is instantiated. Self-explanatory marker — any LLM reading the file
  *  sees provenance + a clear "judge what still applies and prune" instruction. */
-function buildInheritedPreamble(kind: "REVIEW.md" | "TESTING.md", sourceFlowName: string, dateIso: string): string {
+function buildInheritedPreamble(
+  kind: "REVIEW.md" | "TESTING.md",
+  sourceFlowName: string,
+  dateIso: string,
+): string {
   const label = kind === "REVIEW.md" ? "review" : "testing log";
   const itemName = kind === "REVIEW.md" ? "amendments" : "case statuses";
   return [
@@ -1192,15 +1445,21 @@ export async function runFlowInstantiate(params: {
   // safe slug so we can't accidentally escape the flows dir or collide with
   // shell-special characters.
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(newFlowName)) {
-    throw new Error(`flow_instantiate: invalid newFlowName "${newFlowName}" — use kebab-case (letters, digits, dot, dash, underscore).`);
+    throw new Error(
+      `flow_instantiate: invalid newFlowName "${newFlowName}" — use kebab-case (letters, digits, dot, dash, underscore).`,
+    );
   }
   if (sourceFlowName === newFlowName) {
-    throw new Error("flow_instantiate: newFlowName cannot match sourceFlowName. Use flow_patch to mutate the source in place.");
+    throw new Error(
+      "flow_instantiate: newFlowName cannot match sourceFlowName. Use flow_patch to mutate the source in place.",
+    );
   }
 
   const prior = getLatestSuccessfulFlowBuild({ workspaceId, flowName: sourceFlowName });
   if (!prior) {
-    throw new Error(`flow_instantiate: no accepted build exists for source "${sourceFlowName}". Compile the source first.`);
+    throw new Error(
+      `flow_instantiate: no accepted build exists for source "${sourceFlowName}". Compile the source first.`,
+    );
   }
   // All three shapes are supported. State-machine ships the heavy build-time
   // validators (coverage, primitives, recipients); agent + llm-stepped have
@@ -1215,12 +1474,14 @@ export async function runFlowInstantiate(params: {
   if (existsSync(newDir)) {
     throw new Error(
       `flow_instantiate: a flow directory already exists at ${newDir}. ` +
-      "Choose a different newFlowName, or remove the existing one first.",
+        "Choose a different newFlowName, or remove the existing one first.",
     );
   }
   const conflicting = getLatestSuccessfulFlowBuild({ workspaceId, flowName: newFlowName });
   if (conflicting) {
-    throw new Error(`flow_instantiate: a flow named "${newFlowName}" already has an accepted build. Choose a different name.`);
+    throw new Error(
+      `flow_instantiate: a flow named "${newFlowName}" already has an accepted build. Choose a different name.`,
+    );
   }
 
   // Copy the source dir verbatim.
@@ -1246,7 +1507,9 @@ export async function runFlowInstantiate(params: {
         m.name = newFlowName;
         writeFileSync(manifestPath, `${JSON.stringify(m, null, 2)}\n`);
       }
-    } catch { /* unparsable manifest -> skip */ }
+    } catch {
+      /* unparsable manifest -> skip */
+    }
   }
 
   // Apply binding overrides (merge into the copied bindings.json).
@@ -1255,14 +1518,18 @@ export async function runFlowInstantiate(params: {
   const overrideKeys = Object.keys(overrides);
   if (overrideKeys.length > 0) {
     if (!existsSync(bindingsPath)) {
-      throw new Error(`flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`);
+      throw new Error(
+        `flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`,
+      );
     }
     try {
       const current = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
       const next = { ...current, ...overrides };
       writeFileSync(bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
     } catch (e) {
-      throw new Error(`flow_instantiate: could not merge bindings overrides into ${bindingsPath}: ${(e as Error).message}`);
+      throw new Error(
+        `flow_instantiate: could not merge bindings overrides into ${bindingsPath}: ${(e as Error).message}`,
+      );
     }
   }
 
@@ -1277,19 +1544,26 @@ export async function runFlowInstantiate(params: {
       const preamble = buildInheritedPreamble(kind, sourceFlowName, today);
       writeFileSync(path, `${preamble}\n\n---\n\n${existing}`);
       inheritedFiles.push(kind);
-    } catch { /* best-effort */ }
+    } catch {
+      /* best-effort */
+    }
   }
 
   // Provenance amendment at the end of REVIEW.md.
   const provenance = (() => {
     const base = `instantiated from \`${sourceFlowName}\``;
-    const desc = overrideKeys.length > 0
-      ? `overrides: ${overrideKeys.map((k) => `${k}=${JSON.stringify(overrides[k])}`).join(", ")}`
-      : "no binding overrides";
+    const desc =
+      overrideKeys.length > 0
+        ? `overrides: ${overrideKeys.map((k) => `${k}=${JSON.stringify(overrides[k])}`).join(", ")}`
+        : "no binding overrides";
     const extra = typeof params.note === "string" ? params.note.trim() : "";
     return extra ? `${base} (${desc}). ${extra}` : `${base} (${desc})`;
   })();
-  try { appendReviewAmendment(newDir, provenance, overrideKeys); } catch { /* best-effort */ }
+  try {
+    appendReviewAmendment(newDir, provenance, overrideKeys);
+  } catch {
+    /* best-effort */
+  }
 
   // Build the artifact spec pointing at the new dir (cwd swap; everything else
   // is inherited from the source's accepted artifact).
@@ -1303,13 +1577,19 @@ export async function runFlowInstantiate(params: {
   if (prior.shape === "state-machine") {
     validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: newDir });
     validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: newDir });
-    validateEntryPointSchema({ flowPath: newFlowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
-    const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath: newFlowPath, artifactCwd: newDir });
+    validateEntryPointSchema({
+      flowPath: newFlowPath,
+      entryPointInputSchema: prior.entryPointInputSchema ?? null,
+    });
+    const groundedIssues = collectGroundedAcceptanceWarnings({
+      flowPath: newFlowPath,
+      artifactCwd: newDir,
+    });
     if (groundedIssues.length > 0) {
       throw new Error(
         `Flowdown build acceptance failed (grounded acceptance) on instantiated "${newFlowName}":\n` +
-        groundedIssues.map((w) => `  - ${w}`).join("\n") +
-        "\nResolve before re-instantiating: populate the contact list / provide the data file / adjust the bindings override.",
+          groundedIssues.map((w) => `  - ${w}`).join("\n") +
+          "\nResolve before re-instantiating: populate the contact list / provide the data file / adjust the bindings override.",
       );
     }
   }
@@ -1329,7 +1609,9 @@ export async function runFlowInstantiate(params: {
       const bi = JSON.parse(readFileSync(newBuildInfoPath, "utf8")) as Record<string, unknown>;
       if (isPlainObject(bi.smokeInput)) smokeInput = bi.smokeInput as Record<string, unknown>;
       if (Array.isArray(bi.smokeTape)) smokeTape = bi.smokeTape as unknown[];
-    } catch { /* unparsable -> fall back to {} / [] */ }
+    } catch {
+      /* unparsable -> fall back to {} / [] */
+    }
   }
 
   const acceptance = await runAcceptanceSmoke({
@@ -1340,7 +1622,6 @@ export async function runFlowInstantiate(params: {
     smokeInput,
     smokeTape,
     smokeTimeoutMs: params.smokeTimeoutMs,
-    credentialEnv: {},
   });
 
   const build = createFlowBuild({
@@ -1381,7 +1662,10 @@ function writeFlowBuildInfo(
   build: ReturnType<typeof createFlowBuild>,
   acceptance: { status: string; runId?: string } | null,
   generatedBy: string,
-  smokeParams?: { smokeInput?: Record<string, unknown> | null; smokeTape?: unknown[] | null } | null,
+  smokeParams?: {
+    smokeInput?: Record<string, unknown> | null;
+    smokeTape?: unknown[] | null;
+  } | null,
 ): void {
   if (!flowDir) return;
   const info: Record<string, unknown> = {
@@ -1415,7 +1699,9 @@ function writeFlowBuildInfo(
   try {
     writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
   } catch (e) {
-    console.warn(`[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`);
+    console.warn(
+      `[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`,
+    );
   }
 }
 
@@ -1446,7 +1732,9 @@ function appendReviewAmendment(flowDir: string, note: string, keys: string[]): v
   } catch (e) {
     // Best-effort: the patch itself already landed in bindings.json; a failed
     // REVIEW.md write should not fail the patch.
-    console.warn(`[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`);
+    console.warn(
+      `[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`,
+    );
   }
 }
 
@@ -1479,9 +1767,9 @@ function validateCoverageContract(params: { flowPath: string; artifactCwd?: stri
   if (!existsSync(notesPath)) {
     throw new Error(
       `Flowdown build acceptance failed: compilation-notes.md not found at ${notesPath}. ` +
-      `The worker must call the flow_compilation_notes tool to write the file (including ` +
-      `the final filled-in Coverage Contract table) before calling flow_build. ` +
-      `See flowdown-compile-plan SKILL.md § REQUIRED BY COMPILER — Coverage Contract.`,
+        `The worker must call the flow_compilation_notes tool to write the file (including ` +
+        `the final filled-in Coverage Contract table) before calling flow_build. ` +
+        `See flowdown-compile-plan SKILL.md § REQUIRED BY COMPILER — Coverage Contract.`,
     );
   }
   const content = readFileSync(notesPath, "utf8");
@@ -1489,42 +1777,55 @@ function validateCoverageContract(params: { flowPath: string; artifactCwd?: stri
   if (!coverage) {
     throw new Error(
       `Flowdown build acceptance failed: compilation-notes.md is missing a 'coverage:' section ` +
-      `with the filled-in Coverage Contract table. The worker must copy the final table from ` +
-      `plan.md's '## REQUIRED BY COMPILER — Coverage Contract' section into compilation-notes.md ` +
-      `under a 'coverage:' heading, with every cell filled and every 'Confirmed by worker' box ` +
-      `flipped to ☑. See flowdown-compile-plan SKILL.md.`,
+        `with the filled-in Coverage Contract table. The worker must copy the final table from ` +
+        `plan.md's '## REQUIRED BY COMPILER — Coverage Contract' section into compilation-notes.md ` +
+        `under a 'coverage:' heading, with every cell filled and every 'Confirmed by worker' box ` +
+        `flipped to ☑. See flowdown-compile-plan SKILL.md.`,
     );
   }
   const rows = parseCoverageRows(coverage);
   if (rows.length === 0) {
     throw new Error(
       `Flowdown build acceptance failed: the coverage table in compilation-notes.md has no data rows. ` +
-      `Every verb the FLOW.md prose uses needs a row.`,
+        `Every verb the FLOW.md prose uses needs a row.`,
     );
   }
   const failures: string[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    if (row.implementationRef.includes("<") || row.implementationRef.trim() === "" || /\bLINE\b/.test(row.implementationRef)) {
-      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Implementation reference' cell still has a placeholder ('${row.implementationRef}'). Fill in the real <file>:<line>.`);
+    if (
+      row.implementationRef.includes("<") ||
+      row.implementationRef.trim() === "" ||
+      /\bLINE\b/.test(row.implementationRef)
+    ) {
+      failures.push(
+        `row ${i + 1} (${row.verb || "verb missing"}): 'Implementation reference' cell still has a placeholder ('${row.implementationRef}'). Fill in the real <file>:<line>.`,
+      );
     }
     if (row.functionName.includes("<") || row.functionName.trim() === "") {
-      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Function name' cell still has a placeholder ('${row.functionName}').`);
+      failures.push(
+        `row ${i + 1} (${row.verb || "verb missing"}): 'Function name' cell still has a placeholder ('${row.functionName}').`,
+      );
     }
     if (!row.confirmed) {
-      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Confirmed by worker' box is not ☑ (found '${row.confirmedRaw}').`);
+      failures.push(
+        `row ${i + 1} (${row.verb || "verb missing"}): 'Confirmed by worker' box is not ☑ (found '${row.confirmedRaw}').`,
+      );
     }
   }
   if (failures.length > 0) {
     throw new Error(
       `Flowdown build acceptance failed: Coverage Contract has ${failures.length} incomplete row(s) ` +
-      `in compilation-notes.md:\n- ${failures.join("\n- ")}\n` +
-      `Rewrite the artifact, fill the table, and re-call flow_build.`,
+        `in compilation-notes.md:\n- ${failures.join("\n- ")}\n` +
+        `Rewrite the artifact, fill the table, and re-call flow_build.`,
     );
   }
 }
 
-function resolveCompilationNotesPath(params: { flowPath: string; artifactCwd?: string }): string | null {
+function resolveCompilationNotesPath(params: {
+  flowPath: string;
+  artifactCwd?: string;
+}): string | null {
   if (!params.flowPath) return null;
   const flowDir = dirname(params.flowPath);
   const candidate = join(flowDir, "compilation-notes.md");
@@ -1587,7 +1888,10 @@ function parseCoverageRows(block: string): CoverageRow[] {
     if (!trimmed.startsWith("|")) continue;
     // Skip header row and the separator row (---|---|...).
     if (/^\|[\s\-:|]+\|$/.test(trimmed)) continue;
-    const cells = trimmed.split("|").slice(1, -1).map((c) => c.trim());
+    const cells = trimmed
+      .split("|")
+      .slice(1, -1)
+      .map((c) => c.trim());
     if (cells.length < 6) continue;
     // First cell is a row number ("1", "2", "#"). Skip the header row
     // which has a non-numeric first cell that's also a label.
@@ -1644,7 +1948,7 @@ function validateCoverageReachability(params: { flowPath: string; artifactCwd?: 
   if (reachable.size === 0) {
     throw new Error(
       `Flowdown build acceptance failed: artifact.mjs has no \`main\` function entry point. ` +
-      `Every compiled artifact must export or define \`async function main()\` as the runtime entry.`,
+        `Every compiled artifact must export or define \`async function main()\` as the runtime entry.`,
     );
   }
 
@@ -1654,14 +1958,16 @@ function validateCoverageReachability(params: { flowPath: string; artifactCwd?: 
     const fnName = extractPrimaryFunctionName(row.functionName);
     if (!fnName) continue; // empty / placeholder cells handled by validateCoverageContract
     if (!reachable.has(fnName)) {
-      unreachable.push(`row ${i + 1} (${row.verb || "verb missing"}): function \`${fnName}\` is defined but not reached from \`main()\`. The Coverage Contract row's coverage is structural only — the function never runs at trigger time. Wire it into the dispatch from main() (or a function main() reaches).`);
+      unreachable.push(
+        `row ${i + 1} (${row.verb || "verb missing"}): function \`${fnName}\` is defined but not reached from \`main()\`. The Coverage Contract row's coverage is structural only — the function never runs at trigger time. Wire it into the dispatch from main() (or a function main() reaches).`,
+      );
     }
   }
 
   if (unreachable.length > 0) {
     throw new Error(
       `Flowdown build acceptance failed: Coverage Contract has ${unreachable.length} unreachable function(s):\n- ${unreachable.join("\n- ")}\n` +
-      `Reachable from main(): ${[...reachable].sort().join(", ")}`,
+        `Reachable from main(): ${[...reachable].sort().join(", ")}`,
     );
   }
 }
@@ -1710,14 +2016,15 @@ function validateEntryInvocation(params: { flowPath: string; artifactCwd?: strin
   const artifactPath = resolveArtifactPath(params);
   if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
-  const invokesMain = /runArtifact\s*\(\s*main\b/.test(source)
-    || (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
+  const invokesMain =
+    /runArtifact\s*\(\s*main\b/.test(source) ||
+    (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
   if (!invokesMain) {
     throw new Error(
       "Flowdown build acceptance failed: artifact.mjs never invokes main() at module load. " +
-      "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
-      "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
-      "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
+        "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
+        "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
+        "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
     );
   }
 }
@@ -1737,16 +2044,21 @@ function validatePrimitiveUsage(params: {
   });
 
   if (hasChannelTrigger) {
-    const importsInbound = /from\s+["']flowdown-runtime\/inbound["']/.test(source) || /normaliseInbound\s*\(/.test(source);
-    const importsConversation = /from\s+["']flowdown-runtime\/conversation["']/.test(source) || /AgentConversation\b/.test(source);
+    const importsInbound =
+      /from\s+["']flowdown-runtime\/inbound["']/.test(source) ||
+      /normaliseInbound\s*\(/.test(source);
+    const importsConversation =
+      /from\s+["']flowdown-runtime\/conversation["']/.test(source) ||
+      /AgentConversation\b/.test(source);
     const missing: string[] = [];
     if (!importsInbound) missing.push("flowdown-runtime/inbound (normaliseInbound)");
-    if (!importsConversation) missing.push("flowdown-runtime/conversation (AgentConversation router)");
+    if (!importsConversation)
+      missing.push("flowdown-runtime/conversation (AgentConversation router)");
     if (missing.length > 0) {
       throw new Error(
         `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs does not use the v5 routing primitives (${missing.join(", ")}). ` +
-        `Route inbound via normaliseInbound + an AgentConversation router — do NOT hand-roll payload parsing or regex routing. ` +
-        `See the reference flow at flowdown/runtime/js/lib/examples/approval-request/.`,
+          `Route inbound via normaliseInbound + an AgentConversation router — do NOT hand-roll payload parsing or regex routing. ` +
+          `See the reference flow at flowdown/runtime/js/lib/examples/approval-request/.`,
       );
     }
   }
@@ -1766,18 +2078,160 @@ function validatePrimitiveUsage(params: {
     // What we reject is a trivial assert-only test that never touches the
     // primitives. Both shapes are fine; a bare assert test is not.
     const usesRunner = /ScenarioRunner\b/.test(sc);
-    const usesHooks = /__test\b/.test(sc) || /resetConversationTestState\b/.test(sc) || /resetStateTestStore\b/.test(sc);
+    const usesHooks =
+      /__test\b/.test(sc) ||
+      /resetConversationTestState\b/.test(sc) ||
+      /resetStateTestStore\b/.test(sc);
     const importsArtifact = /artifact\.mjs/.test(sc);
     if (!usesRunner && !(usesHooks && importsArtifact)) {
       throw new Error(
         `Flowdown build acceptance failed: scenarios.test.mjs must drive the artifact through the primitives' test hooks — ` +
-        `either ScenarioRunner (from "flowdown-runtime/scenario-runner") OR direct hooks ` +
-        `(AgentConversation.__test.feed / resetConversationTestState) while importing ./artifact.mjs. ` +
-        `A bare assert test that never touches the primitives defeats the scenario gate. ` +
-        `See flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
+          `either ScenarioRunner (from "flowdown-runtime/scenario-runner") OR direct hooks ` +
+          `(AgentConversation.__test.feed / resetConversationTestState) while importing ./artifact.mjs. ` +
+          `A bare assert test that never touches the primitives defeats the scenario gate. ` +
+          `See flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
       );
     }
   }
+}
+
+export interface FlowArtifactSecurityFinding {
+  file: string;
+  line: number;
+  rule: string;
+  message: string;
+}
+
+const FLOW_ARTIFACT_SECURITY_RULES: Array<{
+  rule: string;
+  pattern: RegExp;
+  message: string;
+}> = [
+  {
+    rule: "credential_file",
+    pattern: /CREDENTIALS_PATH|config[\\/]+credentials|credentials[\\/][^\s"']+\.json/iu,
+    message: "credential files are retired; use an approved broker binding",
+  },
+  {
+    rule: "raw_secret_environment",
+    pattern:
+      /process\.env(?:\.[A-Za-z0-9_]*(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY)|\[\s*["'][^"']*(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY)[^"']*["']\s*\])/iu,
+    message: "raw key, token, password and secret environment variables are forbidden",
+  },
+  {
+    rule: "credential_header",
+    pattern:
+      /(?:["'`]?(?:authorization|x-api-key|api-key)["'`]?\s*:|(?:set|append)\(\s*["'](?:authorization|x-api-key|api-key)["'])/iu,
+    message: "credential headers belong to the broker policy, not generated code",
+  },
+  {
+    rule: "vault_resolve",
+    pattern: /vault[_-]?resolve|resolveForIntegration|consumeLease/iu,
+    message:
+      "model-readable vault resolution is forbidden; use the structured broker request surface",
+  },
+  {
+    rule: "environment_inheritance",
+    pattern: /\.\.\.\s*process\.env|env\s*:\s*process\.env|Object\.assign\([^\n]*process\.env/iu,
+    message: "child processes must use a clean allowlisted environment",
+  },
+  {
+    rule: "broker_capability_access",
+    pattern: /FLOWDOWN_VAULT_SESSIONS_JSON|capabilityPath/iu,
+    message:
+      "broker capability projection is retired; call rt.credentials with an approved binding name",
+  },
+];
+
+export function collectFlowArtifactSecurityFindings(params: {
+  flowPath: string;
+  artifactCwd?: string;
+  artifactEnv?: Record<string, string>;
+}): FlowArtifactSecurityFinding[] {
+  const root = resolve(
+    params.artifactCwd && isAbsolute(params.artifactCwd)
+      ? params.artifactCwd
+      : dirname(params.flowPath),
+  );
+  const files: string[] = [];
+  const walk = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === ".git" ||
+        entry.name === ".flowdown-state"
+      )
+        continue;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        walk(path);
+        continue;
+      }
+      if (!entry.isFile() || !/\.(?:mjs|cjs|js|ts|sh|py)$/iu.test(entry.name)) continue;
+      if (/(?:^|\.)test\.|^scenarios\.test\./iu.test(entry.name)) continue;
+      files.push(path);
+      if (files.length > 256) {
+        throw new Error(
+          "Flowdown build acceptance failed: artifact source exceeds the 256-file security scan limit",
+        );
+      }
+    }
+  };
+  walk(root);
+
+  const findings: FlowArtifactSecurityFinding[] = [];
+  for (const path of files) {
+    const source = readFileSync(path, "utf8");
+    if (Buffer.byteLength(source, "utf8") > 1_000_000) {
+      throw new Error(
+        `Flowdown build acceptance failed: ${relative(root, path)} exceeds the 1 MB security scan limit`,
+      );
+    }
+    const lines = source.split(/\r?\n/u);
+    for (let index = 0; index < lines.length; index += 1) {
+      for (const rule of FLOW_ARTIFACT_SECURITY_RULES) {
+        if (!rule.pattern.test(lines[index] ?? "")) continue;
+        findings.push({
+          file: relative(root, path).replaceAll("\\", "/"),
+          line: index + 1,
+          rule: rule.rule,
+          message: rule.message,
+        });
+      }
+    }
+  }
+  for (const key of Object.keys(params.artifactEnv ?? {})) {
+    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) continue;
+    if (/(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY|CREDENTIALS_PATH)/iu.test(key)) {
+      findings.push({
+        file: "<artifact.env>",
+        line: 1,
+        rule: "raw_secret_environment",
+        message: `artifact env '${key}' is a forbidden secret source`,
+      });
+    }
+  }
+  return findings;
+}
+
+export function validateAgentSafeFlowArtifact(params: {
+  flowPath: string;
+  artifactCwd?: string;
+  artifactEnv?: Record<string, string>;
+}): void {
+  const findings = collectFlowArtifactSecurityFindings(params);
+  if (findings.length === 0) return;
+  const details = findings
+    .slice(0, 12)
+    .map((finding) => `${finding.file}:${finding.line} [${finding.rule}] ${finding.message}`)
+    .join("\n  - ");
+  throw new Error(
+    "Flowdown build acceptance failed (agent-safe credentials):\n" +
+      `  - ${details}\n` +
+      "Load heal-vault-migration for old credential-file or environment bindings, then use rt.credentials with an approved exact broker binding.",
+  );
 }
 
 /**
@@ -1794,7 +2248,12 @@ function validatePrimitiveUsage(params: {
  * Absence of scenarios.test.mjs is allowed (older flows, pipeline-only
  * flows that rely on smoke). When present, it is load-bearing.
  */
-function validateScenarios(params: { flowPath: string; artifactCwd?: string; credentialEnv?: Record<string, string> }): void {
+async function validateScenarios(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  artifactCwd?: string;
+}): Promise<void> {
   const flowDir = dirname(params.flowPath);
   let scenariosPath = join(flowDir, "scenarios.test.mjs");
   if (!existsSync(scenariosPath) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
@@ -1804,23 +2263,21 @@ function validateScenarios(params: { flowPath: string; artifactCwd?: string; cre
   if (!existsSync(scenariosPath)) return; // no scenarios -> smoke is the only gate
 
   const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;
-  const result = spawnSync(process.execPath, [scenariosPath], {
+  const result = await runIsolatedFlowCheck({
+    workspaceId: params.workspaceId,
+    flowName: params.flowName,
     cwd,
+    command: process.execPath,
+    args: [scenariosPath],
     env: {
-      ...process.env,
-      ...(params.credentialEnv ?? {}),
       FLOWDOWN_TEST_MODE: "1",
       FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
     },
-    encoding: "utf8",
-    timeout: 120_000,
+    timeoutMs: 120_000,
   });
 
-  if (result.error) {
-    throw new Error(`Flowdown build acceptance failed: could not run scenarios.test.mjs: ${result.error.message}`);
-  }
   if (result.status !== 0) {
-    const out = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim();
+    const out = `${result.stdout}\n${result.stderr}`.trim();
     throw new Error(
       `Flowdown build acceptance failed: scenarios.test.mjs reported failures (exit ${result.status}).\n${out.slice(-2000)}`,
     );
@@ -1869,7 +2326,7 @@ function extractPrimaryFunctionName(raw: string): string | null {
  * been removed, so `n/a (manifest)` and a bare `manifest` both resolve here.
  */
 const NON_FUNCTION_CELL_MARKERS = new Set([
-  "na",            // n/a, N/A, n / a, n.a.
+  "na", // n/a, N/A, n / a, n.a.
   "none",
   "nil",
   "null",
@@ -1877,15 +2334,44 @@ const NON_FUNCTION_CELL_MARKERS = new Set([
   "placeholder",
   "tbd",
   "notapplicable",
-  "manifest",      // a manifest.json row (e.g. triggerSubscriptions): config, not code
-  "bindings",      // a bindings row: config, not code
+  "manifest", // a manifest.json row (e.g. triggerSubscriptions): config, not code
+  "bindings", // a bindings row: config, not code
 ]);
 
 const RESERVED_JS_KEYWORDS = new Set([
-  "async", "await", "function", "const", "let", "var", "return", "if", "else",
-  "for", "while", "do", "switch", "case", "break", "continue", "throw", "try",
-  "catch", "finally", "new", "this", "class", "extends", "static", "import",
-  "export", "from", "default", "true", "false", "null", "undefined",
+  "async",
+  "await",
+  "function",
+  "const",
+  "let",
+  "var",
+  "return",
+  "if",
+  "else",
+  "for",
+  "while",
+  "do",
+  "switch",
+  "case",
+  "break",
+  "continue",
+  "throw",
+  "try",
+  "catch",
+  "finally",
+  "new",
+  "this",
+  "class",
+  "extends",
+  "static",
+  "import",
+  "export",
+  "from",
+  "default",
+  "true",
+  "false",
+  "null",
+  "undefined",
 ]);
 
 /**
@@ -1948,7 +2434,8 @@ function extractFunctionDefinitions(source: string): Map<string, string> {
     if (body !== null) defs.set(name, body);
   }
   // const|let|var assigned: `(?:export\s+)?(?:const|let|var)\s+name\s*=\s*(?:async\s+)?(?:function|\()...`
-  const assignRe = /(?:^|[\n;{])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\()/g;
+  const assignRe =
+    /(?:^|[\n;{])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\()/g;
   while ((m = assignRe.exec(source)) !== null) {
     const name = m[1];
     if (defs.has(name)) continue;
@@ -1985,10 +2472,14 @@ function sliceBalancedBody(source: string, openIdx: number): string | null {
     if (inLineComment) {
       if (c === "\n") inLineComment = false;
     } else if (inBlockComment) {
-      if (c === "*" && next === "/") { inBlockComment = false; i++; }
+      if (c === "*" && next === "/") {
+        inBlockComment = false;
+        i++;
+      }
     } else if (inString) {
-      if (c === "\\") { i++; }
-      else if (c === inString) inString = null;
+      if (c === "\\") {
+        i++;
+      } else if (c === inString) inString = null;
     } else {
       if (c === "/" && next === "/") inLineComment = true;
       else if (c === "/" && next === "*") inBlockComment = true;
@@ -2036,7 +2527,11 @@ function validateBuildAcceptanceInputs(params: {
     );
   }
 
-  if (!params.artifact || typeof params.artifact.command !== "string" || !params.artifact.command.trim()) {
+  if (
+    !params.artifact ||
+    typeof params.artifact.command !== "string" ||
+    !params.artifact.command.trim()
+  ) {
     errors.push("artifact.command is required and must be a non-empty string.");
   }
   if (!Array.isArray(params.artifact?.args)) {
@@ -2071,9 +2566,10 @@ function validateBuildAcceptanceInputs(params: {
         const topLevelHas = missing.filter(
           (key) => typeof (payload as Record<string, unknown>)[key] === "string",
         );
-        const hint = topLevelHas.length > 0
-          ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
-          : "";
+        const hint =
+          topLevelHas.length > 0
+            ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
+            : "";
         errors.push(
           `smokeTape[${i}] (${forStr}) payload.message is missing envelope fields: ${missing.join(", ")}${hint}`,
         );
@@ -2094,7 +2590,6 @@ export async function runAcceptanceSmoke(params: {
   smokeInput: Record<string, unknown>;
   smokeTape?: unknown[] | null;
   smokeTimeoutMs?: number;
-  credentialEnv?: Record<string, string>;
 }): Promise<AcceptanceSmokeResult> {
   const timeoutMs = clampSmokeTimeoutMs(params.smokeTimeoutMs);
   // v4 mode: smokeTape was provided. The artifact is expected to fire
@@ -2113,7 +2608,6 @@ export async function runAcceptanceSmoke(params: {
       ...params.artifact,
       env: {
         ...(params.artifact.env ?? {}),
-        ...(params.credentialEnv ?? {}),
         FLOWDOWN_TEST_MODE: "1",
         FLOWDOWN_ACCEPTANCE_SMOKE: "1",
         FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
@@ -2142,9 +2636,9 @@ export async function runAcceptanceSmoke(params: {
     // flow actually completed).
     const answered = new Set<string>();
     const isOpenHuman = (a: { kind?: string; status?: string; correlationId: string }) =>
-      a.kind === "human"
-      && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
-      && !answered.has(a.correlationId);
+      a.kind === "human" &&
+      !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)) &&
+      !answered.has(a.correlationId);
     let guard = 0;
     while (!TERMINAL_STATUSES.has(final.status) && guard++ < 16) {
       const open = listAsks({ ownerRunId: run.id }).filter(isOpenHuman);
@@ -2164,7 +2658,7 @@ export async function runAcceptanceSmoke(params: {
       if (delivered === 0) {
         throw new Error(
           "Flowdown live-resume check: the run suspended on ask(s) with no matching smokeTape reply, so the resume path is untested. " +
-          `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
+            `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
         );
       }
       final = await waitForResumeOrNextAsk(run.id, answered, timeoutMs);
@@ -2172,7 +2666,7 @@ export async function runAcceptanceSmoke(params: {
     if (final.status !== "completed") {
       throw new Error(
         `Flowdown live-resume check: the flow did not complete after its replies (status=${final.status}). ` +
-        "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
+          "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
       );
     }
     // Completed is necessary but not sufficient: a flow that errors calls rt.result
@@ -2181,15 +2675,19 @@ export async function runAcceptanceSmoke(params: {
     // not carry `output`). The payload is { result: <output> }; the output may be
     // at .result, .result.data, or be the result itself — check each for failure.
     const resultEvts = listEvents({ runId: run.id }).filter((e) => e.kind === "result_saved");
-    const lastPayload = (resultEvts.length ? resultEvts[resultEvts.length - 1].payload : final.output) as Record<string, unknown> | null;
+    const lastPayload = (
+      resultEvts.length ? resultEvts[resultEvts.length - 1].payload : final.output
+    ) as Record<string, unknown> | null;
     const r = (lastPayload?.result ?? lastPayload ?? {}) as Record<string, unknown>;
-    const layers = [r, r.data].filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+    const layers = [r, r.data].filter(
+      (x): x is Record<string, unknown> => !!x && typeof x === "object",
+    );
     const okFlag = layers.map((l) => l.ok).find((v) => v === false || v === true);
     const code = layers.map((l) => String(l.code ?? "")).find((c) => c) ?? "";
     if (okFlag === false || /error|fail/i.test(code)) {
       throw new Error(
         `Flowdown live-resume check: the flow completed with a FAILURE result (${code || "ok:false"}). ` +
-        "A real reply did not drive it to a successful outcome.",
+          "A real reply did not drive it to a successful outcome.",
       );
     }
   }
@@ -2200,7 +2698,12 @@ export async function runAcceptanceSmoke(params: {
     const lastError = events
       .slice()
       .reverse()
-      .find((event) => event.kind === "runtime_log" || event.kind === "artifact_failed" || event.kind === "artifact_stderr");
+      .find(
+        (event) =>
+          event.kind === "runtime_log" ||
+          event.kind === "artifact_failed" ||
+          event.kind === "artifact_stderr",
+      );
     throw new Error(
       `Flowdown acceptance smoke failed for run ${run.id}: ${final.terminalReason ?? final.status}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
     );
@@ -2221,7 +2724,10 @@ function extractTapeReplies(tape: unknown): { for?: string; reply: string }[] {
   for (const e of tape) {
     if (e && typeof e === "object" && typeof (e as { reply?: unknown }).reply === "string") {
       const forVal = (e as { for?: unknown }).for;
-      out.push({ for: typeof forVal === "string" ? forVal : undefined, reply: (e as { reply: string }).reply });
+      out.push({
+        for: typeof forVal === "string" ? forVal : undefined,
+        reply: (e as { reply: string }).reply,
+      });
     }
   }
   return out;
@@ -2235,7 +2741,8 @@ function matchTapeReply(
 ): string | null {
   for (const r of replies) {
     if (!r.for) continue;
-    if (ask.ownerStep === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for))) return r.reply;
+    if (ask.ownerStep === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for)))
+      return r.reply;
   }
   const wildcard = replies.find((r) => !r.for);
   return wildcard ? wildcard.reply : null;
@@ -2261,9 +2768,10 @@ async function waitForResumeOrNextAsk(
     if (TERMINAL_STATUSES.has(run.status)) return run;
     if (run.status === "suspended") {
       const openNew = listAsks({ ownerRunId: runId }).some(
-        (a) => a.kind === "human"
-          && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
-          && !answered.has(a.correlationId),
+        (a) =>
+          a.kind === "human" &&
+          !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)) &&
+          !answered.has(a.correlationId),
       );
       if (openNew) return run;
     }
@@ -2336,8 +2844,12 @@ function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefi
   return undefined;
 }
 
-function mergeCompileReportFromManifest(params: Record<string, unknown>): Record<string, unknown> | undefined {
-  const fromCompileReport = isPlainObject(params.compileReport) ? { ...params.compileReport } : undefined;
+function mergeCompileReportFromManifest(
+  params: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const fromCompileReport = isPlainObject(params.compileReport)
+    ? { ...params.compileReport }
+    : undefined;
   const merged: Record<string, unknown> = fromCompileReport ?? {};
 
   // The v3 manifest puts triggerSubscriptions, smokeInput, and bindings at the
@@ -2370,7 +2882,9 @@ function mergeCompileReportFromManifest(params: Record<string, unknown>): Record
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<string, unknown> | null {
+function resolveEntryPointInputSchema(
+  params: Record<string, unknown>,
+): Record<string, unknown> | null {
   // Manifest top-level `entryPoint.inputSchema` is the canonical place.
   // Workers writing the manifest should emit it when the source FLOW.md
   // declared a `## Entry Point` section (the linter populates the schema
@@ -2386,34 +2900,69 @@ function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<s
   // makes "don't touch the manifest" deterministically preserve the entry
   // point, so a logic-only edit re-accepts in one pass.
   const artifact = isPlainObject(params.artifact) ? params.artifact : undefined;
-  const cwd = artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined;
-  const flowPath = typeof params.flowPath === "string" ? params.flowPath
-    : typeof params.sourcePath === "string" ? params.sourcePath : undefined;
+  const cwd =
+    artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined;
+  const flowPath =
+    typeof params.flowPath === "string"
+      ? params.flowPath
+      : typeof params.sourcePath === "string"
+        ? params.sourcePath
+        : undefined;
   const dir = cwd ?? (flowPath ? dirname(flowPath) : undefined);
   return dir ? readEntryPointFromManifest(dir) : null;
 }
 
-function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {
-  const env: Record<string, string> = {};
-  const bindings = isPlainObject(params.bindings) ? params.bindings : null;
-  const credentials = bindings && Array.isArray(bindings.credentials) ? bindings.credentials : [];
-  const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : "";
-  for (const entry of credentials) {
-    if (!isPlainObject(entry)) continue;
-    const envVar = typeof entry.envVar === "string" ? entry.envVar : null;
-    const name = typeof entry.name === "string" ? entry.name : null;
-    if (!envVar || !name || !workspaceId) continue;
-    // Convention: shared workspace credentials live under
-    //   ~/.openclaw/workspaces/<workspaceId>/config/credentials/<name>.json
-    // The artifact reads the file with fs.readFileSync.
-    env[envVar] = `${workspaceId}/config/credentials/${name}.json`;
+function resolveFlowVaultBindings(
+  params: Record<string, unknown>,
+  artifact: FlowArtifactSpec | undefined,
+): FlowVaultBindingDefinition[] {
+  if (isPlainObject(params.bindings)) {
+    return parseFlowVaultBindingDefinitions(params.bindings);
   }
-  return env;
+  const directory =
+    artifact?.cwd && isAbsolute(artifact.cwd)
+      ? artifact.cwd
+      : typeof params.flowPath === "string"
+        ? dirname(params.flowPath)
+        : undefined;
+  if (!directory) return [];
+  const manifestPath = join(directory, "manifest.json");
+  if (!existsSync(manifestPath)) return [];
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (cause) {
+    throw new Error(`Flowdown manifest is invalid JSON: ${manifestPath}`, { cause });
+  }
+  const bindings =
+    isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
+  return parseFlowVaultBindingDefinitions(bindings);
+}
+
+function attachFlowVaultBindings(
+  artifact: FlowArtifactSpec | undefined,
+  definitions: FlowVaultBindingDefinition[],
+): FlowArtifactSpec {
+  if (!artifact) throw new Error("artifact is required");
+  const env = { ...(artifact.env ?? {}) };
+  if (definitions.length > 0) {
+    env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(definitions);
+  } else {
+    delete env[FLOWDOWN_VAULT_BINDINGS_ENV];
+  }
+  return {
+    ...artifact,
+    env: Object.keys(env).length > 0 ? env : undefined,
+  };
 }
 
 function triggerStateFromCompileReport(compileReport: unknown): FlowTriggerRuntimeState | null {
   if (!isPlainObject(compileReport)) return null;
-  const value = compileReport.triggerState ?? (isPlainObject(compileReport.triggerActivation) ? compileReport.triggerActivation.state : undefined);
+  const value =
+    compileReport.triggerState ??
+    (isPlainObject(compileReport.triggerActivation)
+      ? compileReport.triggerActivation.state
+      : undefined);
   return parseTriggerState(value);
 }
 
@@ -2505,8 +3054,10 @@ function resolveDefaultEmailAccountId(): string | null {
       channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
     };
     const email = cfg.channels?.email;
-    const accounts = email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
-    if (email?.defaultAccount && accounts.includes(email.defaultAccount)) return email.defaultAccount;
+    const accounts =
+      email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
+    if (email?.defaultAccount && accounts.includes(email.defaultAccount))
+      return email.defaultAccount;
     return accounts.length === 1 ? accounts[0] : null;
   } catch {
     return null;
@@ -2522,7 +3073,10 @@ function resolveDefaultEmailAccountId(): string | null {
  * alarm. Used to flag the dead-end where a flow emails a contact and then awaits
  * a reply that the gate would silently drop. See .local/email-testers.md.
  */
-export function isEmailSenderAllowed(accountIdInput: string | null | undefined, address: string): boolean {
+export function isEmailSenderAllowed(
+  accountIdInput: string | null | undefined,
+  address: string,
+): boolean {
   try {
     const addr = address.trim().toLowerCase();
     if (!addr) return true;
@@ -2537,7 +3091,11 @@ export function isEmailSenderAllowed(accountIdInput: string | null | undefined, 
     if (!Array.isArray(allow) || allow.length === 0) return true; // empty list = allow all
     return allow.some((entry) => {
       if (typeof entry !== "string" || !entry.trim()) return false;
-      const pat = entry.trim().toLowerCase().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+      const pat = entry
+        .trim()
+        .toLowerCase()
+        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*/g, ".*");
       return new RegExp(`^${pat}$`).test(addr);
     });
   } catch {
@@ -2555,7 +3113,9 @@ export async function sendRuntimeChannelMessage(
     subject?: string;
     idempotencyKey: string;
   },
-): Promise<{ ok: true; channel: string; to: string; accountId: string | null } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; channel: string; to: string; accountId: string | null } | { ok: false; error: string }
+> {
   const channel = params.channel.trim().toLowerCase();
   const to = params.to.trim();
   const text = params.text;
@@ -2566,7 +3126,10 @@ export async function sendRuntimeChannelMessage(
   // without sending — "test mode suppresses the SEND, not the ASK". Live runs never
   // set these flags. (Also protects against a flow that forgets its isTestMode
   // guard from emailing real people during a build.)
-  if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+  if (
+    process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" ||
+    process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
+  ) {
     return { ok: true, channel, to, accountId: params.accountId ?? null };
   }
 
@@ -2585,7 +3148,11 @@ export async function sendRuntimeChannelMessage(
     // default) still errors so we never guess.
     const accountId = params.accountId?.trim() || resolveDefaultEmailAccountId();
     if (!accountId) {
-      return { ok: false, error: "email send requires accountId (none given and no single default email account is configured)" };
+      return {
+        ok: false,
+        error:
+          "email send requires accountId (none given and no single default email account is configured)",
+      };
     }
     const runtime = getEmailChannelRuntimeFromGlobal();
     if (!runtime) {
@@ -2686,7 +3253,9 @@ type EmailSendInput = {
   body: string;
 };
 
-function getEmailChannelRuntimeFromGlobal(): { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> } | null {
+function getEmailChannelRuntimeFromGlobal(): {
+  send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
+} | null {
   const GKEY = "__openclawEmailChannelGlobals__";
   const g = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
   const holder = g[GKEY];
@@ -2701,11 +3270,7 @@ function parseUrgency(value: unknown): Urgency {
   return value === "critical" || value === "fyi" || value === "normal" ? value : "normal";
 }
 
-function register(
-  api: OpenClawPluginApi,
-  method: string,
-  handler: FlowRuntimeMethodHandler,
-): void {
+function register(api: OpenClawPluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond }) => {
     try {
       const payload = await handler((params ?? {}) as Record<string, unknown>);
@@ -2719,9 +3284,10 @@ function register(
 
 function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): void {
   if (params.__grantValidated === true) return;
-  const grantId = typeof params.capabilityGrant === "string" && params.capabilityGrant.trim()
-    ? params.capabilityGrant.trim()
-    : null;
+  const grantId =
+    typeof params.capabilityGrant === "string" && params.capabilityGrant.trim()
+      ? params.capabilityGrant.trim()
+      : null;
   if (!grantId) return;
   const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
   if (!result.ok) throw new Error(result.message);
@@ -2730,9 +3296,10 @@ function validateRuntimeGrantIfPresent(method: string, params: Record<string, un
 export async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>) {
   const run = requireRun(params);
   const callId = `call_${newId()}`;
-  const agentId = typeof params.agentId === "string" && params.agentId.trim()
-    ? params.agentId.trim()
-    : DEFAULT_RAW_LLM_AGENT_ID;
+  const agentId =
+    typeof params.agentId === "string" && params.agentId.trim()
+      ? params.agentId.trim()
+      : DEFAULT_RAW_LLM_AGENT_ID;
   const userPrompt = requiredString(params.prompt, "prompt");
   // Optional: auto-prepend skill bodies. The artifact passes config.skills
   // through as options.skills; we resolve to text and inline. This replaces
@@ -2740,17 +3307,19 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
   // <skills_load> tags into agent responses (see flowdown-compiler-credentials
   // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
   const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
-  const resolvedSkills = skillNames.length > 0
-    ? await resolveSkillsForRun(run, skillNames)
-    : [];
-  const prompt = resolvedSkills.length > 0
-    ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}`
-    : userPrompt;
+  const resolvedSkills = skillNames.length > 0 ? await resolveSkillsForRun(run, skillNames) : [];
+  const prompt =
+    resolvedSkills.length > 0 ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}` : userPrompt;
   const timeoutMs = params.timeoutMs == null ? 300_000 : numberParam(params.timeoutMs, "timeoutMs");
   const responseFormat = parseResponseFormat(params.responseFormat);
   const maxValidationAttempts = Math.max(
     1,
-    Math.min(5, params.maxValidationAttempts == null ? 2 : numberParam(params.maxValidationAttempts, "maxValidationAttempts")),
+    Math.min(
+      5,
+      params.maxValidationAttempts == null
+        ? 2
+        : numberParam(params.maxValidationAttempts, "maxValidationAttempts"),
+    ),
   );
   const sessionKey = `agent:${agentId}:flow-runtime:${run.id}:${callId}`;
 
@@ -2759,9 +3328,10 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
     agentId,
     responseFormat: responseFormat.kind,
     metadata: params.metadata ?? null,
-    skills: resolvedSkills.length > 0
-      ? resolvedSkills.map((s) => ({ name: s.name, source: s.source, chars: s.content.length }))
-      : null,
+    skills:
+      resolvedSkills.length > 0
+        ? resolvedSkills.map((s) => ({ name: s.name, source: s.source, chars: s.content.length }))
+        : null,
   });
 
   let lastText = "";
@@ -2811,9 +3381,10 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
           text: null,
           data: null,
           timedOut: true,
-          validation: responseFormat.kind === "json_schema"
-            ? { valid: false, attempts: attempt, errors: ["agent call timed out"] }
-            : undefined,
+          validation:
+            responseFormat.kind === "json_schema"
+              ? { valid: false, attempts: attempt, errors: ["agent call timed out"] }
+              : undefined,
         };
       }
       if (waited.status === "error") {
@@ -2964,9 +3535,7 @@ function parseRunStatusFilter(value: unknown): any {
   throw new Error("status must be a string or array of strings");
 }
 
-type ResponseFormat =
-  | { kind: "text" }
-  | { kind: "json_schema"; name?: string; schema: JsonSchema };
+type ResponseFormat = { kind: "text" } | { kind: "json_schema"; name?: string; schema: JsonSchema };
 
 function parseResponseFormat(value: unknown): ResponseFormat {
   if (value == null || value === "text") return { kind: "text" };
@@ -2993,9 +3562,10 @@ function buildAgentPrompt(params: {
 }): string {
   if (params.responseFormat.kind === "text") return params.prompt;
 
-  const retry = params.validationErrors.length > 0
-    ? `\n\nYour previous response failed validation. Fix these errors:\n${params.validationErrors.map((e) => `- ${e}`).join("\n")}\n`
-    : "";
+  const retry =
+    params.validationErrors.length > 0
+      ? `\n\nYour previous response failed validation. Fix these errors:\n${params.validationErrors.map((e) => `- ${e}`).join("\n")}\n`
+      : "";
   return `${params.prompt}
 
 Return ONLY valid JSON matching this JSON Schema. Do not wrap the JSON in markdown. Do not include commentary.
@@ -3030,7 +3600,9 @@ function extractContentText(content: unknown): string {
   return parts.join("\n");
 }
 
-function parseJsonFromText(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
+function parseJsonFromText(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: "empty response" };
   try {
@@ -3074,11 +3646,15 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
       return;
     }
     const obj = value as Record<string, unknown>;
-    const required = Array.isArray(schema.required) ? schema.required.filter((v): v is string => typeof v === "string") : [];
+    const required = Array.isArray(schema.required)
+      ? schema.required.filter((v): v is string => typeof v === "string")
+      : [];
     for (const key of required) {
       if (!(key in obj)) errors.push(`${path}.${key} is required`);
     }
-    const properties = isPlainObject(schema.properties) ? schema.properties as Record<string, unknown> : {};
+    const properties = isPlainObject(schema.properties)
+      ? (schema.properties as Record<string, unknown>)
+      : {};
     for (const [key, childSchema] of Object.entries(properties)) {
       if (key in obj && isPlainObject(childSchema)) {
         validateValue(obj[key], childSchema as JsonSchema, `${path}.${key}`, errors);
@@ -3098,21 +3674,31 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
       return;
     }
     if (isPlainObject(schema.items)) {
-      value.forEach((item, index) => validateValue(item, schema.items as JsonSchema, `${path}[${index}]`, errors));
+      value.forEach((item, index) =>
+        validateValue(item, schema.items as JsonSchema, `${path}[${index}]`, errors),
+      );
     }
   }
 }
 
 function matchesType(value: unknown, type: string): boolean {
   switch (type) {
-    case "object": return isPlainObject(value);
-    case "array": return Array.isArray(value);
-    case "string": return typeof value === "string";
-    case "boolean": return typeof value === "boolean";
-    case "number": return typeof value === "number" && Number.isFinite(value);
-    case "integer": return Number.isInteger(value);
-    case "null": return value === null;
-    default: return true;
+    case "object":
+      return isPlainObject(value);
+    case "array":
+      return Array.isArray(value);
+    case "string":
+      return typeof value === "string";
+    case "boolean":
+      return typeof value === "boolean";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return Number.isInteger(value);
+    case "null":
+      return value === null;
+    default:
+      return true;
   }
 }
 

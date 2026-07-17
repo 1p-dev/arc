@@ -141,6 +141,34 @@ describe("OpenClaw config vault migration", () => {
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
+  it("migrates the shared HTTP hook token and grants the hook integration use access", async () => {
+    const secret = "shared-hook-migration-secret"; // secret-scan-ok
+    const config = { hooks: { enabled: true, token: secret } } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const cutover = await cutoverOpenClawConfigMigration({
+      service,
+      context: operator,
+      config,
+      env: process.env,
+    });
+    const itemId = cutover.imported.records[0]?.ref?.id;
+    expect(itemId).toBeTruthy();
+    expect(await service.listItemGrants(operator, itemId!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "integration",
+          principalId: "hooks",
+          actions: ["use"],
+        }),
+      ]),
+    );
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    expect(written.hooks?.token).toEqual({ source: "vault", provider: "easy", id: itemId });
+    expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
+  });
+
   it("resolves a legacy memory environment marker before storing it", async () => {
     const secret = "legacy-memory-provider-secret"; // secret-scan-ok
     const config = {

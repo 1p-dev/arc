@@ -338,6 +338,12 @@ describe("vault service", () => {
       purpose: "read charges",
       policy: httpUsePolicy,
     });
+    await expect(
+      service.getAvailableUseBinding(
+        workerContext({ consumer: "exec", purpose: "select approved binding" }),
+        binding.id,
+      ),
+    ).resolves.toMatchObject({ id: binding.id, consumer: "easy-use", purpose: "read charges" });
     const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
     const opened = await service.openUseSession(context, { bindingId: binding.id });
     expect(JSON.stringify(opened)).not.toContain("broker-only-value");
@@ -352,8 +358,20 @@ describe("vault service", () => {
       expect.objectContaining({ id: opened.session.id, bindingId: binding.id }),
     ]);
 
-    await service.revokeGrant(main, grant.id);
+    await expect(service.revokeUseSession(main, opened.session.id)).resolves.toMatchObject({
+      id: opened.session.id,
+      bindingId: binding.id,
+    });
+    await expect(service.listUseSessions(main)).resolves.toEqual([]);
     await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
+      /invalid/i,
+    );
+
+    const afterOperatorRelease = await service.openUseSession(context, { bindingId: binding.id });
+    await service.revokeGrant(main, grant.id);
+    await expect(
+      service.authorizeUseSession(afterOperatorRelease.capability, context),
+    ).rejects.toThrow(
       /invalid/i,
     );
   });
@@ -398,6 +416,72 @@ describe("vault service", () => {
     await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
       /invalid/i,
     );
+  });
+
+  it("routes exact use requests through main approval without exposing material", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Approval-only provider key"),
+      material: Buffer.from("approval-secret"),
+    });
+    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    const first = await service.requestUse(context, {
+      itemId: item.id,
+      policy: httpUsePolicy,
+    });
+    if (first.status !== "pending") throw new Error("Expected a pending request");
+    const duplicate = await service.requestUse(context, {
+      itemId: item.id,
+      policy: httpUsePolicy,
+    });
+    expect(duplicate).toMatchObject({ status: "pending", request: { id: first.request.id } });
+    expect(JSON.stringify(first)).not.toContain("approval-secret");
+
+    await expect(
+      service.listUseRequests(main, { projectId: "project-a", status: "pending" }),
+    ).resolves.toEqual([expect.objectContaining({ id: first.request.id, status: "pending" })]);
+    const approved = await service.decideUseRequest(main, first.request.id, {
+      decision: "approve",
+      reason: "Needed for the billing task",
+    });
+    expect(approved).toMatchObject({
+      status: "approved",
+      decisionReason: "Needed for the billing task",
+    });
+    expect(approved.bindingId).toBeTruthy();
+
+    const alreadyGranted = await service.requestUse(context, {
+      itemId: item.id,
+      policy: httpUsePolicy,
+    });
+    expect(alreadyGranted).toMatchObject({
+      status: "already-granted",
+      binding: { id: approved.bindingId },
+    });
+    await expect(service.listAvailableUseBindings(context, item.id)).resolves.toEqual([
+      expect.objectContaining({ id: approved.bindingId }),
+    ]);
+  });
+
+  it("records denied use requests without creating authority", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Denied provider key"),
+      material: Buffer.from("denied-secret"),
+    });
+    const context = workerContext({ consumer: "easy-use", purpose: "delete account" });
+    const requested = await service.requestUse(context, {
+      itemId: item.id,
+      policy: httpUsePolicy,
+    });
+    if (requested.status !== "pending") throw new Error("Expected a pending request");
+    await expect(
+      service.decideUseRequest(main, requested.request.id, {
+        decision: "deny",
+        reason: "Outside the approved task",
+      }),
+    ).resolves.toMatchObject({ status: "denied", bindingId: undefined });
+    await expect(service.listAvailableUseBindings(context, item.id)).resolves.toEqual([]);
   });
 
   it("invalidates leases on rotation and revocation", async () => {

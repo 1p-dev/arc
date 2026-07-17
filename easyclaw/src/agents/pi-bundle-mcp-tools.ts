@@ -7,6 +7,7 @@ import { logDebug, logWarn } from "../logger.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
 import {
   describeStdioMcpServerLaunchConfig,
+  prepareStdioMcpServerLaunch,
   resolveStdioMcpServerLaunchConfig,
 } from "./mcp-stdio.js";
 import type { AnyAgentTool } from "./tools/common.js";
@@ -121,6 +122,7 @@ async function disposeSession(session: BundleMcpSession) {
 
 export async function createBundleMcpToolRuntime(params: {
   workspaceDir: string;
+  agentId?: string;
   cfg?: OpenClawConfig;
   reservedToolNames?: Iterable<string>;
 }): Promise<BundleMcpToolRuntime> {
@@ -151,11 +153,25 @@ export async function createBundleMcpToolRuntime(params: {
       }
       const launchConfig = launch.config;
 
+      let preparedLaunch;
+      try {
+        preparedLaunch = await prepareStdioMcpServerLaunch({
+          config: launchConfig,
+          workspaceDir: params.workspaceDir,
+          agentId: params.agentId,
+        });
+      } catch (error) {
+        logWarn(
+          `bundle-mcp: failed to prepare server "${serverName}" (${describeStdioMcpServerLaunchConfig(launchConfig)}): ${String(error)}`,
+        );
+        continue;
+      }
+
       const transport = new StdioClientTransport({
-        command: launchConfig.command,
-        args: launchConfig.args,
-        env: launchConfig.env,
-        cwd: launchConfig.cwd,
+        command: preparedLaunch.command,
+        args: preparedLaunch.args,
+        env: preparedLaunch.env,
+        cwd: preparedLaunch.cwd,
         stderr: "pipe",
       });
       const client = new Client(

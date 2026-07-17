@@ -62,6 +62,7 @@ import { handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capa
 // keeping them inline keeps the boot order obvious to a reader).
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
+import { installFlowRuntimeCredentialExecutor } from "./src/flow-runtime-credential-executor.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
@@ -202,6 +203,7 @@ const teamOrchestration = {
     api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
 
     // --- Flowdown engine (UI + tools) ---
+    installFlowRuntimeCredentialExecutor();
     registerFlowRuntimeGateway(api);
     registerFlowTriggerGateway(api);
     registerFlowProviderGateway(api);
@@ -307,7 +309,7 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createContextUsageTool(ctx));
     // Generic ACP harness smoke test -- loaded by name from the coding-harness
     // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
-    api.registerTool((_ctx: any) => createAcpTestTool());
+    api.registerTool((ctx: any) => createAcpTestTool(ctx));
     // Generic "enable the ACP runtime for a harness" -- safe idempotent config
     // enable (sanctioned writer) + status; loaded by the harness setup skill.
     api.registerTool((_ctx: any) => createAcpxSetupTool());
@@ -565,7 +567,7 @@ const teamOrchestration = {
     // session activation -- all moved to src/rpc/agent-management.ts.
     registerAgentManagementRpcs(api);
 
-    // gateway.restart + security-groups.* + agent-tags.* moved to src/rpc/admin.ts.
+    // gateway.restart + agent-tags.* moved to src/rpc/admin.ts.
     registerAdminRpcs(api);
 
     // -----------------------------------------------------------------------

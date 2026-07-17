@@ -143,7 +143,7 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 - **`gateway.bind: "custom"`** requires `gateway.customBindHost`. Together. Without the host, the gateway has nothing to bind to. Both go in one batch.
 - **`gateway.auth.mode`** changes can lock you out. If you set `"token"` without a working token, or `"trusted-proxy"` without a trustedProxies list, you can no longer authenticate to the gateway. Confirm the auth path works before the restart.
 - **`agents.list[].id`** must remain stable. Bindings, approvals, session routing, and the dashboard all key off it. Renaming is a major migration, not a config edit.
-- **`channels.<provider>.token`** -- always a SecretRef, never a raw string. Use the SecretRef builder mode of `openclaw config set` (`--ref-provider default --ref-source env --ref-id MY_TOKEN`).
+- **`channels.<provider>.token`** -- always a native vault reference, never a raw string. Capture it with a persistent `user_prompt` secret field and write only the returned `secretRef`; external ENV/file adapters are an explicit operator choice, not the default.
 - **`tools.elevated.enabled: true`** without a narrow `tools.elevated.allowFrom` exposes elevated actions to any sender in the channel. Pair them.
 - **`bindings[]`** -- agent id must exist in `agents.list[]`. Otherwise routing silently fails at runtime (the binding loads but matches go to a non-existent agent).
 - **`plugins.entries.<id>.enabled: true`** requires the plugin to be installed (see `plugins.installs.<id>`). Enabling an uninstalled plugin fails on load.

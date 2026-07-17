@@ -24,6 +24,8 @@ import type {
   VaultUseBinding,
   VaultUseLimits,
   VaultUsePolicy,
+  VaultUseRequest,
+  VaultUseRequestStatus,
 } from "./types.js";
 import {
   normalizeVaultUseLimits,
@@ -31,7 +33,7 @@ import {
   normalizeVaultUseTimeouts,
 } from "./use-policy.js";
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -87,6 +89,28 @@ type UseBindingRow = {
   created_at: number;
   expires_at: number | null;
   revoked_at: number | null;
+};
+
+type UseRequestRow = {
+  id: string;
+  item_id: string;
+  project_id: string;
+  principal_type: string;
+  principal_id: string;
+  agent_id: string;
+  consumer: string;
+  purpose: string;
+  policy_json: string;
+  limits_json: string;
+  idle_timeout_ms: number;
+  absolute_timeout_ms: number;
+  status: string;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  decided_by: string;
+  decision_reason: string;
+  binding_id: string;
 };
 
 type SerializedItem = {
@@ -215,6 +239,27 @@ function migrate(db: DatabaseSync): void {
         expires_at INTEGER,
         revoked_at INTEGER
       );
+      CREATE TABLE IF NOT EXISTS vault_use_requests (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL,
+        principal_type TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        consumer TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        policy_json TEXT NOT NULL,
+        limits_json TEXT NOT NULL,
+        idle_timeout_ms INTEGER NOT NULL,
+        absolute_timeout_ms INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        decided_at INTEGER,
+        decided_by TEXT NOT NULL DEFAULT '',
+        decision_reason TEXT NOT NULL DEFAULT '',
+        binding_id TEXT NOT NULL DEFAULT ''
+      );
       CREATE TABLE IF NOT EXISTS vault_migrations (
         id TEXT PRIMARY KEY,
         status TEXT NOT NULL,
@@ -229,6 +274,10 @@ function migrate(db: DatabaseSync): void {
         ON vault_use_bindings(item_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_vault_use_bindings_principal
         ON vault_use_bindings(principal_type, principal_id, project_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_use_requests_item
+        ON vault_use_requests(item_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vault_use_requests_status
+        ON vault_use_requests(status, project_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
     const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
@@ -978,6 +1027,173 @@ export class VaultStore {
     }
   }
 
+  addUseRequest(input: {
+    itemId: string;
+    projectId?: string;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    agentId?: string;
+    consumer: string;
+    purpose: string;
+    policy: VaultUsePolicy;
+    limits?: Partial<VaultUseLimits>;
+    idleTimeoutMs?: number;
+    absoluteTimeoutMs?: number;
+    expiresAt: number;
+  }): VaultUseRequest {
+    const item = this.#getItemRow(input.itemId);
+    if (!item) throw new Error("Vault item not found");
+    const projectId = input.projectId?.trim() || item.project_id || undefined;
+    const principalId = input.principalId?.trim() || undefined;
+    const agentId = input.agentId?.trim() || undefined;
+    const consumer = input.consumer.trim();
+    const purpose = input.purpose.trim();
+    if (!consumer || consumer.length > 200) {
+      throw new Error("Vault use request consumer must contain 1 to 200 characters");
+    }
+    if (!purpose || purpose.length > 500) {
+      throw new Error("Vault use request purpose must contain 1 to 500 characters");
+    }
+    if (projectId && projectId.length > 200) {
+      throw new Error("Vault use request project ID is too long");
+    }
+    if (principalId && principalId.length > 200) {
+      throw new Error("Vault use request principal ID is too long");
+    }
+    if (agentId && agentId.length > 200) {
+      throw new Error("Vault use request agent ID is too long");
+    }
+    const now = this.#now();
+    if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now) {
+      throw new Error("Vault use request expiry must be in the future");
+    }
+    const { idleTimeoutMs, absoluteTimeoutMs } = normalizeVaultUseTimeouts(input);
+    const request: VaultUseRequest = {
+      id: randomUUID(),
+      itemId: item.id,
+      projectId,
+      principalType: input.principalType,
+      principalId,
+      agentId,
+      consumer,
+      purpose,
+      policy: normalizeVaultUsePolicy(input.policy),
+      limits: normalizeVaultUseLimits(input.limits),
+      idleTimeoutMs,
+      absoluteTimeoutMs,
+      status: "pending",
+      createdAt: now,
+      expiresAt: input.expiresAt,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_use_requests
+          (id, item_id, project_id, principal_type, principal_id, agent_id, consumer, purpose,
+           policy_json, limits_json, idle_timeout_ms, absolute_timeout_ms, status, created_at,
+           expires_at, decided_at, decided_by, decision_reason, binding_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, '', '', '')`,
+      )
+      .run(
+        request.id,
+        request.itemId,
+        request.projectId ?? "",
+        request.principalType,
+        request.principalId ?? "",
+        request.agentId ?? "",
+        request.consumer,
+        request.purpose,
+        JSON.stringify(request.policy),
+        JSON.stringify(request.limits),
+        request.idleTimeoutMs,
+        request.absoluteTimeoutMs,
+        request.createdAt,
+        request.expiresAt,
+      );
+    return request;
+  }
+
+  getUseRequest(id: string): VaultUseRequest | undefined {
+    this.#expireUseRequests();
+    const row = this.#db.prepare("SELECT * FROM vault_use_requests WHERE id = ?").get(id) as
+      | UseRequestRow
+      | undefined;
+    return row ? this.#requestFromRow(row) : undefined;
+  }
+
+  listUseRequests(
+    options: {
+      itemId?: string;
+      projectId?: string;
+      principalId?: string;
+      status?: VaultUseRequestStatus;
+    } = {},
+  ): VaultUseRequest[] {
+    this.#expireUseRequests();
+    const where: string[] = [];
+    const values: string[] = [];
+    if (options.itemId) {
+      where.push("item_id = ?");
+      values.push(options.itemId);
+    }
+    if (options.projectId !== undefined) {
+      where.push("project_id = ?");
+      values.push(options.projectId);
+    }
+    if (options.principalId) {
+      where.push("principal_id = ?");
+      values.push(options.principalId);
+    }
+    if (options.status) {
+      where.push("status = ?");
+      values.push(options.status);
+    }
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM vault_use_requests${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
+         ORDER BY created_at DESC, id`,
+      )
+      .all(...values) as UseRequestRow[];
+    return rows.map((row) => this.#requestFromRow(row));
+  }
+
+  decideUseRequest(input: {
+    id: string;
+    status: "approved" | "denied" | "cancelled";
+    decidedBy: string;
+    decisionReason?: string;
+    bindingId?: string;
+  }): VaultUseRequest | undefined {
+    const decidedBy = input.decidedBy.trim();
+    const decisionReason = input.decisionReason?.trim() || undefined;
+    if (!decidedBy || decidedBy.length > 200) {
+      throw new Error("Vault use request decision principal is invalid");
+    }
+    if (decisionReason && decisionReason.length > 1000) {
+      throw new Error("Vault use request decision reason is too long");
+    }
+    if (input.status === "approved" && !input.bindingId?.trim()) {
+      throw new Error("Approved vault use request requires a binding ID");
+    }
+    this.#expireUseRequests();
+    const decidedAt = this.#now();
+    this.#db
+      .prepare(
+        `UPDATE vault_use_requests
+         SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ?, binding_id = ?
+         WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+      )
+      .run(
+        input.status,
+        decidedAt,
+        decidedBy,
+        decisionReason ?? "",
+        input.bindingId?.trim() ?? "",
+        input.id,
+        decidedAt,
+      );
+    return this.getUseRequest(input.id);
+  }
+
   appendAudit(input: {
     itemId?: string;
     action: string;
@@ -1200,6 +1416,40 @@ export class VaultStore {
       expiresAt: row.expires_at ?? undefined,
       revokedAt: row.revoked_at ?? undefined,
     };
+  }
+
+  #requestFromRow(row: UseRequestRow): VaultUseRequest {
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      projectId: row.project_id || undefined,
+      principalType: row.principal_type as VaultPrincipalType,
+      principalId: row.principal_id || undefined,
+      agentId: row.agent_id || undefined,
+      consumer: row.consumer,
+      purpose: row.purpose,
+      policy: normalizeVaultUsePolicy(JSON.parse(row.policy_json) as VaultUsePolicy),
+      limits: normalizeVaultUseLimits(JSON.parse(row.limits_json) as Partial<VaultUseLimits>),
+      idleTimeoutMs: row.idle_timeout_ms,
+      absoluteTimeoutMs: row.absolute_timeout_ms,
+      status: row.status as VaultUseRequestStatus,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      decidedAt: row.decided_at ?? undefined,
+      decidedBy: row.decided_by || undefined,
+      decisionReason: row.decision_reason || undefined,
+      bindingId: row.binding_id || undefined,
+    };
+  }
+
+  #expireUseRequests(): void {
+    this.#db
+      .prepare(
+        `UPDATE vault_use_requests
+         SET status = 'expired'
+         WHERE status = 'pending' AND expires_at <= ?`,
+      )
+      .run(this.#now());
   }
 
   async #readPayload(

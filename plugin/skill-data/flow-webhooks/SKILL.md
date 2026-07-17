@@ -223,7 +223,7 @@ Compiler emits triggerSubscriptions:
       eventType: "webhook.fired",
       name: "github-push",
       filter: { name: "github-push" },
-      signingSecretEnv: "GITHUB_WEBHOOK_SECRET",
+      signingSecretRef: { source: "vault", provider: "easy", id: "<item-id>" },
       signingHeader: "x-hub-signature-256",
       signingAlgorithm: "sha256" }
   ]
@@ -231,14 +231,14 @@ Compiler emits triggerSubscriptions:
 flow.build registers the subscription into flow_trigger_state.
 
 Operator copies https://${OPENCLAW_PUBLIC_URL}/webhooks/github-push
-into GitHub's webhook config + sets the secret as
-GITHUB_WEBHOOK_SECRET on the gateway.
+into GitHub's webhook config. The signing item grants `use` to
+`flow-webhook:<workspaceId>:<flowName>:github-push`.
 
 Each push:
   GitHub POSTs → /webhooks/github-push
   Ingress: lookup one-shot rows? none → fall through to trigger lookup.
   Find subscription(s) where eventType="webhook.fired" + filter.name matches.
-  HMAC-verify against signingSecretEnv if configured.
+  HMAC-verify through signingSecretRef if configured.
   fireCompiledTrigger(api, subscription, {payload:{webhook:{...}}})
   → flow.runs.start with the webhook envelope as input.
 ```
@@ -276,7 +276,7 @@ Persistent webhook triggers go away the same way other trigger subscriptions do:
 | Each POST does | Wakes the artifact's open `await({kind:"webhook"})` | `flow.runs.start` for a NEW run |
 | Stored in | `webhook_registrations` table | `flow_trigger_state` table |
 | Fires when matched by | Dispatcher matching on correlationId | `fireCompiledTrigger` call |
-| HMAC verify | At provider level in artifact | At gateway via `signingSecretEnv` (optional), then artifact for provider-specific |
+| HMAC verify | Trusted provider integration | At gateway via `signingSecretRef` for simple HMAC; trusted verifier for provider-specific schemes |
 | Path is the secret? | Yes (16 bytes entropy) | Yes by default; HMAC if configured |
 | Use case | "Stripe will tell me when this charge clears" | "Every GitHub push, run the deploy flow" |
 

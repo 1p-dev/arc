@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -14,16 +15,25 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
+import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
+import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
+import {
+  issueLocalRuntimeGatewayCapability,
+  revokeLocalRuntimeGatewayCapability,
+} from "../plugin-sdk/gateway-runtime.js";
 import {
   materializeWindowsSpawnProgram,
   resolveWindowsSpawnProgram,
 } from "../plugin-sdk/windows-spawn.js";
-import {
-  listKnownProviderAuthEnvVarNames,
-  omitEnvKeysCaseInsensitive,
-} from "../secrets/provider-env-vars.js";
 import { DANGEROUS_ACP_TOOLS } from "../security/dangerous-tools.js";
+import {
+  ACP_RUNTIME_GATEWAY_CAPABILITY_ENV,
+  ACP_RUNTIME_GATEWAY_CAPABILITY_TTL_MS,
+  ACP_RUNTIME_GATEWAY_METHODS,
+  ACP_RUNTIME_GATEWAY_URL_ENV,
+  resolveAcpLoopbackGatewayUrl,
+} from "./runtime-capability.js";
 
 const SAFE_AUTO_APPROVE_TOOL_IDS = new Set(["read", "search", "web_search", "memory_search"]);
 const TRUSTED_SAFE_TOOL_ALIASES = new Set(["search"]);
@@ -365,54 +375,136 @@ function buildServerArgs(opts: AcpClientOptions): string[] {
   return args;
 }
 
-type AcpClientSpawnEnvOptions = {
-  stripKeys?: Iterable<string>;
-};
-
 export function resolveAcpClientSpawnEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
-  options: AcpClientSpawnEnvOptions = {},
 ): NodeJS.ProcessEnv {
-  const env = omitEnvKeysCaseInsensitive(baseEnv, options.stripKeys ?? []);
-  env.OPENCLAW_SHELL = "acp-client";
-  return env;
+  return {
+    ...buildAgentRuntimeBaseEnv({ sourceEnv: baseEnv }),
+    OPENCLAW_SHELL: "acp-client",
+  };
 }
 
-export function shouldStripProviderAuthEnvVarsForAcpServer(
+type AcpClientRuntimeDependencies = {
+  prepareRuntime?: typeof prepareAgentExecRuntime;
+  issueGatewayCapability?: typeof issueLocalRuntimeGatewayCapability;
+  revokeGatewayCapability?: typeof revokeLocalRuntimeGatewayCapability;
+};
+
+type PreparedAcpClientRuntime = {
+  mode: PreparedAgentExecRuntime["mode"];
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  capabilityId?: string;
+  revokeCapability: () => void;
+};
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+function acpRuntimePrincipalId(cwd: string): string {
+  const workspaceHash = createHash("sha256").update(cwd, "utf8").digest("hex").slice(0, 16);
+  return `acp-client:${workspaceHash}`;
+}
+
+export async function prepareAcpClientRuntime(
   params: {
-    serverCommand?: string;
-    serverArgs?: string[];
-    defaultServerCommand?: string;
-    defaultServerArgs?: string[];
-  } = {},
-): boolean {
-  const serverCommand = params.serverCommand?.trim();
-  if (!serverCommand) {
-    return true;
+    command: string;
+    args: string[];
+    cwd: string;
+    env: Record<string, string>;
+    gatewayAccess: boolean;
+  },
+  dependencies: AcpClientRuntimeDependencies = {},
+): Promise<PreparedAcpClientRuntime> {
+  const prepareRuntime = dependencies.prepareRuntime ?? prepareAgentExecRuntime;
+  const issueGatewayCapability =
+    dependencies.issueGatewayCapability ?? issueLocalRuntimeGatewayCapability;
+  const revokeGatewayCapability =
+    dependencies.revokeGatewayCapability ?? revokeLocalRuntimeGatewayCapability;
+  const principalId = acpRuntimePrincipalId(params.cwd);
+  let capabilityId: string | undefined;
+  let revoked = false;
+  const revokeCapability = () => {
+    if (revoked || !capabilityId) return;
+    revoked = true;
+    revokeGatewayCapability(capabilityId);
+  };
+
+  let runtime: PreparedAgentExecRuntime;
+  try {
+    runtime = await prepareRuntime({
+      agentId: principalId,
+      command: [params.command, ...params.args].map(shellQuote).join(" "),
+      workdir: params.cwd,
+      workspaceRoot: params.cwd,
+      env: params.env,
+      usePty: false,
+      shell: { command: "/bin/sh", args: ["-lc"] },
+      augmentEnvironment: params.gatewayAccess
+        ? async ({ env, runtimeIdentity, principal }) => {
+            const issued = issueGatewayCapability({
+              agentId: principalId,
+              allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
+              ttlMs: ACP_RUNTIME_GATEWAY_CAPABILITY_TTL_MS,
+              runtimeIdentity,
+              runtimeUid: principal.uid,
+            });
+            capabilityId = issued.capability.capabilityId;
+            return {
+              ...env,
+              [ACP_RUNTIME_GATEWAY_CAPABILITY_ENV]: issued.token,
+              [ACP_RUNTIME_GATEWAY_URL_ENV]: resolveAcpLoopbackGatewayUrl(),
+            };
+          }
+        : undefined,
+    });
+  } catch (error) {
+    revokeCapability();
+    throw error;
   }
-  const defaultServerCommand = params.defaultServerCommand?.trim();
-  if (!defaultServerCommand || serverCommand !== defaultServerCommand) {
-    return false;
+
+  if (runtime.mode !== "isolated") {
+    if (params.gatewayAccess) {
+      revokeCapability();
+      throw new Error(
+        `ACP gateway access requires OS identity separation (${runtime.identityReason})`,
+      );
+    }
+    return {
+      mode: "direct",
+      command: params.command,
+      args: params.args,
+      cwd: params.cwd,
+      env: runtime.env,
+      revokeCapability,
+    };
   }
-  const serverArgs = params.serverArgs ?? [];
-  const defaultServerArgs = params.defaultServerArgs ?? [];
-  return (
-    serverArgs.length === defaultServerArgs.length &&
-    serverArgs.every((arg, index) => arg === defaultServerArgs[index])
-  );
+
+  const [command, ...args] = runtime.transportArgv;
+  if (!command) {
+    revokeCapability();
+    throw new Error("ACP runtime principal transport returned an empty argv");
+  }
+  return {
+    mode: "isolated",
+    command,
+    args,
+    cwd: params.cwd,
+    env: runtime.env,
+    capabilityId,
+    revokeCapability,
+  };
 }
 
-export function buildAcpClientStripKeys(params: {
-  stripProviderAuthEnvVars?: boolean;
-  activeSkillEnvKeys?: Iterable<string>;
-}): Set<string> {
-  const stripKeys = new Set<string>(params.activeSkillEnvKeys ?? []);
-  if (params.stripProviderAuthEnvVars) {
-    for (const key of listKnownProviderAuthEnvVarNames()) {
-      stripKeys.add(key);
-    }
-  }
-  return stripKeys;
+export function attachAcpRuntimeCapabilityLifecycle(
+  child: Pick<ChildProcess, "once">,
+  revokeCapability: () => void,
+): void {
+  child.once("error", revokeCapability);
+  child.once("exit", revokeCapability);
 }
 
 type AcpSpawnRuntime = {
@@ -513,20 +605,10 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const entryPath = resolveSelfEntryPath();
   const defaultServerCommand = entryPath ? process.execPath : "openclaw";
   const defaultServerArgs = entryPath ? [entryPath, ...serverArgs] : serverArgs;
+  const usesDefaultGatewayBridge = !opts.serverCommand;
   const serverCommand = opts.serverCommand ?? defaultServerCommand;
   const effectiveArgs = opts.serverCommand || !entryPath ? serverArgs : defaultServerArgs;
-  const { getActiveSkillEnvKeys } = await import("../agents/skills/env-overrides.runtime.js");
-  const stripProviderAuthEnvVars = shouldStripProviderAuthEnvVarsForAcpServer({
-    serverCommand,
-    serverArgs: effectiveArgs,
-    defaultServerCommand,
-    defaultServerArgs,
-  });
-  const stripKeys = buildAcpClientStripKeys({
-    stripProviderAuthEnvVars,
-    activeSkillEnvKeys: getActiveSkillEnvKeys(),
-  });
-  const spawnEnv = resolveAcpClientSpawnEnv(process.env, { stripKeys });
+  const spawnEnv = resolveAcpClientSpawnEnv(process.env);
   const spawnInvocation = resolveAcpClientSpawnInvocation(
     { serverCommand, serverArgs: effectiveArgs },
     {
@@ -535,18 +617,28 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
       execPath: process.execPath,
     },
   );
-
-  log(`spawning: ${spawnInvocation.command} ${spawnInvocation.args.join(" ")}`);
-
-  const agent = spawn(spawnInvocation.command, spawnInvocation.args, {
-    stdio: ["pipe", "pipe", "inherit"],
+  const preparedRuntime = await prepareAcpClientRuntime({
+    command: spawnInvocation.command,
+    args: spawnInvocation.args,
     cwd,
-    env: spawnEnv,
-    shell: spawnInvocation.shell,
-    windowsHide: spawnInvocation.windowsHide,
+    env: spawnEnv as Record<string, string>,
+    gatewayAccess: usesDefaultGatewayBridge,
   });
 
+  log(`spawning: ${preparedRuntime.command} ${preparedRuntime.args.join(" ")}`);
+
+  const agent = spawn(preparedRuntime.command, preparedRuntime.args, {
+    stdio: ["pipe", "pipe", "inherit"],
+    cwd: preparedRuntime.cwd,
+    env: preparedRuntime.env,
+    shell: preparedRuntime.mode === "isolated" ? undefined : spawnInvocation.shell,
+    windowsHide: spawnInvocation.windowsHide,
+  });
+  attachAcpRuntimeCapabilityLifecycle(agent, preparedRuntime.revokeCapability);
+
   if (!agent.stdin || !agent.stdout) {
+    preparedRuntime.revokeCapability();
+    agent.kill();
     throw new Error("Failed to create ACP stdio pipes");
   }
 

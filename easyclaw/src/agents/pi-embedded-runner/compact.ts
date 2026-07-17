@@ -837,6 +837,7 @@ export async function compactEmbeddedPiSessionDirect(
     const bundleMcpRuntime = toolsEnabled
       ? await createBundleMcpToolRuntime({
           workspaceDir: effectiveWorkspace,
+          agentId: headerAgentId,
           cfg: params.config,
           reservedToolNames: tools.map((tool) => tool.name),
         })
@@ -844,6 +845,7 @@ export async function compactEmbeddedPiSessionDirect(
     const bundleLspRuntime = toolsEnabled
       ? await createBundleLspToolRuntime({
           workspaceDir: effectiveWorkspace,
+          agentId: headerAgentId,
           cfg: params.config,
           reservedToolNames: [
             ...tools.map((tool) => tool.name),

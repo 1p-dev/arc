@@ -69,20 +69,16 @@ so fix and retry rather than giving up.
 
 The recipe:
 
-1. Collect the key with `user_prompt` (a **secret** field). It hands you a `vault:`
-   reference, not the raw key — pass that reference straight to the tool as `apiKey`.
-   The tool resolves it; the raw key never enters the chat.
-2. `action: "discover"` with `baseUrl` (+ `apiKey`, `apiType`): fetches the endpoint's
+1. Collect the key with `user_prompt` (a **secret** field). It returns a native vault reference, not the raw key. Pass that reference straight to the trusted tool as `credentialRef`; never resolve it yourself.
+2. `action: "discover"` with `baseUrl` (+ `credentialRef`, `apiType`): fetches the endpoint's
    live model list. Writes nothing — show the operator what came back. If it returns
    NONE, that is an auth or URL problem (wrong key / wrong base URL): fix it and retry.
    It is NOT a reason to fall back to config.
-3. `action: "connect"` with `name`, `baseUrl`, `apiKey` (+ `apiType`): saves the
+3. `action: "connect"` with `name`, `baseUrl`, `credentialRef` (+ `apiType`): saves the
    connection, stores the key in the encrypted vault, grants `provider:<id>` use-only
    access and leaves only a native vault reference in auth-profiles. A `status: ok`
    **is** success: the provider is connected.
-4. Verify with the model catalogue or `providers action: "list"`, then invalidate the
-   temporary token with `vault_resolve action: "invalidate"`. The same token can be
-   used for discovery and connect; resolving it does not consume it.
+4. Verify with the model catalogue or `providers action: "list"`. The same native reference can be used for discovery and connect; neither action exposes or consumes it. These trusted server-side actions do not open an agent broker session.
 
 Verify with the `models` catalogue or the `providers` `action: "list"` (the store) —
 **not** `providers_info`, which reads onboarding status and will not show a freshly

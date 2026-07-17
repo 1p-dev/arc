@@ -46,7 +46,7 @@ export const defaultConfig = {
   operatorUrgency: "normal",
   escalationThreshold: 1000,         // amounts above this need senior sign-off
   accountingBaseUrl: "https://accounting.example.com/api",
-  accountingCredsEnvVar: "ACCOUNTING_CREDENTIALS_PATH",
+  accountingBinding: "accounting",
   paymentWebhookExpiryMs: 604800000, // 7 days for the accounting system to settle
   approvalPromptTemplate: "Approve this request from {requester}?\n\n{summary}\nAmount: {amount}{escalationNote}",
   noActionNote: 'A non-request message arrived from {requester}: "{text}". No action taken.',
@@ -236,7 +236,9 @@ async function handleOperatorReply(rt, config, store) {
     await rt.log("info", "creating_reimbursement", { ref: request.ref, amount: request.amount });
     const apiResult = await createReimbursement(buildReimbursementPayload(request), {
       baseUrl: config.accountingBaseUrl,
-      credsEnvVar: config.accountingCredsEnvVar,
+      credentials: rt.credentials,
+      binding: config.accountingBinding,
+      testMode: rt.testMode,
       webhookUrl: hook.url,
     });
     if (!apiResult.ok) {

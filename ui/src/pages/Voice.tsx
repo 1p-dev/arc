@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Bug, Headphones, KeyRound, Loader2, MessageSquare, Mic, MicOff, Phone, PhoneOff, RefreshCw, Volume2 } from "lucide-react";
 import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
@@ -9,7 +9,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import {
   endPreparedVoiceSession,
   getPreparedVoiceSession,
@@ -202,8 +204,14 @@ function VoiceCredentialSetup({
   api,
 }: {
   onSaved: () => Promise<void>;
-  api: { upsertCredential: (req: { provider: string; apiKey: string; profileName: string; kind: "shared" }) => Promise<unknown> };
+  api: { upsertCredential: (req: { provider: string; credentialRef: VaultRef }) => Promise<unknown> };
 }) {
+  const gateway = useGateway();
+  const { selectedProjectId } = useProject();
+  const vault = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
   const [provider, setProvider] = useState<"elevenlabs" | "openai">("elevenlabs");
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
@@ -217,10 +225,32 @@ function VoiceCredentialSetup({
     }
     setSaving(true);
     setError(null);
+    let capturedRef: VaultRef | undefined;
     try {
-      await api.upsertCredential({ provider, apiKey: key, profileName: "default", kind: "shared" });
+      const captured = await vault.create(
+        {
+          kind: "api-key",
+          title: `${provider === "elevenlabs" ? "ElevenLabs" : "OpenAI"} voice credential`,
+          description: `Credential used for shared ${provider} voice requests.`,
+          tags: ["voice", provider, "shared"],
+          aliases: [`voice:${provider}:default`, provider, `${provider} voice`],
+          provenance: {
+            sourceType: "voice-ui-capture",
+            sourceId: `voice-credential:voice:${provider}:default`,
+            sourceName: `voice:${provider}:default`,
+            provider,
+            accountHint: "default",
+            consumers: [`voice:${provider}`],
+          },
+        },
+        key,
+      );
+      capturedRef = captured.item.ref;
+      setApiKey("");
+      await api.upsertCredential({ provider, credentialRef: capturedRef });
       await onSaved();
     } catch (saveError) {
+      if (capturedRef) await vault.delete(capturedRef).catch(() => {});
       setError(saveError instanceof Error ? saveError.message : String(saveError));
     } finally {
       setSaving(false);

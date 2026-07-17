@@ -46,8 +46,8 @@ API-key material lives in the encrypted Easy vault. An auth profile contains acc
 
 Profiles are keyed `provider:label`, for example `anthropic:default`, `anthropic:work` and `zai:default`. The label adds another account without mixing credentials. How a profile binds authentication depends on the type:
 
-- **`api_key`** -- the type created by the `providers` tool. The operator's key reaches the agent as a reusable temporary `vault:` token. Connect stores it in the encrypted vault, grants `provider:<id>` use-only access and writes `keyRef` as a native vault reference. Reconnecting the same label creates a new encrypted version.
-- **`token`** -- a static bearer token with no refresh, such as an Anthropic setup token. Migrated profiles use a native `tokenRef`; a plaintext `token` is legacy state to recover through `vault-migration`.
+- **`api_key`** -- the type created by the `providers` tool. Secure browser capture returns only a native vault reference, which the trusted tool validates and stores server-side. Connect grants `provider:<id>` use-only access and writes `keyRef`; reconnecting the same label creates a new encrypted version.
+- **`token`** -- a static bearer token with no refresh, such as an Anthropic setup token. Migrated profiles use a native `tokenRef`; a plaintext `token` is legacy state to recover through `heal-vault-migration`.
 - **`oauth`** -- a refreshable browser subscription sign-in. The encrypted bundle lives in the vault; the auth profile keeps safe account metadata and `oauthRef`. Refresh rotates the same vault item under lock. Access tokens are never returned to the browser; `providers_info` exposes only safe account and plan metadata.
 
 At runtime the selected profile resolves its native vault reference for the exact provider integration. A vault cutover marker blocks ENV and inline fallback for that account. Before cutover, older ENV, inline and plaintext profile credentials may still resolve, but the migration report must discover and replace them.

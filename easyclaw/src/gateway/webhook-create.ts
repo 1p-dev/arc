@@ -115,6 +115,16 @@ export async function createWebhookEndpoint(
     };
   }
 
+  const auth = input.auth ?? { mode: "path" as const };
+  if (auth.mode !== "path" || auth.secretRef) {
+    return {
+      ok: false,
+      error: "invalid_auth",
+      reason:
+        "agent-created endpoints support path auth only; use a persistent Flowdown webhook for vault-backed HMAC",
+    };
+  }
+
   const agentId = deps.agentId?.trim() || resolveDefaultAgentId(cfg);
   const resolveTarget = deps.resolveTarget ?? resolveDeliveryTarget;
   const target = input.target ?? {};
@@ -159,7 +169,7 @@ export async function createWebhookEndpoint(
       target,
       source: "agent",
       creator: input.creator ?? agentId,
-      auth: input.auth,
+      auth,
       expiresAt:
         typeof input.expiresMs === "number" && input.expiresMs > 0 ? now + input.expiresMs : null,
       ipAllowlist:

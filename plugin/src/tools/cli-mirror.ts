@@ -1,6 +1,15 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
+import {
+  buildAgentRuntimeBaseEnv,
+  prepareAgentExecRuntime,
+} from "openclaw/plugin-sdk/vault";
+import {
+  issueLocalRuntimeGatewayCapability,
+  LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
+  revokeLocalRuntimeGatewayCapability,
+} from "openclaw/plugin-sdk/gateway-runtime";
 import { CliMirrorInput } from "../tool-schemas.js";
 
 /**
@@ -13,8 +22,8 @@ import { CliMirrorInput } from "../tool-schemas.js";
  * conversation — e.g. clawcode through the claw-stream wrapper:
  *   cli_mirror({ command: "...claw-stream --model openai/proxy ... prompt '...'" })
  *
- * The child inherits the gateway process env (so `$OPENCLAW_GATEWAY_TOKEN` and
- * other vars referenced in `command` expand normally — no auth handling here).
+ * The child runs as the current agent's runtime identity with a clean
+ * allowlisted environment. Gateway and provider credentials never enter it.
  * The UI renders cli_mirror output in the carbon "clawcode" console panel.
  */
 
@@ -27,11 +36,58 @@ type OnUpdate = (partial: ToolTextResult) => void;
 const MAX_CHARS = 100_000; // keep the streamed buffer bounded
 const EMIT_THROTTLE_MS = 250;
 
+type CliMirrorContext = {
+  agentId?: unknown;
+  workspaceDir?: unknown;
+  sessionKey?: unknown;
+  projectId?: unknown;
+};
+
+function optionalContextString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function localGatewayHttpBaseUrl(): string {
+  const rawPort = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const port = Number(rawPort);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
+    throw new Error("cli_mirror: the local gateway port is invalid.");
+  }
+  return `http://127.0.0.1:${port}/v1`;
+}
+
+function requiredContextString(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`cli_mirror: ${label} is unavailable for this session.`);
+  }
+  return value.trim();
+}
+
+function isWithin(root: string, candidate: string): boolean {
+  const relative = nodePath.relative(root, candidate);
+  return relative === "" || (!relative.startsWith(`..${nodePath.sep}`) && relative !== ".." && !nodePath.isAbsolute(relative));
+}
+
+function resolveWorkspacePath(value: string | undefined, workspaceRoot: string): string {
+  const candidate = nodePath.resolve(workspaceRoot, value || ".");
+  if (!isWithin(workspaceRoot, candidate)) {
+    throw new Error("cli_mirror: cwd and tail paths must stay inside the current workspace.");
+  }
+  return candidate;
+}
+
 /** Resolve a path that may contain a single `*` segment to the newest match. */
-function resolveTailTarget(pattern: string, cwd: string): string | undefined {
+function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string): string | undefined {
   const abs = nodePath.isAbsolute(pattern) ? pattern : nodePath.join(cwd, pattern);
+  if (!isWithin(workspaceRoot, nodePath.resolve(abs))) return undefined;
   if (!abs.includes("*")) {
-    return fs.existsSync(abs) ? abs : undefined;
+    if (!fs.existsSync(abs)) return undefined;
+    try {
+      const resolved = fs.realpathSync(abs);
+      return isWithin(fs.realpathSync(workspaceRoot), resolved) ? resolved : undefined;
+    } catch {
+      return undefined;
+    }
   }
   // Expand globs by walking each literal segment and scanning `*` segments.
   let candidates = [nodePath.parse(abs).root || "."];
@@ -49,7 +105,14 @@ function resolveTailTarget(pattern: string, cwd: string): string | undefined {
     }
     candidates = next;
   }
-  const existing = candidates.filter((c) => { try { return fs.existsSync(c); } catch { return false; } });
+  const realWorkspaceRoot = fs.realpathSync(workspaceRoot);
+  const existing = candidates.filter((c) => {
+    try {
+      return fs.existsSync(c) && isWithin(realWorkspaceRoot, fs.realpathSync(c));
+    } catch {
+      return false;
+    }
+  });
   if (existing.length === 0) return undefined;
   // Newest by mtime.
   return existing
@@ -58,7 +121,12 @@ function resolveTailTarget(pattern: string, cwd: string): string | undefined {
 }
 
 /** Poll-tail a file (resolving the glob lazily until it appears). */
-function startTail(pattern: string, cwd: string, append: (s: string) => void): () => void {
+function startTail(
+  pattern: string,
+  cwd: string,
+  workspaceRoot: string,
+  append: (s: string) => void,
+): () => void {
   let file: string | undefined;
   let pos = 0;
   let stopped = false;
@@ -66,7 +134,7 @@ function startTail(pattern: string, cwd: string, append: (s: string) => void): (
   const poll = () => {
     if (stopped) return;
     if (!file) {
-      file = resolveTailTarget(pattern, cwd);
+      file = resolveTailTarget(pattern, cwd, workspaceRoot);
       if (file) pos = 0;
     }
     if (file) {
@@ -91,12 +159,12 @@ function startTail(pattern: string, cwd: string, append: (s: string) => void): (
   return () => { stopped = true; clearTimeout(timer); };
 }
 
-export function createCliMirrorTool() {
+export function createCliMirrorTool(context: CliMirrorContext) {
   return {
     name: "cli_mirror",
     label: "CLI Mirror",
     description:
-      "Run a CLI command and/or tail a file, mirroring its output into this session live as it is produced (streamed to the UI console). Use for long-running CLIs whose progress should be visible inline — notably clawcode via claw-stream: cli_mirror({ command: \"OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw-stream --model openai/proxy --permission-mode workspace-write --output-format json prompt '<task>'\" }). Returns the full captured output and exit code when done. `tailFile` (optional) tails a file (supports one '*' glob segment, picks newest) and streams it live.",
+      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The command runs under this agent's isolated runtime identity with a clean environment. Gateway and provider credentials are never inherited. Returns captured output and exit code when done.",
     parameters: CliMirrorInput,
     async execute(
       _id: string,
@@ -104,14 +172,23 @@ export function createCliMirrorTool() {
       signal?: AbortSignal,
       onUpdate?: OnUpdate,
     ): Promise<ToolTextResult> {
-      const command = typeof params.command === "string" ? params.command.trim() : "";
+      const command = typeof params.command === "string" ? params.command : "";
       const tailFile = typeof params.tailFile === "string" ? params.tailFile.trim() : "";
-      const cwd = typeof params.cwd === "string" && params.cwd ? params.cwd : process.cwd();
+      const agentId = requiredContextString(context.agentId, "agent identity");
+      const sessionKey = optionalContextString(context.sessionKey);
+      const projectId = optionalContextString(context.projectId);
+      const workspaceRoot = nodePath.resolve(
+        requiredContextString(context.workspaceDir, "workspace"),
+      );
+      const cwd = resolveWorkspacePath(
+        typeof params.cwd === "string" && params.cwd ? params.cwd : undefined,
+        workspaceRoot,
+      );
       const timeoutMs = typeof params.timeoutMs === "number" && params.timeoutMs > 0
         ? Math.min(params.timeoutMs, 1_800_000)
         : 600_000;
 
-      if (!command && !tailFile) {
+      if (!command.trim() && !tailFile) {
         return { content: [{ type: "text", text: "cli_mirror: provide `command` and/or `tailFile`." }] };
       }
 
@@ -127,30 +204,74 @@ export function createCliMirrorTool() {
       };
       const append = (s: string) => { buf += s; emit(); };
 
-      const stopTail = tailFile ? startTail(tailFile, cwd, append) : undefined;
+      const stopTail = tailFile ? startTail(tailFile, cwd, workspaceRoot, append) : undefined;
 
       let exitCode = 0;
-      if (command) {
-        exitCode = await new Promise<number>((resolve) => {
-          const child = spawn("bash", ["-lc", command], { cwd, env: process.env });
-          const onData = (d: Buffer) => append(d.toString("utf8"));
-          child.stdout?.on("data", onData);
-          child.stderr?.on("data", onData);
-          const killTimer = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* ignore */ } }, timeoutMs);
-          const onAbort = () => { try { child.kill("SIGTERM"); } catch { /* ignore */ } };
-          signal?.addEventListener("abort", onAbort);
-          child.on("error", (err) => {
-            append(`\n[cli_mirror spawn error] ${String(err)}\n`);
-            clearTimeout(killTimer);
-            signal?.removeEventListener("abort", onAbort);
-            resolve(1);
+      if (command.trim()) {
+        let gatewayCapabilityId: string | undefined;
+        try {
+          const runtime = await prepareAgentExecRuntime({
+            agentId,
+            command,
+            workdir: cwd,
+            workspaceRoot,
+            env: buildAgentRuntimeBaseEnv({ sourceEnv: process.env, platform: process.platform }),
+            usePty: false,
+            shell: { command: "/bin/bash", args: ["-lc"] },
+            augmentEnvironment: async ({ env, runtimeIdentity, principal }) => {
+              const issued = issueLocalRuntimeGatewayCapability({
+                agentId,
+                projectId,
+                sessionKey,
+                runtimeIdentity,
+                runtimeUid: principal.uid,
+                ttlMs: Math.min(timeoutMs + 30_000, 15 * 60_000),
+                allowedHttpOperations: [
+                  LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
+                ],
+              });
+              gatewayCapabilityId = issued.capability.capabilityId;
+              const childEnv = { ...env };
+              delete childEnv.OPENCLAW_GATEWAY_TOKEN;
+              delete childEnv.FLOWDOWN_AGENT_GATEWAY_TOKEN;
+              return {
+                ...childEnv,
+                OPENAI_BASE_URL: localGatewayHttpBaseUrl(),
+                OPENAI_API_KEY: issued.token,
+              };
+            },
           });
-          child.on("close", (code) => {
-            clearTimeout(killTimer);
-            signal?.removeEventListener("abort", onAbort);
-            resolve(code ?? 0);
+          if (runtime.mode !== "isolated") {
+            throw new Error(
+              `cli_mirror requires OS identity separation (${runtime.identityReason})`,
+            );
+          }
+          exitCode = await new Promise<number>((resolve) => {
+            const child = spawn(runtime.transportArgv[0]!, runtime.transportArgv.slice(1), {
+              cwd,
+              env: runtime.env,
+            });
+            const onData = (d: Buffer) => append(d.toString("utf8"));
+            child.stdout?.on("data", onData);
+            child.stderr?.on("data", onData);
+            const killTimer = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* ignore */ } }, timeoutMs);
+            const onAbort = () => { try { child.kill("SIGTERM"); } catch { /* ignore */ } };
+            signal?.addEventListener("abort", onAbort);
+            child.on("error", (err) => {
+              append(`\n[cli_mirror spawn error] ${String(err)}\n`);
+              clearTimeout(killTimer);
+              signal?.removeEventListener("abort", onAbort);
+              resolve(1);
+            });
+            child.on("close", (code) => {
+              clearTimeout(killTimer);
+              signal?.removeEventListener("abort", onAbort);
+              resolve(code ?? 0);
+            });
           });
-        });
+        } finally {
+          if (gatewayCapabilityId) revokeLocalRuntimeGatewayCapability(gatewayCapabilityId);
+        }
       } else {
         // tail-only: stream until aborted or timeout.
         await new Promise<void>((resolve) => {

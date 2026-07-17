@@ -18,6 +18,7 @@ type ResolvePreferredOpenClawTmpDirOptions = {
   getuid?: () => number | undefined;
   tmpdir?: () => string;
   warn?: (message: string) => void;
+  platform?: NodeJS.Platform;
 };
 
 type MaybeNodeError = { code?: string };
@@ -50,6 +51,7 @@ export function resolvePreferredOpenClawTmpDir(
     });
   const tmpdir = typeof options.tmpdir === "function" ? options.tmpdir : getOsTmpDir;
   const uid = getuid();
+  const platform = options.platform ?? process.platform;
 
   const isSecureDirForUser = (st: { mode?: number; uid?: number }): boolean => {
     if (uid === undefined) {
@@ -139,6 +141,10 @@ export function resolvePreferredOpenClawTmpDir(
     }
     return fallbackPath;
   };
+
+  if (platform === "win32") {
+    return ensureTrustedFallbackDir();
+  }
 
   const existingPreferredState = resolveDirState(POSIX_OPENCLAW_TMP_DIR);
   if (existingPreferredState === "available") {

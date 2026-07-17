@@ -134,13 +134,18 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
           flowPath: s.flowPath,
           workspaceId: s.workspaceId,
           subscriptionId: s.id,
-          signingSecretEnv: typeof decl.signingSecretEnv === "string" ? decl.signingSecretEnv : null,
+          signingSecretRef:
+            decl.signingSecretRef && typeof decl.signingSecretRef === "object"
+              ? decl.signingSecretRef
+              : null,
           signingHeader: typeof decl.signingHeader === "string" ? decl.signingHeader : null,
           signingAlgorithm: typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : null,
           createdAt: s.registeredAt,
           lastFiredAt: s.lastFiredAt ?? null,
           fireCount: s.fireCount,
-          signed: typeof decl.signingSecretEnv === "string",
+          signed: Boolean(decl.signingSecretRef),
+          migrationRequired:
+            typeof decl.signingSecretEnv === "string" && !decl.signingSecretRef,
           revocable: false, // owned by flow.build lifecycle; operator removes the flow to revoke
         };
       });

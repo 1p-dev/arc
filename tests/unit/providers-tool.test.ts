@@ -15,6 +15,7 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
           return {
             providers: [
               { id: "anthropic", label: "Anthropic", authKinds: ["api_key"], connectableByAgent: true },
+              { id: "fal", label: "fal", authKinds: ["api_key"], connectableByAgent: true },
               {
                 id: "claude-code",
                 label: "Claude Subscription",
@@ -35,10 +36,6 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
     }),
 }));
 
-vi.mock("../../plugin/src/vault.js", () => ({
-  vaultResolve: (token: string) => (token === "vault:good" ? "sk-resolved-123" : null),
-}));
-
 import { createProvidersTool } from "../../plugin/src/tools/providers.js";
 
 type Result = Record<string, unknown>;
@@ -50,6 +47,8 @@ const run = (input: Record<string, unknown>): Promise<Result> =>
     input,
   );
 
+const capturedRef = { source: "vault", provider: "easy", id: "captured-item-1" } as const;
+
 describe("providers tool", () => {
   beforeEach(() => {
     requests.length = 0;
@@ -58,8 +57,9 @@ describe("providers tool", () => {
   it("discover routes to providers.discover and returns models, NOT the provider list", async () => {
     const res = await run({
       action: "discover",
+      name: "Example provider",
       baseUrl: "https://api.example.com",
-      apiKey: "vault:good",
+      credentialRef: capturedRef,
       apiType: "openai",
     });
     expect(res.status).toBe("ok");
@@ -67,8 +67,8 @@ describe("providers tool", () => {
     expect(res.providers).toBeUndefined();
     const disc = requests.find((r) => r.method === "providers.discover");
     expect(disc, "must call providers.discover").toBeTruthy();
-    // vault ref resolved before the call
-    expect(disc?.params.apiKey).toBe("sk-resolved-123");
+    expect(disc?.params.credentialRef).toEqual(capturedRef);
+    expect(disc?.params).not.toHaveProperty("apiKey");
   });
 
   it("available routes to providers.available and returns the catalogue", async () => {
@@ -80,47 +80,81 @@ describe("providers tool", () => {
   });
 
   it("connects a KNOWN provider by id under the canonical id + account label", async () => {
-    const res = await run({ action: "connect", provider: "anthropic", apiKey: "vault:good", label: "work" });
+    const res = await run({
+      action: "connect",
+      provider: "anthropic",
+      credentialRef: capturedRef,
+      label: "work",
+    });
     expect(res.status).toBe("ok");
     const conn = requests.find((r) => r.method === "providers.connect");
-    // canonical id (not a slug), resolved key, and the account label for multi-instance
+    // Canonical ID, untouched native ref, and account label for multi-instance.
     expect((conn?.params.provider as Record<string, unknown>)?.id).toBe("anthropic");
-    expect(conn?.params.apiKey).toBe("sk-resolved-123");
+    expect(conn?.params.credentialRef).toEqual(capturedRef);
+    expect(conn?.params).not.toHaveProperty("apiKey");
     expect(conn?.params.profileLabel).toBe("work");
     expect(res.profile).toBe("anthropic:work");
   });
 
   it("refuses to connect an OAuth-only provider and points to the UI", async () => {
-    const res = await run({ action: "connect", provider: "claude-code", apiKey: "vault:good" });
+    const res = await run({
+      action: "connect",
+      provider: "claude-code",
+      credentialRef: capturedRef,
+    });
     expect(res.status).toBe("error");
     expect(res.error).toBe("oauth_required");
     // never calls connect for an oauth provider
     expect(requests.find((r) => r.method === "providers.connect")).toBeUndefined();
   });
 
-  it("resolves a vault ref on connect and saves with discovery:true", async () => {
+  it("links a native ref for a custom provider and saves with discovery:true", async () => {
     const res = await run({
       action: "connect",
       name: "z.ai",
       baseUrl: "https://api.z.ai/api/paas/v4",
-      apiKey: "vault:good",
+      credentialRef: capturedRef,
       apiType: "openai",
     });
     expect(res.status).toBe("ok");
     const conn = requests.find((r) => r.method === "providers.connect");
-    expect(conn?.params.apiKey).toBe("sk-resolved-123");
+    expect(conn?.params.credentialRef).toEqual(capturedRef);
+    expect(conn?.params).not.toHaveProperty("apiKey");
     expect((conn?.params.provider as Record<string, unknown>)?.discovery).toBe(true);
   });
 
-  it("errors clearly (no fallback) when a vault ref can't be resolved", async () => {
-    const res = await run({ action: "discover", baseUrl: "https://x", apiKey: "vault:missing" });
+  it("rejects a legacy vault token without calling the gateway", async () => {
+    const res = await run({
+      action: "discover",
+      baseUrl: "https://x",
+      credentialRef: "vault:missing",
+    });
     expect(res.status).toBe("error");
-    expect(res.error).toBe("key_unresolved");
+    expect(res.error).toBe("invalid_credential_ref");
+    expect(requests).toHaveLength(0);
   });
 
-  it("a raw key passes through unchanged", async () => {
-    await run({ action: "discover", baseUrl: "https://x", apiKey: "sk-raw-key" });
-    expect(requests.find((r) => r.method === "providers.discover")?.params.apiKey).toBe("sk-raw-key");
+  it("rejects a raw key without calling the gateway", async () => {
+    const res = await run({ action: "discover", baseUrl: "https://x", apiKey: "sk-raw-key" });
+    expect(res.status).toBe("error");
+    expect(res.error).toBe("raw_credential_rejected");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("rejects raw credential fields before non-credential actions", async () => {
+    const res = await run({ action: "list", token: "vault:legacy-token" });
+    expect(res.status).toBe("error");
+    expect(res.error).toBe("raw_credential_rejected");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("links an image-provider credential without exposing plaintext", async () => {
+    const res = await run({ action: "connect", provider: "fal", credentialRef: capturedRef });
+    expect(res.status).toBe("ok");
+    const conn = requests.find((request) => request.method === "providers.connect");
+    expect((conn?.params.provider as Record<string, unknown>)?.id).toBe("fal");
+    expect(conn?.params.credentialRef).toEqual(capturedRef);
+    expect(JSON.stringify(conn?.params)).not.toMatch(/apiKey|vault:|sk-/);
   });
 
   // The URL the tool sends to discover/connect. z.ai's base already carries its API
@@ -128,8 +162,9 @@ describe("providers tool", () => {
   it("does not corrupt a base URL that already has an API version path (z.ai)", async () => {
     await run({
       action: "discover",
+      name: "z.ai",
       baseUrl: "https://api.z.ai/api/paas/v4",
-      apiKey: "sk-raw",
+      credentialRef: capturedRef,
       apiType: "openai",
     });
     const base = (

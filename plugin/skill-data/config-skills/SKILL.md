@@ -1,6 +1,6 @@
 ---
 name: config-skills
-description: "Writing to `skills.*` -- bundled-skill allowlist, discovery dirs, watcher/debounce, install preferences, load limits, and per-skill `entries.*` config. Covers vault-backed `apiKey` and `env` projections. Read before enabling/disabling a skill, changing discovery paths, binding a skill credential or tuning prompt size."
+description: "Writing to `skills.*` -- bundled-skill allowlist, discovery dirs, watcher/debounce, install preferences, load limits, and per-skill `entries.*` config. Covers trusted native vault references, broker bindings and legacy credential projection recovery."
 parent: config-safety
 metadata:
   openclaw:
@@ -35,8 +35,7 @@ disable-model-invocation: true
     "entries": {
       "<skill-name>": {
         "enabled": true,
-        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" },
-        "env": { "SERVICE_TOKEN": { "source": "vault", "provider": "easy", "id": "vault-item-id" } },
+        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" }, // trusted in-process integration only
         "config": { /* skill-defined */ }
       }
     }
@@ -51,7 +50,7 @@ disable-model-invocation: true
 - **`skills.load.watch`** -- enable hot reload on skill file changes (default off in immutable production images, on in dev).
 - **`skills.limits.maxSkillsInPrompt`** -- caps the number of skills listed in the model-facing prompt. Lower this to reduce per-session token cost when many deferred skills exist.
 - **`skills.limits.maxSkillsPromptChars`** -- approximate character cap on the skills prompt block.
-- **`skills.entries.<name>`** -- per-skill enable + secrets + free-form config payload. The wrapper validates `enabled`, `apiKey`, `env`, `config`; the skill validates its own `config`.
+- **`skills.entries.<name>`** -- per-skill enable, trusted integration reference and free-form config payload. The wrapper still recognises legacy `apiKey` and `env`; the hard boundary permits secret resolution only inside reviewed in-process integration code.
 
 ## What to avoid
 
@@ -61,47 +60,21 @@ disable-model-invocation: true
 
 ## Per-skill credentials
 
-Store long-lived material in the encrypted Easy vault. Put its native reference
-in `apiKey` or in the specific `env` entry the skill expects. The gateway resolves
-the value in memory and projects it only into the skill process. Never place the
-raw value in `openclaw.json`, `.env` or the skill directory.
+Store long-lived material in the encrypted Easy vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted gateway. An agent-controlled CLI, SDK, MCP server or other child process must use an approved broker binding from `vault-use`; never project the value through `skills.entries.<name>.env`.
 
 ```
-site_admin({
-  action: "update_config",
-  section: "skills",
-  updates: {
-    entries: {
-      firecrawl: { apiKey: { source: "vault", provider: "easy", id: "vault-item-id" } }
+site_admin({ action: "update_config", section: "skills", updates: {
+  entries: {
+    "<reviewed-trusted-integration>": {
+      apiKey: { source: "vault", provider: "easy", id: "vault-item-id" }
     }
   }
-})
+} })
 ```
 
-If a skill requires a named environment variable, bind the same vault item under
-that name rather than creating a permanent environment variable:
+Create or replace material through a persistent `user_prompt` secret field or the operator vault UI. Grant the integration principal `skill:<skill-name>` the minimum use authority, then bind the returned native reference or exact broker policy. Reusing an existing provider item is valid: add a narrow grant and binding instead of copying its value.
 
-```
-site_admin({
-  action: "update_config",
-  section: "skills",
-  updates: {
-    entries: {
-      notion: {
-        env: {
-          NOTION_API_KEY: { source: "vault", provider: "easy", id: "vault-item-id" }
-        }
-      }
-    }
-  }
-})
-```
-
-Use `user_prompt type: "secret"` with persistence or `oc_vault_manage` to create
-the item. Grant the integration principal `skill:<skill-name>` `use` access, bind
-the returned native reference, verify the skill, then invalidate the reusable
-temporary token. Reusing an existing provider item is valid: add the skill grant
-instead of copying the value into a second item.
+If an active skill still depends on `entries.env`, a credential file or agent-readable resolution, load `heal-vault-migration`. Do not preserve the old projection as a compatibility fallback.
 
 ## Restart impact
 

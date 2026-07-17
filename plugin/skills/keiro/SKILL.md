@@ -12,18 +12,19 @@ disable-model-invocation: true
 
 ## Authentication
 
-Pass `apiKey` in the JSON request body (from CREDENTIALS.md). No JWT tokens or cookies required.
+Keiro expects `apiKey` in the JSON body for most calls. Never read the value
+from ENV, a credentials file or chat. Load `vault-use` and run authenticated
+commands through `exec` with an approved compatibility-proxy binding in the
+separate `vaultBinding` field. The binding must target `kierolabs.space`, inject
+at JSON pointer `/apiKey`, and declare `KEIRO_API_KEY` as its harmless marker
+alias. Existing ENV or file-based setups should load `heal-vault-migration`.
 
-```json
-{
-  "apiKey": "your_api_key_here",
-  ...
-}
-```
+The command may use `$KEIRO_API_KEY`, but only as the broker marker supplied by
+the wrapper. Never set it yourself. Drift GET endpoints need a separate query
+injection binding for `apiKey`; one binding must not be broadened to cover both
+shapes.
 
 Manage API keys at: https://www.keirolabs.cloud/dashboard/keys
-
-**Environment variable** (recommended): store as `KEIRO_API_KEY` in `.env` and load with `dotenv` (Node.js) or `os.getenv` (Python).
 
 ## SDKs
 
@@ -49,14 +50,15 @@ No authentication required.
 Basic web search with content extraction from results.
 
 ```bash
-curl -X POST https://kierolabs.space/api/search \
-  -H "Content-Type: application/json" \
-  -d '{"apiKey":"API_KEY","query":"your query","cache_search":true}'
+jq -cn --arg apiKey "$KEIRO_API_KEY" --arg query "your query" \
+  '{apiKey:$apiKey, query:$query, cache_search:true}' |
+  curl -X POST https://kierolabs.space/api/search \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your Keiro API key |
+| apiKey | string | Yes | Broker-injected Keiro API key |
 | query | string | Yes | Search query string |
 | cache_search | boolean | No | Enable caching for faster repeated searches |
 | included_urls | string[] | No | Restrict to specific URLs/domains |
@@ -70,9 +72,10 @@ Enhanced search with more extractions, metadata, and related queries. Same param
 Deep research: searches, extracts content from multiple sources, returns a summary with key points.
 
 ```bash
-curl -X POST https://kierolabs.space/api/research \
-  -H "Content-Type: application/json" \
-  -d '{"apiKey":"API_KEY","query":"your research topic","cache_search":true}'
+jq -cn --arg apiKey "$KEIRO_API_KEY" --arg query "your research topic" \
+  '{apiKey:$apiKey, query:$query, cache_search:true}' |
+  curl -X POST https://kierolabs.space/api/research \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 Same parameters as Search.
@@ -86,14 +89,15 @@ Enhanced research with more sources and detailed analysis. Same parameters as Se
 AI-generated answer with sources. Returns `data.answer` string.
 
 ```bash
-curl -X POST https://kierolabs.space/api/answer \
-  -H "Content-Type: application/json" \
-  -d '{"apiKey":"API_KEY","query":"your question"}'
+jq -cn --arg apiKey "$KEIRO_API_KEY" --arg query "your question" \
+  '{apiKey:$apiKey, query:$query}' |
+  curl -X POST https://kierolabs.space/api/answer \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your Keiro API key |
+| apiKey | string | Yes | Broker-injected Keiro API key |
 | query | string | Yes | Question to answer |
 
 ### Web Crawler (`POST /web-crawler`)
@@ -101,14 +105,15 @@ curl -X POST https://kierolabs.space/api/answer \
 Scrape and extract structured content from a URL.
 
 ```bash
-curl -X POST https://kierolabs.space/api/web-crawler \
-  -H "Content-Type: application/json" \
-  -d '{"apiKey":"API_KEY","url":"https://example.com"}'
+jq -cn --arg apiKey "$KEIRO_API_KEY" --arg url "https://example.com" \
+  '{apiKey:$apiKey, url:$url}' |
+  curl -X POST https://kierolabs.space/api/web-crawler \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your Keiro API key |
+| apiKey | string | Yes | Broker-injected Keiro API key |
 | url | string | Yes | URL to crawl |
 
 ### Search Engine (`POST /search-engine`)
@@ -116,14 +121,15 @@ curl -X POST https://kierolabs.space/api/web-crawler \
 Quick search results without content extraction (fastest, cheapest).
 
 ```bash
-curl -X POST https://kierolabs.space/api/search-engine \
-  -H "Content-Type: application/json" \
-  -d '{"apiKey":"API_KEY","query":"your query","top_n":10}'
+jq -cn --arg apiKey "$KEIRO_API_KEY" --arg query "your query" \
+  '{apiKey:$apiKey, query:$query, top_n:10}' |
+  curl -X POST https://kierolabs.space/api/search-engine \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your Keiro API key |
+| apiKey | string | Yes | Broker-injected Keiro API key |
 | query | string | Yes | Search query |
 | top_n | number | No | Max results, 1-100 (default 10) |
 | type | string | No | general, images, videos, news, science, social, music, files, maps |
@@ -201,19 +207,17 @@ All Drift search endpoints require `apiKey`, `drift_id` (workspace ID), and `que
 | POST /drift/answer | 5 | 5 | AI-generated answer with sources |
 
 ```bash
-curl -X POST https://kierolabs.space/api/drift/search \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "React hooks best practices",
-    "apiKey": "YOUR_API_KEY",
-    "drift_id": "YOUR_WORKSPACE_ID",
-    "topN": 10
-  }'
+jq -cn --arg apiKey "$KEIRO_API_KEY" \
+  --arg query "React hooks best practices" \
+  --arg drift_id "YOUR_WORKSPACE_ID" \
+  '{apiKey:$apiKey, query:$query, drift_id:$drift_id, topN:10}' |
+  curl -X POST https://kierolabs.space/api/drift/search \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your Keiro API key |
+| apiKey | string | Yes | Broker-injected Keiro API key |
 | drift_id | string | Yes | Workspace ID |
 | query | string | Yes | Search query |
 | topN | number | No | Max results (default 10, varies by endpoint) |
@@ -240,7 +244,8 @@ curl -X POST https://kierolabs.space/api/drift/search \
 | POST | /drift/api/workspaces | Create a workspace (`name` required, `description` optional) |
 | GET | /drift/api/workspaces/:id | Get workspace details, domains, settings, episode count |
 
-Pass `apiKey` as a query parameter for GET requests, in the request body for POST.
+Keiro uses `apiKey` as a query parameter for GET requests and in the body for
+POST. Use the matching approved broker binding; never pass the real value.
 
 Dashboard: https://www.keirolabs.cloud/dashboard/drift
 
@@ -259,7 +264,7 @@ Block/prioritize parameters:
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your API key |
+| apiKey | string | Yes | Broker-injected API key |
 | domain | string | Yes | Domain name (e.g. "spam-site.com") |
 | reason | string | No | Why you are blocking/prioritising |
 | episode_id | string | No | Link to a search episode |
@@ -273,7 +278,7 @@ Submit feedback on search results to train the learning system.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| apiKey | string | Yes | Your API key |
+| apiKey | string | Yes | Broker-injected API key |
 | episode_id | string | Yes | Episode ID from a search response |
 | outcome | string | Yes | "success", "failure", "mixed", "block", or "pending" |
 | source_url | string | No | Target a specific source URL |

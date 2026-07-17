@@ -54,7 +54,7 @@ if [[ -z "$INPUT" ]]; then
   usage
 fi
 
-# API key is optional but recommended for higher rate limits
+# Optional harmless marker supplied only by an approved easy-vault proxy binding.
 API_KEY="${JINA_API_KEY:-}"
 
 # Build headers array

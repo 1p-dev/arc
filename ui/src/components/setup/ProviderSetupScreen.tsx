@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -30,8 +32,6 @@ interface ProviderDef {
   description: string;
   color: string;
   auth: AuthMethod;
-  /** For api-key providers: the env var to inject via config.patch. */
-  envVar?: string;
   placeholder?: string;
   /** For api-key providers: a caveat shown in the enter-key modal, rendered in a
    *  warning box like CostWarning (e.g. a per-key usage limit). */
@@ -39,7 +39,7 @@ interface ProviderDef {
   /** For api-key providers: a "where to get your key" link + guidance shown in
    *  the enter-key modal (where to create an account and find the API key). */
   apiKeyHelp?: { url: string; linkText: string; hint?: string };
-  /** For paste-token providers: the auth provider name for onboard.auth.token. */
+  /** Canonical provider id for a future paste-token connection. */
   tokenProvider?: string;
   tokenHint?: string;
   tokenInstructions?: string[];
@@ -295,6 +295,11 @@ type DiscoverResult = {
 
 export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId }: Props) {
   const gw = useGateway();
+  const { selectedProjectId } = useProject();
+  const vault = useMemo(
+    () => createVaultApi(gw, { projectId: selectedProjectId }),
+    [gw, selectedProjectId],
+  );
 
   const [phase, setPhase] = useState<Phase>("select");
   const [selected, setSelected] = useState<ProviderDef | null>(null);
@@ -302,7 +307,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   useEffect(() => {
     onSelectedNameChange?.(selected?.name ?? null);
   }, [selected, onSelectedNameChange]);
-  const [customEnvVar, setCustomEnvVar] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [tokenValue, setTokenValue] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -319,6 +323,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const [cpName, setCpName] = useState("");
   const [cpBaseUrl, setCpBaseUrl] = useState("");
   const [cpApiKey, setCpApiKey] = useState("");
+  const [cpCredentialRef, setCpCredentialRef] = useState<VaultRef | null>(null);
   const [cpModelId, setCpModelId] = useState("");
   const [cpApiType, setCpApiType] = useState<"openai" | "ollama">("openai");
   const [cpTestStatus, setCpTestStatus] = useState<"idle" | "testing" | "ok" | "fail">("idle");
@@ -329,12 +334,44 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   // before saving (the "discover, then confirm" step). Display-only.
   const [cpDiscovered, setCpDiscovered] = useState<string[] | null>(null);
 
-  const isOther = selected?.id === "__other";
-  const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
-  const canSaveKey =
-    (envVarName.length > 0 || !!selected?.connect) &&
-    apiKey.trim().length > 0;
+  const canSaveKey = Boolean(selected?.connect) && apiKey.trim().length > 0;
   const canSaveToken = tokenValue.trim().length > 0;
+
+  const captureProviderCredential = useCallback(async (input: {
+    value: string;
+    provider: string;
+    label: string;
+    title: string;
+    kind?: VaultItemKind;
+    description?: string;
+  }): Promise<VaultRef> => {
+    const captured = await vault.create(
+      {
+        kind: input.kind ?? "api-key",
+        title: input.title,
+        description: input.description ?? `Credential for the ${input.provider} provider.`,
+        tags: ["provider", input.provider],
+        aliases: [input.provider, `${input.provider}:${input.label}`],
+        provenance: {
+          sourceType: "provider-ui-capture",
+          sourceId: `provider-connect:${input.provider}:${input.label}`,
+          sourceName: `${input.provider}:${input.label}`,
+          provider: input.provider,
+          accountHint: input.label,
+          consumers: [`provider:${input.provider}`],
+        },
+      },
+      input.value,
+    );
+    return captured.item.ref;
+  }, [vault]);
+
+  const discardCustomCredential = useCallback(() => {
+    if (!cpCredentialRef) return;
+    const staleRef = cpCredentialRef;
+    setCpCredentialRef(null);
+    void vault.delete(staleRef).catch(() => {});
+  }, [cpCredentialRef, vault]);
 
   // Auto-select provider on mount when initialProviderId is set.
   const autoSelectedRef = useRef(false);
@@ -344,7 +381,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setApiKey("");
     setTokenValue("");
     setCallbackUrl("");
-    setCustomEnvVar("");
     setErrorMsg(null);
     setOauthAuthUrl(null);
     setOauthSessionId(null);
@@ -366,19 +402,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   };
 
   const handleSelectOther = () => {
-    setSelected({
-      id: "__other",
-      name: "Other",
-      description: "",
-      color: "",
-      auth: "api-key",
-      envVar: "",
-      placeholder: "",
-    });
-    setApiKey("");
-    setCustomEnvVar("");
+    setSelected(null);
     setErrorMsg(null);
-    setPhase("enter-key");
+    setPhase("custom-provider");
   };
 
   const handleBack = () => {
@@ -400,70 +426,41 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setErrorMsg(null);
   };
 
-  // Save API keys either through the central provider store or legacy env vars.
+  // Capture API keys over the isolated HTTP backchannel, then link only the ref.
   const handleSaveKey = useCallback(async () => {
-    if (!canSaveKey) return;
+    if (!canSaveKey || !selected?.connect) return;
     setPhase("saving");
     setErrorMsg(null);
 
     try {
-      // Centralised connection path (providers.connect): key -> auth-profiles +
-      // connection -> providers store, in one admin-gated call. The gateway
-      // fills base URL / api and picks the discovery mode (curated built-ins =>
-      // discovery:false, curated catalogue) from KNOWN_PROVIDERS, so the UI
-      // passes only the id + store type.
-      if (selected?.connect) {
-        const connectRes = await gw.request("providers.connect", {
-          provider: { id: selected.connect.providerId ?? selected.id, type: selected.connect.type },
-          apiKey: apiKey.trim(),
-          ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
-        });
-        if (!connectRes.ok) {
-          throw new Error(connectRes.error?.message ?? "Failed to connect provider");
-        }
-        // Flush so discovery/catalogue rebuilds and models.list exposes the
-        // newly connected provider without a restart.
-        await gw.request("models.flushCaches", {}).catch(() => {});
-        setPhase("restarting");
-        return;
+      const providerId = selected.connect.providerId ?? selected.id;
+      const label = selected.connect.label ?? "default";
+      const credentialRef = await captureProviderCredential({
+        value: apiKey.trim(),
+        provider: providerId,
+        label,
+        title: `${selected.name} credential`,
+      });
+      setApiKey("");
+      const connectRes = await gw.request("providers.connect", {
+        provider: { id: providerId, type: selected.connect.type },
+        credentialRef,
+        projectId: selectedProjectId,
+        ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
+      });
+      if (!connectRes.ok) {
+        throw new Error(connectRes.error?.message ?? "Failed to connect provider");
       }
 
-      const configRes = await gw.request("config.get", {});
-      if (!configRes.ok) {
-        throw new Error(configRes.error?.message ?? "Failed to read gateway config");
-      }
-      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
-      const baseHash = configPayload.hash;
-
-      const patch: Record<string, unknown> = {};
-      patch.env = { vars: { [envVarName]: apiKey.trim() } };
-
-      const raw = JSON.stringify(patch);
-      // [g1-patch] The gateway refuses config.patch unless the caller sets
-      // acknowledged_skills_loaded:true (the config-safety skill router).
-      // The setup screen is human-supervised, so we acknowledge on the
-      // operator's behalf at every call site.
-      const patchParams: Record<string, unknown> = {
-        raw,
-        acknowledged_skills_loaded: true,
-      };
-      if (baseHash) {
-        patchParams.baseHash = baseHash;
-      }
-
-      const patchRes = await gw.request("config.patch", patchParams);
-      if (!patchRes.ok) {
-        throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
-      }
-
+      await gw.request("models.flushCaches", {}).catch(() => {});
       setPhase("restarting");
     } catch (err) {
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, envVarName, apiKey, selected, canSaveKey]);
+  }, [apiKey, canSaveKey, captureProviderCredential, gw, selected, selectedProjectId]);
 
-  // Save custom provider (base URL + API key + model) via config.patch.
+  // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
   const canTestCustom = cpBaseUrl.trim().length > 0;
 
@@ -478,20 +475,33 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     try {
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
-      const key = cpApiKey.trim() || undefined;
+      const key = cpApiKey.trim();
       const baseUrl = isOllama ? base : openaiBaseUrl(cpBaseUrl);
+      const providerId = providerIdFromName(cpName) || "custom-provider";
+      let credentialRef = cpCredentialRef;
+      if (key && !credentialRef) {
+        credentialRef = await captureProviderCredential({
+          value: key,
+          provider: providerId,
+          label: "default",
+          title: `${cpName.trim() || providerId} credential`,
+        });
+        setCpCredentialRef(credentialRef);
+        setCpApiKey("");
+      }
 
       // Discover the live model list via the purpose-built RPC (it resolves the
       // ollama /api/tags vs OpenAI-compatible /models shape and is fail-open).
       // This is the "discover, then confirm" list the operator sees before save.
       const discRes = await gw.request("providers.discover", {
         provider: {
-          id: providerIdFromName(cpName) || "custom-provider",
+          id: providerId,
           type: isOllama ? "ollama" : "openai_compat",
           api: isOllama ? "ollama" : "openai-completions",
           baseUrl,
         },
-        ...(key ? { apiKey: key } : {}),
+        ...(credentialRef ? { credentialRef } : {}),
+        projectId: selectedProjectId,
       });
       if (!discRes.ok) {
         setCpTestRaw(JSON.stringify(discRes, null, 2));
@@ -507,35 +517,14 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             : (disc?.error ?? "No models found at this endpoint."),
         );
       }
-      const testModelId = availableModels[0];
-
-      // Send a test completion
-      const chatUrl = isOllama ? `${base}/api/chat` : `${baseUrl}/chat/completions`;
-      const chatBody = isOllama
-        ? { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], stream: false }
-        : { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], max_tokens: 10, stream: false };
-
-      const res = await gw.request("provider.test", { url: chatUrl, authKey: key, body: chatBody });
-      if (!res.ok) {
-        const e = res.payload as Record<string, unknown> | undefined;
-        const r = res.error as Record<string, unknown> | undefined;
-        setCpTestRaw(JSON.stringify(res, null, 2));
-        throw new Error(String(e?.message ?? r?.message ?? e?.error ?? r?.error ?? "Failed"));
-      }
-
-      const data = (res.payload as { data: Record<string, unknown> }).data;
       const latencyMs = Date.now() - startMs;
-      const reply = isOllama
-        ? (data.message as { content?: string })?.content?.trim() ?? "(empty)"
-        : (data.choices as Array<{ message?: { content?: string } }> | undefined)?.[0]?.message?.content?.trim() ?? "(empty)";
-
       setCpTestStatus("ok");
-      setCpTestMessage(`${testModelId}: "${reply}" · ${latencyMs}ms`);
+      setCpTestMessage(`${availableModels.length} model${availableModels.length === 1 ? "" : "s"} found · ${latencyMs}ms`);
     } catch (err) {
       setCpTestStatus("fail");
       setCpTestMessage(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canTestCustom]);
+  }, [canTestCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, selectedProjectId]);
 
   const handleSaveCustomProvider = useCallback(async () => {
     if (!canSaveCustom) return;
@@ -543,53 +532,45 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setErrorMsg(null);
 
     try {
-      const configRes = await gw.request("config.get", {});
-      if (!configRes.ok) throw new Error(configRes.error?.message ?? "Failed to read gateway config");
-      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
-      const baseHash = configPayload.hash;
-
       const providerId = providerIdFromName(cpName);
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
       const enteredKey = cpApiKey.trim();
-      // EasyClaw's openai-completions adapter rejects an empty apiKey even when
-      // the upstream (vLLM, LM Studio, mlx-vlm, etc.) doesn't validate it. Default
-      // to a non-empty placeholder so local servers work without an explicit key.
-      const storedApiKey = isOllama ? enteredKey : (enteredKey || `${providerId}-local`);
-      const key = enteredKey || undefined;
       const api = isOllama ? "ollama" : "openai-completions";
       const baseUrl = isOllama ? base : openaiBaseUrl(cpBaseUrl);
+      let credentialRef = cpCredentialRef;
+      if (!isOllama && !credentialRef) {
+        credentialRef = await captureProviderCredential({
+          value: enteredKey || `${providerId}-local`,
+          provider: providerId,
+          label: "default",
+          title: `${cpName.trim()} credential`,
+          description: enteredKey
+            ? `Credential for the ${cpName.trim()} provider.`
+            : `Compatibility marker for the keyless ${cpName.trim()} endpoint.`,
+        });
+        setCpCredentialRef(credentialRef);
+        setCpApiKey("");
+      }
 
-      // 1) Durable CONNECTION in the gateway-owned providers store. discovery:true
-      //    keeps the model list live; the store record is what survives the
-      //    credential scrub and drives the v2 UI + ordering. Connection only --
-      //    the store rejects credentials, so no key goes here.
-      const setRes = await gw.request("providers.set", {
-        provider: { id: providerId, type: isOllama ? "ollama" : "openai_compat", baseUrl, api, enabled: true, discovery: true },
-      });
-      if (!setRes.ok) throw new Error(setRes.error?.message ?? "Failed to save provider connection");
-
-      // 2) Inline key for IMMEDIATE dispatch with no restart. Dispatch resolves a
-      //    custom provider's key auth-profiles -> env -> inline config, so the
-      //    inline key works straight away; the boot credential-migration then
-      //    relocates it into auth-profiles and the scrub removes this config
-      //    entry, after which the store overlay supplies the connection. models:[]
-      //    -- discovery owns the list. (Config wins over the overlay until the
-      //    scrub, so this entry must carry baseUrl/api too, not just the key.)
-      const patch: Record<string, unknown> = {
-        models: { providers: { [providerId]: { apiKey: storedApiKey, baseUrl, api, models: [] } } },
+      const provider = {
+        id: providerId,
+        type: isOllama ? "ollama" : "openai_compat",
+        baseUrl,
+        api,
+        enabled: true,
+        discovery: true,
       };
-
-      const raw = JSON.stringify(patch);
-      // [g1-patch] see comment in handleSaveKey above.
-      const patchParams: Record<string, unknown> = {
-        raw,
-        acknowledged_skills_loaded: true,
-      };
-      if (baseHash) patchParams.baseHash = baseHash;
-
-      const patchRes = await gw.request("config.patch", patchParams);
-      if (!patchRes.ok) throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
+      const saveRes = isOllama
+        ? await gw.request("providers.set", { provider })
+        : await gw.request("providers.connect", {
+            provider,
+            credentialRef,
+            projectId: selectedProjectId,
+          });
+      if (!saveRes.ok) {
+        throw new Error(saveRes.error?.message ?? "Failed to save provider connection");
+      }
 
       // Flush model/provider caches so discovery re-runs for the custom
       // provider -- no gateway restart.
@@ -600,31 +581,42 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom]);
+  }, [canSaveCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, selectedProjectId]);
 
-  // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
+  // Future paste-token providers use the same isolated capture path as API keys.
   const handleSaveToken = useCallback(async () => {
-    if (!canSaveToken || !selected?.tokenProvider) return;
+    if (!canSaveToken || !selected?.tokenProvider || !selected.connect) return;
     setPhase("saving");
     setErrorMsg(null);
 
     try {
-      const res = await gw.request("onboard.auth.token", {
-        provider: selected.tokenProvider,
-        token: tokenValue.trim(),
+      const providerId = selected.connect.providerId ?? selected.tokenProvider;
+      const label = selected.connect.label ?? "default";
+      const credentialRef = await captureProviderCredential({
+        value: tokenValue.trim(),
+        provider: providerId,
+        label,
+        title: `${selected.name} token`,
+        kind: "secret-text",
+      });
+      setTokenValue("");
+      const res = await gw.request("providers.connect", {
+        provider: { id: providerId, type: selected.connect.type },
+        credentialRef,
+        projectId: selectedProjectId,
+        ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
       });
 
       if (!res.ok) {
         throw new Error(res.error?.message ?? "Failed to save auth token");
       }
 
-      // Gateway restarts via SIGUSR1 after writing the profile.
       setPhase("restarting");
     } catch (err) {
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, selected, tokenValue, canSaveToken]);
+  }, [canSaveToken, captureProviderCredential, gw, selected, selectedProjectId, tokenValue]);
 
   // Start browser OAuth flow (ChatGPT / Anthropic).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
@@ -1077,22 +1069,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "enter-key" && selected && (
             <div className="space-y-4">
               {!SUBSCRIPTION_PROVIDER_IDS.has(selected.id) && <CostWarning />}
-              {isOther && (
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground">
-                    Environment variable name
-                  </label>
-                  <input
-                    type="text"
-                    value={customEnvVar}
-                    onChange={(e) => setCustomEnvVar(e.target.value)}
-                    placeholder="PROVIDER_API_KEY"
-                    autoFocus
-                    className={inputCls + " font-mono"}
-                  />
-                </div>
-              )}
-
               {selected.apiKeyWarning && (
                 <div className="flex gap-2.5 rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3.5 py-3">
                   <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
@@ -1119,7 +1095,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">
-                  {isOther ? "API key" : (envVarName || "API key")}
+                  API key
                 </label>
                 <div className="relative">
                   <input
@@ -1127,7 +1103,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder={selected.placeholder || "Paste your API key"}
-                    autoFocus={!isOther}
+                    autoFocus
                     className={inputCls + " pr-10 font-mono"}
                     onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
                   />
@@ -1141,14 +1117,13 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   </button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Stored in the gateway config as an environment variable. Will not override
-                  existing env vars or .env files.
+                  Sent directly to the encrypted vault. Provider setup receives only a reference.
                 </p>
               </div>
 
               <div className="flex gap-3">
                 <button
-                  onClick={selected.id && API_KEY_PROVIDERS.some((p) => p.id === selected.id) || isOther ? handleBackToMore : handleBack}
+                  onClick={selected.id && API_KEY_PROVIDERS.some((p) => p.id === selected.id) ? handleBackToMore : handleBack}
                   className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
                 >
                   Back
@@ -1173,7 +1148,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 <input
                   type="text"
                   value={cpName}
-                  onChange={(e) => setCpName(e.target.value)}
+                  onChange={(e) => {
+                    discardCustomCredential();
+                    setCpName(e.target.value);
+                  }}
                   placeholder="e.g. My Provider"
                   autoFocus
                   className={inputCls}
@@ -1184,7 +1162,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
                   <button
                     type="button"
-                    onClick={() => { setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
+                    onClick={() => { discardCustomCredential(); setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
                     className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "openai" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
@@ -1193,7 +1171,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
+                    onClick={() => { discardCustomCredential(); setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
                     className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "ollama" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
@@ -1230,7 +1208,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   <input
                     type={showKey ? "text" : "password"}
                     value={cpApiKey}
-                    onChange={(e) => setCpApiKey(e.target.value)}
+                    onChange={(e) => {
+                      discardCustomCredential();
+                      setCpApiKey(e.target.value);
+                    }}
                     placeholder={cpApiType === "ollama" ? "a1b2c3d4e5f6..." : "sk-..."}
                     className={inputCls + " pr-10 font-mono"}
                   />

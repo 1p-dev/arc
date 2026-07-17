@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 # Fold API: projects and jobs
 
+Run every protected request below through the approved Fold binding described by `fold-api`, using `easy request` or `easy use`. In compatibility commands, `$FOLD_TOKEN` is only the broker-supplied harmless marker; never set it to the credential value.
+
 A Fold project is a unit of indexed content: a local folder, or a GitHub/GitLab repo. Each carries a `provider` (`local`|`github`|`gitlab`), a `root_path`, and a stable `slug`. Most work needs only the slug, which you find by listing.
 
 > Attaching/detaching Fold to an **Easy workspace** is a different operation from creating a raw project here -- it also writes `foldProjectId`/`foldSubdir` back to the gateway DB. For that, use `fold-tools`.

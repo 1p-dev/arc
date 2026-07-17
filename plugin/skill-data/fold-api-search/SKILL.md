@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 # Fold API: search and read
 
+Run every protected request below through the approved Fold binding described by `fold-api`, using `easy request` or `easy use`. In compatibility commands, `$FOLD_TOKEN` is only the broker-supplied harmless marker; never set it to the credential value.
+
 The winning pattern is **search to find files, then read the files**. Search gives you summaries and paths; the answer lives in the source you then fetch. Don't try to reason off summaries alone.
 
 > On Easy, `context_search` already covers semantic Fold search interleaved with memory/FTS/skills. Use the raw endpoints here when you want full control of the query/score/source, or to read an exact file slice by path.

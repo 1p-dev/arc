@@ -2,7 +2,7 @@
 name: jina-reader
 description: "Web content extraction via Jina AI Reader API. Three modes: read (URL to markdown), search (web search + full content), ground (fact-checking). Extracts clean content without exposing server IP."
 homepage: https://jina.ai/reader
-metadata: {"clawdbot":{"emoji":"📖","requires":{"bins":["curl","jq"]},"primaryEnv":"JINA_API_KEY"}}
+metadata: {"clawdbot":{"emoji":"📖","requires":{"bins":["curl","jq"]}}}
 tier: deferred
 disable-model-invocation: true
 ---
@@ -64,13 +64,17 @@ Extract clean web content via Jina AI — without exposing your server IP.
 {baseDir}/scripts/reader.sh --mode ground "Tesla is the most valuable car company"
 ```
 
-## API Key
+## API key
 
-```bash
-export JINA_API_KEY="jina_..."
-```
+The script works without authentication on Jina's free tier. For a stored key,
+load `vault-use` and run the same command through `exec` with an approved
+compatibility-proxy binding in the separate `vaultBinding` field. The binding
+must allow the relevant `r.jina.ai`, `s.jina.ai` or `g.jina.ai` destination,
+inject `Authorization: Bearer ...`, and declare `JINA_API_KEY` as its harmless
+marker alias. Never export the real key or put it in the command. Existing
+`JINA_API_KEY` setups that stopped working should load `heal-vault-migration`.
 
-Free tier: 10M tokens (no signup needed). Get key at https://jina.ai/reader/
+Get a key at https://jina.ai/reader/.
 
 ## Pricing
 

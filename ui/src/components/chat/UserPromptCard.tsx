@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { captureVaultMaterial, type VaultCaptureReceipt } from "@/gateway/vaultApi";
 import {
   Check,
   ChevronLeft,
@@ -99,7 +100,15 @@ interface PromptPersistConfig {
   default?: boolean;
   title?: string;
   description?: string;
-  kind?: "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
+  kind?:
+    | "secret-text"
+    | "secure-note"
+    | "api-key"
+    | "private-key"
+    | "certificate"
+    | "password"
+    | "oauth-bundle"
+    | "credential-bundle";
   tags?: string[];
   aliases?: string[];
 }
@@ -163,6 +172,8 @@ export interface UserPromptCardProps {
    * is collected before the agent is ready to use it.
    */
   agentId?: string;
+  /** Project selected for this chat. New captured items belong here. */
+  projectId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -528,8 +539,13 @@ function KeyValueFieldRenderer({
             placeholder="Value"
             className="h-8 text-sm flex-1"
           />
-          {!disabled && allowCustom && !(field.keys?.includes(k)) && (
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => removeRow(k)}>
+          {!disabled && allowCustom && !field.keys?.includes(k) && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0"
+              onClick={() => removeRow(k)}
+            >
               <span className="text-xs text-destructive">×</span>
             </Button>
           )}
@@ -595,9 +611,7 @@ interface PersistedSecretInfo {
 }
 
 interface StoredSecretMeta {
-  token: string;
-  expiresAt: number;
-  ttlMs: number;
+  receipt: VaultCaptureReceipt;
   persisted?: PersistedSecretInfo;
 }
 
@@ -610,7 +624,10 @@ async function storeSecret(
   baseUrl: string,
   authToken: string,
   value: string,
+  promptId: string,
+  field: PromptField,
   agentId?: string,
+  projectId?: string,
   persist?: {
     name: string;
     fieldId: string;
@@ -621,36 +638,22 @@ async function storeSecret(
     aliases?: string[];
   },
 ): Promise<StoredSecretMeta> {
-  const res = await fetch(`${baseUrl}/__jobs__/vault/store`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${authToken}`,
-      "Content-Type": "application/json",
-    },
-    // `ttl: 120` is the non-owner floor; the server upgrades to 24 hours
-    // when agentId matches an owner-class agent (main + recorded owners).
-    body: JSON.stringify({ value, ttl: 120, agentId, persist }),
+  const captured = await captureVaultMaterial(baseUrl, authToken, value, {
+    operation: "user-prompt",
+    projectId,
+    agentId,
+    promptId,
+    fieldId: field.id,
+    fieldLabel: field.label,
+    persist,
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({} as Record<string, unknown>));
-    throw new Error(`Vault store failed (${res.status}): ${(err as { message?: string }).message ?? "unknown error"}`);
-  }
-  const data = await res.json() as {
-    token: string;
-    expiresAt?: number;
-    ttlMs?: number;
-    persisted?: PersistedSecretInfo;
-  };
-  // Fallback for older servers that didn't echo the TTL: assume the 2-min floor.
-  const ttlMs = typeof data.ttlMs === "number" ? data.ttlMs : 120_000;
-  const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt : Date.now() + ttlMs;
-  return { token: data.token, expiresAt, ttlMs, persisted: data.persisted };
+  return { receipt: captured.receipt, persisted: captured.persisted };
 }
 
 interface StoredSecretEntry {
   fieldId: string;
   fieldLabel: string;
-  expiresAt: number;
+  expiresAt?: number;
 }
 
 // Persist post-submit secret expiries across remounts (streaming causes remounts).
@@ -664,7 +667,17 @@ function formatRemaining(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, gatewayHttpBaseUrl, gatewayHttpToken, agentId }: UserPromptCardProps) {
+export function UserPromptCard({
+  args,
+  toolCallId,
+  result,
+  isRunning,
+  onSubmit,
+  gatewayHttpBaseUrl,
+  gatewayHttpToken,
+  agentId,
+  projectId,
+}: UserPromptCardProps) {
   const fields = useMemo(() => args.fields ?? [], [args.fields]);
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
@@ -690,8 +703,11 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
   );
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
-    if (storedSecrets.length === 0) return;
-    const lastExpiry = Math.max(...storedSecrets.map((s) => s.expiresAt));
+    const expiries = storedSecrets
+      .map((secret) => secret.expiresAt)
+      .filter((expiresAt): expiresAt is number => expiresAt !== undefined);
+    if (expiries.length === 0) return;
+    const lastExpiry = Math.max(...expiries);
     if (Date.now() >= lastExpiry) {
       setNowTick(Date.now());
       return;
@@ -733,100 +749,146 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
     setPersistFlags((prev) => ({ ...prev, [fieldId]: v }));
   }, []);
 
-  const handleSubmit = useCallback(async (overrides?: Record<string, unknown>) => {
-    if (submitting || localSubmitted) return; // guard against double-fire
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      // Resolve answers -- vault-store any secret fields, omit skipped.
-      // `overrides` lets a click handler commit its value directly without
-      // waiting for setAnswers to flush -- avoids a race where the click
-      // handler triggers submit in the same tick the state update is queued.
-      const resolvedAnswers: Record<string, unknown> = {};
-      const persistedAnswers: Record<string, PersistedSecretInfo> = {};
-      const newlyStored: StoredSecretEntry[] = [];
-      for (const f of fields) {
-        if (skippedFields.has(f.id)) continue; // omit skipped fields
-        let raw = overrides && f.id in overrides ? overrides[f.id] : answers[f.id];
-        // Choice field: if user picked "Other..." but typed nothing, drop the
-        // internal sentinel so the LLM never sees "__custom__".
-        if (f.type === "choice" && raw === "__custom__") raw = "";
-        if (f.type === "secret" && typeof raw === "string" && raw) {
-          if (!gatewayHttpBaseUrl || !gatewayHttpToken) {
-            throw new Error("Secure vault unavailable. Reconnect to the gateway and try again.");
+  const handleSubmit = useCallback(
+    async (overrides?: Record<string, unknown>) => {
+      if (submitting || localSubmitted) return; // guard against double-fire
+      setSubmitting(true);
+      setSubmitError(null);
+      try {
+        // Resolve answers -- vault-store any secret fields, omit skipped.
+        // `overrides` lets a click handler commit its value directly without
+        // waiting for setAnswers to flush -- avoids a race where the click
+        // handler triggers submit in the same tick the state update is queued.
+        const resolvedAnswers: Record<string, unknown> = {};
+        const persistedAnswers: Record<string, PersistedSecretInfo> = {};
+        const newlyStored: StoredSecretEntry[] = [];
+        for (const f of fields) {
+          if (skippedFields.has(f.id)) continue; // omit skipped fields
+          let raw = overrides && f.id in overrides ? overrides[f.id] : answers[f.id];
+          // Choice field: if user picked "Other..." but typed nothing, drop the
+          // internal sentinel so the LLM never sees "__custom__".
+          if (f.type === "choice" && raw === "__custom__") raw = "";
+          if (f.type === "secret" && typeof raw === "string" && raw) {
+            if (!gatewayHttpBaseUrl || !gatewayHttpToken) {
+              throw new Error("Secure vault unavailable. Reconnect to the gateway and try again.");
+            }
+            // Send the material over the isolated capture channel and put only
+            // the safe item reference into the agent-visible answer payload.
+            const persist =
+              f.persist && persistFlags[f.id]
+                ? {
+                    name: f.persist.name,
+                    fieldId: f.id,
+                    title: f.persist.title ?? f.label,
+                    description: f.persist.description ?? f.description,
+                    kind: f.persist.kind,
+                    tags: f.persist.tags,
+                    aliases: f.persist.aliases,
+                  }
+                : undefined;
+            const stored = await storeSecret(
+              gatewayHttpBaseUrl,
+              gatewayHttpToken,
+              raw,
+              stableKey,
+              f,
+              agentId,
+              projectId,
+              persist,
+            );
+            resolvedAnswers[f.id] = stored.receipt.ref;
+            if (stored.persisted) persistedAnswers[f.id] = stored.persisted;
+            newlyStored.push({
+              fieldId: f.id,
+              fieldLabel: f.label,
+              expiresAt: stored.receipt.expiresAt,
+            });
+          } else {
+            resolvedAnswers[f.id] = raw;
           }
-          // POST to vault, swap plaintext for token. Pass agentId so owner
-          // agents (main + recorded owners) get the 15-min TTL upgrade.
-          // Pass persist when the user ticked the "Save permanently" box on
-          // a field whose schema offered it.
-          const persist = f.persist && persistFlags[f.id]
-            ? {
-                name: f.persist.name,
-                fieldId: f.id,
-                title: f.persist.title ?? f.label,
-                description: f.persist.description ?? f.description,
-                kind: f.persist.kind,
-                tags: f.persist.tags,
-                aliases: f.persist.aliases,
-              }
-            : undefined;
-          const stored = await storeSecret(gatewayHttpBaseUrl, gatewayHttpToken, raw, agentId, persist);
-          resolvedAnswers[f.id] = stored.token;
-          if (stored.persisted) persistedAnswers[f.id] = stored.persisted;
-          newlyStored.push({ fieldId: f.id, fieldLabel: f.label, expiresAt: stored.expiresAt });
-        } else {
-          resolvedAnswers[f.id] = raw;
         }
-      }
-      if (newlyStored.length) {
-        const merged = [...(submittedSecrets.get(stableKey) ?? []), ...newlyStored];
-        submittedSecrets.set(stableKey, merged);
-        setStoredSecrets(merged);
-      }
-
-      const payloadObj: Record<string, unknown> = { skipped: false, answers: resolvedAnswers };
-      if (Object.keys(persistedAnswers).length > 0) {
-        payloadObj.persisted = persistedAnswers;
-      }
-      const payload = JSON.stringify(payloadObj);
-
-      // Build human-readable answer lines
-      const answerLines: string[] = [];
-      for (const f of fields) {
-        const val = resolvedAnswers[f.id];
-        if (f.type === "text" && val) {
-          answerLines.push(`**${f.label}:** ${val}`);
-        } else if (f.type === "choice" && val) {
-          const opt = f.options?.find((o) => o.value === val);
-          answerLines.push(`**${f.label}:** ${opt?.label ?? String(val)}`);
-        } else if (f.type === "multi-choice" && Array.isArray(val) && val.length) {
-          const labels = (val as string[]).map((v) => f.options?.find((o) => o.value === v)?.label ?? v);
-          answerLines.push(`**${f.label}:** ${labels.join(", ")}`);
-        } else if (f.type === "confirm" && val !== null) {
-          answerLines.push(`**${f.label}:** ${val ? (f.confirmLabel ?? "Yes") : (f.denyLabel ?? "No")}`);
-        } else if (f.type === "secret" && val) {
-          const persistedNote = persistedAnswers[f.id] ? ` _(saved as \`${persistedAnswers[f.id].name}\`)_` : "";
-          answerLines.push(`**${f.label}:** ******${persistedNote}`);
-        } else if (f.type === "key-value" && val && typeof val === "object") {
-          const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
-          answerLines.push(`**${f.label}:** ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
+        if (newlyStored.length) {
+          const merged = [...(submittedSecrets.get(stableKey) ?? []), ...newlyStored];
+          submittedSecrets.set(stableKey, merged);
+          setStoredSecrets(merged);
         }
+
+        const payloadObj: Record<string, unknown> = { skipped: false, answers: resolvedAnswers };
+        if (Object.keys(persistedAnswers).length > 0) {
+          payloadObj.persisted = persistedAnswers;
+        }
+        const payload = JSON.stringify(payloadObj);
+
+        // Build human-readable answer lines
+        const answerLines: string[] = [];
+        for (const f of fields) {
+          const val = resolvedAnswers[f.id];
+          if (f.type === "text" && val) {
+            answerLines.push(`**${f.label}:** ${val}`);
+          } else if (f.type === "choice" && val) {
+            const opt = f.options?.find((o) => o.value === val);
+            answerLines.push(`**${f.label}:** ${opt?.label ?? String(val)}`);
+          } else if (f.type === "multi-choice" && Array.isArray(val) && val.length) {
+            const labels = (val as string[]).map(
+              (v) => f.options?.find((o) => o.value === v)?.label ?? v,
+            );
+            answerLines.push(`**${f.label}:** ${labels.join(", ")}`);
+          } else if (f.type === "confirm" && val !== null) {
+            answerLines.push(
+              `**${f.label}:** ${val ? (f.confirmLabel ?? "Yes") : (f.denyLabel ?? "No")}`,
+            );
+          } else if (f.type === "secret" && val) {
+            const persistedNote = persistedAnswers[f.id]
+              ? ` _(saved as \`${persistedAnswers[f.id].name}\`)_`
+              : "";
+            answerLines.push(`**${f.label}:** ******${persistedNote}`);
+          } else if (f.type === "key-value" && val && typeof val === "object") {
+            const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
+            answerLines.push(`**${f.label}:** ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
+          }
+        }
+
+        // Readable message for the chat + hidden payload for the agent to parse
+        const readableText = answerLines.join("\n");
+        const displayText =
+          answerLines.map((l) => l.replace(/\*\*/g, "").replace(/`/g, "")).join(" | ") ||
+          "Submitted";
+        const messageText = `${readableText}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
+
+        setAnswers((previous) => {
+          const cleared = { ...previous };
+          for (const field of fields) {
+            if (field.type === "secret") cleared[field.id] = "";
+          }
+          return cleared;
+        });
+        onSubmit(messageText, displayText);
+        submittedPrompts.add(stableKey);
+        setLocalSubmitted(true);
+      } catch (error) {
+        setSubmitError(
+          error instanceof Error ? error.message : "Could not store the secret securely.",
+        );
+      } finally {
+        setSubmitting(false);
       }
-
-      // Readable message for the chat + hidden payload for the agent to parse
-      const readableText = answerLines.join("\n");
-      const displayText = answerLines.map((l) => l.replace(/\*\*/g, "").replace(/`/g, "")).join(" | ") || "Submitted";
-      const messageText = `${readableText}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
-
-      onSubmit(messageText, displayText);
-      submittedPrompts.add(stableKey);
-      setLocalSubmitted(true);
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Could not store the secret securely.");
-    } finally {
-      setSubmitting(false);
-    }
-  }, [answers, fields, promptId, stableKey, onSubmit, gatewayHttpBaseUrl, gatewayHttpToken, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
+    },
+    [
+      answers,
+      fields,
+      promptId,
+      stableKey,
+      onSubmit,
+      gatewayHttpBaseUrl,
+      gatewayHttpToken,
+      agentId,
+      projectId,
+      skippedFields,
+      submitting,
+      localSubmitted,
+      persistFlags,
+    ],
+  );
 
   const handleSkipField = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return; // guard against double-fire
@@ -847,7 +909,19 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
       submittedPrompts.add(stableKey);
       setLocalSkipped(true);
     }
-  }, [isPaginated, isLastPage, currentPage, fields, promptId, stableKey, onSubmit, handleSubmit, submitting, localSubmitted, localSkipped]);
+  }, [
+    isPaginated,
+    isLastPage,
+    currentPage,
+    fields,
+    promptId,
+    stableKey,
+    onSubmit,
+    handleSubmit,
+    submitting,
+    localSubmitted,
+    localSkipped,
+  ]);
 
   // -----------------------------------------------------------------------
   // Keyboard navigation
@@ -873,12 +947,18 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
         e.preventDefault();
         handleSkipField();
       } else if (e.key === "ArrowLeft" && isPaginated && currentPage > 0) {
-        if ((e.target as HTMLElement).tagName !== "INPUT" && (e.target as HTMLElement).tagName !== "TEXTAREA") {
+        if (
+          (e.target as HTMLElement).tagName !== "INPUT" &&
+          (e.target as HTMLElement).tagName !== "TEXTAREA"
+        ) {
           e.preventDefault();
           setCurrentPage((p) => p - 1);
         }
       } else if (e.key === "ArrowRight" && isPaginated && !isLastPage) {
-        if ((e.target as HTMLElement).tagName !== "INPUT" && (e.target as HTMLElement).tagName !== "TEXTAREA") {
+        if (
+          (e.target as HTMLElement).tagName !== "INPUT" &&
+          (e.target as HTMLElement).tagName !== "TEXTAREA"
+        ) {
           e.preventDefault();
           setCurrentPage((p) => p + 1);
         }
@@ -917,15 +997,23 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
         className="my-2 rounded-lg border border-border bg-muted/20 px-4 py-3 space-y-1.5"
       >
         {storedSecrets.map((s) => {
-          const remaining = s.expiresAt - nowTick;
-          const expired = remaining <= 0;
+          const remaining = s.expiresAt === undefined ? undefined : s.expiresAt - nowTick;
+          const durable = remaining === undefined;
+          const expired = remaining !== undefined && remaining <= 0;
           return (
             <div key={s.fieldId} className="flex items-center gap-2 text-xs">
-              <Lock className={cn("w-3.5 h-3.5", expired ? "text-muted-foreground/50" : "text-primary")} aria-hidden="true" />
+              <Lock
+                className={cn("w-3.5 h-3.5", expired ? "text-muted-foreground/50" : "text-primary")}
+                aria-hidden="true"
+              />
               <span className="font-medium truncate">{s.fieldLabel}</span>
               <span className="flex-1" />
-              {expired ? (
-                <span className="text-muted-foreground">Expired -- agent may need to re-prompt</span>
+              {durable ? (
+                <span className="text-muted-foreground">Stored in the secure vault</span>
+              ) : expired ? (
+                <span className="text-muted-foreground">
+                  Expired -- agent may need to re-prompt
+                </span>
               ) : (
                 <span className="text-muted-foreground tabular-nums" aria-live="polite">
                   Expires in {formatRemaining(remaining)}
@@ -963,187 +1051,193 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
             </div>
           )}
           {args.description && (
-            <MarkdownText
-              text={args.description}
-              className="text-xs text-muted-foreground mt-1"
-            />
+            <MarkdownText text={args.description} className="text-xs text-muted-foreground mt-1" />
           )}
         </div>
       )}
 
       {/* Field */}
+      <div
+        className={cn(
+          "px-4 py-3 transition-transform duration-200 ease-out",
+          slideDirection === "left" && "animate-slide-in-right",
+          slideDirection === "right" && "animate-slide-in-left",
+        )}
+      >
+        {currentField && (
           <div
-            className={cn(
-              "px-4 py-3 transition-transform duration-200 ease-out",
-              slideDirection === "left" && "animate-slide-in-right",
-              slideDirection === "right" && "animate-slide-in-left",
-            )}
+            className="space-y-2"
+            role="group"
+            aria-labelledby={`field-label-${currentField.id}`}
           >
-            {currentField && (
-              <div className="space-y-2" role="group" aria-labelledby={`field-label-${currentField.id}`}>
-                <Label id={`field-label-${currentField.id}`} className="text-sm font-medium">{currentField.label}</Label>
-                {currentField.description && (
-                  <MarkdownText
-                    text={currentField.description}
-                    className="text-xs text-muted-foreground"
-                  />
-                )}
+            <Label id={`field-label-${currentField.id}`} className="text-sm font-medium">
+              {currentField.label}
+            </Label>
+            {currentField.description && (
+              <MarkdownText
+                text={currentField.description}
+                className="text-xs text-muted-foreground"
+              />
+            )}
 
-                {currentField.type === "text" && (
-                  <TextFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as string}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
-                    disabled={submitted}
-                  />
-                )}
+            {currentField.type === "text" && (
+              <TextFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as string}
+                onChange={(v) => updateAnswer(currentField.id, v)}
+                disabled={submitted}
+              />
+            )}
 
-                {currentField.type === "choice" && (
-                  <ChoiceFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as string}
-                    onChange={(v) => {
-                      updateAnswer(currentField.id, v);
-                      // Single-field choice without allowCustom or a default:
-                      // clicking a radio is the answer, commit immediately
-                      // (mirrors the confirm Yes/No pattern). Skip the empty
-                      // string and the __custom__ sentinel so we never
-                      // auto-submit nothing.
-                      if (
-                        !isPaginated &&
-                        !currentField.allowCustom &&
-                        !currentField.default &&
-                        v &&
-                        v !== "__custom__"
-                      ) {
-                        void handleSubmit({ [currentField.id]: v });
-                      }
-                    }}
-                    disabled={submitted}
-                  />
-                )}
+            {currentField.type === "choice" && (
+              <ChoiceFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as string}
+                onChange={(v) => {
+                  updateAnswer(currentField.id, v);
+                  // Single-field choice without allowCustom or a default:
+                  // clicking a radio is the answer, commit immediately
+                  // (mirrors the confirm Yes/No pattern). Skip the empty
+                  // string and the __custom__ sentinel so we never
+                  // auto-submit nothing.
+                  if (
+                    !isPaginated &&
+                    !currentField.allowCustom &&
+                    !currentField.default &&
+                    v &&
+                    v !== "__custom__"
+                  ) {
+                    void handleSubmit({ [currentField.id]: v });
+                  }
+                }}
+                disabled={submitted}
+              />
+            )}
 
-                {currentField.type === "multi-choice" && (
-                  <MultiChoiceFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as string[]}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
-                    disabled={submitted}
-                  />
-                )}
+            {currentField.type === "multi-choice" && (
+              <MultiChoiceFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as string[]}
+                onChange={(v) => updateAnswer(currentField.id, v)}
+                disabled={submitted}
+              />
+            )}
 
-                {currentField.type === "confirm" && (
-                  <ConfirmFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as boolean | null}
-                    onChange={(v) => {
-                      updateAnswer(currentField.id, v);
-                      // Single-field confirm: clicking Yes/No is the answer,
-                      // commit immediately. Pass v as an override so we don't
-                      // race the queued setAnswers update (which is why the
-                      // value sometimes came through as null/empty).
-                      if (!isPaginated) {
-                        void handleSubmit({ [currentField.id]: v });
-                      }
-                    }}
-                    disabled={submitted}
-                  />
-                )}
+            {currentField.type === "confirm" && (
+              <ConfirmFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as boolean | null}
+                onChange={(v) => {
+                  updateAnswer(currentField.id, v);
+                  // Single-field confirm: clicking Yes/No is the answer,
+                  // commit immediately. Pass v as an override so we don't
+                  // race the queued setAnswers update (which is why the
+                  // value sometimes came through as null/empty).
+                  if (!isPaginated) {
+                    void handleSubmit({ [currentField.id]: v });
+                  }
+                }}
+                disabled={submitted}
+              />
+            )}
 
-                {currentField.type === "secret" && (
-                  <SecretFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as string}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
-                    disabled={submitted}
-                    persistChecked={persistFlags[currentField.id] ?? false}
-                    onPersistChange={(v) => togglePersistFlag(currentField.id, v)}
-                  />
-                )}
+            {currentField.type === "secret" && (
+              <SecretFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as string}
+                onChange={(v) => updateAnswer(currentField.id, v)}
+                disabled={submitted}
+                persistChecked={persistFlags[currentField.id] ?? false}
+                onPersistChange={(v) => togglePersistFlag(currentField.id, v)}
+              />
+            )}
 
-                {currentField.type === "key-value" && (
-                  <KeyValueFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as Record<string, string>}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
-                    disabled={submitted}
-                  />
-                )}
-
-              </div>
+            {currentField.type === "key-value" && (
+              <KeyValueFieldRenderer
+                field={currentField}
+                value={answers[currentField.id] as Record<string, string>}
+                onChange={(v) => updateAnswer(currentField.id, v)}
+                disabled={submitted}
+              />
             )}
           </div>
+        )}
+      </div>
 
-          {/* Footer: navigation + submit + skip */}
-          <div className="flex items-center gap-2 px-4 py-2 border-t border-border bg-muted/10">
-            {/* Pagination arrows */}
-            {isPaginated && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={currentPage === 0}
-                  onClick={() => setCurrentPage((p) => p - 1)}
-                  aria-label="Previous question"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={isLastPage}
-                  onClick={() => setCurrentPage((p) => p + 1)}
-                  aria-label="Next question"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
-            )}
+      {/* Footer: navigation + submit + skip */}
+      <div className="flex items-center gap-2 px-4 py-2 border-t border-border bg-muted/10">
+        {/* Pagination arrows */}
+        {isPaginated && (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={currentPage === 0}
+              onClick={() => setCurrentPage((p) => p - 1)}
+              aria-label="Previous question"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={isLastPage}
+              onClick={() => setCurrentPage((p) => p + 1)}
+              aria-label="Next question"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        )}
 
-            <div className="flex-1" />
+        <div className="flex-1" />
 
-            {/* Skip */}
-            {skippable && (
-              <Button variant="ghost" size="sm" onClick={handleSkipField} className="text-muted-foreground">
-                <SkipForward className="w-3.5 h-3.5 mr-1.5" />
-                Skip
-              </Button>
-            )}
+        {/* Skip */}
+        {skippable && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleSkipField}
+            className="text-muted-foreground"
+          >
+            <SkipForward className="w-3.5 h-3.5 mr-1.5" />
+            Skip
+          </Button>
+        )}
 
-            {/* Submit -- hidden for forms whose interaction IS the answer:
+        {/* Submit -- hidden for forms whose interaction IS the answer:
                 single-field confirm (Yes/No) and single-field choice with no
                 default and no allowCustom (clicking a radio commits). */}
-            {(() => {
-              const autoSubmitChoice =
-                !isPaginated &&
-                currentField?.type === "choice" &&
-                !currentField.allowCustom &&
-                !currentField.default;
-              const autoSubmitConfirm =
-                !isPaginated && currentField?.type === "confirm";
-              if (isPaginated && !isLastPage) {
-                return (
-                  <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
-                    Next
-                    <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                  </Button>
-                );
-              }
-              if (autoSubmitConfirm || autoSubmitChoice) return null;
-              return (
-                <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
-                  {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
-                </Button>
-              );
-            })()}
-          </div>
-          {submitError && (
-            <p role="alert" className="mt-2 text-xs text-destructive">
-              {submitError}
-            </p>
-          )}
+        {(() => {
+          const autoSubmitChoice =
+            !isPaginated &&
+            currentField?.type === "choice" &&
+            !currentField.allowCustom &&
+            !currentField.default;
+          const autoSubmitConfirm = !isPaginated && currentField?.type === "confirm";
+          if (isPaginated && !isLastPage) {
+            return (
+              <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
+                Next
+                <ChevronRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            );
+          }
+          if (autoSubmitConfirm || autoSubmitChoice) return null;
+          return (
+            <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
+              {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
+            </Button>
+          );
+        })()}
+      </div>
+      {submitError && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          {submitError}
+        </p>
+      )}
     </div>
   );
 }

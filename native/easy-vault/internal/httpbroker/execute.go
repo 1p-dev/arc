@@ -1,0 +1,257 @@
+package httpbroker
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
+	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
+)
+
+var errRedirectDenied = errors.New("redirect denied by vault policy")
+
+var redactionMarker = []byte("[redacted]")
+
+const maxResponseHeaderOutputBytes = 8 * 1024
+
+type Config struct {
+	Resolver Resolver
+	RootCAs  *x509.CertPool
+	Dialer   *net.Dialer
+}
+
+type Executor struct {
+	resolver Resolver
+	rootCAs  *x509.CertPool
+	dialer   *net.Dialer
+}
+
+func NewExecutor(config Config) *Executor {
+	resolver := config.Resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	dialer := config.Dialer
+	if dialer == nil {
+		dialer = &net.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
+	}
+	return &Executor{resolver: resolver, rootCAs: config.RootCAs, dialer: dialer}
+}
+
+type Response struct {
+	StatusCode int
+	Headers    []contract.Header
+	Body       []byte
+}
+
+func (e *Executor) Execute(
+	ctx context.Context,
+	binding contract.UseBinding,
+	request Request,
+	secret *opaque.Bytes,
+) (Response, error) {
+	if secret == nil {
+		return Response{}, safeError("authorisation_failed", "the gateway did not provide a credential")
+	}
+	validated, err := validateRequest(binding.Policy, request, int64(len(request.Body)))
+	if err != nil {
+		return Response{}, err
+	}
+	requestContext, cancel := context.WithTimeout(ctx, time.Duration(validated.timeout)*time.Millisecond)
+	defer cancel()
+	addresses, err := resolveDestination(requestContext, e.resolver, binding.Policy)
+	if err != nil {
+		return Response{}, err
+	}
+	var response Response
+	err = secret.Use(func(secretBytes []byte) error {
+		headers := headersFromContract(validated.headers)
+		target, body, err := injectCredential(
+			binding.Policy,
+			validated.target,
+			headers,
+			request.Body,
+			secretBytes,
+		)
+		if err != nil {
+			return err
+		}
+		defer clear(body)
+
+		upstream, err := http.NewRequestWithContext(requestContext, validated.method, target.String(), bytes.NewReader(body))
+		if err != nil {
+			return safeError("request_invalid", "the HTTP request could not be created")
+		}
+		upstream.Header = headers
+		upstream.ContentLength = int64(len(body))
+
+		transport := e.transport(binding, addresses, time.Duration(validated.timeout)*time.Millisecond)
+		defer transport.CloseIdleConnections()
+		client := &http.Client{
+			Transport: transport,
+			Timeout:   time.Duration(validated.timeout) * time.Millisecond,
+			CheckRedirect: func(next *http.Request, previous []*http.Request) error {
+				if !binding.Policy.AllowSameOriginRedirects || len(previous) >= 10 {
+					return errRedirectDenied
+				}
+				if !contains(binding.Policy.Methods, next.Method) {
+					return errRedirectDenied
+				}
+				if _, err := validateURL(binding.Policy, next.URL.String()); err != nil {
+					return errRedirectDenied
+				}
+				return nil
+			},
+		}
+		result, err := client.Do(upstream)
+		if err != nil {
+			if errors.Is(err, errRedirectDenied) {
+				return safeError("redirect_denied", "the upstream redirect is not allowed")
+			}
+			return safeError("upstream_failed", "the upstream HTTP request failed")
+		}
+		defer result.Body.Close()
+		response, err = readResponse(result, binding.Policy, secretBytes)
+		return err
+	})
+	if err != nil {
+		return Response{}, err
+	}
+	return response, nil
+}
+
+func (e *Executor) transport(binding contract.UseBinding, addresses []netip.Addr, timeout time.Duration) *http.Transport {
+	policy := binding.Policy
+	return &http.Transport{
+		Proxy:                  nil,
+		DialContext:            e.pinnedDialContext(policy, addresses),
+		ForceAttemptHTTP2:      true,
+		DisableCompression:     true,
+		DisableKeepAlives:      true,
+		MaxConnsPerHost:        int(binding.Limits.MaxConcurrentRequests),
+		ResponseHeaderTimeout:  timeout,
+		TLSHandshakeTimeout:    minDuration(10*time.Second, timeout),
+		ExpectContinueTimeout:  time.Second,
+		MaxResponseHeaderBytes: 64 * 1024,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ServerName: policy.Host,
+			RootCAs:    e.rootCAs,
+		},
+	}
+}
+
+func (e *Executor) pinnedDialContext(policy contract.HTTPPolicy, addresses []netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+	expectedPort := strconv.FormatUint(uint64(policy.Port), 10)
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil || strings.ToLower(strings.TrimSuffix(host, ".")) != policy.Host || port != expectedPort {
+			return nil, net.InvalidAddrError("transport destination changed")
+		}
+		var lastError error
+		for _, candidate := range addresses {
+			if network == "tcp4" && !candidate.Is4() || network == "tcp6" && !candidate.Is6() {
+				continue
+			}
+			connection, err := e.dialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), expectedPort))
+			if err == nil {
+				return connection, nil
+			}
+			lastError = err
+		}
+		if lastError == nil {
+			lastError = net.InvalidAddrError("no pinned address matches the network")
+		}
+		return nil, lastError
+	}
+}
+
+func readResponse(result *http.Response, policy contract.HTTPPolicy, secret []byte) (Response, error) {
+	response := Response{StatusCode: result.StatusCode}
+	if policy.ResponseMode != "none" {
+		headers, err := safeResponseHeaders(result.Header, secret)
+		if err != nil {
+			return Response{}, err
+		}
+		response.Headers = headers
+	}
+	if policy.ResponseMode != "full" {
+		return response, nil
+	}
+	if result.ContentLength > policy.MaxResponseBytes {
+		return Response{}, safeError("response_too_large", "the upstream HTTP response exceeds its limit")
+	}
+	limited := io.LimitReader(result.Body, policy.MaxResponseBytes+1)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		clear(body)
+		return Response{}, safeError("upstream_failed", "the upstream HTTP response could not be read")
+	}
+	if int64(len(body)) > policy.MaxResponseBytes {
+		clear(body)
+		return Response{}, safeError("response_too_large", "the upstream HTTP response exceeds its limit")
+	}
+	redacted, err := redactExact(body, secret, policy.MaxResponseBytes)
+	clear(body)
+	if err != nil {
+		return Response{}, err
+	}
+	response.Body = redacted
+	return response, nil
+}
+
+func safeResponseHeaders(headers http.Header, secret []byte) ([]contract.Header, error) {
+	values := make([]contract.Header, 0, len(headers))
+	totalBytes := int64(0)
+	for name, entries := range headers {
+		if _, forbidden := forbiddenRequestHeaders[strings.ToLower(name)]; forbidden {
+			continue
+		}
+		for _, value := range entries {
+			remaining := int64(maxResponseHeaderOutputBytes) - totalBytes - int64(len(name)+4)
+			if remaining < 0 || len(values) >= maxRequestHeaders {
+				return nil, safeError("response_too_large", "the upstream HTTP response headers exceed their limit")
+			}
+			redacted, err := redactExact([]byte(value), secret, remaining)
+			if err != nil {
+				return nil, safeError("response_too_large", "the upstream HTTP response headers exceed their limit")
+			}
+			values = append(values, contract.Header{Name: name, Value: string(redacted)})
+			totalBytes += int64(len(name) + len(redacted) + 4)
+			clear(redacted)
+		}
+	}
+	return values, nil
+}
+
+func redactExact(value, secret []byte, maximum int64) ([]byte, error) {
+	if int64(len(value)) > maximum {
+		return nil, safeError("response_too_large", "the upstream HTTP response exceeds its limit")
+	}
+	if len(secret) == 0 {
+		return append([]byte(nil), value...), nil
+	}
+	occurrences := bytes.Count(value, secret)
+	if expansion := len(redactionMarker) - len(secret); expansion > 0 &&
+		int64(occurrences) > (maximum-int64(len(value)))/int64(expansion) {
+		return nil, safeError("response_too_large", "credential redaction exceeds the HTTP response limit")
+	}
+	return bytes.ReplaceAll(value, secret, redactionMarker), nil
+}
+
+func minDuration(left, right time.Duration) time.Duration {
+	if left < right {
+		return left
+	}
+	return right
+}

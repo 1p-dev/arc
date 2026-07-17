@@ -181,7 +181,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: "audio_say",
     label: "Speak Inline",
     description:
-      "Generate a short TTS audio clip and save it as an MP3 in the workspace. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. Use for pronunciations, short voice replies, and ambience-style answers. The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, ask the operator for a key via `user_prompt` (secret), save it via `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool is for live voice calls and produces nothing in webchat.",
+      "Generate a short TTS audio clip and save it as an MP3 in the workspace. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. Use for pronunciations, short voice replies, and ambience-style answers. The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a `user_prompt` secret field, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool is for live voice calls and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -219,7 +219,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       if (availableProviders.length === 0) {
         return fail(
           "no_credential",
-          "No TTS provider credential configured. Ask the operator for an ElevenLabs or OpenAI API key (use user_prompt with type:secret), then save it with voice_setup({ action: 'save_credential', provider, apiKey }) and retry.",
+          "No TTS provider credential configured. Collect an ElevenLabs or OpenAI API key with user_prompt type:secret, then save its native reference with voice_setup({ action: 'save_credential', provider, credentialRef }) and retry.",
           {
             supportedProviders: SUPPORTED,
             recommended: "elevenlabs",

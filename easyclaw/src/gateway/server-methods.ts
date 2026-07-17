@@ -1,6 +1,7 @@
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget } from "./control-plane-rate-limit.js";
+import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
@@ -47,6 +48,16 @@ import { wizardHandlers } from "./server-methods/wizard.js";
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
 const UNSHADOWABLE_CORE_METHODS = new Set(["chat.history.page"]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
+  const localRuntimeCapability = client?.internal?.localRuntimeCapability;
+  if (localRuntimeCapability) {
+    if (authorizeLocalRuntimeGatewayCapabilityMethod(localRuntimeCapability.capabilityId, method)) {
+      return null;
+    }
+    return errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      "method not permitted by local runtime capability",
+    );
+  }
   if (!client?.connect) {
     return null;
   }

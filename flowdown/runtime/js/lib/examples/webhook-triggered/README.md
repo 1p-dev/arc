@@ -66,9 +66,11 @@ up and starts a new run per delivery:
 ```
 
 `name` (and `filter.name`) is the path segment after `/webhooks/`. For a
-provider that signs deliveries with simple HMAC, add `signingSecretEnv`,
-`signingHeader`, and `signingAlgorithm` and the gateway verifies before
-firing. The secret is named by env var, never inlined.
+provider that signs deliveries with simple HMAC, add a native
+`signingSecretRef`, `signingHeader`, and `signingAlgorithm`. Grant the
+`flow-webhook:<workspaceId>:<flowName>:<name>` integration `use`; the gateway
+verifies without exposing the value. Legacy `signingSecretEnv` requires
+`heal-vault-migration`.
 
 ## What the artifact sees on each delivery
 

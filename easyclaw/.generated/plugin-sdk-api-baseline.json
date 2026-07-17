@@ -73,7 +73,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 10,
+            "line": 11,
             "path": "src/agents/tools/common.ts"
           }
         },
@@ -3315,7 +3315,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 10,
+            "line": 11,
             "path": "src/agents/tools/common.ts"
           }
         },
@@ -3378,7 +3378,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 117,
+            "line": 119,
             "path": "src/gateway/server-methods/types.ts"
           }
         },
@@ -3884,7 +3884,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 10,
+            "line": 11,
             "path": "src/agents/tools/common.ts"
           }
         },

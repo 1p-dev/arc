@@ -1,0 +1,174 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const locationCandidates = [
+  process.env.EASY_REPO_ROOT,
+  process.env.npm_config_local_prefix,
+  process.env.npm_package_json ? dirname(process.env.npm_package_json) : undefined,
+  process.env.INIT_CWD,
+  process.cwd(),
+  dirname(fileURLToPath(import.meta.url)),
+].filter((value): value is string => Boolean(value));
+const repoRoot = locationCandidates
+  .flatMap((location) => [location, resolve(location, ".."), resolve(location, "../..")])
+  .find((location) => existsSync(resolve(location, "Dockerfile")));
+if (!repoRoot) {
+  throw new Error("could not resolve the repository root for packaging tests");
+}
+const read = (path: string): string => readFileSync(resolve(repoRoot, path), "utf8");
+
+describe("easy-vault packaging contract", () => {
+  it("builds and attests a static artefact outside the gateway image", () => {
+    const vaultWorkflow = read(".github/workflows/easy-vault-build.yml");
+    const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
+    const dockerfile = read("Dockerfile");
+
+    expect(vaultWorkflow).toContain("go-version: '1.23.12'");
+    expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
+    expect(vaultWorkflow).toContain("-trimpath");
+    expect(vaultWorkflow).toContain("go test -mod=readonly -race ./...");
+    expect(vaultWorkflow).toContain("-fuzztime=10s");
+    expect(vaultWorkflow).toContain("go test -mod=readonly -tags=integration ./...");
+    expect(vaultWorkflow).toContain("govulncheck ./...");
+    expect(vaultWorkflow).toContain("easy-vault.spdx.json");
+    expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
+    expect(vaultWorkflow).toContain("git log -1 --format=%H -- native/easy-vault");
+    expect(vaultWorkflow).toContain("FROM scratch");
+
+    expect(gatewayWorkflow).toContain("uses: ./.github/workflows/easy-vault-build.yml");
+    expect(gatewayWorkflow).toContain("EASY_VAULT_SHA=${{ needs.easy_vault.outputs.image_tag }}");
+    expect(dockerfile).toContain(
+      "FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin",
+    );
+    expect(dockerfile).toContain(
+      "COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault",
+    );
+    expect(dockerfile).toContain("ln -s easy-vault /usr/local/bin/easy");
+    expect(dockerfile).not.toMatch(/FROM\s+golang:/);
+    expect(dockerfile).not.toMatch(/RUN\s+go\s+build/);
+    expect(dockerfile).not.toMatch(/COPY\s+native\/easy-vault/);
+  });
+
+  it("keeps broker and gateway identities and lifecycles separate", () => {
+    const dockerfile = read("Dockerfile");
+    const start = read("deploy/start.sh");
+    const nativeApp = read("native/easy-vault/internal/app/run.go");
+
+    expect(dockerfile).toContain("groupadd --system easy-vault-control");
+    expect(dockerfile).toContain("useradd --system --gid easy-vault");
+    expect(dockerfile).toContain("usermod --append --groups easy-vault-control node");
+    expect(start).toContain("EASY_VAULT_RUNTIME_DIR=/run/easy-vault");
+    expect(start).toContain("setpriv --reuid=easy-vault --regid=easy-vault");
+    expect(start).toContain('--gateway-uid "$EASY_VAULT_GATEWAY_UID"');
+    expect(start).toContain("supervise_easy_vault &");
+    expect(start).toContain("credential operations remain unavailable; restarting the broker");
+    expect(start.indexOf("supervise_easy_vault &")).toBeLessThan(
+      start.indexOf('log "Starting OpenClaw gateway..."'),
+    );
+    expect(start).toContain("normal gateway traffic continues");
+    expect(start).not.toMatch(/su\s+[^\n]*node[^\n]*easy-vault/);
+    expect(nativeApp).toContain('flags.String("control-socket"');
+    expect(nativeApp).toContain('flags.String("data-socket"');
+    expect(nativeApp).toContain('flags.Uint("gateway-uid"');
+  });
+
+  it("installs the runtime principal helper and supervises local SSH", () => {
+    const dockerfile = read("Dockerfile");
+    const start = read("deploy/start.sh");
+    const helper = read("plugin/scripts/runtime-principal.sh");
+    const provision = read("easyclaw/src/runtime-principals/provision.ts");
+
+    expect(provision).toContain(
+      'DEFAULT_RUNTIME_PRINCIPAL_CLI_PATH = "/usr/local/bin/runtime-principal"',
+    );
+    expect(dockerfile).toContain(
+      "COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
+    );
+    expect(dockerfile).toContain("node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
+    for (const runtimePackage of [
+      "acl",
+      "libc-bin",
+      "openssh-client",
+      "openssh-server",
+      "passwd",
+      "procps",
+      "sudo",
+      "util-linux",
+    ]) {
+      expect(dockerfile).toContain(runtimePackage);
+    }
+    expect(dockerfile).toContain("test -x /usr/local/bin/runtime-principal");
+    expect(dockerfile).toContain("/usr/sbin/sshd -t");
+
+    expect(start).toContain("RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal");
+    expect(start).toContain("supervise_local_ssh &");
+    expect(start).toContain("/usr/sbin/sshd -D -e &");
+    expect(start).toContain("ssh-keyscan -T 1 -t ed25519 127.0.0.1");
+    expect(start).not.toMatch(/sshd[^\n]*\|\s*sed/);
+    expect(helper).toContain("sshd -t");
+    expect(helper).toContain("pkill -HUP sshd");
+    expect(helper).toContain('"helper request"|"helper release"');
+    expect(helper).toContain("--no-new-privs");
+    expect(helper).toContain('/usr/local/bin/easy-vault "$@"');
+  });
+
+  it("does not reclaim broker or runtime-principal files", () => {
+    const start = read("deploy/start.sh");
+
+    expect(start).toContain('EASY_VAULT_UID="$(id -u easy-vault');
+    expect(start).toContain(
+      'RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"',
+    );
+    expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
+    expect(start).toContain('! -uid +19999 ! -uid "$EASY_VAULT_UID"');
+    expect(start).toContain("reclaim_gateway_files /home/node/.openclaw /data");
+    expect(start).toContain("reclaim_gateway_files /home/node/.openclaw /data/state");
+  });
+
+  it("installs a root-owned system service without coupling gateway availability", () => {
+    const unit = read("deploy/systemd/easy-vault.service");
+    const installer = read("scripts/install-easy-vault.sh");
+
+    expect(unit).toContain("User=easy-vault");
+    expect(unit).toContain("Group=easy-vault");
+    expect(unit).toContain("SupplementaryGroups=easy-vault-control");
+    expect(unit).toContain("RuntimeDirectory=easy-vault");
+    expect(unit).toContain("EnvironmentFile=/etc/easy-vault/easy-vault.env");
+    expect(unit).toContain("--control-socket /run/easy-vault/control.sock");
+    expect(unit).toContain("--gateway-uid ${EASY_VAULT_GATEWAY_UID}");
+    expect(unit).toContain("Restart=on-failure");
+    expect(unit).toContain("NoNewPrivileges=true");
+    expect(unit).not.toMatch(/^(Requires|BindsTo|PartOf)=.*gateway/m);
+
+    expect(installer).toContain('[[ "${EUID}" -eq 0 ]]');
+    expect(installer).toContain("latest is not accepted");
+    expect(installer).toContain("sha256sum --check easy-vault.sha256");
+    expect(installer).toContain("groupadd --system easy-vault-control");
+    expect(installer).toContain("validate_control_group");
+    expect(installer).toContain('[[ "$GATEWAY_USER" != easy-vault ]]');
+    expect(installer).toContain(
+      'RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../plugin/scripts/runtime-principal.sh"',
+    );
+    expect(installer).toContain("/usr/local/bin/.runtime-principal.new");
+    expect(installer).toContain("ln -sfn easy-vault /usr/local/bin/easy");
+    expect(installer).toContain("ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
+    expect(installer).toContain("openssh-client openssh-server passwd procps sudo util-linux");
+    expect(installer).toContain('systemctl enable --now "$SSH_SERVICE"');
+    expect(installer).toContain('systemctl reload "$SSH_SERVICE"');
+    expect(installer).toContain("ssh-keyscan -T 5 -t ed25519 127.0.0.1");
+    expect(installer).toContain("EASY_VAULT_GATEWAY_UID=%s");
+    expect(installer).toContain("systemctl restart easy-vault.service");
+  });
+
+  it("keeps compatibility ports while allowing a pinned local artefact", () => {
+    const start = read("deploy/start.sh");
+    const compose = read("deploy/docker-compose.yml");
+
+    expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
+    expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");
+    expect(compose).toContain("EASY_VAULT_SHA: ${EASY_VAULT_SHA:-latest}");
+    expect(compose).toContain("traefik.http.services.gateway.loadbalancer.server.port=18789");
+  });
+});

@@ -21,8 +21,9 @@ const PASSTHROUGH_AGENT_ID = "passthrough";
 
 export interface SaveUserPromptVaultCredentialInput {
   name: string;
-  value: string;
+  value: string | Uint8Array;
   agentId?: string;
+  projectId?: string;
   fieldId?: string;
   title?: string;
   description?: string;
@@ -30,6 +31,7 @@ export interface SaveUserPromptVaultCredentialInput {
   tags?: string[];
   aliases?: string[];
   importedAt?: number;
+  expiresAt?: number;
 }
 
 export interface SavedUserPromptVaultCredential {
@@ -46,13 +48,18 @@ function normalizedOptionalText(value: unknown): string | undefined {
 }
 
 function uniqueStrings(values: Array<string | undefined>): string[] {
-  return [...new Set(values.map(normalizedOptionalText).filter((value): value is string => Boolean(value)))];
+  return [
+    ...new Set(
+      values.map(normalizedOptionalText).filter((value): value is string => Boolean(value)),
+    ),
+  ];
 }
 
-function operatorContext(): VaultAuthorizationContext {
+function operatorContext(projectId?: string): VaultAuthorizationContext {
   return {
     principalType: "operator",
     principalId: "operator-ui",
+    projectId,
     consumer: "user_prompt",
     purpose: "persist a user-supplied credential",
     operator: true,
@@ -68,9 +75,7 @@ function hasAgentGrant(grants: readonly VaultGrant[], agentId: string): boolean 
     (grant) =>
       grant.principalType === "agent" &&
       grant.principalId === agentId &&
-      ["discover", "use", "read"].every((action) =>
-        grant.actions.includes(action as "discover" | "use" | "read"),
-      ),
+      grant.actions.includes("discover"),
   );
 }
 
@@ -87,19 +92,19 @@ export async function saveUserPromptVaultCredential(
   } = {},
 ): Promise<SavedUserPromptVaultCredential> {
   assertValidUserPromptCredentialName(input.name);
-  if (typeof input.value !== "string" || input.value.length === 0) {
+  if (
+    (typeof input.value !== "string" && !(input.value instanceof Uint8Array)) ||
+    input.value.length === 0
+  ) {
     throw new Error("Credential value must be a non-empty string.");
   }
-  if (
-    input.kind !== undefined &&
-    !VAULT_ITEM_KINDS.includes(input.kind as VaultItemKind)
-  ) {
+  if (input.kind !== undefined && !VAULT_ITEM_KINDS.includes(input.kind as VaultItemKind)) {
     throw new Error("Unsupported vault item kind.");
   }
 
   const name = input.name.toLocaleLowerCase();
   const sourceId = userPromptVaultSourceId(name);
-  const context = dependencies.context ?? operatorContext();
+  const context = dependencies.context ?? operatorContext(normalizedOptionalText(input.projectId));
   const service = dependencies.service ?? (await getVaultService());
   const existing = await service.findImportedItem(context, sourceId);
   const existingMetadata = existing?.metadata;
@@ -127,16 +132,18 @@ export async function saveUserPromptVaultCredential(
       sourceId,
       sourceName: name,
       importedAt: input.importedAt ?? existingMetadata?.provenance?.importedAt,
-      consumers: uniqueStrings([
-        ...(existingMetadata?.provenance?.consumers ?? []),
-        agentId,
-      ]),
+      consumers: uniqueStrings([...(existingMetadata?.provenance?.consumers ?? []), agentId]),
     },
   };
-  const material = Buffer.from(input.value, "utf8");
+  const material =
+    typeof input.value === "string" ? Buffer.from(input.value, "utf8") : Buffer.from(input.value);
   const item = existing
-    ? await service.replaceItem(context, existing.id, { metadata, material })
-    : await service.createItem(context, { metadata, material });
+    ? await service.replaceItem(context, existing.id, {
+        metadata,
+        material,
+        expiresAt: input.expiresAt,
+      })
+    : await service.createItem(context, { metadata, material, expiresAt: input.expiresAt });
 
   let grantedToAgent = false;
   if (canGrantAgent(agentId)) {
@@ -146,7 +153,7 @@ export async function saveUserPromptVaultCredential(
         itemId: item.id,
         principalType: "agent",
         principalId: agentId,
-        actions: ["discover", "use", "read"],
+        actions: ["discover"],
       });
     }
     grantedToAgent = true;

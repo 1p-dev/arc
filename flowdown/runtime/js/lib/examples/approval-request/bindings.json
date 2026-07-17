@@ -5,7 +5,7 @@
   "operatorUrgency": "normal",
   "escalationThreshold": 1000,
   "accountingBaseUrl": "https://accounting.example.com/api",
-  "accountingCredsEnvVar": "ACCOUNTING_CREDENTIALS_PATH",
+  "accountingBinding": "accounting",
   "paymentWebhookExpiryMs": 604800000,
   "approvalPromptTemplate": "Approve this request from {requester}?\n\n{summary}\nAmount: {amount}{escalationNote}",
   "noActionNote": "A non-request message arrived from {requester}: \"{text}\". No action taken.",

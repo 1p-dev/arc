@@ -1,17 +1,26 @@
 /**
  * Tool: voice_setup
  *
- * Save voice API keys, list voices, set per-agent voice config.
+ * Link captured voice credentials, list voices, set per-agent voice config.
  */
 
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
-  upsertVoiceCredential,
+  getVaultService,
+  type VaultAuthorizationContext,
+  type VaultItemMetadata,
+  type VaultRef,
+  type VaultService,
+} from "openclaw/plugin-sdk/vault";
+import {
   listVoiceCredentials,
   listProviderVoices,
   validateVoiceCredential,
 } from "../voice-credentials.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../voice-config.js";
-import { vaultResolve } from "../vault.js";
+import { getStateDir } from "../openclaw-paths.js";
 
 type VoiceProviderDefaults = {
   sttModel: string;
@@ -46,6 +55,312 @@ const OPENAI_VOICE_IDS = new Set([
   "cedar",
 ]);
 
+const NativeVaultRefSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["source", "provider", "id"],
+  properties: {
+    source: { type: "string", const: "vault" },
+    provider: { type: "string", const: "easy" },
+    id: { type: "string", minLength: 1, maxLength: 200 },
+  },
+} as const;
+
+const VOICE_BINDINGS_FILENAME = "voice-bindings.json";
+const NATIVE_VAULT_REF_KEYS = new Set(["source", "provider", "id"]);
+const RAW_CREDENTIAL_FIELDS = new Set([
+  "accessToken",
+  "apiKey",
+  "apiToken",
+  "api_key",
+  "bearerToken",
+  "credential",
+  "key",
+  "secret",
+  "token",
+  "value",
+]);
+const SUPPORTED_VOICE_PROVIDERS = new Set(["elevenlabs", "openai"]);
+
+type VoiceCredentialBinding = {
+  credentialId: string;
+  provider: string;
+  ref: VaultRef;
+  preview: string;
+  kind?: "shared" | "stt" | "tts";
+  baseUrl?: string;
+  updatedAt: number;
+};
+
+type VoiceBindingStore = {
+  version: 1;
+  credentials: Record<string, VoiceCredentialBinding>;
+};
+
+export class VoiceCredentialRefInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VoiceCredentialRefInputError";
+  }
+}
+
+function parseVoiceCredentialRef(value: unknown): VaultRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new VoiceCredentialRefInputError(
+      "credentialRef must be the native VaultRef returned by secure browser capture; raw keys and legacy vault: tokens are rejected",
+    );
+  }
+  const candidate = value as Record<string, unknown>;
+  if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
+    throw new VoiceCredentialRefInputError(
+      "credentialRef must contain only source, provider, and id",
+    );
+  }
+  const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+    throw new VoiceCredentialRefInputError("credentialRef must be a native Easy VaultRef object");
+  }
+  return { source: "vault", provider: "easy", id };
+}
+
+function normaliseVoiceProvider(value: unknown): "elevenlabs" | "openai" {
+  const provider = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!SUPPORTED_VOICE_PROVIDERS.has(provider)) {
+    throw new VoiceCredentialRefInputError("provider must be 'elevenlabs' or 'openai'");
+  }
+  return provider as "elevenlabs" | "openai";
+}
+
+function unique(values: Array<string | undefined>): string[] {
+  return [
+    ...new Set(
+      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
+    ),
+  ];
+}
+
+function rejectsRawCredentialInput(params: Record<string, unknown>): boolean {
+  return Object.keys(params).some((key) => RAW_CREDENTIAL_FIELDS.has(key));
+}
+
+function voiceOperatorContext(projectId?: string): VaultAuthorizationContext {
+  return {
+    principalType: "operator",
+    principalId: "voice-credential-link",
+    projectId: projectId?.trim() || undefined,
+    consumer: "voice-credential-link",
+    purpose: "link a captured voice provider credential",
+    operator: true,
+  };
+}
+
+function voiceIntegrationContext(provider: string, projectId?: string): VaultAuthorizationContext {
+  const principalId = `voice:${provider}`;
+  return {
+    principalType: "integration",
+    principalId,
+    projectId,
+    consumer: principalId,
+    purpose: "voice provider credential validation",
+  };
+}
+
+async function ensureVoiceUseGrant(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  itemId: string,
+  provider: string,
+): Promise<string | undefined> {
+  const principalId = `voice:${provider}`;
+  const grants = await service.listItemGrants(context, itemId);
+  if (
+    grants.some(
+      (grant) =>
+        grant.principalType === "integration" &&
+        grant.principalId === principalId &&
+        grant.actions.includes("use"),
+    )
+  ) return undefined;
+  return (await service.grantItem(context, {
+    itemId,
+    principalType: "integration",
+    principalId,
+    actions: ["use"],
+  })).id;
+}
+
+async function revokeVoiceUseGrants(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  itemId: string,
+  provider: string,
+): Promise<void> {
+  const principalId = `voice:${provider}`;
+  const grants = await service.listItemGrants(context, itemId);
+  for (const grant of grants) {
+    if (grant.principalType === "integration" && grant.principalId === principalId) {
+      await service.revokeGrant(context, grant.id);
+    }
+  }
+}
+
+function voiceBindingsPath(stateDir: string): string {
+  return path.join(stateDir, "credentials", VOICE_BINDINGS_FILENAME);
+}
+
+function readVoiceBindings(stateDir: string): VoiceBindingStore {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(voiceBindingsPath(stateDir), "utf8")) as Partial<VoiceBindingStore>;
+    if (parsed.version === 1 && parsed.credentials && typeof parsed.credentials === "object") {
+      return parsed as VoiceBindingStore;
+    }
+  } catch {
+    // First native voice binding.
+  }
+  return { version: 1, credentials: {} };
+}
+
+function writeVoiceBindings(stateDir: string, store: VoiceBindingStore): void {
+  const filePath = voiceBindingsPath(stateDir);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const temporaryPath = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
+  const descriptor = fs.openSync(temporaryPath, "w", 0o600);
+  try {
+    fs.writeFileSync(descriptor, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  fs.renameSync(temporaryPath, filePath);
+  if (process.platform !== "win32") fs.chmodSync(filePath, 0o600);
+}
+
+function voiceMetadata(input: {
+  provider: string;
+  credentialId: string;
+  previous: VaultItemMetadata;
+}): VaultItemMetadata {
+  const integration = `voice:${input.provider}`;
+  return {
+    kind: "api-key",
+    title: input.previous.title,
+    description:
+      input.previous.description ?? `Credential used for shared ${input.provider} voice requests.`,
+    tags: unique([...input.previous.tags, "voice", input.provider, "shared"]),
+    aliases: unique([
+      ...input.previous.aliases,
+      input.credentialId,
+      input.provider,
+      `${input.provider} voice`,
+    ]),
+    provenance: {
+      ...input.previous.provenance,
+      sourceType: input.previous.provenance?.sourceType ?? "voice-credential",
+      sourceId:
+        input.previous.provenance?.sourceId ?? `voice-credential:${input.credentialId}`,
+      sourceName: input.previous.provenance?.sourceName ?? input.credentialId,
+      provider: input.provider,
+      accountHint: input.previous.provenance?.accountHint ?? "default",
+      consumers: unique([...(input.previous.provenance?.consumers ?? []), integration]),
+    },
+  };
+}
+
+export async function linkVoiceCredentialRef(
+  input: {
+    provider: unknown;
+    credentialRef: unknown;
+    projectId?: string;
+  },
+  dependencies: {
+    service?: VaultService;
+    stateDir?: string;
+    validateCredential?: typeof validateVoiceCredential;
+  } = {},
+): Promise<{ credentialId: string; provider: string; preview: string; ref: VaultRef }> {
+  const provider = normaliseVoiceProvider(input.provider);
+  const ref = parseVoiceCredentialRef(input.credentialRef);
+  const context = voiceOperatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const item = await service.getManagedItem(context, ref.id);
+  if (item.status !== "active") {
+    throw new VoiceCredentialRefInputError("credentialRef must reference an active vault item");
+  }
+  if (item.expiresAt !== undefined) {
+    throw new VoiceCredentialRefInputError(
+      "credentialRef must reference a permanent captured item, not a temporary secret entry",
+    );
+  }
+  const expectedProjectId = input.projectId?.trim();
+  if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
+    throw new VoiceCredentialRefInputError("credentialRef belongs to a different project");
+  }
+  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  if (provenanceProvider && provenanceProvider !== provider) {
+    throw new VoiceCredentialRefInputError(
+      "credentialRef provenance belongs to a different provider",
+    );
+  }
+  if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
+    throw new VoiceCredentialRefInputError(
+      "credentialRef must reference an API key or captured secret item",
+    );
+  }
+
+  const addedGrantId = await ensureVoiceUseGrant(service, context, item.id, provider);
+
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(
+      voiceIntegrationContext(provider, item.projectId ?? context.projectId),
+      item.id,
+    );
+    await (dependencies.validateCredential ?? validateVoiceCredential)({
+      provider,
+      apiKey: material.toString("utf8"),
+    });
+
+    const credentialId = `voice:${provider}:default`;
+    const metadata = voiceMetadata({ provider, credentialId, previous: item.metadata });
+    if (JSON.stringify(metadata) !== JSON.stringify(item.metadata)) {
+      await service.updateItemMetadata(context, item.id, metadata);
+    }
+
+    const stateDir = dependencies.stateDir ?? getStateDir();
+    const bindings = readVoiceBindings(stateDir);
+    const previous = bindings.credentials[credentialId];
+    bindings.credentials[credentialId] = {
+      credentialId,
+      provider,
+      ref,
+      preview: "Stored securely",
+      kind: previous?.kind ?? "shared",
+      baseUrl: previous?.baseUrl,
+      updatedAt: Date.now(),
+    };
+    writeVoiceBindings(stateDir, bindings);
+    if (previous && previous.ref.id !== ref.id) {
+      try {
+        await revokeVoiceUseGrants(service, context, previous.ref.id, previous.provider);
+      } catch (error) {
+        bindings.credentials[credentialId] = previous;
+        writeVoiceBindings(stateDir, bindings);
+        await ensureVoiceUseGrant(service, context, previous.ref.id, previous.provider).catch(() => {});
+        if (addedGrantId) await service.revokeGrant(context, addedGrantId).catch(() => {});
+        throw error;
+      }
+    }
+    return { credentialId, provider, preview: "Stored securely", ref };
+  } catch (error) {
+    if (addedGrantId) {
+      await service.revokeGrant(context, addedGrantId).catch(() => {});
+    }
+    throw error;
+  } finally {
+    material?.fill(0);
+  }
+}
+
 const VoiceSetupInput = {
   type: "object",
   required: ["action"],
@@ -56,9 +371,14 @@ const VoiceSetupInput = {
       description: "save_credential | list_voices | set_voice | get_config",
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
-    apiKey: {
+    credentialRef: {
+      ...NativeVaultRefSchema,
+      description:
+        "Permanent native VaultRef returned by direct secure browser capture (save_credential). Raw keys and legacy vault: tokens are invalid.",
+    },
+    projectId: {
       type: "string",
-      description: "Provider API key or the vault: reference returned by a user_prompt secret field (save_credential).",
+      description: "Optional current project ID from the secure capture receipt.",
     },
     agentId: { type: "string", description: "Agent ID. Required for set_voice. Defaults to main for get_config." },
     ttsVoiceId: { type: "string" },
@@ -77,29 +397,49 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, message }) }] };
 }
 
-export function createVoiceCredentialSaveTool() {
+export function createVoiceCredentialSaveTool(
+  dependencies: {
+    linkCredential?: typeof linkVoiceCredentialRef;
+  } = {},
+) {
   return {
     name: "voice_setup",
     label: "Voice Setup",
-    description: "Save voice API keys, list provider voices, set per-agent voice defaults.",
+    description:
+      "Link securely captured voice credentials, list provider voices, and set per-agent voice defaults. save_credential accepts only a permanent native credentialRef from direct browser capture, never a raw key or legacy vault: token.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
+      if (rejectsRawCredentialInput(params)) {
+        return fail(
+          "raw_credential_rejected",
+          "Raw keys and legacy vault: tokens are not accepted. Use credentialRef from secure browser capture.",
+        );
+      }
+      let credentialRef: VaultRef | undefined;
+      if (params.credentialRef !== undefined) {
+        try {
+          credentialRef = parseVoiceCredentialRef(params.credentialRef);
+        } catch (error) {
+          return fail(
+            "invalid_credential_ref",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
       try {
         switch (action) {
           case "save_credential": {
-            const provider = params.provider as string;
-            const apiKeyInput = typeof params.apiKey === "string" ? params.apiKey.trim() : "";
-            if (!provider || !apiKeyInput) return fail("missing_params", "provider and apiKey required");
-      const apiKey = apiKeyInput.startsWith("vault:") ? vaultResolve(apiKeyInput) : apiKeyInput; // secret-scan-ok: resolves runtime input
-            if (!apiKey) {
-              return fail(
-                "expired_secret",
-                "The secure API key entry expired. Ask the user to enter the key again with user_prompt type:secret, then retry save_credential with the new vault reference.",
-              );
+            const provider = params.provider;
+            if (!provider || !credentialRef) {
+              return fail("missing_params", "provider and credentialRef required");
             }
-            await validateVoiceCredential({ provider, apiKey });
-            const r = await upsertVoiceCredential({ provider, apiKey });
+            const r = await (dependencies.linkCredential ?? linkVoiceCredentialRef)({
+              provider,
+              credentialRef,
+              projectId:
+                typeof params.projectId === "string" ? params.projectId.trim() || undefined : undefined,
+            });
             return ok({
               credentialId: r.credentialId,
               provider: r.provider,
@@ -112,7 +452,7 @@ export function createVoiceCredentialSaveTool() {
             const provider = (params.provider as string) || "elevenlabs";
             const creds = listVoiceCredentials();
             const cred = creds.find((c) => c.provider === provider);
-            if (!cred) return fail("no_credential", `No ${provider} credential. Save one first.`);
+            if (!cred) return fail("no_credential", `No ${provider} credential. Link one first.`);
             const voices = await listProviderVoices({ provider, credentialId: cred.credentialId });
             return ok({
               voices: voices.map((v) => ({ id: v.voiceId, name: v.name, category: v.category })),
@@ -139,7 +479,7 @@ export function createVoiceCredentialSaveTool() {
             if (provider && !listVoiceCredentials().some((credential) => credential.provider === provider)) {
               return fail(
                 "no_credential",
-                `No ${provider} credential is connected. Save and validate that provider's API key first.`,
+                `No ${provider} credential is connected. Link and validate a captured credential first.`,
               );
             }
             const rawVoiceId = typeof params.ttsVoiceId === "string"
@@ -187,8 +527,11 @@ export function createVoiceCredentialSaveTool() {
           default:
             return fail("unknown_action", `Unknown: ${action}`);
         }
-      } catch (err: any) {
-        return fail("error", err.message);
+      } catch (error) {
+        return fail(
+          error instanceof VoiceCredentialRefInputError ? "invalid_credential_ref" : "error",
+          error instanceof Error ? error.message : String(error),
+        );
       }
     },
   };

@@ -10,6 +10,7 @@ import type {
 
 const PROVIDER_CONNECT_SOURCE = "provider-connect";
 const PROVIDER_TAG = "model-provider";
+const NATIVE_VAULT_REF_KEYS = new Set(["source", "provider", "id"]);
 
 function unique(values: Array<string | undefined>): string[] {
   return [
@@ -19,13 +20,68 @@ function unique(values: Array<string | undefined>): string[] {
   ];
 }
 
-function operatorContext(): VaultAuthorizationContext {
+export class ProviderVaultCredentialInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderVaultCredentialInputError";
+  }
+}
+
+export function parseProviderVaultRef(value: unknown): VaultRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must be a native Easy VaultRef object; raw credentials and legacy vault tokens are not accepted",
+    );
+  }
+  const candidate = value as Record<string, unknown>;
+  if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must contain only source, provider, and id",
+    );
+  }
+  const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must be a native Easy VaultRef object",
+    );
+  }
+  return { source: "vault", provider: "easy", id };
+}
+
+function normalizeProvider(provider: string): string {
+  const normalized = provider.trim().toLowerCase();
+  if (!normalized) {
+    throw new ProviderVaultCredentialInputError("provider credential requires a provider");
+  }
+  return normalized;
+}
+
+function normalizeLabel(label: string): string {
+  return label.trim().toLowerCase() || "default";
+}
+
+function operatorContext(projectId?: string): VaultAuthorizationContext {
   return {
     principalType: "operator",
     principalId: "providers.connect",
+    projectId: projectId?.trim() || undefined,
     operator: true,
     consumer: "providers.connect",
-    purpose: "store a provider credential",
+    purpose: "link a provider credential",
+  };
+}
+
+function providerIntegrationContext(
+  provider: string,
+  projectId?: string,
+): VaultAuthorizationContext {
+  const principalId = `provider:${provider}`;
+  return {
+    principalType: "integration",
+    principalId,
+    projectId,
+    consumer: principalId,
+    purpose: "provider credential use",
   };
 }
 
@@ -39,64 +95,18 @@ export interface StoredProviderVaultCredential {
   item: VaultStoredItem;
 }
 
-export async function deleteProviderVaultCredentials(
-  input: {
-    provider: string;
-    labels: readonly string[];
-    profileIds?: readonly string[];
-  },
-  dependencies: {
-    service?: VaultService;
-    context?: VaultAuthorizationContext;
-  } = {},
-): Promise<string[]> {
-  const provider = input.provider.trim().toLowerCase();
-  if (!provider || (input.labels.length === 0 && !input.profileIds?.length)) return [];
-  const service = dependencies.service ?? (await getVaultService());
-  const context = dependencies.context ?? operatorContext();
-  const removed: string[] = [];
-  const sourceIds = new Set<string>();
-  for (const labelValue of input.labels) {
-    const label = labelValue.trim().toLowerCase() || "default";
-    sourceIds.add(providerVaultSourceId(provider, label));
-  }
-  for (const profileId of input.profileIds ?? []) {
-    if (profileId.trim()) sourceIds.add(oauthVaultSourceId(profileId));
-  }
-  for (const sourceId of sourceIds) {
-    const item = await service.findImportedItem(context, sourceId);
-    if (!item) continue;
-    await service.deleteItem(context, item.id);
-    removed.push(item.id);
-  }
-  return removed;
-}
-
-export async function storeProviderVaultCredential(
-  input: {
-    provider: string;
-    label: string;
-    value: string;
-    credentialType?: "api_key" | "token";
-  },
-  dependencies: {
-    service?: VaultService;
-    context?: VaultAuthorizationContext;
-  } = {},
-): Promise<StoredProviderVaultCredential> {
-  const provider = input.provider.trim().toLowerCase();
-  const label = input.label.trim().toLowerCase() || "default";
-  const value = input.value.trim();
-  if (!provider || !value) throw new Error("provider credential requires a provider and value");
+function providerCredentialMetadata(input: {
+  provider: string;
+  label: string;
+  credentialType?: "api_key" | "token";
+  previous?: VaultItemMetadata;
+}): VaultItemMetadata {
+  const { provider, label, previous } = input;
   const sourceId = providerVaultSourceId(provider, label);
-  const service = dependencies.service ?? (await getVaultService());
-  const context = dependencies.context ?? operatorContext();
-  const existing = await service.findImportedItem(context, sourceId);
-  const previous = existing?.metadata;
   const integration = `provider:${provider}`;
   const credentialLabel = input.credentialType === "token" ? "token" : "API key";
   const title = `${provider} ${credentialLabel}${label === "default" ? "" : ` (${label})`}`;
-  const metadata: VaultItemMetadata = {
+  return {
     kind: "api-key",
     title: previous?.title ?? title,
     description:
@@ -117,15 +127,240 @@ export async function storeProviderVaultCredential(
     ]),
     provenance: {
       ...previous?.provenance,
-      sourceType: PROVIDER_CONNECT_SOURCE,
-      sourceId,
-      sourceName: `${provider}:${label}`,
+      sourceType: previous?.provenance?.sourceType ?? PROVIDER_CONNECT_SOURCE,
+      sourceId: previous?.provenance?.sourceId ?? sourceId,
+      sourceName: previous?.provenance?.sourceName ?? `${provider}:${label}`,
       provider,
-      accountHint: label,
+      accountHint: previous?.provenance?.accountHint ?? label,
       consumers: unique([...(previous?.provenance?.consumers ?? []), integration]),
       importedAt: previous?.provenance?.importedAt ?? Date.now(),
     },
   };
+}
+
+async function ensureProviderIntegrationGrant(input: {
+  service: VaultService;
+  context: VaultAuthorizationContext;
+  itemId: string;
+  provider: string;
+}): Promise<void> {
+  const integration = `provider:${input.provider}`;
+  const grants = await input.service.listItemGrants(input.context, input.itemId);
+  if (
+    grants.some(
+      (grant) =>
+        grant.principalType === "integration" &&
+        grant.principalId === integration &&
+        grant.actions.includes("use"),
+    )
+  ) {
+    return;
+  }
+  await input.service.grantItem(input.context, {
+    itemId: input.itemId,
+    principalType: "integration",
+    principalId: integration,
+    actions: ["use"],
+  });
+}
+
+/**
+ * Adopt a browser-captured vault item for a provider without receiving or
+ * copying its material. The existing item remains the single credential owner;
+ * this only adds provider metadata and the minimum server-side use grant.
+ */
+export async function linkProviderVaultCredential(
+  input: {
+    provider: string;
+    label: string;
+    ref: unknown;
+    credentialType?: "api_key" | "token";
+    projectId?: string;
+  },
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<StoredProviderVaultCredential> {
+  const provider = normalizeProvider(input.provider);
+  const label = normalizeLabel(input.label);
+  const ref = parseProviderVaultRef(input.ref);
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const item = await service.getManagedItem(context, ref.id);
+  if (item.status !== "active") {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference an active vault item",
+    );
+  }
+  if (item.expiresAt !== undefined) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference a permanent captured item, not a temporary secret entry",
+    );
+  }
+  const expectedProjectId = input.projectId?.trim() || context.projectId?.trim();
+  if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
+    throw new ProviderVaultCredentialInputError("credentialRef belongs to a different project");
+  }
+  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  if (provenanceProvider && provenanceProvider !== provider) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef provenance belongs to a different provider",
+    );
+  }
+  if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference an API key or captured secret item",
+    );
+  }
+
+  const metadata = providerCredentialMetadata({
+    provider,
+    label,
+    credentialType: input.credentialType,
+    previous: item.metadata,
+  });
+  const linkedItem =
+    JSON.stringify(metadata) === JSON.stringify(item.metadata)
+      ? item
+      : await service.updateItemMetadata(context, item.id, metadata);
+  await ensureProviderIntegrationGrant({
+    service,
+    context,
+    itemId: linkedItem.id,
+    provider,
+  });
+  return {
+    sourceId: linkedItem.metadata.provenance?.sourceId ?? providerVaultSourceId(provider, label),
+    ref,
+    item: linkedItem,
+  };
+}
+
+export async function withProviderVaultCredential<T>(
+  input: {
+    provider: string;
+    label: string;
+    ref: unknown;
+    credentialType?: "api_key" | "token";
+    projectId?: string;
+  },
+  use: (credential: string) => Promise<T>,
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<T> {
+  const provider = normalizeProvider(input.provider);
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const linked = await linkProviderVaultCredential({ ...input, provider }, { service, context });
+  const material = await service.resolveForIntegration(
+    providerIntegrationContext(provider, linked.item.projectId ?? context.projectId),
+    linked.ref.id,
+  );
+  try {
+    return await use(material.toString("utf8"));
+  } finally {
+    material.fill(0);
+  }
+}
+
+export async function deleteProviderVaultCredentials(
+  input: {
+    provider: string;
+    labels: readonly string[];
+    profileIds?: readonly string[];
+  },
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<string[]> {
+  const provider = input.provider.trim().toLowerCase();
+  if (!provider || (input.labels.length === 0 && !input.profileIds?.length)) return [];
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  const removed: string[] = [];
+  const sourceIds = new Set<string>();
+  const accountAliases = new Set<string>();
+  for (const labelValue of input.labels) {
+    const label = labelValue.trim().toLowerCase() || "default";
+    sourceIds.add(providerVaultSourceId(provider, label));
+    accountAliases.add(`${provider}:${label}`);
+  }
+  for (const profileId of input.profileIds ?? []) {
+    if (profileId.trim()) sourceIds.add(oauthVaultSourceId(profileId));
+  }
+  for (const sourceId of sourceIds) {
+    const item = await service.findImportedItem(context, sourceId);
+    if (!item) continue;
+    await service.deleteItem(context, item.id);
+    removed.push(item.id);
+  }
+
+  // Captured items are operator-owned sources, not provider-owned copies. When
+  // their last selected account binding is removed, revoke only this provider's
+  // integration grant and retain the source item for the operator.
+  const integration = `provider:${provider}`;
+  for (const item of await service.listItems(context)) {
+    if (item.status !== "active" || removed.includes(item.id)) continue;
+    const providerAliases = item.metadata.aliases.filter((alias) =>
+      alias.startsWith(`${provider}:`),
+    );
+    if (
+      providerAliases.length === 0 ||
+      !providerAliases.some((alias) => accountAliases.has(alias)) ||
+      providerAliases.some((alias) => !accountAliases.has(alias))
+    ) {
+      continue;
+    }
+    const provenance = item.metadata.provenance;
+    const consumers = provenance?.consumers ?? [];
+    if (!provenance || !consumers.includes(integration)) continue;
+    const grants = await service.listItemGrants(context, item.id);
+    for (const grant of grants) {
+      if (grant.principalType === "integration" && grant.principalId === integration) {
+        await service.revokeGrant(context, grant.id);
+      }
+    }
+    await service.updateItemMetadata(context, item.id, {
+      ...item.metadata,
+      provenance: {
+        ...provenance,
+        consumers: consumers.filter((consumer) => consumer !== integration),
+      },
+    });
+  }
+  return removed;
+}
+
+export async function storeProviderVaultCredential(
+  input: {
+    provider: string;
+    label: string;
+    value: string;
+    credentialType?: "api_key" | "token";
+  },
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<StoredProviderVaultCredential> {
+  const provider = input.provider.trim().toLowerCase();
+  const label = normalizeLabel(input.label);
+  const value = input.value.trim();
+  if (!provider || !value) throw new Error("provider credential requires a provider and value");
+  const sourceId = providerVaultSourceId(provider, label);
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  const existing = await service.findImportedItem(context, sourceId);
+  const metadata = providerCredentialMetadata({
+    provider,
+    label,
+    credentialType: input.credentialType,
+    previous: existing?.metadata,
+  });
   const material = Buffer.from(value, "utf8");
   let item: VaultStoredItem;
   try {
@@ -136,22 +371,7 @@ export async function storeProviderVaultCredential(
     material.fill(0);
   }
 
-  const grants = await service.listItemGrants(context, item.id);
-  if (
-    !grants.some(
-      (grant) =>
-        grant.principalType === "integration" &&
-        grant.principalId === integration &&
-        grant.actions.includes("use"),
-    )
-  ) {
-    await service.grantItem(context, {
-      itemId: item.id,
-      principalType: "integration",
-      principalId: integration,
-      actions: ["use"],
-    });
-  }
+  await ensureProviderIntegrationGrant({ service, context, itemId: item.id, provider });
 
   return {
     sourceId,

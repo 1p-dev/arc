@@ -51,17 +51,12 @@ const WebhookToolSchema = Type.Object({
   auth: Type.Optional(
     Type.Object(
       {
-        mode: stringEnum(["path", "bearer", "hmac"]),
-        secretRef: Type.Optional(
-          Type.String({ description: "env-var NAME holding the secret (never the secret itself)" }),
-        ),
-        signingHeader: Type.Optional(Type.String()),
-        signingAlgorithm: Type.Optional(Type.String()),
+        mode: stringEnum(["path"]),
       },
       {
         additionalProperties: false,
         description:
-          "create: defaults to path (the random name is the secret). hmac/bearer need an operator-set secretRef env var or the endpoint stays inert.",
+          "create: path auth only. Omit name to mint an unguessable path. Signed provider webhooks use a persistent Flowdown webhook with a native vault reference.",
       },
     ),
   ),
@@ -80,7 +75,7 @@ export function createWebhookTool(opts?: WebhookToolOptions, deps?: WebhookToolD
     name: "webhook",
     ownerOnly: true,
     description:
-      "Create and manage inbound webhooks. Actions: create, list, revoke. create({kind,target,name?,auth?,expiresMs?,ipAllowlist?}) mints a persistent URL -- kind:notify delivers a rendered message to a channel, kind:agent_turn runs one isolated agent turn on the POST body. The delivery target must be an already-configured channel/recipient (free-form addresses are rejected). Default auth is path (the random name in the URL is the secret); set auth.mode:hmac with auth.secretRef for signed provider webhooks (GitHub/Stripe). Requires OPENCLAW_PUBLIC_URL on the gateway. list shows all endpoints; revoke({id}) removes one.",
+      "Create and manage inbound webhooks. Actions: create, list, revoke. create({kind,target,name?,auth?,expiresMs?,ipAllowlist?}) mints a persistent URL -- kind:notify delivers a rendered message to a channel, kind:agent_turn runs one isolated agent turn on the POST body. The delivery target must be an already-configured channel/recipient (free-form addresses are rejected). Agent-created endpoints use path auth; omit name to mint an unguessable path. Signed provider webhooks use a persistent Flowdown webhook with a native vault reference. Requires OPENCLAW_PUBLIC_URL on the gateway. list shows all endpoints; revoke({id}) removes one.",
     parameters: WebhookToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

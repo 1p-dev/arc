@@ -36,11 +36,16 @@ const defaultConfig = {
 
   // Field to use as the stable id for dedup. Adapt to the source shape.
   itemIdPath: "guid",
+
+  // Approved structured HTTP binding name from PROVIDER.md
+  // credentialBindings. Leave null for a public source.
+  credentialBinding: null,
 };
 
 const FLOWDOWN_CLI = process.env.FLOWDOWN_CLI_PATH || "flowdown";
 const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
 const PROVIDER_ID = process.env.FLOWDOWN_PROVIDER_ID;
+const PROVIDER_RUN_ID = process.env.FLOWDOWN_PROVIDER_RUN_ID;
 
 function cliCommand(args) {
   if (/\.(mjs|cjs|js)$/i.test(FLOWDOWN_CLI) || FLOWDOWN_CLI.includes("/")) {
@@ -91,6 +96,24 @@ function emitEvent(eventType, payload, dedupeKey) {
   })]);
 }
 
+function credentialCall(method, binding, request) {
+  if (!PROVIDER_ID || !PROVIDER_RUN_ID || !binding) {
+    throw new Error("provider credential binding is unavailable");
+  }
+  const output = flowdown([
+    "rpc",
+    method,
+    "--json",
+    JSON.stringify({
+      providerId: PROVIDER_ID,
+      providerRunId: PROVIDER_RUN_ID,
+      binding,
+      ...(request ? { request } : {}),
+    }),
+  ]);
+  return output.trim() ? JSON.parse(output) : {};
+}
+
 // ----- adapt these for your source -------------------------------------
 
 // Replace this with the actual fetch + parse for your source. In smoke,
@@ -100,9 +123,21 @@ async function fetchItems(config) {
   if (SMOKE) {
     return [{ guid: "smoke-1", title: "[smoke] sample item", link: "https://example.com/1" }];
   }
-  const res = await fetch(config.url);
-  if (!res.ok) throw new Error(`upstream ${res.status}`);
-  const text = await res.text();
+  let text;
+  if (config.credentialBinding) {
+    const response = credentialCall("flow.provider.credentials.use", config.credentialBinding, {
+      method: "GET",
+      url: config.url,
+    });
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`upstream ${response.statusCode}`);
+    }
+    text = response.text;
+  } else {
+    const res = await fetch(config.url);
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
+    text = await res.text();
+  }
   // For an RSS source you'd parse the XML here. Replace with whatever
   // your source emits.
   return parseFeed(text);
@@ -123,25 +158,31 @@ function itemId(item, idPath) {
 
 async function main() {
   const config = loadConfig();
-  const seen = new Set(stateGet("seenIds") ?? []);
-  const items = await fetchItems(config);
-  const newItems = [];
+  try {
+    const seen = new Set(stateGet("seenIds") ?? []);
+    const items = await fetchItems(config);
+    const newItems = [];
 
-  for (const item of items) {
-    if (newItems.length >= config.maxPerTick) break;
-    const id = itemId(item, config.itemIdPath);
-    if (!id || seen.has(id)) continue;
-    newItems.push({ id, item });
-    seen.add(id);
+    for (const item of items) {
+      if (newItems.length >= config.maxPerTick) break;
+      const id = itemId(item, config.itemIdPath);
+      if (!id || seen.has(id)) continue;
+      newItems.push({ id, item });
+      seen.add(id);
+    }
+
+    for (const { id, item } of newItems) {
+      emitEvent(config.eventType, { item }, `${config.eventType}:${id}`);
+    }
+
+    // Persist the seen set. Cap its size so it doesn't grow forever.
+    const seenList = Array.from(seen).slice(-2000);
+    stateSet("seenIds", seenList);
+  } finally {
+    if (!SMOKE && config.credentialBinding) {
+      credentialCall("flow.provider.credentials.release", config.credentialBinding);
+    }
   }
-
-  for (const { id, item } of newItems) {
-    emitEvent(config.eventType, { item }, `${config.eventType}:${id}`);
-  }
-
-  // Persist the seen set. Cap its size so it doesn't grow forever.
-  const seenList = Array.from(seen).slice(-2000);
-  stateSet("seenIds", seenList);
 
   // Provider artifacts don't call flowdown result -- the runtime tracks
   // emission counts via flow.events.list. Just exit cleanly.

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { VaultRef } from "openclaw/plugin-sdk/vault";
 
 import {
   createFoldSourcesService,
@@ -10,17 +11,29 @@ import { FoldSourcesError } from "../../plugin/src/fold-sources/types.js";
 
 const PROJECT_ID = "cdb9f4d5-1111-4111-8111-111111111111";
 const FOLD_PROJECT_ID = "20282ba8-2222-4222-8222-222222222222";
+const CAPTURED_REF = {
+  source: "vault",
+  provider: "easy",
+  id: "captured-fold-item",
+} as const satisfies VaultRef;
+const REPLACEMENT_REF = {
+  source: "vault",
+  provider: "easy",
+  id: "replacement-fold-item",
+} as const satisfies VaultRef;
 
 describe("Fold Sources service", () => {
   let sources: Map<string, ManualFoldSourceRecord>;
-  let credentials: Map<string, string>;
+  let credentialRefs: Map<string, VaultRef>;
+  let legacyCredentials: Set<string>;
   let links: Map<string, Set<string>>;
   let resourceDerivedSourceIds: Set<string>;
   let deps: FoldSourcesServiceDependencies;
 
   beforeEach(() => {
     sources = new Map();
-    credentials = new Map();
+    credentialRefs = new Map();
+    legacyCredentials = new Set();
     links = new Map();
     resourceDerivedSourceIds = new Set();
     deps = {
@@ -84,18 +97,21 @@ describe("Fold Sources service", () => {
       }),
       listResourceDerivedSourceIds: vi.fn(async () => new Set(resourceDerivedSourceIds)),
       isResourceDerivedSource: vi.fn(async (id) => resourceDerivedSourceIds.has(id)),
-      hasCredential: vi.fn(async (id) => credentials.has(id)),
+      hasCredential: vi.fn(async (id) => legacyCredentials.has(id)),
       listCredentialSourceIds: vi.fn(async (ids) =>
-        new Set(ids.filter((id) => credentials.has(id)))),
-      readCredential: vi.fn(async (id) => credentials.get(id) ?? null),
-      setCredential: vi.fn(async (id, key) => {
-        credentials.set(id, key);
+        new Set(ids.filter((id) => legacyCredentials.has(id)))),
+      linkCredential: vi.fn(async (id, credentialRef) => {
+        credentialRefs.set(id, credentialRef);
+        return { grantCreated: true };
       }),
-      deleteCredential: vi.fn(async (id) => {
-        credentials.delete(id);
+      unlinkCredential: vi.fn(async (id, credentialRef) => {
+        if (credentialRefs.get(id)?.id === credentialRef.id) credentialRefs.delete(id);
       }),
-      getFoldProject: vi.fn(async (_url, _key, id) => ({
-        id,
+      deleteLegacyCredential: vi.fn(async (id) => {
+        legacyCredentials.delete(id);
+      }),
+      probeFoldProject: vi.fn(async (input) => ({
+        id: input.foldProjectId,
         slug: "customer-handbook",
         name: "Customer handbook",
         provider: "github",
@@ -123,7 +139,44 @@ describe("Fold Sources service", () => {
     );
   });
 
-  it("creates, links and lists a manual source without returning its API key", async () => {
+  it.each(["raw-fold-secret", "vault:legacy-token"])(
+    "rejects non-native credential refs before any service dependency sees them: %s",
+    async (credentialRef) => {
+      const service = createFoldSourcesService(deps);
+
+      await expect(service.create(
+        {
+          project: PROJECT_ID,
+          displayName: "Customer handbook",
+          endpointUrl: "https://fold.example.com",
+          foldProjectId: FOLD_PROJECT_ID,
+          credentialRef: credentialRef as unknown as VaultRef,
+        },
+        { actor: "ui" },
+      )).rejects.toMatchObject({ code: "invalid_credential_ref" });
+      expect(deps.linkCredential).not.toHaveBeenCalled();
+      expect(deps.probeFoldProject).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects the legacy plaintext service field", async () => {
+    const service = createFoldSourcesService(deps);
+
+    await expect(service.create(
+      {
+        project: PROJECT_ID,
+        displayName: "Customer handbook",
+        endpointUrl: "https://fold.example.com",
+        foldProjectId: FOLD_PROJECT_ID,
+        apiKey: "raw-fold-secret",
+      } as any,
+      { actor: "ui" },
+    )).rejects.toMatchObject({ code: "raw_credential_rejected" });
+    expect(deps.linkCredential).not.toHaveBeenCalled();
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+  });
+
+  it("creates, links and lists a manual source using only its native ref", async () => {
     const service = createFoldSourcesService(deps);
     const created = await service.create(
       {
@@ -131,7 +184,7 @@ describe("Fold Sources service", () => {
         displayName: "Customer handbook",
         endpointUrl: "https://fold.example.com/",
         foldProjectId: FOLD_PROJECT_ID,
-        apiKey: "secret-fold-key", // secret-scan-ok: synthetic test fixture
+        credentialRef: CAPTURED_REF,
         linkToProject: true,
       },
       { actor: "ui" },
@@ -145,14 +198,23 @@ describe("Fold Sources service", () => {
       linkedToProject: true,
       linkedProjectCount: 1,
     });
-    expect(JSON.stringify(created)).not.toContain("secret-fold-key");
+    expect(JSON.stringify(created)).not.toContain("secret-fold-value");
     const listed = await service.list({ project: PROJECT_ID }, { actor: "ui" });
     expect(listed.items).toEqual([created.source]);
-    expect(deps.getFoldProject).toHaveBeenCalledWith(
-      "https://fold.example.com",
-      "secret-fold-key",
-      FOLD_PROJECT_ID,
+    expect(deps.linkCredential).toHaveBeenCalledWith(
+      created.source.id,
+      CAPTURED_REF,
+      PROJECT_ID,
     );
+    expect(deps.probeFoldProject).toHaveBeenCalledWith({
+      sourceId: created.source.id,
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: FOLD_PROJECT_ID,
+      credentialRef: CAPTURED_REF,
+      projectId: PROJECT_ID,
+    });
+    expect(sources.get(created.source.id)?.credentialRef).toEqual(CAPTURED_REF);
+    expect(JSON.stringify(sources.get(created.source.id))).not.toContain("secret-fold-value");
   });
 
   it("updates display metadata without asking Fold or replacing the stored key", async () => {
@@ -163,12 +225,12 @@ describe("Fold Sources service", () => {
         displayName: "Old name",
         endpointUrl: "https://fold.example.com",
         foldProjectId: FOLD_PROJECT_ID,
-        apiKey: "secret-fold-key", // secret-scan-ok: synthetic test fixture
+        credentialRef: CAPTURED_REF,
       },
       { actor: "ui" },
     );
-    vi.mocked(deps.getFoldProject).mockClear();
-    vi.mocked(deps.setCredential).mockClear();
+    vi.mocked(deps.probeFoldProject).mockClear();
+    vi.mocked(deps.linkCredential).mockClear();
 
     const updated = await service.update(
       { project: PROJECT_ID, id: created.source.id, displayName: "New name" },
@@ -176,9 +238,42 @@ describe("Fold Sources service", () => {
     );
 
     expect(updated.source.displayName).toBe("New name");
-    expect(deps.getFoldProject).not.toHaveBeenCalled();
-    expect(deps.setCredential).not.toHaveBeenCalled();
-    expect(credentials.get(created.source.id)).toBe("secret-fold-key");
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+    expect(deps.linkCredential).not.toHaveBeenCalled();
+    expect(sources.get(created.source.id)?.credentialRef).toEqual(CAPTURED_REF);
+  });
+
+  it("replaces a native ref and revokes only the previous source grant", async () => {
+    const service = createFoldSourcesService(deps);
+    const created = await service.create(
+      {
+        project: PROJECT_ID,
+        displayName: "Handbook",
+        endpointUrl: "https://fold.example.com",
+        foldProjectId: FOLD_PROJECT_ID,
+        credentialRef: CAPTURED_REF,
+      },
+      { actor: "ui" },
+    );
+    vi.mocked(deps.unlinkCredential).mockClear();
+    vi.mocked(deps.probeFoldProject).mockClear();
+
+    const updated = await service.update(
+      {
+        project: PROJECT_ID,
+        id: created.source.id,
+        credentialRef: REPLACEMENT_REF,
+      },
+      { actor: "ui" },
+    );
+
+    expect(updated.source.hasApiKey).toBe(true);
+    expect(sources.get(created.source.id)?.credentialRef).toEqual(REPLACEMENT_REF);
+    expect(deps.probeFoldProject).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialRef: REPLACEMENT_REF }),
+    );
+    expect(deps.unlinkCredential).toHaveBeenCalledWith(created.source.id, CAPTURED_REF);
+    expect(deps.deleteLegacyCredential).not.toHaveBeenCalled();
   });
 
   it("requires exact confirmation and removes every project link before deletion", async () => {
@@ -189,7 +284,7 @@ describe("Fold Sources service", () => {
         displayName: "Customer handbook",
         endpointUrl: "https://fold.example.com",
         foldProjectId: FOLD_PROJECT_ID,
-        apiKey: "secret-fold-key", // secret-scan-ok: synthetic test fixture
+        credentialRef: CAPTURED_REF,
       },
       { actor: "ui" },
     );
@@ -208,7 +303,7 @@ describe("Fold Sources service", () => {
       ),
     ).resolves.toEqual({ ok: true, id: created.source.id });
     expect(links.get(created.source.id)).toEqual(new Set());
-    expect(credentials.has(created.source.id)).toBe(false);
+    expect(credentialRefs.has(created.source.id)).toBe(false);
   });
 
   it("supports Fold endpoints which do not require an API key", async () => {
@@ -225,10 +320,12 @@ describe("Fold Sources service", () => {
     );
 
     expect(created.source.hasApiKey).toBe(false);
-    expect(deps.getFoldProject).toHaveBeenCalledWith(
-      "http://localhost:3000",
-      "",
-      FOLD_PROJECT_ID,
+    expect(deps.probeFoldProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpointUrl: "http://localhost:3000",
+        foldProjectId: FOLD_PROJECT_ID,
+        credentialRef: undefined,
+      }),
     );
   });
 
@@ -240,11 +337,11 @@ describe("Fold Sources service", () => {
         displayName: "Handbook",
         endpointUrl: "https://fold.example.com",
         foldProjectId: FOLD_PROJECT_ID,
-        apiKey: "saved-key",
+        credentialRef: CAPTURED_REF,
       },
       { actor: "ui" },
     );
-    vi.mocked(deps.getFoldProject).mockClear();
+    vi.mocked(deps.probeFoldProject).mockClear();
 
     const second = await service.create(
       {
@@ -257,10 +354,8 @@ describe("Fold Sources service", () => {
     );
 
     expect(second.source.id).toBe(first.source.id);
-    expect(deps.getFoldProject).toHaveBeenCalledWith(
-      "https://fold.example.com",
-      "saved-key",
-      FOLD_PROJECT_ID,
+    expect(deps.probeFoldProject).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialRef: CAPTURED_REF }),
     );
   });
 
@@ -314,7 +409,7 @@ describe("Fold Sources service", () => {
       });
       links.set(id, new Set([PROJECT_ID]));
     }
-    credentials.set("source-b", "secret");
+    legacyCredentials.add("source-b");
     const service = createFoldSourcesService(deps);
 
     const first = await service.list(
@@ -369,7 +464,7 @@ describe("Fold Sources service", () => {
         { actor: "ui" },
       ),
     ).rejects.toMatchObject({ code: "resource_source_derived" });
-    expect(deps.getFoldProject).not.toHaveBeenCalled();
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
     expect(deps.createOrPromoteManualSource).not.toHaveBeenCalled();
   });
 

@@ -67,6 +67,6 @@ export interface VaultMigrationCandidate extends VaultMigrationCandidateReport {
   authProfileProviders?: string[];
   /** Config paths that replace an observed integration environment fallback. */
   configTargets?: string[];
-  /** Provider credentials are shared with trusted agents; narrower integration credentials opt out. */
+  /** Explicit opt-in for trusted agents to use the item through the broker. */
   shareWithTrustedAgents?: boolean;
 }

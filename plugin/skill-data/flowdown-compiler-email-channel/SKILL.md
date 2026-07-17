@@ -288,9 +288,10 @@ Before `flow_build`, the worker confirms:
 - [ ] **Account exists** — `flow.providers.list({workspaceId})` shows
   `channel-message-<channel>-<accountId>` with `state: "active"`. (After
   the reconciler fix, this is gated only on `openclaw.json.channels.email.accounts.<id>.enabled`.)
-- [ ] **Credential file present** — `<workspace>/config/credentials/imap.json`
-  (and `smtp.json` if outbound is needed); contains `user` + `password`
-  fields the email adapter reads.
+- [ ] **Channel connection is healthy** — the trusted email adapter has its
+  native vault references and integration grants. The flow artifact receives no
+  IMAP or SMTP password. If an old account still expects `imap.json`,
+  `smtp.json` or ENV, stop and load `heal-vault-migration`.
 - [ ] **allowFrom includes any contacts the flow expects to hear from**
   — if the FLOW.md targets `contact:alice` and the contact's address
   isn't in `allowFrom`, the adapter will drop alice's reply. Surface

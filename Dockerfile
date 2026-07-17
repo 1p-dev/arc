@@ -24,6 +24,12 @@
 # Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=d229a9b022d4
 
+# Static credential-broker artefact. Release CI always overrides this moving
+# local-development default with the immutable tag emitted by
+# easy-vault-build.yml. The gateway image copies only /easy-vault from the thin
+# artefact image; no Go source, compiler or module cache enters the tenant image.
+ARG EASY_VAULT_SHA=latest
+
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
 # --short HEAD). No .git in the build context.
@@ -43,6 +49,10 @@ ARG EASYCLAW_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b
 # The supported form is a FROM using the global ARG + a stage name, then
 # `COPY --from=claw-bin` below. See the final stage.
 FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
+
+# easy-vault follows the same prebuilt-binary pattern as claw. The dedicated
+# workflow publishes one scratch image per source commit.
+FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
 
 # ============================================
 # Stage 1: EasyClaw extension deps (opt-in)
@@ -169,8 +179,17 @@ RUN chown node:node /app
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      procps hostname curl git lsof openssl \
+      procps hostname curl git lsof openssl util-linux \
     && rm -rf /var/lib/apt/lists/*
+
+# Keep the broker, gateway and agent principals as separate operating-system
+# identities. Only the broker and gateway join easy-vault-control; runtime
+# principals reach the data socket without receiving control-plane access.
+RUN groupadd --system easy-vault \
+    && groupadd --system easy-vault-control \
+    && useradd --system --gid easy-vault --groups easy-vault-control \
+      --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin easy-vault \
+    && usermod --append --groups easy-vault-control node
 
 # Install agent toolbox + Playwright system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -264,13 +283,15 @@ RUN npm install -g mcporter && npm cache clean --force
 # env so customer-added tools survive restarts and image rolls.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-# ── Sandbox agent runtime ───────────────────────────────────────────
+# ── Local agent runtime ─────────────────────────────────────────────
 # Supports per-agent Linux users with their own SSH keys and workspaces,
-# plus shared workspaces via Linux groups. See
+# plus shared workspaces via Linux groups. Ordinary runtime principals reuse
+# the same local SSH and ACL boundary. See
 # planning/sandbox-agent-runtime/README.md for the design, and
 # plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    openssh-server acl sudo \
+    acl bash coreutils diffutils findutils libc-bin mawk \
+    openssh-client openssh-server passwd procps sudo util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd /var/sandbox/shares /etc/ssh/authorized_keys \
     && chmod 755 /var/sandbox /etc/ssh/authorized_keys \
@@ -323,10 +344,13 @@ RUN chmod +x /usr/local/bin/claw
 COPY scripts/claw-stream.sh /usr/local/bin/claw-stream
 RUN chmod +x /usr/local/bin/claw-stream
 
-# Management CLI (root-owned, world-executable, ~11KB)
+# Root-owned principal provisioning helpers. The gateway invokes only these
+# exact paths through passwordless sudo; agent processes never receive either
+# grant.
 COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
-RUN chmod 755 /usr/local/bin/sandbox-agent \
-    && chown root:root /usr/local/bin/sandbox-agent
+COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
+RUN chmod 0755 /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal \
+    && chown root:root /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal
 
 # Gateway-user elevation: the gateway runs as `node` (see start.sh) and shells
 # out to `sudo -n sandbox-agent ...` to provision jailed agents (create the
@@ -342,6 +366,24 @@ RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent\n' \
     && chmod 0440 /etc/sudoers.d/51-sandbox-gateway \
     && chown root:root /etc/sudoers.d/51-sandbox-gateway \
     && visudo -cf /etc/sudoers.d/51-sandbox-gateway
+
+# Ordinary runtime identity provisioning has a separate sudoers entry so the
+# exact capability is easy to audit and revoke independently.
+RUN printf 'Defaults!/usr/local/bin/runtime-principal closefrom_override\nnode ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' \
+      > /etc/sudoers.d/52-runtime-principal-gateway \
+    && chmod 0440 /etc/sudoers.d/52-runtime-principal-gateway \
+    && chown root:root /etc/sudoers.d/52-runtime-principal-gateway \
+    && visudo -cf /etc/sudoers.d/52-runtime-principal-gateway
+
+# Fail the image build if a helper dependency or the base SSH policy is absent.
+# runtime-principal validates each per-user drop-in again before reloading sshd.
+RUN for command_name in \
+      awk bash cmp cut dirname env find flock getent groupadd id install mktemp \
+      pkill readlink ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod; do \
+      command -v "$command_name" >/dev/null || exit 1; \
+    done \
+    && test -x /usr/local/bin/runtime-principal \
+    && /usr/sbin/sshd -t
 
 # ── Lockfile-keyed dependency installs ───────────────────────────────
 # npm ci layers keyed ONLY on package.json + lockfile, so source changes
@@ -438,6 +480,16 @@ RUN printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
       "${BUILD_VERSION}" "${BUILD_COMMIT}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       > /app/team-orchestration/build-info.json \
     && chown node:node /app/team-orchestration/build-info.json
+
+# Native credential broker. Verify the published checksum while assembling the
+# runtime, then retain only the static executable and its small checksum record.
+COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault
+COPY --from=easy-vault-bin /easy-vault.sha256 /usr/local/share/easy-vault/easy-vault.sha256
+RUN chmod 0755 /usr/local/bin/easy-vault \
+    && chown root:root /usr/local/bin/easy-vault \
+    && ln -s easy-vault /usr/local/bin/easy \
+    && cd /usr/local/bin \
+    && sha256sum --check /usr/local/share/easy-vault/easy-vault.sha256
 
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy

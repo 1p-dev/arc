@@ -9,8 +9,7 @@ metadata:
     "openclaw":
       {
         "emoji": "📍",
-        "requires": { "bins": ["goplaces"], "env": ["GOOGLE_PLACES_API_KEY"] },
-        "primaryEnv": "GOOGLE_PLACES_API_KEY",
+        "requires": { "bins": ["goplaces"] },
         "install":
           [
             {
@@ -33,10 +32,11 @@ Install
 
 - Homebrew: `brew install steipete/tap/goplaces`
 
-Config
+Credential use
 
-- `GOOGLE_PLACES_API_KEY` required.
-- Optional: `GOOGLE_PLACES_BASE_URL` for testing/proxying.
+- Load `vault-use`. For search, nearby, autocomplete, details, photo and resolve, request a proxy binding to `https://places.googleapis.com/v1/` with `X-Goog-Api-Key` header injection and harmless alias `GOOGLE_PLACES_API_KEY`.
+- Route and directions calls also need a separately scoped binding for the Routes API host. Run each command through `exec` with the matching binding ID.
+- Do not use `--api-key`, a key file or a persistent environment variable. Keep API restrictions and quota limits enabled because these calls may be billed.
 
 Common commands
 

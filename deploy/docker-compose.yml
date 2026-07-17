@@ -53,6 +53,10 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      args:
+        # Release CI supplies an immutable source-commit tag. `latest` keeps the
+        # local source-build path convenient after the broker workflow has run.
+        EASY_VAULT_SHA: ${EASY_VAULT_SHA:-latest}
     image: agency-agent-gateway:latest
     restart: unless-stopped
     networks:

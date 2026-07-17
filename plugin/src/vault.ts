@@ -6,14 +6,14 @@
  * disk -- a gateway restart wipes every token regardless of TTL. For
  * credentials that need to survive restarts, callers should use the
  * `persist: { name }` flow on `user_prompt secret`; it writes to the encrypted
- * durable vault and returns a native reference. `vault_resolve_named` remains
- * compatibility-only for migrated callers.
+ * durable vault and returns a native reference. Plaintext resolution remains
+ * an internal trusted-component operation and is never registered as an agent tool.
  *
  * Flow:
  *   1. UI POSTs the plaintext to `POST /__jobs__/vault/store`
  *   2. Vault returns an opaque token
- *   3. UI sends the token as the form answer (agent never sees plaintext)
- *   4. Downstream tools call `vaultResolve(token)` server-side
+ *   3. UI sends the token as the form answer (the agent never sees plaintext)
+ *   4. A trusted setup component calls `vaultResolve(token)` server-side
  */
 
 import { randomUUID } from "crypto";

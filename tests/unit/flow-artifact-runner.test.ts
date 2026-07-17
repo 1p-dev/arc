@@ -3,24 +3,37 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
-import {
-  getRun,
-  listEvents,
-} from "../../plugin/src/flowRegistry.js";
+import { getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import {
+  flowRuntimePrincipalId,
+  parseFlowVaultBindingDefinitions,
+  serialiseFlowVaultChildMetadata,
+  setFlowArtifactRuntimeDependenciesForTests,
+} from "../../plugin/src/flowArtifactRunner.js";
 
 let tmpDir: string;
 let tmpDb: string;
+let previousAppDataRoot: string | undefined;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-artifact-runner-"));
   tmpDb = nodePath.join(tmpDir, "test.db");
+  previousAppDataRoot = process.env.FLOWDOWN_APP_DATA_ROOT;
+  process.env.FLOWDOWN_APP_DATA_ROOT = nodePath.join(tmpDir, "app-data");
   setDbPathForTests(tmpDb);
+  // Process isolation is exercised by gateway-level Linux tests. These unit
+  // tests deliberately use the documented Windows development mode so they
+  // remain hermetic on Linux CI hosts without provisioning runtime users.
+  setFlowArtifactRuntimeDependenciesForTests({ platform: "win32" });
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
+  setFlowArtifactRuntimeDependenciesForTests(null);
+  if (previousAppDataRoot == null) delete process.env.FLOWDOWN_APP_DATA_ROOT;
+  else process.env.FLOWDOWN_APP_DATA_ROOT = previousAppDataRoot;
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -66,16 +79,108 @@ function makeApi() {
 }
 
 describe("flow artifact runner", () => {
+  it("uses a stable principal per workspace and flow", () => {
+    expect(flowRuntimePrincipalId("workspace-a", "daily-report")).toBe(
+      "flow:workspace-a:daily-report",
+    );
+  });
+
+  it("accepts broker binding metadata and rejects legacy credential files", () => {
+    expect(
+      parseFlowVaultBindingDefinitions({
+        credentials: [
+          {
+            name: "billing",
+            bindingId: "binding_1",
+            consumer: "flowdown:billing",
+            purpose: "submit invoices",
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        name: "billing",
+        bindingId: "binding_1",
+        consumer: "flowdown:billing",
+        purpose: "submit invoices",
+      },
+    ]);
+
+    expect(() =>
+      parseFlowVaultBindingDefinitions({
+        credentials: [{ name: "billing.json", envVar: "BILLING_CREDENTIALS_PATH" }],
+      }),
+    ).toThrow(/heal-vault-migration.*Plaintext fallback is disabled/iu);
+  });
+
+  it("projects only binding names and expiry to an artifact", () => {
+    const metadata = serialiseFlowVaultChildMetadata({
+      billing: { expiresAt: 1_700_000_000_000 },
+    });
+    expect(metadata).toEqual({ billing: { expiresAt: 1_700_000_000_000 } });
+    expect(JSON.stringify(metadata)).not.toMatch(
+      /capability|sessionId|bindingId|helperPath|dataSocket/iu,
+    );
+
+    const runnerSource = nodeFs.readFileSync(
+      new URL("../../plugin/src/flowArtifactRunner.ts", import.meta.url),
+      "utf8",
+    );
+    expect(runnerSource).not.toMatch(
+      /FLOWDOWN_VAULT_SESSIONS_JSON|capabilityPath|\.vault-sessions/iu,
+    );
+  });
+
+  it("does not inherit gateway environment or gateway tokens", async () => {
+    const sentinelName = "FLOWDOWN_GATEWAY_ENV_SENTINEL";
+    const previousSentinel = process.env[sentinelName];
+    const previousToken = process.env.EASY_GATEWAY_TOKEN;
+    process.env[sentinelName] = "must-not-leak";
+    process.env.EASY_GATEWAY_TOKEN = "must-not-leak";
+    const scriptPath = nodePath.join(tmpDir, "print-env.js");
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        `console.log(JSON.stringify({ sentinel: process.env.${sentinelName}, gatewayToken: process.env.EASY_GATEWAY_TOKEN, runToken: process.env.EASY_RUN_TOKEN }));`,
+        "process.exit(0);",
+      ].join("\n"),
+    );
+
+    try {
+      const api = makeApi();
+      const started = await api.call("flow.runs.start", {
+        workspaceId: "ws_test",
+        flowName: "clean-environment-test",
+        artifact: { command: process.execPath, args: [scriptPath], cwd: tmpDir },
+      });
+      if (!started.ok) throw new Error(JSON.stringify(started.payload));
+      expect(started).toMatchObject({ ok: true });
+      const runId = started.payload.run.id;
+      await waitFor(() => getRun(runId)?.status === "completed");
+      const output = listEvents({ runId })
+        .filter((event) => event.kind === "artifact_stdout")
+        .map((event) => String(event.payload.text ?? ""))
+        .join("");
+      expect(output).toContain("{}");
+      expect(output).not.toContain("must-not-leak");
+    } finally {
+      if (previousSentinel == null) delete process.env[sentinelName];
+      else process.env[sentinelName] = previousSentinel;
+      if (previousToken == null) delete process.env.EASY_GATEWAY_TOKEN;
+      else process.env.EASY_GATEWAY_TOKEN = previousToken;
+    }
+  });
+
   // TODO: this test feeds flow.build a v3-style request; v4 acceptance now
   // requires the worker to write compilation-notes.md (with the filled-in
   // Coverage Contract) via flow_compilation_notes BEFORE flow.build. Skipped
   // until the test is updated to mirror the v4 acceptance pipeline.
   it.skip("records a flow build and starts the latest build by flow name", async () => {
     const scriptPath = nodePath.join(tmpDir, "built-flow.js");
-    nodeFs.writeFileSync(scriptPath, [
-      "console.log('built artifact');",
-      "setTimeout(() => process.exit(0), 10);",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      scriptPath,
+      ["console.log('built artifact');", "setTimeout(() => process.exit(0), 10);"].join("\n"),
+    );
     const flowPath = nodePath.join(tmpDir, "FLOW.md");
     nodeFs.writeFileSync(flowPath, "# Flow: artifact-built-test\n\n## Steps\n\n### Run\nDo it.\n");
 
@@ -161,11 +266,14 @@ describe("flow artifact runner", () => {
 
   it("starts an artifact, records process output, and completes the run", async () => {
     const scriptPath = nodePath.join(tmpDir, "complete-flow.js");
-    nodeFs.writeFileSync(scriptPath, [
-      "console.log('hello artifact');",
-      "console.error('artifact warning');",
-      "setTimeout(() => process.exit(0), 10);",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        "console.log('hello artifact');",
+        "console.error('artifact warning');",
+        "setTimeout(() => process.exit(0), 10);",
+      ].join("\n"),
+    );
 
     const api = makeApi();
     const started = await api.call("flow.runs.start", {
@@ -202,29 +310,32 @@ describe("flow artifact runner", () => {
   // TODO: same v4 compilation-notes.md requirement as the build test above.
   it.skip("passes the flowdown CLI bridge to spawned artifacts", async () => {
     const scriptPath = nodePath.join(tmpDir, "cli-bridge-flow.cjs");
-    nodeFs.writeFileSync(scriptPath, [
-      "const { spawnSync } = require('node:child_process');",
-      "const cli = process.env.FLOWDOWN_CLI_PATH;",
-      "console.log('flowdown-env', JSON.stringify({",
-      "  endpoint: Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT),",
-      "  grant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT),",
-      "  cli: Boolean(cli),",
-      "  appDataDir: Boolean(process.env.FLOWDOWN_APP_DATA_DIR),",
-      "}));",
-      "const result = spawnSync(process.execPath, [",
-      "  cli,",
-      "  'log',",
-      "  '--level',",
-      "  'info',",
-      "  'child log',",
-      "  '--data-json',",
-      "  JSON.stringify({ source: 'child' }),",
-      "], { encoding: 'utf8', env: process.env });",
-      "console.log('cli-status', result.status);",
-      "console.log('cli-stdout', (result.stdout || '').trim());",
-      "console.error('cli-stderr', (result.stderr || '').trim());",
-      "process.exit(result.status ?? 1);",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        "const { spawnSync } = require('node:child_process');",
+        "const cli = process.env.FLOWDOWN_CLI_PATH;",
+        "console.log('flowdown-env', JSON.stringify({",
+        "  endpoint: Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT),",
+        "  grant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT),",
+        "  cli: Boolean(cli),",
+        "  appDataDir: Boolean(process.env.FLOWDOWN_APP_DATA_DIR),",
+        "}));",
+        "const result = spawnSync(process.execPath, [",
+        "  cli,",
+        "  'log',",
+        "  '--level',",
+        "  'info',",
+        "  'child log',",
+        "  '--data-json',",
+        "  JSON.stringify({ source: 'child' }),",
+        "], { encoding: 'utf8', env: process.env });",
+        "console.log('cli-status', result.status);",
+        "console.log('cli-stdout', (result.stdout || '').trim());",
+        "console.error('cli-stderr', (result.stderr || '').trim());",
+        "process.exit(result.status ?? 1);",
+      ].join("\n"),
+    );
 
     const api = makeApi();
     const started = await api.call("flow.runs.start", {
@@ -258,7 +369,7 @@ describe("flow artifact runner", () => {
     });
     const stdoutText = events
       .filter((event) => event.kind === "artifact_stdout")
-      .map((event) => typeof event.payload.text === "string" ? event.payload.text : "")
+      .map((event) => (typeof event.payload.text === "string" ? event.payload.text : ""))
       .join("");
     expect(stdoutText).toContain("cli-status 0");
   });
@@ -268,21 +379,24 @@ describe("flow artifact runner", () => {
 
     const originalCliPath = process.env.FLOWDOWN_CLI_PATH;
     const cliPath = nodePath.join(tmpDir, "flowdown-direct.mjs");
-    nodeFs.writeFileSync(cliPath, [
-      "#!/usr/bin/env node",
-      "console.log(JSON.stringify({ ok: true }));",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      cliPath,
+      ["#!/usr/bin/env node", "console.log(JSON.stringify({ ok: true }));"].join("\n"),
+    );
     nodeFs.chmodSync(cliPath, 0o644);
 
     const scriptPath = nodePath.join(tmpDir, "direct-cli-flow.cjs");
-    nodeFs.writeFileSync(scriptPath, [
-      "const { spawnSync } = require('node:child_process');",
-      "const cli = process.env.FLOWDOWN_CLI_PATH;",
-      "const result = spawnSync(cli, ['heartbeat'], { encoding: 'utf8', env: process.env });",
-      "console.log('direct-cli-status', result.status);",
-      "console.error('direct-cli-stderr', (result.stderr || '').trim());",
-      "process.exit(result.status ?? 1);",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        "const { spawnSync } = require('node:child_process');",
+        "const cli = process.env.FLOWDOWN_CLI_PATH;",
+        "const result = spawnSync(cli, ['heartbeat'], { encoding: 'utf8', env: process.env });",
+        "console.log('direct-cli-status', result.status);",
+        "console.error('direct-cli-stderr', (result.stderr || '').trim());",
+        "process.exit(result.status ?? 1);",
+      ].join("\n"),
+    );
 
     process.env.FLOWDOWN_CLI_PATH = cliPath;
     try {
@@ -311,7 +425,7 @@ describe("flow artifact runner", () => {
       expect(nodeFs.statSync(cliPath).mode & 0o111).toBe(0o111);
       const stdoutText = events
         .filter((event) => event.kind === "artifact_stdout")
-        .map((event) => typeof event.payload.text === "string" ? event.payload.text : "")
+        .map((event) => (typeof event.payload.text === "string" ? event.payload.text : ""))
         .join("");
       expect(stdoutText).toContain("direct-cli-status 0");
     } finally {
@@ -326,10 +440,10 @@ describe("flow artifact runner", () => {
   // TODO: same v4 compilation-notes.md requirement as the build test above.
   it.skip("requests healing analysis when an artifact exits with an error", async () => {
     const scriptPath = nodePath.join(tmpDir, "failed-flow.js");
-    nodeFs.writeFileSync(scriptPath, [
-      "console.error('intentional failure');",
-      "process.exit(7);",
-    ].join("\n"));
+    nodeFs.writeFileSync(
+      scriptPath,
+      ["console.error('intentional failure');", "process.exit(7);"].join("\n"),
+    );
 
     const api = makeApi();
     const started = await api.call("flow.runs.start", {

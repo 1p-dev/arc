@@ -158,6 +158,31 @@ export interface VaultUseBinding {
   revokedAt?: number;
 }
 
+export type VaultUseRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
+
+/** Durable, metadata-only request for main/operator approval of an exact use policy. */
+export interface VaultUseRequest {
+  id: string;
+  itemId: string;
+  projectId?: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  agentId?: string;
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  limits: VaultUseLimits;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+  status: VaultUseRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: string;
+  decisionReason?: string;
+  bindingId?: string;
+}
+
 /** Public metadata for an ephemeral, reusable broker session. */
 export interface VaultUseSession {
   id: string;

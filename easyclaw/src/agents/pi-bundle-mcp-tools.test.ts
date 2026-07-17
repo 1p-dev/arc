@@ -2,12 +2,17 @@ import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBundleMcpToolRuntime } from "./pi-bundle-mcp-tools.js";
 
 const require = createRequire(import.meta.url);
-const SDK_SERVER_MCP_PATH = require.resolve("@modelcontextprotocol/sdk/server/mcp.js");
-const SDK_SERVER_STDIO_PATH = require.resolve("@modelcontextprotocol/sdk/server/stdio.js");
+const SDK_SERVER_MCP_PATH = pathToFileURL(
+  require.resolve("@modelcontextprotocol/sdk/server/mcp.js"),
+).href;
+const SDK_SERVER_STDIO_PATH = pathToFileURL(
+  require.resolve("@modelcontextprotocol/sdk/server/stdio.js"),
+).href;
 
 const tempDirs: string[] = [];
 

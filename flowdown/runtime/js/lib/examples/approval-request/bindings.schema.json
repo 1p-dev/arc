@@ -9,7 +9,7 @@
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
     "escalationThreshold": { "type": "number", "default": 1000, "description": "Amounts above this are flagged for senior sign-off." },
     "accountingBaseUrl": { "type": "string", "default": "https://accounting.example.com/api", "description": "Accounting API base URL." },
-    "accountingCredsEnvVar": { "type": "string", "default": "ACCOUNTING_CREDENTIALS_PATH", "description": "Env var naming the credentials file. The secret is NEVER in bindings." },
+    "accountingBinding": { "type": "string", "default": "accounting", "description": "Approved broker binding name. Authentication is injected by the broker." },
     "paymentWebhookExpiryMs": { "type": "number", "default": 604800000, "description": "How long the payment-confirmation webhook stays live (7 days)." },
     "approvalPromptTemplate": { "type": "string", "description": "Operator approval prompt. {requester} {summary} {amount} {escalationNote}." },
     "noActionNote": { "type": "string", "description": "FYI sent to the operator for non-request messages. {requester} {text}." },

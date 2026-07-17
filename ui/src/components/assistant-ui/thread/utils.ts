@@ -47,8 +47,8 @@ export function formatTokenCount(n: number): string {
   return String(n);
 }
 
-// Secret masking -- track values resolved from vault_resolve and scrub them
-// from displayed tool call args and results so they don't leak in the UI.
+// Defence-in-depth masking for accidental secrets in legacy or external output.
+// Native vault references and brokered use should never put values in the UI.
 
 const SECRET_PATTERNS = [
   /\b(sk-[a-zA-Z0-9]{20,})\b/g,                        // OpenAI-style sk-...

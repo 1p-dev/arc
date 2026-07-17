@@ -67,8 +67,8 @@ Stills + sheets
 Providers
 
 - `--source auto|tenor|giphy`
-- `GIPHY_API_KEY` required for `--source giphy`
-- `TENOR_API_KEY` optional (Tenor demo key used if unset)
+- Tenor can use its built-in demo access for low-volume searches.
+- Giphy and private Tenor credentials require `vault-use`: request an exact provider-host proxy binding, then run `gifgrep` through `exec` with that binding. The CLI receives only the broker marker in `GIPHY_API_KEY` or `TENOR_API_KEY`; never set the real value.
 
 Output
 

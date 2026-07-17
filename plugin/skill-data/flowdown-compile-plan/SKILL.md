@@ -276,7 +276,7 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 
 **Existing trigger rows?** Skip the check. Accepting a new build auto-syncs trigger rows for the same workspace+flow (delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`); no manual cleanup step is required and stale `recompile and accept` rows clear themselves on the next accepted build.
 
-**Credentials?** Grep FLOW.md + sibling `scripts/` for `<NAME>_TOKEN`, `<NAME>_API_KEY`, `<NAME>_PASSWORD`, `<NAME>_CREDENTIALS_PATH`. For each, verify `<workspace>/config/credentials/<service>.json` exists. Missing → plan requests the coordinator collect it before dispatching worker.
+**Credentials?** Grep FLOW.md + sibling scripts for credential-file reads, raw key environment variables, `Authorization` interpolation and direct vault resolution. Each is a blocking migration gap. Plan an exact approved broker binding (`name`, `bindingId`, `consumer`, `purpose`) and use `rt.credentials`; missing or stale bindings return to the coordinator through `heal-vault-migration`.
 
 **Skills (RUN SKILL refs)?** Grep FLOW.md for `**RUN SKILL:**`. Verify each skill installed (workspace + global catalog). List them; they go into `config.skills` and pass via `skills:` option on every LLM-bound `ask_*` / `callAgent*`. Gateway auto-prepends bodies. No hand-rolled `skillPreamble`. Per `flowdown-compiler-credentials` § 2.
 
@@ -352,8 +352,8 @@ Read `flowdown-compiler-artifact` § "Gotchas this system has actually hit" and 
 Per `flowdown-compiler-preflight`. Pre-populate with what each will check for THIS flow:
 
 - **Check 1 — static helper-script scan** (`flowdown_scan_scripts`): list every `scripts/<name>.{sh,py,mjs,...}` the artifact spawns.
-- **Check 2 — credential file existence**: list every credential file the artifact reads, with absolute path.
-- **Check 3 — env-var ↔ credential-file wiring**: for each `<NAME>_*` env var a helper reads, name the credential file the artifact injects from.
+- **Check 2 — approved bindings**: list each `{name,bindingId,consumer,purpose}` and the exact destination, methods and paths it permits.
+- **Check 3 — secret-projection scan**: reject credential files, raw key environment names, authentication-header interpolation and direct vault resolution.
 - **Check 4 — real-helper dry-run** (`FLOWDOWN_DRY_RUN=1`): list helpers that already honour it; worker adds the branch to any that don't.
 
 ### 7.5 Worker writes the artifact with `claw-code`
@@ -392,7 +392,7 @@ Walk this. Any "no" → loop back. The architect-pattern checklist (in `flowdown
 - [ ] **Section 2 has a row per knob** — no operator-tunable values hard-coded.
 - [ ] **Section 4 has a schema per `ask_*`** — every outcome variant is in the schema.
 - [ ] **Section 5 has smoke tape entries** — including unhappy paths (`smokeRuns` for branch coverage).
-- [ ] **Section 7 lists what each preflight check inspects** — actual file paths, env vars, credential paths.
+- [ ] **Section 7 lists what each preflight check inspects** — helper paths, binding policies and forbidden secret projections.
 - [ ] **REQUIRED BY COMPILER — Coverage Contract table at the top** (right after `## Description`), one row per verb. Placeholders for the worker. If a verb has no row, plan is rejected.
 - [ ] **Section 8 lists every file the worker will write** — including `compilation-notes.md` with the FINAL filled-in Coverage Contract.
 - [ ] **`plan.md` co-located** — written to BOTH `<basePath>/plan.md` (for the coordinator gate) AND `flows/<flow>/plan.md` (the co-located home next to FLOW.md).

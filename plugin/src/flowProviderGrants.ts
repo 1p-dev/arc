@@ -11,16 +11,19 @@ export interface FlowProviderGrant {
 }
 
 export interface CreateFlowProviderGrantOptions {
-  allowedMethods?: string[];
+  allowedMethods?: readonly string[];
   expiresInMs?: number;
 }
 
-const DEFAULT_ALLOWED_METHODS = [
+export const FLOW_PROVIDER_ALLOWED_METHODS = Object.freeze([
   "flow.events.emit",
   "flow.providerState.get",
   "flow.providerState.set",
   "flow.providerState.delete",
-];
+  "flow.provider.credentials.request",
+  "flow.provider.credentials.use",
+  "flow.provider.credentials.release",
+]);
 
 const grants = new Map<string, FlowProviderGrant>();
 
@@ -35,7 +38,7 @@ export function createFlowProviderGrant(
     providerName: provider.name,
     workspaceId: provider.workspaceId,
     expiresAt: Date.now() + (options.expiresInMs ?? 60 * 60_000),
-    allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
+    allowedMethods: new Set(options.allowedMethods ?? FLOW_PROVIDER_ALLOWED_METHODS),
   };
   grants.set(grant.id, grant);
   return grant;

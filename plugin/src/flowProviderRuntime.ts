@@ -8,6 +8,7 @@ import {
   deleteFlowProviderStateValue,
   discoverFlowProviders,
   getFlowProvider,
+  getFlowProviderRun,
   getFlowProviderState,
   listFlowProviderEvents,
   listFlowProviders,
@@ -21,6 +22,11 @@ import {
   type FlowProviderRunStatus,
   type FlowProviderState,
 } from "./flowProviderRegistry.js";
+import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
+import {
+  getFlowProviderVaultBinding,
+  releaseFlowProviderVaultBinding,
+} from "./flowProviderVaultRuntime.js";
 import {
   listProviderSupervisorRuns,
   startFlowProvider,
@@ -487,7 +493,7 @@ function hasRunnableArtifact(provider: FlowProvider): boolean {
 }
 
 function credentialNames(provider: FlowProvider): string[] {
-  const value = provider.manifest.requiredCredentials;
+  const value = provider.manifest.credentialBindings ?? provider.manifest.requiredCredentials;
   if (!Array.isArray(value)) return [];
   return value
     .map((item) => {
@@ -499,6 +505,27 @@ function credentialNames(provider: FlowProvider): string[] {
 }
 
 function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
+  const executeCredentialRequest = async (params: Record<string, unknown>) => {
+    const providerId = await requireProviderId(params.providerId);
+    const runId = requiredString(params.providerRunId, "providerRunId");
+    const run = getFlowProviderRun(runId);
+    if (!run || run.providerId !== providerId || run.status !== "running") {
+      throw new Error("provider run is unavailable");
+    }
+    const bindingName = requiredString(params.binding, "binding");
+    const request = isPlainObject(params.request) ? params.request : null;
+    if (!request) throw new Error("credential request must be an object");
+    const binding = getFlowProviderVaultBinding(runId, bindingName);
+    if (!binding) throw new Error("credential binding is missing, expired, or released");
+    return executeInstalledFlowRuntimeCredentialRequest({
+      bindingName,
+      runtimeIdentity: binding.runtimeIdentity,
+      capability: binding.capability,
+      sessionId: binding.session.id,
+      request,
+    });
+  };
+
   return new Map<string, (params: Record<string, unknown>) => Promise<unknown>>([
     ["flow.events.emit", async (params) => ({
       event: await emitProviderEvent(api, {
@@ -527,6 +554,20 @@ function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (
         requiredString(params.key, "key"),
       ),
     })],
+    ["flow.provider.credentials.request", executeCredentialRequest],
+    ["flow.provider.credentials.use", executeCredentialRequest],
+    ["flow.provider.credentials.release", async (params) => {
+      const providerId = await requireProviderId(params.providerId);
+      const runId = requiredString(params.providerRunId, "providerRunId");
+      const run = getFlowProviderRun(runId);
+      if (!run || run.providerId !== providerId || run.status !== "running") {
+        throw new Error("provider run is unavailable");
+      }
+      const binding = requiredString(params.binding, "binding");
+      const released = await releaseFlowProviderVaultBinding(runId, binding);
+      if (!released) throw new Error("credential binding is missing, expired, or released");
+      return { ok: true, binding, released: true };
+    }],
   ]);
 }
 

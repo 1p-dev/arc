@@ -77,14 +77,15 @@ async function ensureMigrationGrants(params: {
     principalId?: string;
     actions: VaultAction[];
   }> = [
-    ...(params.candidate.oauthCredential || params.candidate.shareWithTrustedAgents === false
-      ? []
-      : [
-          {
-            principalType: "trusted-agents" as const,
-            actions: ["discover", "use"] as VaultAction[],
-          },
-        ]),
+    {
+      principalType: "trusted-agents" as const,
+      actions: [
+        "discover",
+        ...(params.candidate.shareWithTrustedAgents === true && !params.candidate.oauthCredential
+          ? ["use" as const]
+          : []),
+      ] as VaultAction[],
+    },
     ...params.candidate.consumers.map((consumer) => ({
       principalType: "integration" as const,
       principalId: consumer,

@@ -22,8 +22,8 @@ If the scope is unclear, ask the operator. Project imports use the tool even whe
 
 ### Procedure
 
-1. **Determine available sources.** Check `$SKILLSMP_API_KEY` (via `printenv SKILLSMP_API_KEY`). If set, SkillsMP is available. SkillHub and ClawHub always available (no auth).
-2. **If no API key**, ask user preference: SkillHub, ClawHub, or both. Don't block on missing key.
+1. **Determine available sources.** Search vault metadata for SkillsMP and check for an approved proxy binding. Never inspect an environment variable. SkillHub and ClawHub need no auth.
+2. **If no binding is available**, ask user preference: SkillHub, ClawHub, or both. Don't block on SkillsMP.
 3. **Execute search** against chosen source(s). Use semantic search when available (SkillsMP `/ai-search`, ClawHub `/search`).
 4. **Display unified results** with source label:
 
@@ -39,17 +39,17 @@ If the scope is unclear, ask the operator. Project imports use the tool even whe
 ### SkillsMP API
 
 Base: `https://skillsmp.com/api/v1`
-Auth: `Authorization: Bearer ${API_KEY}`
+Auth: broker-injected bearer token; the approved binding supplies harmless marker alias `SKILLSMP_API_KEY`.
 Always include: `-H "User-Agent: Universal-Skills-Manager"`
 
 ```bash
 # Keyword search
 curl -X GET "https://skillsmp.com/api/v1/skills/search?q={query}&limit=20&sortBy=recent" \
-  -H "Authorization: Bearer ${API_KEY}" -H "User-Agent: Universal-Skills-Manager"
+  -H "Authorization: Bearer ${SKILLSMP_API_KEY}" -H "User-Agent: Universal-Skills-Manager"
 
 # AI semantic search
 curl -X GET "https://skillsmp.com/api/v1/skills/ai-search?q={query}" \
-  -H "Authorization: Bearer ${API_KEY}" -H "User-Agent: Universal-Skills-Manager"
+  -H "Authorization: Bearer ${SKILLSMP_API_KEY}" -H "User-Agent: Universal-Skills-Manager"
 ```
 
 Keyword response: `data.skills[]` → `id, name, author, description, githubUrl, skillUrl, stars, updatedAt`

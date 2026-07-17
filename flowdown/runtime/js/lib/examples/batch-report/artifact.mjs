@@ -46,7 +46,7 @@ export const defaultConfig = {
   reasoningAgentId: "main",
   operatorUrgency: "normal",
   ticketsBaseUrl: "https://tickets.example.com/api",
-  ticketsCredsEnvVar: "TICKETS_CREDENTIALS_PATH",
+  ticketsBinding: "tickets",
   classifyPromptTemplate: "Classify this support ticket.\n\nSubject: {subject}\n\n{body}",
   digestEmptyNote: "Support ticket digest — {date}\n\nNo tickets to process today.",
   // Email subject for the operator digest (empty or full). Set once on the
@@ -203,8 +203,10 @@ async function resolveTickets(rt, config, dateLabel) {
   await rt.log("info", "fetching_tickets", { date: dateLabel, baseUrl: config.ticketsBaseUrl });
   const res = await fetchDailyTickets({
     baseUrl: config.ticketsBaseUrl,
-    credsEnvVar: config.ticketsCredsEnvVar,
+    credentials: rt.credentials,
+    binding: config.ticketsBinding,
     date: dateLabel,
+    testMode: rt.testMode,
   });
   if (!res.ok) {
     throw new Error(`ticket fetch failed: ${res.error}`);

@@ -19,8 +19,33 @@ export {
   type VaultItemListPage,
   type VaultOpenedUseSession,
   type VaultSearchResult,
+  type VaultUseRequestResult,
 } from "../vault/service.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
+export {
+  ensureAgentRuntimePrincipal,
+  type IsolatedAgentRuntimePrincipal,
+  type RuntimePrincipalResolution,
+} from "../runtime-principals/provision.js";
+export {
+  applyAgentRuntimePrincipalEnv,
+  buildAgentRuntimeBaseEnv,
+  type AgentRuntimePrincipalEnv,
+} from "../infra/agent-runtime-env.js";
+export {
+  prepareAgentExecRuntime,
+  requireSecureRuntimeIdentity,
+  type ExecRuntimeShell,
+  type PreparedAgentExecRuntime,
+} from "../infra/exec-runtime.js";
+export {
+  prepareAgentExecVaultUse,
+  registerAgentExecVaultUseHandler,
+  resetAgentExecVaultUseHandlerForTests,
+  type AgentExecVaultUse,
+  type AgentExecVaultUseHandler,
+  type AgentExecVaultUseInput,
+} from "../vault/agent-exec-use.js";
 export { VAULT_ITEM_KINDS } from "../vault/types.js";
 export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 export async function scanProviderEnvironmentMigration(
@@ -102,5 +127,7 @@ export type {
   VaultUseLimits,
   VaultUsePolicy,
   VaultUseProtocol,
+  VaultUseRequest,
+  VaultUseRequestStatus,
   VaultUseSession,
 } from "../vault/types.js";

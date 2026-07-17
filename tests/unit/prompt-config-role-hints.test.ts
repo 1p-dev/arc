@@ -82,6 +82,12 @@ describe("prompt-config role inference", () => {
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-todo");
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-hosting");
+    expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain(
+      "nano-agent-security",
+    );
+    expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).not.toContain(
+      "nano-agent-security",
+    );
     expect(getEffectiveSkillsConfig(config, "passthrough", false).forceLoaded).toEqual([]);
     expect(getEffectiveToolsConfig(config, "support-bot", true).forceLoaded).toContain("todo");
     expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toContain("todo");

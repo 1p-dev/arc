@@ -1,4 +1,5 @@
 import type { WebSocket } from "ws";
+import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
 import type { ConnectParams } from "../protocol/index.js";
 
 export type GatewayWsClient = {
@@ -10,4 +11,8 @@ export type GatewayWsClient = {
   canvasHostUrl?: string;
   canvasCapability?: string;
   canvasCapabilityExpiresAtMs?: number;
+  /** Server-issued context. Gateway clients cannot supply this through connect params. */
+  internal?: {
+    localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+  };
 };
