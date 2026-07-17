@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import type { OpenClawConfig } from "../config/config.js";
+
+vi.mock("../plugins/web-search-providers.js", () => ({
+  resolveBundledPluginWebSearchProviders: () => [],
+}));
+vi.mock("../plugins/web-search-providers.runtime.js", () => ({
+  resolvePluginWebSearchProviders: () => [],
+}));
+vi.mock("./vault-resolution.js", () => ({
+  createVaultResolverForSecretPath: () => async () => {
+    throw new Error("synthetic vault item is unavailable");
+  },
+  vaultConsumerForSecretPath: (path: string) => `test:${path}`,
+}));
+
+import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
+
+const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const missingVaultRef = {
+  source: "vault",
+  provider: "easy",
+  id: "missing-native-vault-item",
+} as const;
+
+describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () => {
+  afterEach(() => {
+    clearSecretsRuntimeSnapshot();
+  });
+
+  it("disables only the affected config surface and auth profile", async () => {
+    const authStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "groq:stale": {
+          type: "api_key",
+          provider: "groq",
+          key: "must-not-be-used", // secret-scan-ok: synthetic fixture
+          keyRef: missingVaultRef,
+        },
+      },
+      order: { groq: ["groq:stale"] },
+      lastGood: { groq: "groq:stale" },
+    };
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        talk: { apiKey: missingVaultRef }, // secret-scan-ok: synthetic native VaultRef fixture
+      }),
+      agentDirs: ["/tmp/native-vault-stale-profile"],
+      loadAuthStore: () => authStore,
+    });
+
+    expect(snapshot.config.talk?.apiKey).toBeUndefined();
+    expect(snapshot.authStores[0]?.store.profiles["groq:stale"]).toBeUndefined();
+    expect(snapshot.authStores[0]?.store.order).toBeUndefined();
+    expect(snapshot.authStores[0]?.store.lastGood).toBeUndefined();
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+          path: "talk.apiKey",
+        }),
+        expect.objectContaining({
+          code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+          path: expect.stringContaining("native-vault-stale-profile.auth-profiles.groq:stale.key"),
+        }),
+      ]),
+    );
+  });
+});

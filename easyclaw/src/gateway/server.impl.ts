@@ -610,6 +610,11 @@ export async function startGatewayServer(
                 code: "MODEL_PROVIDER_SECRET_UNRESOLVED",
                 message: warning.message,
               });
+            } else if (warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED") {
+              markStartupDegraded({
+                code: "NATIVE_VAULT_REF_UNRESOLVED",
+                message: warning.message,
+              });
             }
           }
         }

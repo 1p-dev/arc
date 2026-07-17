@@ -803,8 +803,16 @@ describe("runtime web tools resolution", () => {
       env: { FIRECRAWL_API_KEY: "must-not-be-used" }, // pragma: allowlist secret // secret-scan-ok
     });
 
-    await expect(resolveRuntimeWebTools({ sourceConfig, resolvedConfig, context })).rejects.toThrow(
-      "[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK]",
+    const metadata = await resolveRuntimeWebTools({ sourceConfig, resolvedConfig, context });
+
+    expect(metadata.fetch.firecrawl.apiKeySource).toBe("missing");
+    expect(metadata.fetch.firecrawl.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK",
+          path: "tools.web.fetch.firecrawl.apiKey",
+        }),
+      ]),
     );
     expect(resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).not.toBe("must-not-be-used");
   });

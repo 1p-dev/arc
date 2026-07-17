@@ -8,6 +8,7 @@ import { isRecord } from "./shared.js";
 export type SecretResolverWarningCode =
   | "SECRETS_REF_OVERRIDES_PLAINTEXT"
   | "SECRETS_REF_IGNORED_INACTIVE_SURFACE"
+  | "NATIVE_VAULT_REF_UNRESOLVED_DISABLED"
   | "CHANNEL_SECRET_UNRESOLVED_DISABLED"
   | "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED"
   | "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT"
@@ -27,6 +28,8 @@ export type SecretAssignment = {
   path: string;
   expected: "string" | "string-or-object";
   apply: (value: unknown) => void;
+  /** Remove the runtime-only consumer when its native vault item is unavailable. */
+  disable?: () => void;
   /** Explicit server-side vault principal when the path alone cannot identify its consumer. */
   vaultConsumer?: string;
   /**
@@ -48,6 +51,10 @@ export type SecretAssignment = {
  */
 export function isOptionalSecretAssignmentPath(path: string): boolean {
   return path.startsWith("channels.") || path.startsWith("models.providers.");
+}
+
+export function isNativeEasyVaultRef(ref: SecretRef): boolean {
+  return ref.source === "vault" && ref.provider === "easy";
 }
 
 export type ResolverContext = {

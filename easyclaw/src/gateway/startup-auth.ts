@@ -5,7 +5,7 @@ import type {
   OpenClawConfig,
 } from "../config/config.js";
 import { writeConfigFile } from "../config/config.js";
-import { hasConfiguredSecretInput } from "../config/types.secrets.js";
+import { hasConfiguredSecretInput, resolveSecretInputRef } from "../config/types.secrets.js";
 import { assertExplicitGatewayAuthModeWhenBothConfigured } from "./auth-mode-policy.js";
 import { resolveGatewayAuth, type ResolvedGatewayAuth } from "./auth.js";
 import {
@@ -94,6 +94,29 @@ function shouldPersistGeneratedToken(params: {
   }
 
   return true;
+}
+
+function hasNativeEasyVaultSecretRef(params: { cfg: OpenClawConfig; value: unknown }): boolean {
+  const { ref } = resolveSecretInputRef({
+    value: params.value,
+    defaults: params.cfg.secrets?.defaults,
+  });
+  return ref?.source === "vault" && ref.provider === "easy";
+}
+
+function replaceUnavailableGatewayAuthRef(cfg: OpenClawConfig): OpenClawConfig {
+  return {
+    ...cfg,
+    gateway: {
+      ...cfg.gateway,
+      auth: {
+        ...cfg.gateway?.auth,
+        mode: "token",
+        token: undefined,
+        password: undefined,
+      },
+    },
+  };
 }
 
 function hasGatewayTokenCandidate(params: {
@@ -230,10 +253,43 @@ export async function ensureGatewayStartupAuth(params: {
   assertExplicitGatewayAuthModeWhenBothConfigured(params.cfg);
   const env = params.env ?? process.env;
   const persistRequested = params.persist === true;
+  let unavailableNativeVaultRef = false;
+  const resolveOrRecoverNativeVaultRef = async (params: {
+    nativeVaultRef: boolean;
+    resolve: () => Promise<string | undefined>;
+  }) => {
+    try {
+      return await params.resolve();
+    } catch (error) {
+      if (!params.nativeVaultRef) {
+        throw error;
+      }
+      unavailableNativeVaultRef = true;
+      return undefined;
+    }
+  };
   const [resolvedTokenRefValue, resolvedPasswordRefValue] = await Promise.all([
-    resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride),
-    resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride),
+    resolveOrRecoverNativeVaultRef({
+      nativeVaultRef: hasNativeEasyVaultSecretRef({
+        cfg: params.cfg,
+        value: params.cfg.gateway?.auth?.token,
+      }),
+      resolve: () => resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride),
+    }),
+    resolveOrRecoverNativeVaultRef({
+      nativeVaultRef: hasNativeEasyVaultSecretRef({
+        cfg: params.cfg,
+        value: params.cfg.gateway?.auth?.password,
+      }),
+      resolve: () => resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride),
+    }),
   ]);
+  const cfg = unavailableNativeVaultRef ? replaceUnavailableGatewayAuthRef(params.cfg) : params.cfg;
+  if (unavailableNativeVaultRef) {
+    console.warn(
+      "[gateway] native Easy Vault gateway-auth item is unavailable; generating a replacement token.",
+    );
+  }
   const authOverride: GatewayAuthConfig | undefined =
     params.authOverride || resolvedTokenRefValue || resolvedPasswordRefValue
       ? {
@@ -243,23 +299,23 @@ export async function ensureGatewayStartupAuth(params: {
         }
       : undefined;
   const resolved = resolveGatewayAuthFromConfig({
-    cfg: params.cfg,
+    cfg,
     env,
     authOverride,
     tailscaleOverride: params.tailscaleOverride,
   });
   if (resolved.mode !== "token" || (resolved.token?.trim().length ?? 0) > 0) {
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
-    return { cfg: params.cfg, auth: resolved, persistedGeneratedToken: false };
+    return { cfg, auth: resolved, persistedGeneratedToken: false };
   }
 
   const generatedToken = crypto.randomBytes(24).toString("hex");
   const nextCfg: OpenClawConfig = {
-    ...params.cfg,
+    ...cfg,
     gateway: {
-      ...params.cfg.gateway,
+      ...cfg.gateway,
       auth: {
-        ...params.cfg.gateway?.auth,
+        ...cfg.gateway?.auth,
         mode: "token",
         token: generatedToken,
       },

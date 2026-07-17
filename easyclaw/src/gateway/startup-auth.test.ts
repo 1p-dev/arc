@@ -14,10 +14,8 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
-import {
-  assertHooksTokenSeparateFromGatewayAuth,
-  ensureGatewayStartupAuth,
-} from "./startup-auth.js";
+let assertHooksTokenSeparateFromGatewayAuth: typeof import("./startup-auth.js").assertHooksTokenSeparateFromGatewayAuth;
+let ensureGatewayStartupAuth: typeof import("./startup-auth.js").ensureGatewayStartupAuth;
 
 describe("ensureGatewayStartupAuth", () => {
   async function expectEphemeralGeneratedTokenWhenOverridden(cfg: OpenClawConfig) {
@@ -35,9 +33,12 @@ describe("ensureGatewayStartupAuth", () => {
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.restoreAllMocks();
     mocks.writeConfigFile.mockClear();
+    vi.resetModules();
+    ({ assertHooksTokenSeparateFromGatewayAuth, ensureGatewayStartupAuth } =
+      await import("./startup-auth.js"));
   });
 
   async function expectNoTokenGeneration(cfg: OpenClawConfig, mode: string) {
@@ -232,6 +233,47 @@ describe("ensureGatewayStartupAuth", () => {
       }),
     ).rejects.toThrow(/MISSING_GW_TOKEN/i);
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
+
+  it("replaces an unavailable native vault gateway token without blocking startup", async () => {
+    const resolver = vi
+      .fn()
+      .mockRejectedValue(new Error("synthetic unavailable native vault item"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    vi.resetModules();
+    vi.doMock("./resolve-configured-secret-input-string.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./resolve-configured-secret-input-string.js")>()),
+      resolveRequiredConfiguredSecretRefInputString: resolver,
+    }));
+    try {
+      const { ensureGatewayStartupAuth: ensureGatewayStartupAuthWithUnavailableRef } =
+        await import("./startup-auth.js");
+      const result = await ensureGatewayStartupAuthWithUnavailableRef({
+        cfg: {
+          gateway: {
+            auth: {
+              mode: "token",
+              token: { source: "vault", provider: "easy", id: "missing-gateway-vault-item" },
+            },
+          },
+        },
+        env: {} as NodeJS.ProcessEnv,
+        persist: true,
+      });
+
+      expect(resolver).toHaveBeenCalledOnce();
+      expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
+      expect(result.auth.mode).toBe("token");
+      expect(result.auth.token).toBe(result.generatedToken);
+      expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
+      expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(
+        "[gateway] native Easy Vault gateway-auth item is unavailable; generating a replacement token.",
+      );
+    } finally {
+      vi.doUnmock("./resolve-configured-secret-input-string.js");
+    }
   });
 
   it("requires explicit gateway.auth.mode when token and password are both configured", async () => {

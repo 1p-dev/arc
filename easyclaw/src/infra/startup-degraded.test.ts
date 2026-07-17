@@ -37,6 +37,22 @@ describe("startup-degraded registry", () => {
     expect(state.entries[0].detail).toEqual(["nope", "channels.whatsapp.dmPolicy"]);
   });
 
+  it("records unavailable native vault references as degraded startup", () => {
+    markStartupDegraded({
+      code: "NATIVE_VAULT_REF_UNRESOLVED",
+      message: "providers.groq.apiKey: native Easy Vault item is unavailable",
+    });
+
+    expect(getStartupDegradedState()).toMatchObject({
+      active: true,
+      entries: [
+        {
+          code: "NATIVE_VAULT_REF_UNRESOLVED",
+        },
+      ],
+    });
+  });
+
   it("dedupes identical code+message entries", () => {
     const entry = {
       code: "CHANNEL_SECRET_UNRESOLVED",

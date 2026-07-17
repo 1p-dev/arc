@@ -16,6 +16,7 @@ const log = createSubsystemLogger("startup");
 
 export type StartupDegradedCode =
   | "CONFIG_SANITIZED"
+  | "NATIVE_VAULT_REF_UNRESOLVED"
   | "CHANNEL_SECRET_UNRESOLVED"
   | "MODEL_PROVIDER_SECRET_UNRESOLVED";
 

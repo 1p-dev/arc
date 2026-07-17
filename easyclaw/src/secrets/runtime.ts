@@ -24,6 +24,7 @@ import { collectConfigAssignments } from "./runtime-config-collectors.js";
 import {
   applyResolvedAssignments,
   createResolverContext,
+  isNativeEasyVaultRef,
   isOptionalSecretAssignmentPath,
   pushWarning,
   type SecretResolverWarning,
@@ -139,6 +140,44 @@ function mergeSecretsRuntimeEnv(
   return merged;
 }
 
+async function resolveNativeVaultAssignmentOrDisable(params: {
+  assignment: import("./runtime-shared.js").SecretAssignment;
+  sourceConfig: OpenClawConfig;
+  context: ReturnType<typeof createResolverContext>;
+}): Promise<void> {
+  const { assignment, sourceConfig, context } = params;
+  try {
+    const value = await resolveSecretRefValue(assignment.ref, {
+      config: sourceConfig,
+      env: context.env,
+      cache: context.cache,
+      vaultResolver: createVaultResolverForSecretPath({
+        path: assignment.path,
+        consumer: assignment.vaultConsumer,
+      }),
+    });
+    assertExpectedResolvedSecretValue({
+      value,
+      expected: assignment.expected,
+      errorMessage:
+        assignment.expected === "string"
+          ? `${assignment.path} resolved to a non-string or empty value.`
+          : `${assignment.path} resolved to an unsupported value type.`,
+    });
+    assignment.apply(value);
+  } catch {
+    assignment.disable?.();
+    if (!assignment.disable) {
+      assignment.apply(undefined);
+    }
+    pushWarning(context, {
+      code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+      path: assignment.path,
+      message: `${assignment.path}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`,
+    });
+  }
+}
+
 export async function prepareSecretsRuntimeSnapshot(params: {
   config: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
@@ -181,8 +220,8 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   }
 
   // Channel and model-provider secrets degrade instead of bricking boot: a
-  // missing integration credential disables only that surface. Everything
-  // else (auth, control-plane, web tools, command secrets) stays fail-closed.
+  // missing integration credential disables only that surface. Other source
+  // types stay fail-closed, except native Vault refs handled independently below.
   for (const assignment of context.assignments) {
     if (isOptionalSecretAssignmentPath(assignment.path)) {
       assignment.optional = true;
@@ -191,9 +230,19 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   const requiredAssignments = context.assignments.filter((assignment) => !assignment.optional);
   const optionalAssignments = context.assignments.filter((assignment) => assignment.optional);
 
-  if (requiredAssignments.length > 0) {
-    const assignmentsByConsumer = new Map<string, typeof requiredAssignments>();
-    for (const assignment of requiredAssignments) {
+  // A missing native Vault item is a local configuration problem, not a reason
+  // to take down the entire gateway. Resolve it independently so only that
+  // runtime consumer is disabled; it never falls back to a legacy source.
+  const nativeVaultAssignments = requiredAssignments.filter((assignment) =>
+    isNativeEasyVaultRef(assignment.ref),
+  );
+  const remainingRequiredAssignments = requiredAssignments.filter(
+    (assignment) => !isNativeEasyVaultRef(assignment.ref),
+  );
+
+  if (remainingRequiredAssignments.length > 0) {
+    const assignmentsByConsumer = new Map<string, typeof remainingRequiredAssignments>();
+    for (const assignment of remainingRequiredAssignments) {
       const consumer = assignment.vaultConsumer ?? vaultConsumerForSecretPath(assignment.path);
       const group = assignmentsByConsumer.get(consumer) ?? [];
       group.push(assignment);
@@ -213,6 +262,10 @@ export async function prepareSecretsRuntimeSnapshot(params: {
       });
       applyResolvedAssignments({ assignments, resolved });
     }
+  }
+
+  for (const assignment of nativeVaultAssignments) {
+    await resolveNativeVaultAssignmentOrDisable({ assignment, sourceConfig, context });
   }
 
   // Optional integration secrets resolve one ref at a time so a single missing

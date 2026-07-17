@@ -50,6 +50,7 @@ type SecretResolutionResult = {
   unresolvedRefReason?: string;
   fallbackEnvVar?: string;
   fallbackUsedAfterRefFailure: boolean;
+  nativeVaultRef?: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,6 +166,7 @@ async function resolveSecretInputWithEnvFallback(params: {
   }
 
   const refLabel = `${ref.source}:${ref.provider}:${ref.id}`;
+  const nativeVaultRef = ref.source === "vault" && ref.provider === "easy";
   let resolvedFromRef: string | undefined;
   let unresolvedRefReason: string | undefined;
 
@@ -206,6 +208,7 @@ async function resolveSecretInputWithEnvFallback(params: {
       source: "secretRef",
       secretRefConfigured: true,
       fallbackUsedAfterRefFailure: false,
+      nativeVaultRef,
     };
   }
 
@@ -219,6 +222,7 @@ async function resolveSecretInputWithEnvFallback(params: {
       unresolvedRefReason,
       secretRefConfigured: true,
       fallbackUsedAfterRefFailure: true,
+      nativeVaultRef,
     };
   }
 
@@ -227,6 +231,7 @@ async function resolveSecretInputWithEnvFallback(params: {
     unresolvedRefReason,
     secretRefConfigured: true,
     fallbackUsedAfterRefFailure: false,
+    nativeVaultRef,
   };
 }
 
@@ -381,6 +386,7 @@ export async function resolveRuntimeWebTools(params: {
       provider: WebSearchProvider;
       path: string;
       reason: string;
+      nativeVaultRef: boolean;
     }> = [];
 
     let selectedProvider: WebSearchProvider | undefined;
@@ -433,6 +439,7 @@ export async function resolveRuntimeWebTools(params: {
           provider: provider.id,
           path,
           reason: resolution.unresolvedRefReason,
+          nativeVaultRef: resolution.nativeVaultRef === true,
         });
       }
 
@@ -470,7 +477,11 @@ export async function resolveRuntimeWebTools(params: {
       };
     }
 
-    const failUnresolvedSearchNoFallback = (unresolved: { path: string; reason: string }) => {
+    const failUnresolvedSearchNoFallback = (unresolved: {
+      path: string;
+      reason: string;
+      nativeVaultRef: boolean;
+    }) => {
       const diagnostic: RuntimeWebDiagnostic = {
         code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
         message: unresolved.reason,
@@ -483,6 +494,9 @@ export async function resolveRuntimeWebTools(params: {
         path: unresolved.path,
         message: unresolved.reason,
       });
+      if (unresolved.nativeVaultRef) {
+        return;
+      }
       throw new Error(`[WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK] ${unresolved.reason}`);
     };
 
@@ -664,9 +678,11 @@ export async function resolveRuntimeWebTools(params: {
           path: firecrawlPath,
           message: firecrawlResolution.unresolvedRefReason,
         });
-        throw new Error(
-          `[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK] ${firecrawlResolution.unresolvedRefReason}`,
-        );
+        if (!firecrawlResolution.nativeVaultRef) {
+          throw new Error(
+            `[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK] ${firecrawlResolution.unresolvedRefReason}`,
+          );
+        }
       }
     }
   } else {
