@@ -29,6 +29,8 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | Teams | `team-management` | Operator-defined teams: the `team-skill` org chart, sub-team pages, rosters, who works for whom, adding/removing agents from teams |
 | Jobs & orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator, planning, approval gates, job vs. flow |
 | Workspaces & canvas | `easy-workspaces` | Workspaces, live preview canvas, write-then-preview pattern, Fold attachment, cloud sync |
+| PDF documents | `pdf` | Creating, reading, editing, OCR, forms, rendering and final quality checks for PDFs |
+| PowerPoint & decks | `presentations` | Editable PPTX creation, customer templates, presentation design, rendering and final quality checks |
 | Skills & prompt control | `easy-skills-prompts` | Skills, learning loop, per-agent prompt config, bootstrap files, update delivery |
 | Memory & search | `easy-memory-search` | Search / Work / Save loop, memory styles, Engram tiers, Fold, the unified `context_search` |
 | Unified search | `easy-context-search` | Deeper detail on `context_search` — how to query, when to narrow |

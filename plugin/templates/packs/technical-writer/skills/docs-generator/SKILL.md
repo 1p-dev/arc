@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Docs generator
 
-Programmatic document territory: formats built from data with code. For plain Markdown/HTML → PDF/DOCX/EPUB, `pandoc` is still the house default and `nano-pdf` edits existing PDFs — don't reach for a library when a converter does it. The non-obvious below is what bites in production, not the API surface.
+Programmatic document territory: formats built from data with code. Route PDF work through `pdf` and PowerPoint work through `presentations`; those routers select the baked converter, editor and visual-QA tools. Reach for a library only when the format router calls for programmatic control.
 
 ## PDF: the choice is paged-media vs JavaScript, not preference
 

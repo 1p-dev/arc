@@ -1,0 +1,32 @@
+---
+name: pdf-qa
+description: "Release gate for PDFs: structural validation, page rendering, montage review, extraction checks, font/link/form checks and visual inspection before delivery."
+parent: pdf
+tier: deferred
+tags: [pdf, qa, validate, render, preview, visual-review]
+metadata:
+  openclaw:
+    emoji: "✅"
+disable-model-invocation: true
+---
+
+# PDF quality gate
+
+Run the mechanical checks and render the real output:
+
+```bash
+easy-docs pdf validate output.pdf --json
+easy-docs pdf render output.pdf rendered-pages/
+easy-docs pdf montage output.pdf overview.png
+```
+
+Inspect the montage and any dense or unusual pages at full size. Confirm:
+
+- correct page count, order, orientation and physical size;
+- no clipping, overlap, blank pages, stranded headings, broken tables, missing glyphs or low-resolution assets;
+- readable hierarchy and contrast at intended viewing/print size;
+- links, bookmarks, form fields and selectable text behave as required;
+- confidential/redacted text is absent from extraction, metadata and attachments;
+- facts, totals, dates, labels and page references match the source.
+
+Open the final file with at least one independent renderer when the document is high value. Do not deliver solely because the generating command exited successfully.

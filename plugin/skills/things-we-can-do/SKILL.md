@@ -36,6 +36,8 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`create-agent`** -- any request to make a new agent.
 - **`hyperframes-router`** -- anything video / animation / motion.
 - **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.
+- **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.
+- **`presentations`** -- create, redesign, edit, render or validate PowerPoint and slide decks.
 - **`communication`** -- reach the operator across any channel; configure channels.
 - **`easy-system`** -- explain what the platform is, how the pieces fit together.
 
@@ -138,8 +140,12 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *writing style, structured prose*
 - **Write or edit technical docs, proofread, copyedit.**
   Keywords: *technical writing, documentation, proofreading*
-- **Make a slide deck or presentation.**
-  Keywords: *slide deck, google slides, presentation*
+- **Create or redesign an editable PowerPoint deck, apply a customer template, and render every slide for visual QA.**
+  Keywords: *PowerPoint, PPTX, slide deck, presentation design, render slides*
+- **Create, read, edit, OCR, fill, merge, redact or validate a polished PDF.**
+  Keywords: *PDF design, create PDF, edit PDF, OCR, PDF form, PDF visual QA*
+- **Make a cloud-native Google Slides presentation.**
+  Keywords: *Google Slides, gws slides, presentation*
 - **Make or update a Google doc / spreadsheet.**
   Keywords: *google docs, google sheets*
 - **Fact-check a draft.**

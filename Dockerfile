@@ -158,7 +158,7 @@ RUN node scripts/build.mjs \
 # ============================================
 # Stage 3: Final Runtime
 # ============================================
-FROM ${EASYCLAW_NODE_IMAGE}
+FROM ${EASYCLAW_NODE_IMAGE} AS document-runtime
 
 WORKDIR /app
 RUN chown node:node /app
@@ -180,28 +180,49 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgbm1 libasound2 libdbus-1-3 \
     # Media processing
     ffmpeg \
-    # PDF text extraction
-    poppler-utils \
-    # Document format conversion
-    pandoc \
-    # Markdown/HTML -> PDF engine for pandoc (--pdf-engine=weasyprint) + a base font
-    # the house stylesheet relies on (DejaVu Sans). See the `pandoc` skill.
-    weasyprint \
-    fonts-dejavu-core \
+    # PDF extraction, validation, transformation and OCR
+    poppler-utils qpdf ocrmypdf tesseract-ocr tesseract-ocr-eng img2pdf \
+    # Office/PDF rendering and document conversion
+    libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick \
+    # Broad, metrically compatible font coverage for customer documents
+    fontconfig fonts-dejavu-core fonts-liberation2 \
+    fonts-crosextra-carlito fonts-crosextra-caladea \
+    fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     # Diagram generation from dot/mermaid
     graphviz \
     # Data wrangling
     jq sqlite3 \
     # Archive/compression
-    zip \
+    zip unzip \
     # Network/sync
     rsync rclone \
     # Python 3, package managers, and the conventional `python` command.
     # pipx installs land on the PVC via PIPX_HOME/PIPX_BIN_DIR (set below), so
     # tools installed with it survive restarts; the pipx binary itself is baked
     # into the image here, before the EASY_TOOLS redirect.
-    python3-pip pipx python-is-python3 \
+    python3-pip python3-venv pipx python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
+
+# Deterministic document runtime. Package manifests are copied before source so
+# dependency layers remain cached when only the helpers or smoke fixtures change.
+# Python runs in an isolated venv; runtime customer packages in /data/state/tools
+# cannot shadow these pinned document dependencies. This named stage is also the
+# exact image-level test target used before a full gateway build.
+COPY tools/easy-docs/package.json tools/easy-docs/package-lock.json tools/easy-docs/requirements.txt /opt/easy-docs/
+RUN --mount=type=cache,id=easy-docs-npm-cache,target=/root/.npm \
+    cd /opt/easy-docs && npm ci --omit=dev
+RUN python3 -m venv /opt/easy-docs/.venv \
+    && /opt/easy-docs/.venv/bin/pip install --no-cache-dir -r /opt/easy-docs/requirements.txt
+COPY tools/easy-docs /opt/easy-docs
+RUN chmod 755 /opt/easy-docs/cli.mjs /opt/easy-docs/pdf_ops.py /opt/easy-docs/bin/* /opt/easy-docs/test/*.py /opt/easy-docs/test/*.mjs \
+    && ln -sf /opt/easy-docs/bin/easy-docs /usr/local/bin/easy-docs \
+    && ln -sf /opt/easy-docs/bin/markitdown /usr/local/bin/markitdown \
+    && easy-docs doctor --json \
+    && node /opt/easy-docs/test/smoke.mjs
+
+# The gateway runtime inherits the exact smoke-tested document stage.
+FROM document-runtime AS final-runtime
+
 # Chrome Headless Shell (latest stable from Chrome for Testing)
 RUN CHROME_JSON=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json) \
     && CHROME_URL=$(echo "$CHROME_JSON" | jq -r '.channels.Stable.downloads["chrome-headless-shell"][] | select(.platform=="linux64") .url') \
@@ -237,10 +258,10 @@ RUN npm install -g acpx@0.11.2 && npm cache clean --force
 # and hides. Usage lives in the `context7` and `mcporter` skills.
 RUN npm install -g mcporter && npm cache clean --force
 
-# Install uv (Astral) -- the fast Python tool installer that uv-based skills use
-# (nano-pdf, markitdown). Copied from the official image so it's always present,
-# like the CLIs above. uv tool installs are redirected onto the persistent tools
-# area via the UV_* env below, so installed tools survive restarts/image rolls.
+# Install uv (Astral) for optional specialist tools. Copied from the official
+# image so it is always present. The essential PDF/PowerPoint stack is baked
+# below; uv installs are redirected onto the persistent tools area via the UV_*
+# env so customer-added tools survive restarts and image rolls.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # ── Sandbox agent runtime ───────────────────────────────────────────

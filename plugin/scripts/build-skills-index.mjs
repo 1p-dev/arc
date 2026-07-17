@@ -52,7 +52,11 @@ const RETIRED_UNIVERSAL = [
   "agent-security",           // -> nano-agent-security (nano-* rename, 2026-07-01)
   "fact-checker",             // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
   "troubleshooting",          // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
-  "sidecar",                 // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
+  "sidecar",                  // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
+  "pandoc",                   // -> child behind the pdf/editing-document routers (2026-07-17)
+  "markitdown",               // -> child behind the document format routers (2026-07-17)
+  "nano-pdf",                 // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
+  "pitch-deck-writing",       // -> child behind the presentations router (2026-07-17)
 ];
 
 // Retired ROLE skills -- names the plugin USED to bundle under

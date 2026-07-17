@@ -36,4 +36,4 @@ A thin map for making or processing any media asset -- image, video, motion grap
 
 The two sub-routers (`hyperframes-router`, `video-production-router`) own their own hidden child skills -- load the sub-router and follow its table.
 
-**Not this:** making a *document* from text -- a PDF / DOCX / EPUB from markdown or HTML -- is not media. Generate it with `pandoc`; edit an existing PDF with `nano-pdf`.
+**Not this:** PDFs and presentation decks are document work, not media. Route them through `pdf` or `presentations`; route collaborative prose through `editing-documents`.
