@@ -1,9 +1,16 @@
 import { type Api, type Model } from "@mariozechner/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
+import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { getDefaultLocalRoots } from "../../media/web-media.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
-import { getApiKeyForModel, normalizeWorkspaceDir, requireApiKey } from "./tool-runtime.helpers.js";
+import {
+  createSandboxBridgeReadFile,
+  getApiKeyForModel,
+  normalizeWorkspaceDir,
+  requireApiKey,
+  type SandboxedBridgeMediaPathConfig,
+} from "./tool-runtime.helpers.js";
 
 type TextToolAttempt = {
   provider: string;
@@ -65,6 +72,53 @@ export function resolveMediaToolLocalRoots(
     return [...roots];
   }
   return Array.from(new Set([...roots, workspaceDir]));
+}
+
+export function createProtectedMediaSourceReadFile(params: {
+  localRoots: readonly string[];
+  agentDir?: string;
+  sandbox?: SandboxedBridgeMediaPathConfig | null;
+  maxBytes?: number;
+}): (filePath: string) => Promise<Buffer> {
+  const capabilityRoots = [...params.localRoots];
+  if (params.sandbox) {
+    const resolvedRoot = params.sandbox.bridge.resolvePath({
+      filePath: ".",
+      cwd: params.sandbox.root,
+    });
+    if (resolvedRoot.hostPath) {
+      capabilityRoots.push(resolvedRoot.hostPath);
+    }
+  }
+  const agentDir = params.agentDir?.trim();
+  const protectedPathPolicy = createAgentProtectedPathPolicy({
+    capabilityRoots: [...new Set(capabilityRoots)],
+    additionalProtectedPaths: agentDir
+      ? [{ path: agentDir, kind: "tree", label: "agent runtime state" }]
+      : [],
+  });
+
+  if (!params.sandbox) {
+    return async (filePath: string) =>
+      await protectedPathPolicy.readFile({
+        path: filePath,
+        operation: "source",
+        maxBytes: params.maxBytes,
+      });
+  }
+
+  const sandbox = params.sandbox;
+  const readSandboxFile = createSandboxBridgeReadFile({ sandbox });
+  return async (filePath: string) => {
+    const resolved = sandbox.bridge.resolvePath({ filePath, cwd: sandbox.root });
+    if (resolved.hostPath) {
+      await protectedPathPolicy.assertPath({
+        path: resolved.hostPath,
+        operation: "source",
+      });
+    }
+    return await readSandboxFile(filePath);
+  };
 }
 
 export function resolvePromptAndModelOverride(

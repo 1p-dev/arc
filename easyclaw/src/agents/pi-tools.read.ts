@@ -1,9 +1,13 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import { createEditTool, createReadTool, createWriteTool } from "@mariozechner/pi-coding-agent";
 import {
-  appendFileWithinRoot,
+  AgentProtectedPathError,
+  createAgentProtectedPathPolicy,
+  type AgentFileOperation,
+  type AgentProtectedPathPolicy,
+} from "../infra/agent-protected-path.js";
+import {
   SafeOpenError,
   openFileWithinRoot,
   readFileWithinRoot,
@@ -374,11 +378,31 @@ function mapContainerPathToWorkspaceRoot(params: {
 
   let candidate = params.filePath.startsWith("@") ? params.filePath.slice(1) : params.filePath;
   if (/^file:\/\//i.test(candidate)) {
-    const localFilePath = trySafeFileURLToPath(candidate);
-    if (!localFilePath) {
+    let containerFilePath: string | undefined;
+    try {
+      const fileUrl = new URL(candidate);
+      if (!fileUrl.hostname || fileUrl.hostname.toLowerCase() === "localhost") {
+        const pathname = decodeURIComponent(fileUrl.pathname);
+        const normalizedPathname = pathname.replace(/\\/g, "/");
+        if (
+          normalizedPathname === normalizedWorkdir ||
+          normalizedPathname.startsWith(`${normalizedWorkdir}/`)
+        ) {
+          containerFilePath = pathname;
+        }
+      }
+    } catch {
       return params.filePath;
     }
-    candidate = localFilePath;
+    if (containerFilePath) {
+      candidate = containerFilePath;
+    } else {
+      const localFilePath = trySafeFileURLToPath(candidate);
+      if (!localFilePath) {
+        return params.filePath;
+      }
+      candidate = localFilePath;
+    }
   }
 
   const normalizedCandidate = candidate.replace(/\\/g, "/");
@@ -412,6 +436,7 @@ type MemoryFlushAppendOnlyWriteOptions = {
   root: string;
   relativePath: string;
   containerWorkdir?: string;
+  protectedPathPolicy?: AgentProtectedPathPolicy;
   sandbox?: {
     root: string;
     bridge: SandboxFsBridge;
@@ -421,11 +446,22 @@ type MemoryFlushAppendOnlyWriteOptions = {
 async function readOptionalUtf8File(params: {
   absolutePath: string;
   relativePath: string;
+  protectedPathPolicy: AgentProtectedPathPolicy;
   sandbox?: MemoryFlushAppendOnlyWriteOptions["sandbox"];
   signal?: AbortSignal;
 }): Promise<string> {
   try {
     if (params.sandbox) {
+      const resolved = params.sandbox.bridge.resolvePath({
+        filePath: params.relativePath,
+        cwd: params.sandbox.root,
+      });
+      if (resolved.hostPath) {
+        await params.protectedPathPolicy.assertPath({
+          path: resolved.hostPath,
+          operation: "read",
+        });
+      }
       const stat = await params.sandbox.bridge.stat({
         filePath: params.relativePath,
         cwd: params.sandbox.root,
@@ -441,9 +477,16 @@ async function readOptionalUtf8File(params: {
       });
       return buffer.toString("utf-8");
     }
-    return await fs.readFile(params.absolutePath, "utf-8");
+    const buffer = await params.protectedPathPolicy.readFile({
+      path: params.absolutePath,
+      operation: "read",
+    });
+    return buffer.toString("utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    if (
+      (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" ||
+      (error instanceof SafeOpenError && error.code === "not-found")
+    ) {
       return "";
     }
     throw error;
@@ -455,13 +498,14 @@ async function appendMemoryFlushContent(params: {
   root: string;
   relativePath: string;
   content: string;
+  protectedPathPolicy: AgentProtectedPathPolicy;
   sandbox?: MemoryFlushAppendOnlyWriteOptions["sandbox"];
   signal?: AbortSignal;
 }) {
   if (!params.sandbox) {
-    await appendFileWithinRoot({
-      rootDir: params.root,
-      relativePath: params.relativePath,
+    await params.protectedPathPolicy.appendFile({
+      path: params.absolutePath,
+      operation: "write",
       data: params.content,
       mkdir: true,
       prependNewlineIfNeeded: true,
@@ -472,6 +516,7 @@ async function appendMemoryFlushContent(params: {
   const existing = await readOptionalUtf8File({
     absolutePath: params.absolutePath,
     relativePath: params.relativePath,
+    protectedPathPolicy: params.protectedPathPolicy,
     sandbox: params.sandbox,
     signal: params.signal,
   });
@@ -479,6 +524,16 @@ async function appendMemoryFlushContent(params: {
     existing.length > 0 && !existing.endsWith("\n") && !params.content.startsWith("\n") ? "\n" : "";
   const next = `${existing}${separator}${params.content}`;
   if (params.sandbox) {
+    const resolved = params.sandbox.bridge.resolvePath({
+      filePath: params.relativePath,
+      cwd: params.sandbox.root,
+    });
+    if (resolved.hostPath) {
+      await params.protectedPathPolicy.assertPath({
+        path: resolved.hostPath,
+        operation: "write",
+      });
+    }
     const parent = path.posix.dirname(params.relativePath);
     if (parent && parent !== ".") {
       await params.sandbox.bridge.mkdirp({
@@ -496,8 +551,6 @@ async function appendMemoryFlushContent(params: {
     });
     return;
   }
-  await fs.mkdir(path.dirname(params.absolutePath), { recursive: true });
-  await fs.writeFile(params.absolutePath, next, "utf-8");
 }
 
 export function wrapToolMemoryFlushAppendOnlyWrite(
@@ -505,6 +558,7 @@ export function wrapToolMemoryFlushAppendOnlyWrite(
   options: MemoryFlushAppendOnlyWriteOptions,
 ): AnyAgentTool {
   const allowedAbsolutePath = path.resolve(options.root, options.relativePath);
+  const protectedPathPolicy = resolveProtectedPathPolicy(options.root, options.protectedPathPolicy);
   return {
     ...tool,
     description: `${tool.description} During memory flush, this tool may only append to ${options.relativePath}.`,
@@ -537,6 +591,7 @@ export function wrapToolMemoryFlushAppendOnlyWrite(
         root: options.root,
         relativePath: options.relativePath,
         content,
+        protectedPathPolicy,
         sandbox: options.sandbox,
         signal,
       });
@@ -582,13 +637,27 @@ export function wrapToolWorkspaceRootGuardWithOptions(
 type SandboxToolParams = {
   root: string;
   bridge: SandboxFsBridge;
+  protectedPathPolicy?: AgentProtectedPathPolicy;
   modelContextWindowTokens?: number;
   imageSanitization?: ImageSanitizationLimits;
 };
 
+type HostPathPolicyOptions = {
+  workspaceOnly?: boolean;
+  protectedPathPolicy?: AgentProtectedPathPolicy;
+};
+
+function resolveProtectedPathPolicy(
+  root: string,
+  policy?: AgentProtectedPathPolicy,
+): AgentProtectedPathPolicy {
+  return policy ?? createAgentProtectedPathPolicy({ capabilityRoots: [root] });
+}
+
 export function createSandboxedReadTool(params: SandboxToolParams) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createReadTool(params.root, {
-    operations: createSandboxReadOperations(params),
+    operations: createSandboxReadOperations({ ...params, protectedPathPolicy }),
   }) as unknown as AnyAgentTool;
   return createOpenClawReadTool(base, {
     modelContextWindowTokens: params.modelContextWindowTokens,
@@ -597,8 +666,9 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
 }
 
 export function createSandboxedWriteTool(params: SandboxToolParams) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createWriteTool(params.root, {
-    operations: createSandboxWriteOperations(params),
+    operations: createSandboxWriteOperations({ ...params, protectedPathPolicy }),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
@@ -613,24 +683,47 @@ export function createSandboxedWriteTool(params: SandboxToolParams) {
 // session-write-lock.ts.)
 
 export function createSandboxedEditTool(params: SandboxToolParams) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createEditTool(params.root, {
-    operations: createSandboxEditOperations(params),
+    operations: createSandboxEditOperations({ ...params, protectedPathPolicy }),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
 }
 
-export function createHostWorkspaceWriteTool(root: string, options?: { workspaceOnly?: boolean }) {
+export function createHostWorkspaceReadTool(
+  root: string,
+  options?: OpenClawReadToolOptions & HostPathPolicyOptions,
+) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
+  const base = createReadTool(root, {
+    operations: createHostReadOperations(root, {
+      workspaceOnly: options?.workspaceOnly,
+      protectedPathPolicy,
+    }),
+  }) as unknown as AnyAgentTool;
+  return createOpenClawReadTool(base, options);
+}
+
+export function createHostWorkspaceWriteTool(root: string, options?: HostPathPolicyOptions) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createWriteTool(root, {
-    operations: createHostWriteOperations(root, options),
+    operations: createHostWriteOperations(root, {
+      workspaceOnly: options?.workspaceOnly,
+      protectedPathPolicy,
+    }),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
 
-export function createHostWorkspaceEditTool(root: string, options?: { workspaceOnly?: boolean }) {
+export function createHostWorkspaceEditTool(root: string, options?: HostPathPolicyOptions) {
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createEditTool(root, {
-    operations: createHostEditOperations(root, options),
+    operations: createHostEditOperations(root, {
+      workspaceOnly: options?.workspaceOnly,
+      protectedPathPolicy,
+    }),
   }) as unknown as AnyAgentTool;
-  const withRecovery = wrapHostEditToolWithPostWriteRecovery(base, root);
+  const withRecovery = wrapHostEditToolWithPostWriteRecovery(base, root, protectedPathPolicy);
   return wrapToolParamNormalization(withRecovery, CLAUDE_PARAM_GROUPS.edit);
 }
 
@@ -666,17 +759,37 @@ export function createOpenClawReadTool(
   };
 }
 
-function createSandboxReadOperations(params: SandboxToolParams) {
+type ResolvedSandboxToolParams = SandboxToolParams & {
+  protectedPathPolicy: AgentProtectedPathPolicy;
+};
+
+async function assertSandboxBridgePathAllowed(
+  params: ResolvedSandboxToolParams,
+  filePath: string,
+  operation: AgentFileOperation,
+): Promise<void> {
+  const resolved = params.bridge.resolvePath({ filePath, cwd: params.root });
+  if (!resolved.hostPath) {
+    return;
+  }
+  await params.protectedPathPolicy.assertPath({ path: resolved.hostPath, operation });
+}
+
+function createSandboxReadOperations(params: ResolvedSandboxToolParams) {
   return {
-    readFile: (absolutePath: string) =>
-      params.bridge.readFile({ filePath: absolutePath, cwd: params.root }),
+    readFile: async (absolutePath: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "read");
+      return await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
+    },
     access: async (absolutePath: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "read");
       const stat = await params.bridge.stat({ filePath: absolutePath, cwd: params.root });
       if (!stat) {
         throw createFsAccessError("ENOENT", absolutePath);
       }
     },
     detectImageMimeType: async (absolutePath: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "read");
       const buffer = await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
       const mime = await detectMime({ buffer, filePath: absolutePath });
       return mime && mime.startsWith("image/") ? mime : undefined;
@@ -684,24 +797,31 @@ function createSandboxReadOperations(params: SandboxToolParams) {
   } as const;
 }
 
-function createSandboxWriteOperations(params: SandboxToolParams) {
+function createSandboxWriteOperations(params: ResolvedSandboxToolParams) {
   return {
     mkdir: async (dir: string) => {
+      await assertSandboxBridgePathAllowed(params, dir, "write");
       await params.bridge.mkdirp({ filePath: dir, cwd: params.root });
     },
     writeFile: async (absolutePath: string, content: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "write");
       await params.bridge.writeFile({ filePath: absolutePath, cwd: params.root, data: content });
     },
   } as const;
 }
 
-function createSandboxEditOperations(params: SandboxToolParams) {
+function createSandboxEditOperations(params: ResolvedSandboxToolParams) {
   return {
-    readFile: (absolutePath: string) =>
-      params.bridge.readFile({ filePath: absolutePath, cwd: params.root }),
-    writeFile: (absolutePath: string, content: string) =>
-      params.bridge.writeFile({ filePath: absolutePath, cwd: params.root, data: content }),
+    readFile: async (absolutePath: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "edit");
+      return await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
+    },
+    writeFile: async (absolutePath: string, content: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "edit");
+      await params.bridge.writeFile({ filePath: absolutePath, cwd: params.root, data: content });
+    },
     access: async (absolutePath: string) => {
+      await assertSandboxBridgePathAllowed(params, absolutePath, "edit");
       const stat = await params.bridge.stat({ filePath: absolutePath, cwd: params.root });
       if (!stat) {
         throw createFsAccessError("ENOENT", absolutePath);
@@ -710,36 +830,105 @@ function createSandboxEditOperations(params: SandboxToolParams) {
   } as const;
 }
 
-async function writeHostFile(absolutePath: string, content: string) {
-  const resolved = path.resolve(absolutePath);
-  await fs.mkdir(path.dirname(resolved), { recursive: true });
-  await fs.writeFile(resolved, content, "utf-8");
+async function readHostFile(params: {
+  absolutePath: string;
+  root: string;
+  workspaceOnly: boolean;
+  protectedPathPolicy: AgentProtectedPathPolicy;
+  operation: "read" | "edit";
+}): Promise<Buffer> {
+  if (!params.workspaceOnly) {
+    return await params.protectedPathPolicy.readFile({
+      path: params.absolutePath,
+      operation: params.operation,
+    });
+  }
+  await params.protectedPathPolicy.assertPath({
+    path: params.absolutePath,
+    operation: params.operation,
+  });
+  const relative = toRelativeWorkspacePath(params.root, params.absolutePath);
+  const safeRead = await readFileWithinRoot({
+    rootDir: params.root,
+    relativePath: relative,
+  });
+  return safeRead.buffer;
 }
 
-function createHostWriteOperations(root: string, options?: { workspaceOnly?: boolean }) {
+function createHostReadOperations(root: string, options: HostPathPolicyOptions) {
+  const workspaceOnly = options.workspaceOnly ?? false;
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options.protectedPathPolicy);
+  const readFile = (absolutePath: string) =>
+    readHostFile({
+      absolutePath,
+      root,
+      workspaceOnly,
+      protectedPathPolicy,
+      operation: "read",
+    });
+  return {
+    readFile,
+    access: async (absolutePath: string) => {
+      if (!workspaceOnly) {
+        const opened = await protectedPathPolicy.openFile({
+          path: absolutePath,
+          operation: "read",
+        });
+        await opened.handle.close().catch(() => {});
+        return;
+      }
+      await protectedPathPolicy.assertPath({ path: absolutePath, operation: "read" });
+      const relative = toRelativeWorkspacePath(root, absolutePath);
+      const opened = await openFileWithinRoot({ rootDir: root, relativePath: relative });
+      await opened.handle.close().catch(() => {});
+    },
+    detectImageMimeType: async (absolutePath: string) => {
+      const buffer = await readFile(absolutePath);
+      const mime = await detectMime({ buffer, filePath: absolutePath });
+      return mime && mime.startsWith("image/") ? mime : undefined;
+    },
+  } as const;
+}
+
+async function writeHostFile(
+  absolutePath: string,
+  content: string,
+  protectedPathPolicy: AgentProtectedPathPolicy,
+  operation: "write" | "edit",
+) {
+  await protectedPathPolicy.writeFile({
+    path: absolutePath,
+    operation,
+    data: content,
+    encoding: "utf8",
+    mkdir: true,
+  });
+}
+
+function createHostWriteOperations(root: string, options: HostPathPolicyOptions) {
   const workspaceOnly = options?.workspaceOnly ?? false;
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options.protectedPathPolicy);
 
   if (!workspaceOnly) {
-    // When workspaceOnly is false, allow writes anywhere on the host
     return {
       mkdir: async (dir: string) => {
-        const resolved = path.resolve(dir);
-        await fs.mkdir(resolved, { recursive: true });
+        await protectedPathPolicy.mkdir({ path: dir, operation: "write", recursive: true });
       },
-      writeFile: writeHostFile,
+      writeFile: (absolutePath: string, content: string) =>
+        writeHostFile(absolutePath, content, protectedPathPolicy, "write"),
     } as const;
   }
 
-  // When workspaceOnly is true, enforce workspace boundary
   return {
     mkdir: async (dir: string) => {
       const relative = toRelativeWorkspacePath(root, dir, { allowRoot: true });
       const resolved = relative ? path.resolve(root, relative) : path.resolve(root);
       await assertSandboxPath({ filePath: resolved, cwd: root, root });
-      await fs.mkdir(resolved, { recursive: true });
+      await protectedPathPolicy.mkdir({ path: resolved, operation: "write", recursive: true });
     },
     writeFile: async (absolutePath: string, content: string) => {
       const relative = toRelativeWorkspacePath(root, absolutePath);
+      await protectedPathPolicy.assertPath({ path: absolutePath, operation: "write" });
       await writeFileWithinRoot({
         rootDir: root,
         relativePath: relative,
@@ -750,36 +939,52 @@ function createHostWriteOperations(root: string, options?: { workspaceOnly?: boo
   } as const;
 }
 
-function createHostEditOperations(root: string, options?: { workspaceOnly?: boolean }) {
+function createHostEditOperations(root: string, options: HostPathPolicyOptions) {
   const workspaceOnly = options?.workspaceOnly ?? false;
+  const protectedPathPolicy = resolveProtectedPathPolicy(root, options.protectedPathPolicy);
 
   if (!workspaceOnly) {
-    // When workspaceOnly is false, allow edits anywhere on the host
     return {
-      readFile: async (absolutePath: string) => {
-        const resolved = path.resolve(absolutePath);
-        return await fs.readFile(resolved);
-      },
-      writeFile: writeHostFile,
+      readFile: (absolutePath: string) =>
+        readHostFile({
+          absolutePath,
+          root,
+          workspaceOnly,
+          protectedPathPolicy,
+          operation: "edit",
+        }),
+      writeFile: (absolutePath: string, content: string) =>
+        writeHostFile(absolutePath, content, protectedPathPolicy, "edit"),
       access: async (absolutePath: string) => {
-        const resolved = path.resolve(absolutePath);
-        await fs.access(resolved);
+        try {
+          const opened = await protectedPathPolicy.openFile({
+            path: absolutePath,
+            operation: "edit",
+          });
+          await opened.handle.close().catch(() => {});
+        } catch (error) {
+          if (error instanceof AgentProtectedPathError) {
+            return;
+          }
+          throw error;
+        }
       },
     } as const;
   }
 
-  // When workspaceOnly is true, enforce workspace boundary
   return {
     readFile: async (absolutePath: string) => {
-      const relative = toRelativeWorkspacePath(root, absolutePath);
-      const safeRead = await readFileWithinRoot({
-        rootDir: root,
-        relativePath: relative,
+      return await readHostFile({
+        absolutePath,
+        root,
+        workspaceOnly,
+        protectedPathPolicy,
+        operation: "edit",
       });
-      return safeRead.buffer;
     },
     writeFile: async (absolutePath: string, content: string) => {
       const relative = toRelativeWorkspacePath(root, absolutePath);
+      await protectedPathPolicy.assertPath({ path: absolutePath, operation: "edit" });
       await writeFileWithinRoot({
         rootDir: root,
         relativePath: relative,
@@ -790,13 +995,17 @@ function createHostEditOperations(root: string, options?: { workspaceOnly?: bool
     access: async (absolutePath: string) => {
       let relative: string;
       try {
+        await protectedPathPolicy.assertPath({ path: absolutePath, operation: "edit" });
         relative = toRelativeWorkspacePath(root, absolutePath);
-      } catch {
+      } catch (error) {
         // Path escapes workspace root.  Don't throw here – the upstream
         // library replaces any `access` error with a misleading "File not
         // found" message.  By returning silently the subsequent `readFile`
         // call will throw the same "Path escapes workspace root" error
         // through a code-path that propagates the original message.
+        if (error instanceof AgentProtectedPathError) {
+          return;
+        }
         return;
       }
       try {

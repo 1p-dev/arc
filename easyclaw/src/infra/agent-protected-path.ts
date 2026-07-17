@@ -1,0 +1,657 @@
+import { constants as fsConstants, type Stats } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  resolveCanonicalConfigPath,
+  resolveConfigPath,
+  resolveDefaultConfigCandidates,
+  resolveOAuthDir,
+  resolveStateDir,
+} from "../config/paths.js";
+import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
+import { sameFileIdentity } from "./file-identity.js";
+import {
+  openFileWithinRoot,
+  openWritableFileWithinRoot,
+  resolveOpenedFileRealPathForHandle,
+  type SafeOpenResult,
+} from "./fs-safe.js";
+import { isNotFoundPathError, isPathInside } from "./path-guards.js";
+
+export type AgentFileOperation =
+  | "read"
+  | "write"
+  | "edit"
+  | "patch"
+  | "copy"
+  | "move"
+  | "delete"
+  | "tail"
+  | "serve"
+  | "source";
+
+export type AgentProtectedPathSpec = {
+  path: string;
+  kind?: "file" | "tree";
+  label?: string;
+};
+
+export type AgentProtectedPathPolicyOptions = {
+  /** Explicit file-capability roots, normally the current agent workspace and media roots. */
+  capabilityRoots?: readonly string[];
+  /** Gateway-owned paths outside the standard state layout, such as a custom agentDir. */
+  additionalProtectedPaths?: readonly (string | AgentProtectedPathSpec)[];
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+};
+
+export type AgentPathRequest = {
+  path: string;
+  operation: AgentFileOperation;
+  cwd?: string;
+};
+
+export type ValidatedAgentPath = {
+  requestedPath: string;
+  absolutePath: string;
+  canonicalPath: string;
+  exists: boolean;
+  kind: ResolvedBoundaryPathKind;
+};
+
+export type OpenedAgentFile = SafeOpenResult & {
+  requestedPath: string;
+};
+
+export type PreparedAgentParent = {
+  handle: FileHandle;
+  parentRealPath: string;
+  targetPath: string;
+  mutationPath: string;
+  targetStat: Stats;
+};
+
+type InternalProtectedPathSpec = Required<Pick<AgentProtectedPathSpec, "path" | "kind">> & {
+  label: string;
+  allowCapabilityDescendants: boolean;
+};
+
+type ResolvedPathSpec = InternalProtectedPathSpec & {
+  lexicalPath: string;
+  canonicalPath: string;
+};
+
+type ResolvedCapability = {
+  lexicalPath: string;
+  canonicalPath: string;
+};
+
+const SQLITE_COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
+const DEFAULT_BROKER_RUNTIME_DIR = "/run/easy-vault";
+const registeredProtectedPaths = new Map<symbol, AgentProtectedPathSpec>();
+
+export class AgentProtectedPathError extends Error {
+  readonly code = "AGENT_PROTECTED_PATH";
+  readonly operation: AgentFileOperation;
+
+  constructor(operation: AgentFileOperation, reason = "protected gateway path") {
+    super(`Agent ${operation} blocked: ${reason}.`);
+    this.name = "AgentProtectedPathError";
+    this.operation = operation;
+  }
+}
+
+function normalizeSpec(spec: string | AgentProtectedPathSpec): AgentProtectedPathSpec {
+  return typeof spec === "string" ? { path: spec } : spec;
+}
+
+function sqlitePathSpecs(filePath: string, label: string): InternalProtectedPathSpec[] {
+  return SQLITE_COMPANION_SUFFIXES.map((suffix) => ({
+    path: `${filePath}${suffix}`,
+    kind: "file",
+    label,
+    allowCapabilityDescendants: false,
+  }));
+}
+
+function exactPathSpec(filePath: string, label: string): InternalProtectedPathSpec {
+  return {
+    path: filePath,
+    kind: "file",
+    label,
+    allowCapabilityDescendants: false,
+  };
+}
+
+function treePathSpec(
+  treePath: string,
+  label: string,
+  allowCapabilityDescendants = false,
+): InternalProtectedPathSpec {
+  return {
+    path: treePath,
+    kind: "tree",
+    label,
+    allowCapabilityDescendants,
+  };
+}
+
+function expandHome(input: string, homedir: () => string): string {
+  if (input === "~") {
+    return homedir();
+  }
+  if (input.startsWith("~/") || input.startsWith("~\\")) {
+    return path.join(homedir(), input.slice(2));
+  }
+  return input;
+}
+
+function resolveInputPath(input: string, cwd: string, homedir: () => string): string {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    throw new Error("Agent file path is empty or invalid");
+  }
+  const expanded = expandHome(trimmed, homedir);
+  return path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(cwd, expanded);
+}
+
+function samePath(left: string, right: string): boolean {
+  return isPathInside(left, right) && isPathInside(right, left);
+}
+
+function isStrictDescendant(root: string, candidate: string): boolean {
+  return !samePath(root, candidate) && isPathInside(root, candidate);
+}
+
+function pathMatchesSpec(targetPath: string, specPath: string, kind: "file" | "tree"): boolean {
+  return kind === "tree" ? isPathInside(specPath, targetPath) : samePath(specPath, targetPath);
+}
+
+async function canonicalizeAbsolutePath(absolutePath: string): Promise<{
+  canonicalPath: string;
+  exists: boolean;
+  kind: ResolvedBoundaryPathKind;
+}> {
+  const rootPath = path.parse(absolutePath).root;
+  if (!rootPath) {
+    throw new Error("Agent file path has no filesystem root");
+  }
+  const resolved = await resolveBoundaryPath({
+    absolutePath,
+    rootPath,
+    boundaryLabel: "filesystem root",
+  });
+  return {
+    canonicalPath: resolved.canonicalPath,
+    exists: resolved.exists,
+    kind: resolved.kind,
+  };
+}
+
+function buildDefaultProtectedPathSpecs(params: {
+  env: NodeJS.ProcessEnv;
+  homedir: () => string;
+}): InternalProtectedPathSpec[] {
+  const stateDir = resolveStateDir(params.env, params.homedir);
+  const configPaths = new Set([
+    resolveCanonicalConfigPath(params.env, stateDir),
+    resolveConfigPath(params.env, stateDir, params.homedir),
+    ...resolveDefaultConfigCandidates(params.env, params.homedir),
+  ]);
+  const oauthDir = resolveOAuthDir(params.env, stateDir);
+  const canonicalAuthDir = path.join(params.homedir(), ".openclaw", "agents", "default", "agent");
+  const explicitVaultKey = params.env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  const vaultKeyPath = explicitVaultKey
+    ? resolveInputPath(explicitVaultKey, process.cwd(), params.homedir)
+    : path.join(stateDir, "vault-keys", "keyring.json");
+
+  return [
+    treePathSpec(stateDir, "gateway state", true),
+    treePathSpec(path.join(stateDir, "agents"), "agent auth and runtime stores"),
+    treePathSpec(path.join(stateDir, "credentials"), "gateway credential store"),
+    treePathSpec(path.join(stateDir, "vault-keys"), "vault key material"),
+    treePathSpec(path.join(stateDir, "identity"), "gateway identity store"),
+    treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
+    treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
+    ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
+    ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
+    ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
+    treePathSpec(oauthDir, "OAuth credential store"),
+    treePathSpec(canonicalAuthDir, "provider auth store"),
+    exactPathSpec(vaultKeyPath, "vault key material"),
+  ];
+}
+
+/** Register a gateway-owned path once so every existing and future agent policy sees it. */
+export function registerAgentProtectedPath(spec: AgentProtectedPathSpec): () => void {
+  if (!spec.path.trim()) {
+    throw new Error("Protected path registration requires a path");
+  }
+  const registration = Symbol(spec.label ?? "agent-protected-path");
+  registeredProtectedPaths.set(registration, spec);
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    registeredProtectedPaths.delete(registration);
+  };
+}
+
+export class AgentProtectedPathPolicy {
+  readonly #env: NodeJS.ProcessEnv;
+  readonly #homedir: () => string;
+  readonly #baseSpecs: InternalProtectedPathSpec[];
+  readonly #capabilityPaths: string[];
+  #resolvedBaseSpecs?: Promise<ResolvedPathSpec[]>;
+  #resolvedCapabilities?: Promise<ResolvedCapability[]>;
+
+  constructor(options: AgentProtectedPathPolicyOptions = {}) {
+    this.#env = options.env ?? process.env;
+    this.#homedir = options.homedir ?? os.homedir;
+    this.#baseSpecs = [
+      ...buildDefaultProtectedPathSpecs({ env: this.#env, homedir: this.#homedir }),
+      ...(options.additionalProtectedPaths ?? []).map((raw) => {
+        const spec = normalizeSpec(raw);
+        return {
+          path: spec.path,
+          kind: spec.kind ?? "file",
+          label: spec.label ?? "registered gateway path",
+          allowCapabilityDescendants: false,
+        } satisfies InternalProtectedPathSpec;
+      }),
+    ];
+    this.#capabilityPaths = [...(options.capabilityRoots ?? [])];
+  }
+
+  async assertPath(request: AgentPathRequest): Promise<ValidatedAgentPath> {
+    const absolutePath = resolveInputPath(
+      request.path,
+      request.cwd ?? process.cwd(),
+      this.#homedir,
+    );
+    const resolved = await canonicalizeAbsolutePath(absolutePath);
+    await this.#assertNotProtected({
+      absolutePath,
+      canonicalPath: resolved.canonicalPath,
+      operation: request.operation,
+    });
+    if (resolved.exists && resolved.kind === "file") {
+      await this.#assertNoObservedHardlink(resolved.canonicalPath, request.operation);
+    }
+    return {
+      requestedPath: request.path,
+      absolutePath,
+      canonicalPath: resolved.canonicalPath,
+      exists: resolved.exists,
+      kind: resolved.kind,
+    };
+  }
+
+  async openFile(request: AgentPathRequest & { maxBytes?: number }): Promise<OpenedAgentFile> {
+    const validated = await this.assertPath(request);
+    const rootDir = path.parse(validated.canonicalPath).root;
+    const opened = await openFileWithinRoot({
+      rootDir,
+      relativePath: path.relative(rootDir, validated.canonicalPath),
+      rejectHardlinks: true,
+    });
+    try {
+      await this.#assertNotProtected({
+        absolutePath: validated.absolutePath,
+        canonicalPath: opened.realPath,
+        operation: request.operation,
+      });
+      if (request.maxBytes !== undefined && opened.stat.size > request.maxBytes) {
+        throw new Error(`Agent file exceeds the ${request.maxBytes} byte limit`);
+      }
+      return { ...opened, requestedPath: request.path };
+    } catch (error) {
+      await opened.handle.close().catch(() => {});
+      throw error;
+    }
+  }
+
+  async readFile(request: AgentPathRequest & { maxBytes?: number }): Promise<Buffer> {
+    const opened = await this.openFile(request);
+    try {
+      return await opened.handle.readFile();
+    } finally {
+      await opened.handle.close().catch(() => {});
+    }
+  }
+
+  async writeFile(
+    request: AgentPathRequest & {
+      data: string | Buffer;
+      encoding?: BufferEncoding;
+      mkdir?: boolean;
+    },
+  ): Promise<void> {
+    const opened = await this.#openWritableFile({
+      ...request,
+      append: false,
+      mkdir: request.mkdir,
+    });
+    try {
+      if (!opened.createdForWrite) {
+        await opened.handle.truncate(0);
+      }
+      if (typeof request.data === "string") {
+        await opened.handle.writeFile(request.data, request.encoding ?? "utf8");
+      } else {
+        await opened.handle.writeFile(request.data);
+      }
+    } finally {
+      await opened.handle.close().catch(() => {});
+    }
+  }
+
+  async appendFile(
+    request: AgentPathRequest & {
+      data: string | Buffer;
+      encoding?: BufferEncoding;
+      mkdir?: boolean;
+      prependNewlineIfNeeded?: boolean;
+    },
+  ): Promise<void> {
+    const opened = await this.#openWritableFile({
+      ...request,
+      append: true,
+      mkdir: request.mkdir,
+    });
+    try {
+      let prefix = "";
+      if (
+        request.prependNewlineIfNeeded === true &&
+        !opened.createdForWrite &&
+        opened.openedStat.size > 0 &&
+        ((typeof request.data === "string" && !request.data.startsWith("\n")) ||
+          (Buffer.isBuffer(request.data) && request.data.length > 0 && request.data[0] !== 0x0a))
+      ) {
+        const lastByte = Buffer.alloc(1);
+        const { bytesRead } = await opened.handle.read(lastByte, 0, 1, opened.openedStat.size - 1);
+        if (bytesRead === 1 && lastByte[0] !== 0x0a) {
+          prefix = "\n";
+        }
+      }
+      if (typeof request.data === "string") {
+        await opened.handle.appendFile(`${prefix}${request.data}`, request.encoding ?? "utf8");
+      } else {
+        const payload = prefix
+          ? Buffer.concat([Buffer.from(prefix, "utf8"), request.data])
+          : request.data;
+        await opened.handle.appendFile(payload);
+      }
+    } finally {
+      await opened.handle.close().catch(() => {});
+    }
+  }
+
+  async mkdir(request: AgentPathRequest & { recursive?: boolean }): Promise<void> {
+    const validated = await this.assertPath(request);
+    await fs.mkdir(validated.canonicalPath, { recursive: request.recursive ?? true });
+    await this.assertPath({ ...request, path: validated.canonicalPath });
+  }
+
+  async prepareParent(request: AgentPathRequest): Promise<PreparedAgentParent> {
+    const validated = await this.assertPath(request);
+    const requestedStat = await fs.lstat(validated.absolutePath);
+    const preserveFinalSymlink = requestedStat.isSymbolicLink();
+    const targetPath = preserveFinalSymlink ? validated.absolutePath : validated.canonicalPath;
+    if (requestedStat.isFile() && requestedStat.nlink > 1) {
+      throw new AgentProtectedPathError(request.operation, "hardlinked files are not allowed");
+    }
+
+    const parentInput = path.dirname(targetPath);
+    const parent = await this.assertPath({
+      path: parentInput,
+      operation: request.operation,
+    });
+    const flags =
+      fsConstants.O_RDONLY |
+      (process.platform === "win32" ? 0 : fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
+    const handle = await fs.open(parent.canonicalPath, flags);
+    try {
+      const parentRealPath = await resolveOpenedFileRealPathForHandle(handle, parent.canonicalPath);
+      await this.#assertNotProtected({
+        absolutePath: parent.absolutePath,
+        canonicalPath: parentRealPath,
+        operation: request.operation,
+      });
+      const pinnedTargetPath = path.join(parentRealPath, path.basename(targetPath));
+      const targetStat = await fs.lstat(pinnedTargetPath);
+      if (!sameFileIdentity(requestedStat, targetStat)) {
+        throw new AgentProtectedPathError(request.operation, "path changed during validation");
+      }
+      if (targetStat.isFile() && targetStat.nlink > 1) {
+        throw new AgentProtectedPathError(request.operation, "hardlinked files are not allowed");
+      }
+      return {
+        handle,
+        parentRealPath,
+        targetPath: pinnedTargetPath,
+        mutationPath: process.platform === "win32" ? validated.absolutePath : pinnedTargetPath,
+        targetStat,
+      };
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
+  }
+
+  async remove(
+    request: AgentPathRequest & { recursive?: boolean; force?: boolean },
+  ): Promise<void> {
+    const prepared = await this.prepareParent(request);
+    try {
+      const [parentHandleStat, parentPathStat, targetStat] = await Promise.all([
+        prepared.handle.stat(),
+        fs.stat(prepared.parentRealPath),
+        fs.lstat(prepared.targetPath),
+      ]);
+      if (!sameFileIdentity(parentHandleStat, parentPathStat)) {
+        throw new AgentProtectedPathError(request.operation, "parent changed during validation");
+      }
+      if (!sameFileIdentity(prepared.targetStat, targetStat)) {
+        throw new AgentProtectedPathError(request.operation, "path changed during validation");
+      }
+      if (targetStat.isFile() && targetStat.nlink > 1) {
+        throw new AgentProtectedPathError(request.operation, "hardlinked files are not allowed");
+      }
+      if (request.recursive === undefined && request.force === undefined) {
+        await fs.rm(prepared.mutationPath);
+      } else {
+        await fs.rm(prepared.mutationPath, {
+          recursive: request.recursive ?? false,
+          force: request.force ?? false,
+        });
+      }
+    } finally {
+      await prepared.handle.close().catch(() => {});
+    }
+  }
+
+  async copyFile(params: {
+    sourcePath: string;
+    destinationPath: string;
+    cwd?: string;
+    maxBytes?: number;
+    mkdir?: boolean;
+  }): Promise<void> {
+    const source = await this.openFile({
+      path: params.sourcePath,
+      cwd: params.cwd,
+      operation: "copy",
+      maxBytes: params.maxBytes,
+    });
+    try {
+      const data = await source.handle.readFile();
+      await this.writeFile({
+        path: params.destinationPath,
+        cwd: params.cwd,
+        operation: "copy",
+        data,
+        mkdir: params.mkdir,
+      });
+    } finally {
+      await source.handle.close().catch(() => {});
+    }
+  }
+
+  async #openWritableFile(params: AgentPathRequest & { append: boolean; mkdir?: boolean }) {
+    const validated = await this.assertPath(params);
+    const rootDir = path.parse(validated.canonicalPath).root;
+    const opened = await openWritableFileWithinRoot({
+      rootDir,
+      relativePath: path.relative(rootDir, validated.canonicalPath),
+      mkdir: params.mkdir,
+      truncateExisting: false,
+      append: params.append,
+    });
+    try {
+      await this.#assertNotProtected({
+        absolutePath: validated.absolutePath,
+        canonicalPath: opened.openedRealPath,
+        operation: params.operation,
+      });
+      await this.#assertNoObservedHardlink(opened.openedRealPath, params.operation);
+      return opened;
+    } catch (error) {
+      await opened.handle.close().catch(() => {});
+      if (opened.createdForWrite) {
+        await this.#removeCreatedFileIfUnchanged(opened.openedRealPath, opened.openedStat);
+      }
+      throw error;
+    }
+  }
+
+  async #removeCreatedFileIfUnchanged(filePath: string, openedStat: Stats): Promise<void> {
+    try {
+      const current = await fs.lstat(filePath);
+      if (sameFileIdentity(openedStat, current)) {
+        await fs.rm(filePath, { force: true });
+      }
+    } catch (error) {
+      if (!isNotFoundPathError(error)) {
+        throw error;
+      }
+    }
+  }
+
+  async #assertNoObservedHardlink(
+    canonicalPath: string,
+    operation: AgentFileOperation,
+  ): Promise<void> {
+    let stat: Stats;
+    try {
+      stat = await fs.stat(canonicalPath);
+    } catch (error) {
+      if (isNotFoundPathError(error)) {
+        return;
+      }
+      throw error;
+    }
+    if (stat.isFile() && stat.nlink > 1) {
+      throw new AgentProtectedPathError(operation, "hardlinked files are not allowed");
+    }
+  }
+
+  async #assertNotProtected(params: {
+    absolutePath: string;
+    canonicalPath: string;
+    operation: AgentFileOperation;
+  }): Promise<void> {
+    const [specs, capabilities] = await Promise.all([
+      this.#getResolvedProtectedPathSpecs(),
+      this.#getResolvedCapabilities(),
+    ]);
+    for (const spec of specs) {
+      const lexicalBlocked = pathMatchesSpec(params.absolutePath, spec.lexicalPath, spec.kind);
+      if (
+        lexicalBlocked &&
+        !this.#hasCapabilityException({
+          targetPath: params.absolutePath,
+          protectedPath: spec.lexicalPath,
+          spec,
+          capabilities: capabilities.map((capability) => capability.lexicalPath),
+        })
+      ) {
+        throw new AgentProtectedPathError(params.operation);
+      }
+
+      const canonicalBlocked = pathMatchesSpec(params.canonicalPath, spec.canonicalPath, spec.kind);
+      if (
+        canonicalBlocked &&
+        !this.#hasCapabilityException({
+          targetPath: params.canonicalPath,
+          protectedPath: spec.canonicalPath,
+          spec,
+          capabilities: capabilities.map((capability) => capability.canonicalPath),
+        })
+      ) {
+        throw new AgentProtectedPathError(params.operation);
+      }
+    }
+  }
+
+  #hasCapabilityException(params: {
+    targetPath: string;
+    protectedPath: string;
+    spec: ResolvedPathSpec;
+    capabilities: string[];
+  }): boolean {
+    if (!params.spec.allowCapabilityDescendants || params.spec.kind !== "tree") {
+      return false;
+    }
+    return params.capabilities.some(
+      (capabilityPath) =>
+        isStrictDescendant(params.protectedPath, capabilityPath) &&
+        isPathInside(capabilityPath, params.targetPath),
+    );
+  }
+
+  async #getResolvedProtectedPathSpecs(): Promise<ResolvedPathSpec[]> {
+    this.#resolvedBaseSpecs ??= Promise.all(
+      this.#baseSpecs.map((spec) => this.#resolveProtectedPathSpec(spec)),
+    );
+    const registered = await Promise.all(
+      [...registeredProtectedPaths.values()].map((raw) => {
+        const spec = normalizeSpec(raw);
+        return this.#resolveProtectedPathSpec({
+          path: spec.path,
+          kind: spec.kind ?? "file",
+          label: spec.label ?? "registered gateway path",
+          allowCapabilityDescendants: false,
+        });
+      }),
+    );
+    return [...(await this.#resolvedBaseSpecs), ...registered];
+  }
+
+  async #resolveProtectedPathSpec(spec: InternalProtectedPathSpec): Promise<ResolvedPathSpec> {
+    const lexicalPath = resolveInputPath(spec.path, process.cwd(), this.#homedir);
+    const resolved = await canonicalizeAbsolutePath(lexicalPath);
+    return { ...spec, lexicalPath, canonicalPath: resolved.canonicalPath };
+  }
+
+  async #getResolvedCapabilities(): Promise<ResolvedCapability[]> {
+    this.#resolvedCapabilities ??= Promise.all(
+      this.#capabilityPaths.map(async (capabilityPath) => {
+        const lexicalPath = resolveInputPath(capabilityPath, process.cwd(), this.#homedir);
+        const resolved = await canonicalizeAbsolutePath(lexicalPath);
+        return { lexicalPath, canonicalPath: resolved.canonicalPath };
+      }),
+    );
+    return await this.#resolvedCapabilities;
+  }
+}
+
+export function createAgentProtectedPathPolicy(
+  options: AgentProtectedPathPolicyOptions = {},
+): AgentProtectedPathPolicy {
+  return new AgentProtectedPathPolicy(options);
+}

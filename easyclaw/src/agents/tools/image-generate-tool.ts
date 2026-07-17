@@ -23,6 +23,7 @@ import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
 import {
   applyImageGenerationModelConfigDefaults,
+  createProtectedMediaSourceReadFile,
   resolveMediaToolLocalRoots,
 } from "./media-tool-shared.js";
 import {
@@ -34,7 +35,6 @@ import {
   type ToolModelConfig,
 } from "./model-config.helpers.js";
 import {
-  createSandboxBridgeReadFile,
   resolveSandboxedBridgeMediaPath,
   type AnyAgentTool,
   type SandboxFsBridge,
@@ -370,6 +370,7 @@ async function loadReferenceImages(params: {
   imageInputs: string[];
   maxBytes?: number;
   localRoots: string[];
+  agentDir?: string;
   sandboxConfig: { root: string; bridge: SandboxFsBridge; workspaceOnly: boolean } | null;
 }): Promise<
   Array<{
@@ -378,6 +379,12 @@ async function loadReferenceImages(params: {
     rewrittenFrom?: string;
   }>
 > {
+  const readSourceFile = createProtectedMediaSourceReadFile({
+    localRoots: params.localRoots,
+    agentDir: params.agentDir,
+    sandbox: params.sandboxConfig,
+    maxBytes: params.maxBytes,
+  });
   const loaded: Array<{
     sourceImage: ImageGenerationSourceImage;
     resolvedImage: string;
@@ -435,11 +442,12 @@ async function loadReferenceImages(params: {
         ? await loadWebMedia(resolvedPath ?? resolvedImage, {
             maxBytes: params.maxBytes,
             sandboxValidated: true,
-            readFile: createSandboxBridgeReadFile({ sandbox: params.sandboxConfig }),
+            readFile: readSourceFile,
           })
         : await loadWebMedia(resolvedPath ?? resolvedImage, {
             maxBytes: params.maxBytes,
             localRoots: params.localRoots,
+            readFile: readSourceFile,
           });
     if (media.kind !== "image") {
       throw new ToolInputError(`Unsupported media type: ${media.kind}`);
@@ -700,6 +708,7 @@ export function createImageGenerateTool(options?: {
       const loadedReferenceImages = await loadReferenceImages({
         imageInputs,
         localRoots,
+        agentDir: options?.agentDir,
         sandboxConfig,
       });
       const inputImages = loadedReferenceImages.map((entry) => entry.sourceImage);

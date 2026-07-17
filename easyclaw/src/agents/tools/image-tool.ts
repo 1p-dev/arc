@@ -18,6 +18,7 @@ import {
 import {
   applyImageModelConfigDefaults,
   buildTextToolResult,
+  createProtectedMediaSourceReadFile,
   resolveMediaToolLocalRoots,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -27,7 +28,6 @@ import {
   resolveDefaultModelRef,
 } from "./model-config.helpers.js";
 import {
-  createSandboxBridgeReadFile,
   resolveSandboxedBridgeMediaPath,
   runWithImageModelFallback,
   type AnyAgentTool,
@@ -368,6 +368,12 @@ export function createImageTool(options?: {
               workspaceOnly: options.fsPolicy?.workspaceOnly === true,
             }
           : null;
+      const readSourceFile = createProtectedMediaSourceReadFile({
+        localRoots,
+        agentDir,
+        sandbox: sandboxConfig,
+        maxBytes,
+      });
 
       // MARK: - Load and resolve each image
       const loadedImages: Array<{
@@ -443,11 +449,12 @@ export function createImageTool(options?: {
             ? await loadWebMedia(resolvedPath ?? resolvedImage, {
                 maxBytes,
                 sandboxValidated: true,
-                readFile: createSandboxBridgeReadFile({ sandbox: sandboxConfig }),
+                readFile: readSourceFile,
               })
             : await loadWebMedia(resolvedPath ?? resolvedImage, {
                 maxBytes,
                 localRoots,
+                readFile: readSourceFile,
               });
         if (media.kind !== "image") {
           throw new Error(`Unsupported media type: ${media.kind}`);

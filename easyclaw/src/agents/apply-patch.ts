@@ -1,8 +1,12 @@
 import syncFs from "node:fs";
-import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import {
+  createAgentProtectedPathPolicy,
+  type AgentFileOperation,
+  type AgentProtectedPathPolicy,
+} from "../infra/agent-protected-path.js";
 import { openBoundaryFile, type BoundaryFileOpenResult } from "../infra/boundary-file-read.js";
 import { writeFileWithinRoot } from "../infra/fs-safe.js";
 import { PATH_ALIAS_POLICIES, type PathAliasPolicy } from "../infra/path-alias-guards.js";
@@ -73,7 +77,12 @@ type ApplyPatchOptions = {
   sandbox?: SandboxApplyPatchConfig;
   /** Restrict patch paths to the workspace root (cwd). Default: true. Set false to opt out. */
   workspaceOnly?: boolean;
+  protectedPathPolicy?: AgentProtectedPathPolicy;
   signal?: AbortSignal;
+};
+
+type ResolvedApplyPatchOptions = ApplyPatchOptions & {
+  protectedPathPolicy: AgentProtectedPathPolicy;
 };
 
 const applyPatchSchema = Type.Object({
@@ -83,7 +92,12 @@ const applyPatchSchema = Type.Object({
 });
 
 export function createApplyPatchTool(
-  options: { cwd?: string; sandbox?: SandboxApplyPatchConfig; workspaceOnly?: boolean } = {},
+  options: {
+    cwd?: string;
+    sandbox?: SandboxApplyPatchConfig;
+    workspaceOnly?: boolean;
+    protectedPathPolicy?: AgentProtectedPathPolicy;
+  } = {},
 ): AgentTool<typeof applyPatchSchema, ApplyPatchToolDetails> {
   const cwd = options.cwd ?? process.cwd();
   const sandbox = options.sandbox;
@@ -111,6 +125,7 @@ export function createApplyPatchTool(
         cwd,
         sandbox,
         workspaceOnly,
+        protectedPathPolicy: options.protectedPathPolicy,
         signal,
       });
 
@@ -126,6 +141,12 @@ export async function applyPatch(
   input: string,
   options: ApplyPatchOptions,
 ): Promise<ApplyPatchResult> {
+  const resolvedOptions: ResolvedApplyPatchOptions = {
+    ...options,
+    protectedPathPolicy:
+      options.protectedPathPolicy ??
+      createAgentProtectedPathPolicy({ capabilityRoots: [options.cwd] }),
+  };
   const parsed = parsePatchText(input);
   if (parsed.hunks.length === 0) {
     throw new Error("No files were modified.");
@@ -141,43 +162,47 @@ export async function applyPatch(
     modified: new Set<string>(),
     deleted: new Set<string>(),
   };
-  const fileOps = resolvePatchFileOps(options);
+  const fileOps = resolvePatchFileOps(resolvedOptions);
 
   for (const hunk of parsed.hunks) {
-    if (options.signal?.aborted) {
+    if (resolvedOptions.signal?.aborted) {
       const err = new Error("Aborted");
       err.name = "AbortError";
       throw err;
     }
 
     if (hunk.kind === "add") {
-      const target = await resolvePatchPath(hunk.path, options);
-      await ensureDir(target.resolved, fileOps);
-      await fileOps.writeFile(target.resolved, hunk.contents);
+      const target = await resolvePatchPath(hunk.path, resolvedOptions);
+      await ensureDir(target.resolved, fileOps, "patch");
+      await fileOps.writeFile(target.resolved, hunk.contents, "patch");
       recordSummary(summary, seen, "added", target.display);
       continue;
     }
 
     if (hunk.kind === "delete") {
-      const target = await resolvePatchPath(hunk.path, options, PATH_ALIAS_POLICIES.unlinkTarget);
-      await fileOps.remove(target.resolved);
+      const target = await resolvePatchPath(
+        hunk.path,
+        resolvedOptions,
+        PATH_ALIAS_POLICIES.unlinkTarget,
+      );
+      await fileOps.remove(target.resolved, "delete");
       recordSummary(summary, seen, "deleted", target.display);
       continue;
     }
 
-    const target = await resolvePatchPath(hunk.path, options);
+    const target = await resolvePatchPath(hunk.path, resolvedOptions);
     const applied = await applyUpdateHunk(target.resolved, hunk.chunks, {
-      readFile: (path) => fileOps.readFile(path),
+      readFile: (path) => fileOps.readFile(path, hunk.movePath ? "move" : "patch"),
     });
 
     if (hunk.movePath) {
-      const moveTarget = await resolvePatchPath(hunk.movePath, options);
-      await ensureDir(moveTarget.resolved, fileOps);
-      await fileOps.writeFile(moveTarget.resolved, applied);
-      await fileOps.remove(target.resolved);
+      const moveTarget = await resolvePatchPath(hunk.movePath, resolvedOptions);
+      await ensureDir(moveTarget.resolved, fileOps, "move");
+      await fileOps.writeFile(moveTarget.resolved, applied, "move");
+      await fileOps.remove(target.resolved, "move");
       recordSummary(summary, seen, "modified", moveTarget.display);
     } else {
-      await fileOps.writeFile(target.resolved, applied);
+      await fileOps.writeFile(target.resolved, applied, "patch");
       recordSummary(summary, seen, "modified", target.display);
     }
   }
@@ -220,30 +245,62 @@ function formatSummary(summary: ApplyPatchSummary): string {
 }
 
 type PatchFileOps = {
-  readFile: (filePath: string) => Promise<string>;
-  writeFile: (filePath: string, content: string) => Promise<void>;
-  remove: (filePath: string) => Promise<void>;
-  mkdirp: (dir: string) => Promise<void>;
+  readFile: (filePath: string, operation: AgentFileOperation) => Promise<string>;
+  writeFile: (filePath: string, content: string, operation: AgentFileOperation) => Promise<void>;
+  remove: (filePath: string, operation: AgentFileOperation) => Promise<void>;
+  mkdirp: (dir: string, operation: AgentFileOperation) => Promise<void>;
 };
 
-function resolvePatchFileOps(options: ApplyPatchOptions): PatchFileOps {
+async function assertSandboxPatchPathAllowed(params: {
+  options: ResolvedApplyPatchOptions;
+  filePath: string;
+  operation: AgentFileOperation;
+}): Promise<void> {
+  if (!params.options.sandbox) {
+    return;
+  }
+  const resolved = params.options.sandbox.bridge.resolvePath({
+    filePath: params.filePath,
+    cwd: params.options.sandbox.root,
+  });
+  if (resolved.hostPath) {
+    await params.options.protectedPathPolicy.assertPath({
+      path: resolved.hostPath,
+      operation: params.operation,
+    });
+  }
+}
+
+function resolvePatchFileOps(options: ResolvedApplyPatchOptions): PatchFileOps {
   if (options.sandbox) {
     const { root, bridge } = options.sandbox;
     return {
-      readFile: async (filePath) => {
+      readFile: async (filePath, operation) => {
+        await assertSandboxPatchPathAllowed({ options, filePath, operation });
         const buf = await bridge.readFile({ filePath, cwd: root });
         return buf.toString("utf8");
       },
-      writeFile: (filePath, content) => bridge.writeFile({ filePath, cwd: root, data: content }),
-      remove: (filePath) => bridge.remove({ filePath, cwd: root, force: false }),
-      mkdirp: (dir) => bridge.mkdirp({ filePath: dir, cwd: root }),
+      writeFile: async (filePath, content, operation) => {
+        await assertSandboxPatchPathAllowed({ options, filePath, operation });
+        await bridge.writeFile({ filePath, cwd: root, data: content });
+      },
+      remove: async (filePath, operation) => {
+        await assertSandboxPatchPathAllowed({ options, filePath, operation });
+        await bridge.remove({ filePath, cwd: root, force: false });
+      },
+      mkdirp: async (dir, operation) => {
+        await assertSandboxPatchPathAllowed({ options, filePath: dir, operation });
+        await bridge.mkdirp({ filePath: dir, cwd: root });
+      },
     };
   }
   const workspaceOnly = options.workspaceOnly !== false;
   return {
-    readFile: async (filePath) => {
+    readFile: async (filePath, operation) => {
       if (!workspaceOnly) {
-        return await fs.readFile(filePath, "utf8");
+        return (await options.protectedPathPolicy.readFile({ path: filePath, operation })).toString(
+          "utf8",
+        );
       }
       const opened = await openBoundaryFile({
         absolutePath: filePath,
@@ -252,17 +309,28 @@ function resolvePatchFileOps(options: ApplyPatchOptions): PatchFileOps {
       });
       assertBoundaryRead(opened, filePath);
       try {
+        await options.protectedPathPolicy.assertPath({
+          path: opened.path,
+          operation,
+        });
         return syncFs.readFileSync(opened.fd, "utf8");
       } finally {
         syncFs.closeSync(opened.fd);
       }
     },
-    writeFile: async (filePath, content) => {
+    writeFile: async (filePath, content, operation) => {
       if (!workspaceOnly) {
-        await fs.writeFile(filePath, content, "utf8");
+        await options.protectedPathPolicy.writeFile({
+          path: filePath,
+          operation,
+          data: content,
+          encoding: "utf8",
+          mkdir: true,
+        });
         return;
       }
       const relative = toRelativeSandboxPath(options.cwd, filePath);
+      await options.protectedPathPolicy.assertPath({ path: filePath, operation });
       await writeFileWithinRoot({
         rootDir: options.cwd,
         relativePath: relative,
@@ -270,7 +338,7 @@ function resolvePatchFileOps(options: ApplyPatchOptions): PatchFileOps {
         encoding: "utf8",
       });
     },
-    remove: async (filePath) => {
+    remove: async (filePath, operation) => {
       if (workspaceOnly) {
         await assertSandboxPath({
           filePath,
@@ -280,9 +348,9 @@ function resolvePatchFileOps(options: ApplyPatchOptions): PatchFileOps {
           allowFinalHardlinkForUnlink: true,
         });
       }
-      await fs.rm(filePath);
+      await options.protectedPathPolicy.remove({ path: filePath, operation });
     },
-    mkdirp: async (dir) => {
+    mkdirp: async (dir, operation) => {
       if (workspaceOnly) {
         await assertSandboxPath({
           filePath: dir,
@@ -290,17 +358,17 @@ function resolvePatchFileOps(options: ApplyPatchOptions): PatchFileOps {
           root: options.cwd,
         });
       }
-      await fs.mkdir(dir, { recursive: true });
+      await options.protectedPathPolicy.mkdir({ path: dir, operation, recursive: true });
     },
   };
 }
 
-async function ensureDir(filePath: string, ops: PatchFileOps) {
+async function ensureDir(filePath: string, ops: PatchFileOps, operation: AgentFileOperation) {
   const parent = path.dirname(filePath);
   if (!parent || parent === ".") {
     return;
   }
-  await ops.mkdirp(parent);
+  await ops.mkdirp(parent, operation);
 }
 
 async function resolvePatchPath(

@@ -13,6 +13,7 @@ import {
 import {
   applyImageModelConfigDefaults,
   buildTextToolResult,
+  createProtectedMediaSourceReadFile,
   resolveModelFromRegistry,
   resolveMediaToolLocalRoots,
   resolveModelRuntimeApiKey,
@@ -31,7 +32,6 @@ import {
   resolvePdfToolMaxTokens,
 } from "./pdf-tool.helpers.js";
 import {
-  createSandboxBridgeReadFile,
   discoverAuthStorage,
   discoverModels,
   ensureOpenClawModelsJson,
@@ -387,6 +387,12 @@ export function createPdfTool(options?: {
               workspaceOnly: options.fsPolicy?.workspaceOnly === true,
             }
           : null;
+      const readSourceFile = createProtectedMediaSourceReadFile({
+        localRoots,
+        agentDir,
+        sandbox: sandboxConfig,
+        maxBytes,
+      });
 
       // MARK: - Load each PDF
       const loadedPdfs: Array<{
@@ -447,11 +453,12 @@ export function createPdfTool(options?: {
           ? await loadWebMediaRaw(resolvedPathInfo.resolved, {
               maxBytes,
               sandboxValidated: true,
-              readFile: createSandboxBridgeReadFile({ sandbox: sandboxConfig }),
+              readFile: readSourceFile,
             })
           : await loadWebMediaRaw(resolvedPathInfo.resolved, {
               maxBytes,
               localRoots,
+              readFile: readSourceFile,
             });
 
         if (media.kind !== "document") {

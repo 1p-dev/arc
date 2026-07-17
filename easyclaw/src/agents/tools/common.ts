@@ -1,5 +1,6 @@
-import fs from "node:fs/promises";
 import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
+import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
+import { getDefaultMediaLocalRoots } from "../../media/local-roots.js";
 import { detectMime } from "../../media/mime.js";
 import { readSnakeCaseParamRaw } from "../../param-key.js";
 import type { ImageSanitizationLimits } from "../image-sanitization.js";
@@ -346,7 +347,12 @@ export async function imageResultFromFile(params: {
   details?: Record<string, unknown>;
   imageSanitization?: ImageSanitizationLimits;
 }): Promise<AgentToolResult<unknown>> {
-  const buf = await fs.readFile(params.path);
+  const buf = await createAgentProtectedPathPolicy({
+    capabilityRoots: getDefaultMediaLocalRoots(),
+  }).readFile({
+    path: params.path,
+    operation: "source",
+  });
   const mimeType = (await detectMime({ buffer: buf.slice(0, 256) })) ?? "image/png";
   return await imageResult({
     label: params.label,

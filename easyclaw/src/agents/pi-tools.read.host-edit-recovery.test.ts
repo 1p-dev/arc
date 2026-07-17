@@ -6,39 +6,28 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { EditToolOptions } from "@mariozechner/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { wrapHostEditToolWithPostWriteRecovery } from "./pi-tools.host-edit.js";
+import type { AnyAgentTool } from "./pi-tools.types.js";
 
-const mocks = vi.hoisted(() => ({
-  executeThrows: true,
-}));
+const POST_WRITE_ERROR = "Simulated post-write failure (e.g. generateDiffString)";
 
-vi.mock("@mariozechner/pi-coding-agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mariozechner/pi-coding-agent")>();
-  return {
-    ...actual,
-    createEditTool: (cwd: string, options?: EditToolOptions) => {
-      const base = actual.createEditTool(cwd, options);
-      return {
-        ...base,
-        execute: async (...args: Parameters<typeof base.execute>) => {
-          if (mocks.executeThrows) {
-            throw new Error("Simulated post-write failure (e.g. generateDiffString)");
-          }
-          return base.execute(...args);
-        },
-      };
-    },
-  };
-});
+function createThrowingHostEditTool(root: string): AnyAgentTool {
+  const base = {
+    name: "edit",
+    description: "test edit tool",
+    parameters: { type: "object", properties: {} },
+    execute: vi.fn(async () => {
+      throw new Error(POST_WRITE_ERROR);
+    }),
+  } as unknown as AnyAgentTool;
+  return wrapHostEditToolWithPostWriteRecovery(base, root);
+}
 
-const { createHostWorkspaceEditTool } = await import("./pi-tools.read.js");
-
-describe("createHostWorkspaceEditTool post-write recovery", () => {
+describe("host edit post-write recovery", () => {
   let tmpDir = "";
 
   afterEach(async () => {
-    mocks.executeThrows = true;
     if (tmpDir) {
       await fs.rm(tmpDir, { recursive: true, force: true });
       tmpDir = "";
@@ -52,7 +41,7 @@ describe("createHostWorkspaceEditTool post-write recovery", () => {
     const newText = "Blog Writing";
     await fs.writeFile(filePath, `\n\n${newText}\n`, "utf-8");
 
-    const tool = createHostWorkspaceEditTool(tmpDir);
+    const tool = createThrowingHostEditTool(tmpDir);
     const result = await tool.execute("call-1", { path: filePath, oldText, newText }, undefined);
 
     expect(result).toBeDefined();
@@ -68,7 +57,7 @@ describe("createHostWorkspaceEditTool post-write recovery", () => {
     const filePath = path.join(tmpDir, "other.md");
     await fs.writeFile(filePath, "unchanged content", "utf-8");
 
-    const tool = createHostWorkspaceEditTool(tmpDir);
+    const tool = createThrowingHostEditTool(tmpDir);
     await expect(
       tool.execute("call-1", { path: filePath, oldText: "x", newText: "never-written" }, undefined),
     ).rejects.toThrow("Simulated post-write failure");
@@ -81,7 +70,7 @@ describe("createHostWorkspaceEditTool post-write recovery", () => {
     const newText = "new content";
     await fs.writeFile(filePath, `before ${oldText} after ${newText}`, "utf-8");
 
-    const tool = createHostWorkspaceEditTool(tmpDir);
+    const tool = createThrowingHostEditTool(tmpDir);
     await expect(
       tool.execute("call-1", { path: filePath, oldText, newText }, undefined),
     ).rejects.toThrow("Simulated post-write failure");
