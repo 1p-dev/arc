@@ -64,15 +64,26 @@ export type {
   ExecToolDetails,
 } from "./bash-tools.exec-types.js";
 
-function buildExecForegroundResult(params: {
+function vaultSessionReleaseNotice(vaultUse?: AgentExecVaultUse): string {
+  if (!vaultUse) return "";
+  return (
+    "\n\nSecure Vault session " +
+    vaultUse.sessionId +
+    " is still active. When this approved use is finished, call oc_vault with " +
+    `action: "release" and sessionId: "${vaultUse.sessionId}".`
+  );
+}
+
+export function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
   warningText?: string;
   vaultUse?: AgentExecVaultUse;
 }): AgentToolResult<ExecToolDetails> {
   const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
+  const vaultReleaseNotice = vaultSessionReleaseNotice(params.vaultUse);
   if (params.outcome.status === "failed") {
-    return failedTextResult(`${warningText}${params.outcome.reason}`, {
+    return failedTextResult(`${warningText}${params.outcome.reason}${vaultReleaseNotice}`, {
       status: "failed",
       exitCode: params.outcome.exitCode ?? null,
       durationMs: params.outcome.durationMs,
@@ -82,15 +93,18 @@ function buildExecForegroundResult(params: {
       vaultSessionId: params.vaultUse?.sessionId,
     });
   }
-  return textResult(`${warningText}${params.outcome.aggregated || "(no output)"}`, {
-    status: "completed",
-    exitCode: params.outcome.exitCode,
-    durationMs: params.outcome.durationMs,
-    aggregated: params.outcome.aggregated,
-    cwd: params.cwd,
-    vaultBindingId: params.vaultUse?.bindingId,
-    vaultSessionId: params.vaultUse?.sessionId,
-  });
+  return textResult(
+    `${warningText}${params.outcome.aggregated || "(no output)"}${vaultReleaseNotice}`,
+    {
+      status: "completed",
+      exitCode: params.outcome.exitCode,
+      durationMs: params.outcome.durationMs,
+      aggregated: params.outcome.aggregated,
+      cwd: params.cwd,
+      vaultBindingId: params.vaultUse?.bindingId,
+      vaultSessionId: params.vaultUse?.sessionId,
+    },
+  );
 }
 
 function extractScriptTargetFromCommand(
@@ -728,7 +742,7 @@ export function createExecTool(
                   allowBackground
                     ? ' Follow up with the `process` tool (list/poll/log/write/kill/clear/remove). If that returns "not found", it is not loaded in this session: load it once with tools_load, or just re-run this command to check status — do NOT call a missing tool repeatedly.'
                     : " It keeps running in the background; re-run this command to check on it."
-                }`,
+                }${vaultSessionReleaseNotice(preparedVaultUse)}`,
               },
             ],
             details: {
