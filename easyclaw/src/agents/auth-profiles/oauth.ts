@@ -23,9 +23,11 @@ import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
 import { oauthDebugLog } from "./oauth-debug-log.js";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
+import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
+  resolveAuthProfileStoreIdentity,
   saveAuthProfileStore,
   withAuthProfileStoreLock,
 } from "./store.js";
@@ -289,9 +291,15 @@ async function refreshOAuthTokenWithLock(params: {
           })
         : refreshedCredential;
       saveAuthProfileStore(store, params.agentDir);
-      // Invalidate the in-memory cache so subsequent reads pick up fresh
-      // credentials from disk instead of returning stale (revoked) tokens.
+      // Close the post-save/pre-notification window for runs that start after
+      // persistence and therefore have no listener yet.
       clearRuntimeAuthProfileStoreSnapshots();
+      publishAuthProfileCredentialUpdate({
+        storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+        profileId: params.profileId,
+        credential: refreshedCredential, // secret-scan-ok: in-process runtime event
+        storedCredential: store.profiles[params.profileId], // secret-scan-ok: post-persist value
+      });
       oauthDebugLog("cache_cleared", { profileId: params.profileId });
 
       return result;

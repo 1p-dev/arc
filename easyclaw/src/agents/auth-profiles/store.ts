@@ -60,12 +60,22 @@ const loadedAuthStoreCache = new Map<
 // Serialise by resolved store path before taking the cross-process file lock.
 const authProfileStoreMutationQueue = new KeyedAsyncQueue();
 
-function resolveAuthProfileStoreMutationKey(authPath: string): string {
+function resolveAuthProfileStorePathIdentity(authPath: string): string {
   try {
     return fs.realpathSync(authPath);
   } catch {
     return authPath;
   }
+}
+
+/**
+ * Stable process-local identity for one canonical auth store.
+ *
+ * Real-path resolution keeps symlinked single-store agents together while
+ * preserving isolation for legacy per-agent stores that reuse profile ids.
+ */
+export function resolveAuthProfileStoreIdentity(agentDir?: string): string {
+  return resolveAuthProfileStorePathIdentity(resolveAuthStorePath(agentDir));
 }
 
 function resolveRuntimeStoreKey(agentDir?: string): string {
@@ -164,6 +174,8 @@ export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
   updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+  /** Runs synchronously after the atomic save, before the keyed mutation is released. */
+  onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
   const authPath = resolveAuthStorePath(params.agentDir);
   ensureAuthStoreFile(authPath);
@@ -191,6 +203,14 @@ export async function updateAuthProfileStoreWithLock(params: {
         const shouldSave = await params.updater(store);
         if (shouldSave) {
           saveAuthProfileStore(store, params.agentDir);
+          try {
+            params.onSavedSync?.(store);
+          } catch {
+            // Persistence already succeeded. A live-runtime observer must never
+            // turn that into a reported refresh failure and invite a second
+            // exchange with a one-time refresh token.
+            log.warn("auth store post-save observer failed", { path: authPath });
+          }
         }
         return store;
       },
@@ -207,7 +227,7 @@ export async function withAuthProfileStoreLock<T>(params: {
 }): Promise<T> {
   const authPath = resolveAuthStorePath(params.agentDir);
   ensureAuthStoreFile(authPath);
-  const queueKey = resolveAuthProfileStoreMutationKey(authPath);
+  const queueKey = resolveAuthProfileStorePathIdentity(authPath);
   return await authProfileStoreMutationQueue.enqueue(queueKey, async () => {
     return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, params.task);
   });
@@ -517,6 +537,36 @@ function loadCanonicalStoreState(authPath: string): CanonicalStoreState {
   // auth.json layout). It keeps the prior fall-through to the legacy/empty path;
   // only `unreadable` triggers the fail-safe.
   return store ? { status: "ok", store } : { status: "empty" };
+}
+
+/**
+ * Resolve which physical store owns a profile visible to a runtime agent.
+ *
+ * Legacy per-agent mode merges the main store underneath an agent-local store.
+ * A local same-id profile wins; otherwise the profile is owned by main. This
+ * prevents a main-store refresh from crossing into a local override while still
+ * reaching runs that inherited the main profile.
+ */
+export function resolveAuthProfileStoreIdentityForProfile(
+  agentDir: string | undefined,
+  profileId: string,
+): string {
+  const requestedIdentity = resolveAuthProfileStoreIdentity(agentDir);
+  const mainIdentity = resolveAuthProfileStoreIdentity(undefined);
+  if (!agentDir || requestedIdentity === mainIdentity) {
+    return requestedIdentity;
+  }
+
+  const localState = loadCanonicalStoreState(resolveAuthStorePath(agentDir));
+  if (localState.status === "unreadable") {
+    // Fail closed: never inject a main-store secret across an unreadable local
+    // store whose override state cannot be established.
+    return requestedIdentity;
+  }
+  if (localState.status === "ok" && localState.store.profiles[profileId]) {
+    return requestedIdentity;
+  }
+  return mainIdentity;
 }
 
 const AUTH_STORE_ERROR_LOG_THROTTLE_MS = 60_000;

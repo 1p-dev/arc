@@ -17,7 +17,12 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
 const { OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS, refreshOAuthProfileWithLock } =
   await import("./profiles.js");
-const { clearRuntimeAuthProfileStoreSnapshots, loadAuthProfileStore } = await import("./store.js");
+const {
+  clearRuntimeAuthProfileStoreSnapshots,
+  loadAuthProfileStore,
+  resolveAuthProfileStoreIdentity,
+} = await import("./store.js");
+const runtimeCredentialUpdates = await import("./runtime-credential-updates.js");
 
 describe("refreshOAuthProfileWithLock", () => {
   let agentDir: string;
@@ -28,6 +33,7 @@ describe("refreshOAuthProfileWithLock", () => {
     authPath = path.join(agentDir, "auth-profiles.json");
     mocks.syncExternalCliCredentials.mockReset();
     mocks.syncExternalCliCredentials.mockImplementation((_: AuthProfileStore) => false);
+    runtimeCredentialUpdates.__testing.reset();
   });
 
   it("loads canonical mode without importing a stale external CLI credential", () => {
@@ -335,6 +341,19 @@ describe("refreshOAuthProfileWithLock", () => {
     });
     let activeExchanges = 0;
     let exchangesOverlapped = false;
+    const publishedAccessTokens: string[] = [];
+    const unsubscribe = runtimeCredentialUpdates.subscribeToAuthProfileCredentialUpdates({
+      storeIdentity: resolveAuthProfileStoreIdentity(agentDir),
+      provider: "openai-codex",
+      profileIds: ["openai-codex:default"],
+      onUpdate: (update) => {
+        const persisted = JSON.parse(fs.readFileSync(authPath, "utf8")).profiles[
+          "openai-codex:default"
+        ] as { access?: string };
+        expect(persisted.access).toBe(update.credential.access);
+        publishedAccessTokens.push(update.credential.access);
+      },
+    });
     const first = refreshOAuthProfileWithLock({
       profileId: "openai-codex:default",
       provider: "openai-codex",
@@ -389,9 +408,11 @@ describe("refreshOAuthProfileWithLock", () => {
     expect(firstResult.status).toBe("updated");
     expect(secondResult.status).toBe("updated");
     expect(secondExchange).toHaveBeenCalledTimes(1);
+    expect(publishedAccessTokens).toEqual(["first-access", "second-access"]);
     expect(
       JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
     ).toMatchObject({ access: "second-access", refresh: "second-refresh" });
+    unsubscribe();
   });
 
   it("aborts a token exchange before the auth-store lock can become stale", async () => {

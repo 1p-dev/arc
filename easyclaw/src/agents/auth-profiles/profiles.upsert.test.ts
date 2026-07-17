@@ -3,6 +3,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { upsertAuthProfileWithLock } from "./profiles.js";
+import {
+  __testing as runtimeCredentialUpdateTesting,
+  subscribeToAuthProfileCredentialUpdates,
+} from "./runtime-credential-updates.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  resolveAuthProfileStoreIdentity,
+} from "./store.js";
 
 describe("upsertAuthProfileWithLock", () => {
   let agentDir: string;
@@ -17,9 +27,55 @@ describe("upsertAuthProfileWithLock", () => {
   });
 
   afterEach(() => {
+    runtimeCredentialUpdateTesting.reset();
+    clearRuntimeAuthProfileStoreSnapshots();
     if (previousSingleStore === undefined) delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
     else process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
     fs.rmSync(agentDir, { recursive: true, force: true });
+  });
+
+  it("updates active runs and clears frozen snapshots when an OAuth profile reconnects", async () => {
+    const oldStore = {
+      version: 1,
+      profiles: {
+        "anthropic:primary": {
+          type: "oauth" as const,
+          provider: "anthropic",
+          access: "old-access",
+          refresh: "old-refresh",
+          expires: Date.now() + 60_000,
+        },
+      },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(oldStore), "utf8");
+    replaceRuntimeAuthProfileStoreSnapshots([{ agentDir, store: oldStore }]);
+
+    const publishedAccess: string[] = [];
+    const unsubscribe = subscribeToAuthProfileCredentialUpdates({
+      storeIdentity: resolveAuthProfileStoreIdentity(agentDir),
+      provider: "anthropic",
+      profileIds: ["anthropic:primary"],
+      onUpdate: (update) => publishedAccess.push(update.credential.access),
+    });
+
+    const updated = await upsertAuthProfileWithLock({
+      profileId: "anthropic:primary",
+      credential: {
+        type: "oauth",
+        provider: "anthropic",
+        access: "fresh-access",
+        refresh: "fresh-refresh",
+        expires: Date.now() + 120_000,
+      },
+      agentDir,
+    });
+    unsubscribe();
+
+    expect(updated?.profiles["anthropic:primary"]).toMatchObject({ access: "fresh-access" });
+    expect(publishedAccess).toEqual(["fresh-access"]);
+    expect(ensureAuthProfileStore(agentDir).profiles["anthropic:primary"]).toMatchObject({
+      access: "fresh-access",
+    });
   });
 
   it("clears stale failure state while preserving deliberate usage cooldowns", async () => {

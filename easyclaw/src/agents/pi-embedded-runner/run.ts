@@ -11,7 +11,10 @@ import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
-import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
+import {
+  formatProviderAuthProfileApiKeyWithPlugin,
+  prepareProviderRuntimeAuth,
+} from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
@@ -28,6 +31,14 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import {
+  subscribeToAuthProfileCredentialUpdates,
+  type AuthProfileCredentialUpdate,
+} from "../auth-profiles/runtime-credential-updates.js";
+import {
+  loadAuthProfileStoreForRuntime,
+  resolveAuthProfileStoreIdentityForProfile,
+} from "../auth-profiles/store.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
   CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -602,6 +613,10 @@ export async function runEmbeddedPiAgent(
       let credentialType: ApiKeyInfo["mode"] | undefined;
       let lastProfileId: string | undefined;
       let runtimeAuthState: RuntimeAuthState | null = null;
+      const latestCredentialRevisions = new Map<string, number>();
+      const latestRuntimeApiKeys = new Map<string, { revision: number; apiKey: string }>();
+      let boundCredentialProfileId: string | undefined;
+      let unsubscribeBoundCredentialUpdates: (() => void) | undefined;
       let runtimeAuthRefreshCancelled = false;
       const hasRefreshableRuntimeAuth = () => Boolean(runtimeAuthState?.sourceApiKey.trim());
 
@@ -790,7 +805,113 @@ export async function runEmbeddedPiAgent(
         throw new Error(message);
       };
 
+      const installLatestRuntimeApiKey = (profileId: string): void => {
+        const latest = latestRuntimeApiKeys.get(profileId);
+        if (!latest || lastProfileId !== profileId) {
+          return;
+        }
+        if (runtimeAuthState) {
+          // A provider-owned prepareRuntimeAuth hook produced a derived token.
+          // Keep that valid runtime token in place and only replace its source;
+          // asynchronously minting a replacement here could lose the race with
+          // Pi's next model call. Current canonical OAuth refresh providers use
+          // their formatted OAuth key directly and do not enter this branch.
+          runtimeAuthState = {
+            ...runtimeAuthState,
+            sourceApiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
+          };
+          return;
+        }
+        authStorage.setRuntimeApiKey(runtimeModel.provider, latest.apiKey);
+        if (apiKeyInfo?.profileId === profileId) {
+          apiKeyInfo = { ...apiKeyInfo, apiKey: latest.apiKey }; // secret-scan-ok
+        }
+      };
+
+      const handleCredentialUpdate = (update: AuthProfileCredentialUpdate): void => {
+        const previousRevision = latestCredentialRevisions.get(update.profileId) ?? 0;
+        if (update.revision <= previousRevision) {
+          return;
+        }
+        latestCredentialRevisions.set(update.profileId, update.revision);
+
+        // Keep future in-run account rotation off a revoked sibling credential.
+        // Use the post-persist representation so vault-backed secrets remain
+        // references rather than leaking resolved material into this snapshot.
+        authStore.profiles[update.profileId] = structuredClone(update.storedCredential);
+
+        const formatted = formatProviderAuthProfileApiKeyWithPlugin({
+          provider: update.provider,
+          config: params.config,
+          workspaceDir: resolvedWorkspace,
+          env: process.env,
+          context: update.credential,
+        });
+        const apiKey =
+          typeof formatted === "string" && formatted.trim() ? formatted : update.credential.access;
+        latestRuntimeApiKeys.set(update.profileId, {
+          revision: update.revision,
+          apiKey,
+        });
+        installLatestRuntimeApiKey(update.profileId);
+      };
+
+      const unsubscribeCredentialUpdates = (): void => {
+        unsubscribeBoundCredentialUpdates?.();
+        unsubscribeBoundCredentialUpdates = undefined;
+        boundCredentialProfileId = undefined;
+        latestCredentialRevisions.clear();
+        latestRuntimeApiKeys.clear();
+      };
+
+      const bindCredentialUpdates = (profileId: string | undefined): string | undefined => {
+        const previousProfileId = boundCredentialProfileId;
+        if (profileId === boundCredentialProfileId) {
+          return previousProfileId;
+        }
+        unsubscribeBoundCredentialUpdates?.();
+        unsubscribeBoundCredentialUpdates = undefined;
+        boundCredentialProfileId = profileId;
+        latestCredentialRevisions.clear();
+        latestRuntimeApiKeys.clear();
+        if (!profileId) {
+          return previousProfileId;
+        }
+        unsubscribeBoundCredentialUpdates = subscribeToAuthProfileCredentialUpdates({
+          storeIdentity: resolveAuthProfileStoreIdentityForProfile(agentDir, profileId),
+          provider,
+          profileIds: [profileId],
+          onUpdate: handleCredentialUpdate,
+        });
+        return previousProfileId;
+      };
+
       const resolveApiKeyForCandidate = async (candidate?: string) => {
+        const previousProfileId = bindCredentialUpdates(candidate);
+        if (candidate && previousProfileId !== candidate) {
+          // Refresh from durable state on the initial bind and every account
+          // switch. This closes the tiny save-before-subscribe window and covers
+          // a sibling event that occurred while another profile was active,
+          // without retaining resolved sibling secrets in a global replay cache.
+          const freshStore = loadAuthProfileStoreForRuntime(agentDir, {
+            readOnly: true,
+            allowKeychainPrompt: false,
+            mode: "canonical-no-external-sync",
+          });
+          const freshCredential = freshStore.profiles[candidate]; // secret-scan-ok
+          if (freshCredential) {
+            authStore.profiles[candidate] = freshCredential;
+          }
+        }
+        const latest = candidate ? latestRuntimeApiKeys.get(candidate) : undefined;
+        if (candidate && latest) {
+          return {
+            apiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
+            profileId: candidate,
+            source: `profile:${candidate}`,
+            mode: "oauth" as const,
+          };
+        }
         return getApiKeyForModel({
           model: runtimeModel,
           cfg: params.config,
@@ -856,6 +977,9 @@ export async function runEmbeddedPiAgent(
           runtimeAuthState = null;
         }
         lastProfileId = apiKeyInfo.profileId;
+        if (lastProfileId) {
+          installLatestRuntimeApiKey(lastProfileId);
+        }
       };
 
       // The account-level last-resort probe: when EVERY eligible account is
@@ -1006,8 +1130,17 @@ export async function runEmbeddedPiAgent(
         return true;
       };
 
-      const initialSelection = await resolveUsableProfile();
+      let initialSelection: AccountSelection | null;
+      try {
+        initialSelection = await resolveUsableProfile();
+      } catch (error) {
+        unsubscribeCredentialUpdates();
+        stopRuntimeAuthRefreshTimer();
+        throw error;
+      }
       if (!initialSelection) {
+        unsubscribeCredentialUpdates();
+        stopRuntimeAuthRefreshTimer();
         // A captured credential-resolution error always wins over the generic
         // "all in cooldown" classification: lastSelectError is only set when
         // applyApiKeyInfo actually threw (incl. the probe path), so a real error
@@ -1095,8 +1228,15 @@ export async function runEmbeddedPiAgent(
       };
       // Resolve the context engine once and reuse across retries to avoid
       // repeated initialization/connection overhead per attempt.
-      ensureContextEnginesInitialized();
-      const contextEngine = await resolveContextEngine(params.config);
+      let contextEngine: Awaited<ReturnType<typeof resolveContextEngine>>;
+      try {
+        ensureContextEnginesInitialized();
+        contextEngine = await resolveContextEngine(params.config);
+      } catch (error) {
+        unsubscribeCredentialUpdates();
+        stopRuntimeAuthRefreshTimer();
+        throw error;
+      }
       try {
         let authRetryPending = false;
         // Monotonic, explicit persistence state. Credential/model failures can
@@ -2054,8 +2194,9 @@ export async function runEmbeddedPiAgent(
           };
         }
       } finally {
-        await contextEngine.dispose?.();
+        unsubscribeCredentialUpdates();
         stopRuntimeAuthRefreshTimer();
+        await contextEngine.dispose?.();
       }
     });
     if (!terminalLifecycleObserved) {

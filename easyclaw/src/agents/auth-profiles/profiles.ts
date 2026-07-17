@@ -9,8 +9,11 @@ import {
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import { readStoredAccounts } from "./accounts.js";
+import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
+  clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
+  resolveAuthProfileStoreIdentity,
   saveAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
@@ -97,6 +100,43 @@ function clearTransientProfileFailureState(store: AuthProfileStore, profileId: s
   };
 }
 
+function resolveInlineOAuthCredential(
+  credential: AuthProfileCredential, // secret-scan-ok: credential shape only
+): ResolvedOAuthCredential | undefined {
+  if (
+    credential.type !== "oauth" ||
+    typeof credential.access !== "string" ||
+    !credential.access.trim() ||
+    typeof credential.refresh !== "string" ||
+    !credential.refresh.trim()
+  ) {
+    return undefined;
+  }
+  return {
+    ...credential,
+    access: credential.access,
+    refresh: credential.refresh,
+  };
+}
+
+function publishPersistedOAuthCredential(params: {
+  agentDir?: string;
+  profileId: string;
+  credential: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
+  storedCredential: AuthProfileCredential; // secret-scan-ok: credential shape only
+}): void {
+  // A run may start after the write but before the plugin's later SIGUSR2.
+  // Clear frozen snapshots in the same synchronous post-save section so that
+  // run sees the durable credential even when it was not present for the event.
+  clearRuntimeAuthProfileStoreSnapshots();
+  publishAuthProfileCredentialUpdate({
+    storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+    profileId: params.profileId,
+    credential: params.credential, // secret-scan-ok: in-process runtime event
+    storedCredential: params.storedCredential, // secret-scan-ok: post-persist value
+  });
+}
+
 export function upsertAuthProfile(params: {
   profileId: string;
   credential: AuthProfileCredential;
@@ -123,6 +163,15 @@ export function upsertAuthProfile(params: {
   delete store.externalCliRemoved?.[params.profileId];
   clearTransientProfileFailureState(store, params.profileId);
   saveAuthProfileStore(store, params.agentDir);
+  const runtimeCredential = resolveInlineOAuthCredential(credential); // secret-scan-ok
+  if (runtimeCredential) {
+    publishPersistedOAuthCredential({
+      agentDir: params.agentDir,
+      profileId: params.profileId,
+      credential: runtimeCredential, // secret-scan-ok: in-process runtime event
+      storedCredential: credential,
+    });
+  }
 }
 
 /** Resolve one stored OAuth profile through its native vault reference.
@@ -151,6 +200,7 @@ export async function upsertAuthProfileVaultBacked(params: {
   agentDir?: string;
 }): Promise<AuthProfileCredential> {
   let credential = params.credential; // secret-scan-ok
+  const runtimeCredential = resolveInlineOAuthCredential(credential); // secret-scan-ok
   if (credential.type === "oauth" && credential.access?.trim() && credential.refresh?.trim()) {
     credential = (
       await storeOAuthCredential({
@@ -199,7 +249,11 @@ export async function upsertAuthProfileVaultBacked(params: {
       },
     };
   }
-  const updated = await upsertAuthProfileWithLock({ ...params, credential });
+  const updated = await upsertAuthProfileWithLockInternal({
+    ...params,
+    credential,
+    runtimeCredential,
+  });
   if (!updated) {
     throw new Error(`Unable to update auth profile ${params.profileId}`);
   }
@@ -208,9 +262,20 @@ export async function upsertAuthProfileVaultBacked(params: {
 
 export async function upsertAuthProfileWithLock(params: {
   profileId: string;
-  credential: AuthProfileCredential;
+  credential: AuthProfileCredential; // secret-scan-ok: credential shape only
   agentDir?: string;
 }): Promise<AuthProfileStore | null> {
+  return await upsertAuthProfileWithLockInternal(params);
+}
+
+async function upsertAuthProfileWithLockInternal(params: {
+  profileId: string;
+  credential: AuthProfileCredential;
+  runtimeCredential?: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
+  agentDir?: string;
+}): Promise<AuthProfileStore | null> {
+  const runtimeCredential =
+    params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -223,6 +288,18 @@ export async function upsertAuthProfileWithLock(params: {
       delete store.externalCliRemoved?.[params.profileId];
       clearTransientProfileFailureState(store, params.profileId);
       return true;
+    },
+    onSavedSync: (savedStore) => {
+      const storedCredential = savedStore.profiles[params.profileId]; // secret-scan-ok
+      if (!runtimeCredential || !storedCredential) {
+        return;
+      }
+      publishPersistedOAuthCredential({
+        agentDir: params.agentDir,
+        profileId: params.profileId,
+        credential: runtimeCredential, // secret-scan-ok: in-process runtime event
+        storedCredential,
+      });
     },
   });
 }
@@ -294,7 +371,7 @@ export async function refreshOAuthProfileWithLock(params: {
 }): Promise<RefreshOAuthProfileResult> {
   const result: {
     status: RefreshOAuthProfileResult["status"];
-    credential?: OAuthCredential;
+    credential?: ResolvedOAuthCredential;
     error?: unknown;
   } = {
     status: "store_unavailable",
@@ -352,7 +429,7 @@ export async function refreshOAuthProfileWithLock(params: {
         return false;
       }
 
-      const credential/* secret-scan-ok */ : OAuthCredential = {
+      const credential/* secret-scan-ok */ : ResolvedOAuthCredential = {
         // secret-scan-ok: runtime store value
         ...resolvedCurrent,
         ...refreshed,
@@ -378,6 +455,19 @@ export async function refreshOAuthProfileWithLock(params: {
       result.status = "updated";
       result.credential = credential;
       return true;
+    },
+    onSavedSync: (savedStore) => {
+      const credential = result.credential; // secret-scan-ok: locked refresh result
+      const storedCredential = savedStore.profiles[params.profileId]; // secret-scan-ok
+      if (result.status !== "updated" || !credential || !storedCredential) {
+        return;
+      }
+      publishPersistedOAuthCredential({
+        agentDir: params.agentDir,
+        profileId: params.profileId,
+        credential, // secret-scan-ok: in-process runtime event
+        storedCredential,
+      });
     },
   });
 

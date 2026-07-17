@@ -3,11 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withEnvAsync } from "../test-utils/env.js";
+import { resolveApiKeyForProfile } from "./auth-profiles/oauth.js";
 import {
-  type AuthProfileStore,
-  ensureAuthProfileStore,
-  resolveApiKeyForProfile,
-} from "./auth-profiles.js";
+  __testing as runtimeCredentialUpdateTesting,
+  subscribeToAuthProfileCredentialUpdates,
+} from "./auth-profiles/runtime-credential-updates.js";
+import { ensureAuthProfileStore, resolveAuthProfileStoreIdentity } from "./auth-profiles/store.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { CHUTES_TOKEN_ENDPOINT } from "./chutes-oauth.js";
 
 describe("auth-profiles (chutes)", () => {
@@ -15,6 +17,7 @@ describe("auth-profiles (chutes)", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    runtimeCredentialUpdateTesting.reset();
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true });
       tempDir = null;
@@ -29,6 +32,7 @@ describe("auth-profiles (chutes)", () => {
         OPENCLAW_STATE_DIR: tempDir,
         OPENCLAW_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
+        OPENCLAW_AUTH_SINGLE_STORE: "0",
         CHUTES_CLIENT_ID: undefined,
       },
       async () => {
@@ -65,6 +69,16 @@ describe("auth-profiles (chutes)", () => {
         });
         vi.stubGlobal("fetch", fetchSpy);
 
+        const publishedAccessTokens: string[] = [];
+        const unsubscribe = subscribeToAuthProfileCredentialUpdates({
+          storeIdentity: resolveAuthProfileStoreIdentity(agentDir),
+          provider: "chutes",
+          profileIds: ["chutes:default"],
+          onUpdate: (update) => {
+            publishedAccessTokens.push(update.credential.access);
+          },
+        });
+
         const loaded = ensureAuthProfileStore();
         const resolved = await resolveApiKeyForProfile({
           store: loaded,
@@ -73,6 +87,8 @@ describe("auth-profiles (chutes)", () => {
 
         expect(resolved?.apiKey).toBe("at_new");
         expect(fetchSpy).toHaveBeenCalled();
+        expect(publishedAccessTokens).toEqual(["at_new"]);
+        unsubscribe();
 
         const persisted = JSON.parse(await fs.readFile(authProfilePath, "utf8")) as {
           profiles?: Record<string, { access?: string }>;

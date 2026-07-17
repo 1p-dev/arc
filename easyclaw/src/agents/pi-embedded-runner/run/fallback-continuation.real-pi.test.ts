@@ -17,6 +17,7 @@ import {
   SettingsManager,
   type AgentSession,
   type AgentSessionEvent,
+  type ToolDefinition,
 } from "@mariozechner/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -231,6 +232,82 @@ afterEach(() => {
 });
 
 describe("fallback continuation with the real Pi agent loop", () => {
+  it("reads a rotated runtime key for the model call after a tool result", async () => {
+    const authStorage = AuthStorage.inMemory();
+    authStorage.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key");
+    const settingsManager = SettingsManager.inMemory({
+      retry: { enabled: false },
+    });
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: process.cwd(),
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    });
+    const sessionManager = SessionManager.inMemory("real-pi-runtime-key-rotation");
+    let releaseTool!: () => void;
+    let markToolStarted!: () => void;
+    const toolStarted = new Promise<void>((resolve) => {
+      markToolStarted = resolve;
+    });
+    const toolCanFinish = new Promise<void>((resolve) => {
+      releaseTool = resolve;
+    });
+    const probeExecute = vi.fn(async () => {
+      markToolStarted();
+      await toolCanFinish;
+      return {
+        content: [{ type: "text" as const, text: "PROBE_OK" }],
+        details: {},
+      };
+    });
+    const probeTool = {
+      name: "fallback_probe",
+      label: "fallback_probe",
+      description: "Return a deterministic probe result",
+      parameters: Type.Object({}),
+      execute: async () => await probeExecute(),
+    } satisfies ToolDefinition;
+    const { session } = await createAgentSession({
+      cwd: process.cwd(),
+      authStorage,
+      model: fallbackModel,
+      tools: [],
+      customTools: [probeTool],
+      resourceLoader,
+      sessionManager,
+      settingsManager,
+    });
+    const observedApiKeys: Array<string | undefined> = []; // secret-scan-ok: fake test keys
+    let callCount = 0;
+    const streamFn = vi.fn<StreamFn>((_model, _context, options) => {
+      observedApiKeys.push(options?.apiKey);
+      callCount += 1;
+      return completedStream(callCount === 1 ? toolUseMessage() : stopMessage("FINAL_OK"));
+    });
+    session.agent.streamFn = streamFn;
+
+    const prompt = session.prompt("original task");
+    await toolStarted;
+    authStorage.setRuntimeApiKey(fallbackModel.provider, "fresh-runtime-key");
+    releaseTool();
+    await prompt;
+
+    expect(observedApiKeys).toEqual(["old-runtime-key", "fresh-runtime-key"]);
+    expect(probeExecute).toHaveBeenCalledOnce();
+    expect(streamFn).toHaveBeenCalledTimes(2);
+    const messages = sessionManager
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => entry.message);
+    expect(messages.filter((message) => message.role === "user")).toHaveLength(1);
+    expect(messages.filter((message) => message.role === "toolResult")).toHaveLength(1);
+    expect(messageText(messages.at(-1))).toBe("FINAL_OK");
+    session.dispose();
+  });
+
   it("continues through a tool result and requests the final answer", async () => {
     const contexts: Array<Array<{ role?: string; content?: unknown }>> = [];
     let callCount = 0;
