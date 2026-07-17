@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
+import { getAuthStoreLoadError, loadAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { readConfigFileSnapshot } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import type { VaultSecretRefResolver } from "../secrets/resolve.js";
 import { loadVaultKeyProviderFromEnvironment, type VaultKeyProvider } from "./key-provider.js";
+import {
+  findNativeEasyVaultReferencePaths,
+  listRegisteredVaultItemReferences,
+  VaultReferenceCheckError,
+  type VaultItemReference,
+} from "./references.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
-import type { VaultAuthorizationContext, VaultStoreStatus } from "./types.js";
+import type { VaultAuthorizationContext, VaultStoredItem, VaultStoreStatus } from "./types.js";
 
 type VaultRuntimeOptions = {
   dbPath?: string;
@@ -21,6 +29,54 @@ type VaultRuntimeState = {
 
 let runtime: VaultRuntimeState | undefined;
 let testOptions: VaultRuntimeOptions | undefined;
+
+function nativeReferences(
+  source: string,
+  consumer: string,
+  root: unknown,
+  itemId: string,
+): VaultItemReference[] {
+  try {
+    return findNativeEasyVaultReferencePaths(root, itemId).map((location) => ({
+      referenceId: `${source}:${location}`,
+      kind: "native-ref",
+      source,
+      location,
+      consumer,
+    }));
+  } catch (error) {
+    throw new VaultReferenceCheckError(source, error);
+  }
+}
+
+async function resolveVaultItemReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
+  let snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>;
+  try {
+    snapshot = await readConfigFileSnapshot();
+  } catch (error) {
+    throw new VaultReferenceCheckError("gateway-config", error);
+  }
+  if (snapshot.exists && !snapshot.valid) {
+    throw new VaultReferenceCheckError("gateway-config");
+  }
+
+  let authStore: ReturnType<typeof loadAuthProfileStore>;
+  try {
+    authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  } catch (error) {
+    throw new VaultReferenceCheckError("auth-profiles", error);
+  }
+  const authStoreError = getAuthStoreLoadError();
+  if (authStoreError) {
+    throw new VaultReferenceCheckError("auth-profiles");
+  }
+
+  return [
+    ...nativeReferences("gateway-config", "gateway-config", snapshot.config, item.id),
+    ...nativeReferences("auth-profiles", "provider-auth", authStore, item.id),
+    ...(await listRegisteredVaultItemReferences(item)),
+  ];
+}
 
 function createRuntime(): VaultRuntimeState {
   const options = testOptions ?? {};
@@ -86,7 +142,10 @@ export async function getVaultService(): Promise<VaultService> {
     return state.service;
   }
   state.servicePromise ??= (async () => {
-    const service = new VaultService({ store: state.store });
+    const service = new VaultService({
+      store: state.store,
+      referenceResolver: resolveVaultItemReferences,
+    });
     await service.initialize();
     state.service = service;
     return service;

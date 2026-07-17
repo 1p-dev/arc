@@ -59,6 +59,16 @@ export interface VaultItem {
   metadata: VaultItemMetadata;
 }
 
+export interface VaultItemReference {
+  referenceId: string;
+  kind: "native-ref" | "use-binding" | "integration-link";
+  source: string;
+  location: string;
+  consumer?: string;
+  purpose?: string;
+  projectId?: string;
+}
+
 export interface VaultItemsRequest {
   query?: string;
   kind?: VaultItemKind;
@@ -359,6 +369,13 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     },
     item: async (ref: VaultRef) =>
       (await manage<{ ok: true; item: VaultItem }>({ action: "item", ref })).item,
+    references: async (ref: VaultRef) =>
+      (
+        await manage<{ ok: true; references: VaultItemReference[] }>({
+          action: "references",
+          ref,
+        })
+      ).references,
     create: async (metadata: VaultItemMetadata, value: string, expiresAt?: number) => {
       const baseUrl = gateway.httpBaseUrl;
       const token = gateway.token; // secret-scan-ok
@@ -394,11 +411,12 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     setEnabled: async (ref: VaultRef, enabled: boolean) =>
       (await manage<{ ok: true; item: VaultItem }>({ action: enabled ? "enable" : "disable", ref }))
         .item,
-    delete: async (ref: VaultRef) =>
+    delete: async (ref: VaultRef, options: { force?: boolean } = {}) =>
       manage<{ ok: true; deleted: VaultRef }>({
         action: "delete",
         ref,
-        confirm: `delete:${ref.id}`,
+        ...(options.force ? { force: true } : {}),
+        confirm: `${options.force ? "force-delete" : "delete"}:${ref.id}`,
       }),
     grants: async (ref: VaultRef) =>
       (await manage<{ ok: true; grants: VaultGrant[] }>({ action: "grants", ref })).grants,

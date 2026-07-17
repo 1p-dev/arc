@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -63,6 +63,7 @@ import {
   type VaultItem,
   type VaultItemKind,
   type VaultItemMetadata,
+  type VaultItemReference,
   type VaultMigrationStatus,
   type VaultRuntimeStatus,
 } from "@/gateway/vaultApi";
@@ -539,6 +540,16 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
   const sentinelRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim());
 
+  const deleteReferencesQuery = useQuery({
+    queryKey: ["vault", "references", selectedProjectId, deleteTarget?.ref.id],
+    queryFn: () => {
+      if (!deleteTarget) throw new Error("No secure item selected");
+      return api.references(deleteTarget.ref);
+    },
+    enabled: deleteTarget !== null,
+    retry: false,
+  });
+
   const itemsQuery = useInfiniteQuery({
     queryKey: ["vault", "items", selectedProjectId, debouncedQuery, kindFilter],
     initialPageParam: "",
@@ -608,16 +619,17 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
     ]);
   }, [load, queryClient]);
 
-  async function deleteItem() {
+  async function deleteItem(force = false) {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await api.delete(deleteTarget.ref);
+      await api.delete(deleteTarget.ref, { force });
       setDeleteTarget(null);
       await refreshItemsAndOverview();
-      toast.success("Secure item deleted");
+      toast.success(force ? "Secure item force deleted" : "Secure item deleted");
     } catch (error) {
       toast.error(`Couldn't delete item: ${errorMessage(error)}`);
+      if (!force) void deleteReferencesQuery.refetch();
     } finally {
       setDeleting(false);
     }
@@ -810,25 +822,87 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleteTarget?.metadata.title}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes every encrypted version and access grant for this item. Integrations using its vault reference will stop working. This cannot be undone.
+              This permanently removes every encrypted version and access grant for this item. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <VaultDeleteReferences
+            references={deleteReferencesQuery.data}
+            loading={deleteReferencesQuery.isPending}
+            failed={deleteReferencesQuery.isError}
+          />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleting}
+              disabled={deleting || deleteReferencesQuery.isPending}
               onClick={(event) => {
                 event.preventDefault();
-                void deleteItem();
+                void deleteItem(
+                  deleteReferencesQuery.isError ||
+                    (deleteReferencesQuery.data?.length ?? 0) > 0,
+                );
               }}
             >
               {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
-              Delete secure item
+              {deleteReferencesQuery.isError || (deleteReferencesQuery.data?.length ?? 0) > 0
+                ? "Force delete secure item"
+                : "Delete secure item"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function VaultDeleteReferences({
+  references,
+  loading,
+  failed,
+}: {
+  references?: VaultItemReference[];
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-3 text-sm text-muted-foreground" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" /> Checking durable references…
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-3 text-sm text-destructive">
+        <div className="flex gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>The Vault could not verify every reference. Ordinary deletion is blocked. Force deletion may leave stale configuration and disable integrations.</p>
+        </div>
+      </div>
+    );
+  }
+  if (!references?.length) {
+    return (
+      <div className="rounded-lg border border-border bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+        No durable references or active broker bindings were found.
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-3">
+      <div className="flex gap-2 text-sm text-destructive">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>{references.length} active reference{references.length === 1 ? "" : "s"} will be left stale. Remove or revoke them first, or force deletion if that breakage is intentional.</p>
+      </div>
+      <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
+        {references.map((reference) => (
+          <div key={`${reference.source}:${reference.referenceId}`} className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
+            <div className="font-medium text-foreground">{reference.source.replaceAll("-", " ")}</div>
+            <div className="mt-0.5 break-words text-muted-foreground">{reference.location}</div>
+            {reference.purpose ? <div className="mt-0.5 break-words text-muted-foreground">{reference.purpose}</div> : null}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,0 +1,117 @@
+import type { VaultStoredItem } from "./types.js";
+
+const MAX_REFERENCE_PATHS = 500;
+const MAX_REFERENCE_DEPTH = 32;
+const SIMPLE_PATH_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
+
+export type VaultItemReferenceKind = "native-ref" | "use-binding" | "integration-link";
+
+export interface VaultItemReference {
+  referenceId: string;
+  kind: VaultItemReferenceKind;
+  source: string;
+  location: string;
+  consumer?: string;
+  purpose?: string;
+  projectId?: string;
+}
+
+export interface VaultItemReferenceSource {
+  id: string;
+  listReferences(
+    item: VaultStoredItem,
+  ): Promise<readonly VaultItemReference[]> | readonly VaultItemReference[];
+}
+
+export class VaultReferenceCheckError extends Error {
+  readonly sourceId: string;
+
+  constructor(sourceId: string, cause?: unknown) {
+    super(`Vault reference check failed for ${sourceId}`, { cause });
+    this.name = "VaultReferenceCheckError";
+    this.sourceId = sourceId;
+  }
+}
+
+const referenceSources = new Map<string, VaultItemReferenceSource>();
+
+export function registerVaultItemReferenceSource(source: VaultItemReferenceSource): () => void {
+  const id = source.id.trim();
+  if (!id || id.length > 100 || /[\r\n\0]/u.test(id)) {
+    throw new Error("Vault reference source ID is invalid");
+  }
+  const registered = { ...source, id };
+  referenceSources.set(id, registered);
+  return () => {
+    if (referenceSources.get(id) === registered) referenceSources.delete(id);
+  };
+}
+
+export async function listRegisteredVaultItemReferences(
+  item: VaultStoredItem,
+): Promise<VaultItemReference[]> {
+  const sources = [...referenceSources.values()];
+  const pages = await Promise.all(
+    sources.map(async (source) => {
+      try {
+        return [...(await source.listReferences(item))];
+      } catch (error) {
+        throw new VaultReferenceCheckError(source.id, error);
+      }
+    }),
+  );
+  return pages.flat();
+}
+
+export function clearVaultItemReferenceSourcesForTests(): void {
+  referenceSources.clear();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNativeEasyVaultRef(value: unknown, itemId: string): boolean {
+  if (!isRecord(value)) return false;
+  return value.source === "vault" && value.provider === "easy" && value.id === itemId;
+}
+
+function appendPath(path: string, key: string, arrayIndex: boolean): string {
+  if (arrayIndex) return `${path}[${key}]`;
+  if (SIMPLE_PATH_SEGMENT.test(key)) return path ? `${path}.${key}` : key;
+  return `${path}[${JSON.stringify(key)}]`;
+}
+
+/** Returns metadata-only object paths containing an exact native Easy Vault reference. */
+export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string): string[] {
+  const paths: string[] = [];
+  const visited = new WeakSet<object>();
+
+  const visit = (value: unknown, path: string, depth: number): void => {
+    if (paths.length >= MAX_REFERENCE_PATHS) {
+      throw new Error("Vault reference path limit exceeded");
+    }
+    if (depth > MAX_REFERENCE_DEPTH) {
+      throw new Error("Vault reference depth limit exceeded");
+    }
+    if (isNativeEasyVaultRef(value, itemId)) {
+      paths.push(path || "$root");
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    if (visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      value.forEach((entry, index) =>
+        visit(entry, appendPath(path, String(index), true), depth + 1),
+      );
+      return;
+    }
+    for (const [key, entry] of Object.entries(value)) {
+      visit(entry, appendPath(path, key, false), depth + 1);
+    }
+  };
+
+  visit(root, "", 0);
+  return [...new Set(paths)].sort((left, right) => left.localeCompare(right));
+}

@@ -111,6 +111,82 @@ describe("secure vault agent tools", () => {
     expect(vaultResolve(token)).toBeNull();
   });
 
+  it("preflights bindings and requires explicit force deletion", async () => {
+    const manage = requireTool(createOcVaultManageTool(context("main", true)));
+    const service = await getVaultService();
+    const authorization = createVaultAgentContext(context("main", true), {
+      consumer: "test-seed",
+      purpose: "test binding-aware deletion",
+    });
+    const material = Buffer.from("synthetic-delete-test-value", "utf8"); // secret-scan-ok
+    const item = await service
+      .createItem(authorization, {
+        metadata: {
+          kind: "api-key",
+          title: "Delete test key",
+          tags: [],
+          aliases: [],
+        },
+        material,
+      })
+      .finally(() => material.fill(0));
+    await service.createUseBinding(authorization, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      consumer: "provider:test",
+      purpose: "test safe deletion",
+      policy: {
+        protocol: "http",
+        transport: "structured",
+        scheme: "https",
+        host: "api.example.test",
+        port: 443,
+        methods: ["GET"],
+        pathPrefixes: ["/v1/"],
+        injection: { type: "bearer" },
+        envAliases: ["EXAMPLE_API_KEY"],
+        allowPrivateNetwork: false,
+        allowSameOriginRedirects: false,
+        maxRequestBytes: 1024,
+        maxResponseBytes: 1024,
+        responseMode: "metadata",
+      },
+    });
+    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+
+    const preflight = payload(
+      (await manage.execute("references", { action: "references", ref })) as ToolResult,
+    );
+    expect(preflight.references).toEqual([
+      expect.objectContaining({ kind: "use-binding", consumer: "provider:test" }),
+    ]);
+
+    const blocked = payload(
+      (await manage.execute("delete", {
+        action: "delete",
+        ref,
+        confirm: `delete:${item.id}`,
+      })) as ToolResult,
+    );
+    expect(blocked).toMatchObject({
+      ok: false,
+      error: "item_in_use",
+      references: [expect.objectContaining({ source: "vault-broker" })],
+    });
+
+    const forced = payload(
+      (await manage.execute("force-delete", {
+        action: "delete",
+        ref,
+        force: true,
+        confirm: `force-delete:${item.id}`,
+      })) as ToolResult,
+    );
+    expect(forced).toMatchObject({ ok: true, deleted: ref, forced: true });
+    await expect(service.getManagedItem(authorization, item.id)).rejects.toThrow();
+  });
+
   it("creates, searches and requests exact brokered use without returning material", async () => {
     const secret = "not-present-in-safe-tool-results"; // secret-scan-ok
     const policy = {

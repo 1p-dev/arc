@@ -2,6 +2,8 @@ import {
   AUTOMATIC_VAULT_BOOT_MIGRATION_ID,
   VAULT_ITEM_KINDS,
   VaultAccessDeniedError,
+  VaultItemInUseError,
+  VaultReferenceCheckError,
   cutoverOpenClawConfigMigration,
   cutoverProviderEnvironmentMigration,
   getVaultRuntimeStatus,
@@ -16,6 +18,7 @@ import {
   type VaultItemKind,
   type VaultItemMetadata,
   type VaultItemProvenance,
+  type VaultItemReference,
   type VaultPrincipalType,
   type VaultRef,
   type VaultStoredItem,
@@ -173,11 +176,13 @@ function jsonResult(value: unknown) {
 type ManagementError =
   | "invalid_request"
   | "access_denied"
+  | "item_in_use"
+  | "reference_check_failed"
   | "vault_unavailable";
 
-function errorResult(error: ManagementError) {
+function errorResult(error: ManagementError, details: Record<string, unknown> = {}) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error }) }],
+    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error, ...details }) }],
     isError: true,
   };
 }
@@ -216,6 +221,7 @@ export function createOcVaultManageTool(
             "enable",
             "disable",
             "delete",
+            "references",
             "reload_keys",
             "rewrap_keys",
             "grants",
@@ -269,10 +275,14 @@ export function createOcVaultManageTool(
           description: "Opaque cursor returned by a previous items page.",
         },
         limit: { type: "integer", minimum: 1, maximum: 100 },
+        force: {
+          type: "boolean",
+          description: "Delete even when durable references remain. Requires force-delete:<item-id>.",
+        },
         confirm: {
           type: "string",
           description:
-            "Confirmation phrase for destructive or migration actions: import-legacy-credentials, cutover-legacy-credentials, rewrap-vault-data-keys, or delete:<item-id>. Dry-run migration_status and reload_keys need none.",
+            "Confirmation phrase for destructive or migration actions: import-legacy-credentials, cutover-legacy-credentials, rewrap-vault-data-keys, delete:<item-id>, or force-delete:<item-id>. Dry-run migration_status, references and reload_keys need none.",
         },
       },
     } as const,
@@ -327,6 +337,13 @@ export function createOcVaultManageTool(
           if (!ref) return errorResult("invalid_request");
           const item = await service.getManagedItem(authorization, ref.id);
           return jsonResult({ ok: true, item: publicItem(item) });
+        }
+
+        if (action === "references") {
+          const ref = parseRef(raw.ref);
+          if (!ref) return errorResult("invalid_request");
+          const references = await service.listItemReferences(authorization, ref.id);
+          return jsonResult({ ok: true, ref, references });
         }
 
         if (action === "migration_status") {
@@ -433,9 +450,12 @@ export function createOcVaultManageTool(
 
         if (action === "delete") {
           const ref = parseRef(raw.ref);
-          if (!ref || raw.confirm !== `delete:${ref.id}`) return errorResult("invalid_request");
-          await service.deleteItem(authorization, ref.id);
-          return jsonResult({ ok: true, deleted: ref });
+          if (!ref) return errorResult("invalid_request");
+          const force = raw.force === true;
+          const confirmation = force ? `force-delete:${ref.id}` : `delete:${ref.id}`;
+          if (raw.confirm !== confirmation) return errorResult("invalid_request");
+          await service.deleteItem(authorization, ref.id, { force });
+          return jsonResult({ ok: true, deleted: ref, forced: force });
         }
 
         if (action === "grants") {
@@ -550,6 +570,14 @@ export function createOcVaultManageTool(
         return errorResult("invalid_request");
       } catch (error) {
         if (error instanceof VaultAccessDeniedError) return errorResult("access_denied");
+        if (error instanceof VaultItemInUseError) {
+          return errorResult("item_in_use", {
+            references: error.references as VaultItemReference[],
+          });
+        }
+        if (error instanceof VaultReferenceCheckError) {
+          return errorResult("reference_check_failed");
+        }
         return errorResult("vault_unavailable");
       }
     },

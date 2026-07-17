@@ -174,6 +174,25 @@ async function revokeIntegrationGrantIfUnused(
   }
 }
 
+async function deleteOwnedSlotItem(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  item: VaultStoredItem,
+  name: string,
+): Promise<void> {
+  const ownedReferenceId = `dynamic-tool:${name}`;
+  const references = await service.listItemReferences(context, item.id);
+  const hasForeignReference = references.some(
+    (reference) =>
+      reference.source !== "dynamic-tools" || reference.referenceId !== ownedReferenceId,
+  );
+  if (hasForeignReference) {
+    await service.deleteItem(context, item.id);
+    return;
+  }
+  await service.deleteItem(context, item.id, { force: true });
+}
+
 async function ensureIntegrationGrant(
   service: VaultService,
   context: VaultAuthorizationContext,
@@ -400,7 +419,7 @@ export async function setSecretFromVaultRef(params: {
       item.metadata.provenance.sourceId === sourceId(name) &&
       remainingSlots.length === 0
     ) {
-      await service.deleteItem(context, item.id);
+      await deleteOwnedSlotItem(service, context, item, name);
       continue;
     }
     const updated = await service.updateItemMetadata(context, item.id, metadataWithoutSlot(item, name));
@@ -421,7 +440,7 @@ export async function deleteSecret(name: string): Promise<boolean> {
       item.metadata.provenance.sourceId === sourceId(normalized) &&
       remainingSlots.length === 0
     ) {
-      await service.deleteItem(context, item.id);
+      await deleteOwnedSlotItem(service, context, item, normalized);
       continue;
     }
     const updated = await service.updateItemMetadata(

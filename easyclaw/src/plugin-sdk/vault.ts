@@ -11,6 +11,7 @@ export {
 } from "../vault/runtime.js";
 export {
   VaultAccessDeniedError,
+  VaultItemInUseError,
   VaultService,
   type VaultAccessCheckResult,
   type VaultAuthorizedUseSession,
@@ -21,6 +22,15 @@ export {
   type VaultSearchResult,
   type VaultUseRequestResult,
 } from "../vault/service.js";
+export {
+  findNativeEasyVaultReferencePaths,
+  listRegisteredVaultItemReferences,
+  registerVaultItemReferenceSource,
+  VaultReferenceCheckError,
+  type VaultItemReference,
+  type VaultItemReferenceKind,
+  type VaultItemReferenceSource,
+} from "../vault/references.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
 export {
   ensureAgentRuntimePrincipal,

@@ -158,6 +158,54 @@ describe("vault HTTP API", () => {
     });
   });
 
+  it("preflights references and sends a distinct force-delete confirmation", async () => {
+    const ref = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
+    const references = [
+      {
+        referenceId: "voice:default",
+        kind: "integration-link" as const,
+        source: "voice-credentials",
+        location: "Voice credential default",
+      },
+    ];
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, references }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, deleted: ref, forced: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const gateway = {
+      httpBaseUrl: "https://gateway.example.test",
+      token: "device-token", // secret-scan-ok
+    } as GatewayClient;
+    const api = createVaultApi(gateway, { projectId: "project-current" });
+
+    await expect(api.references(ref)).resolves.toEqual(references);
+    await expect(api.delete(ref, { force: true })).resolves.toMatchObject({ forced: true });
+
+    expect(JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+      action: "references",
+      ref,
+      projectId: "project-current",
+    });
+    expect(JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body))).toEqual({
+      action: "delete",
+      ref,
+      force: true,
+      confirm: "force-delete:item-1",
+      projectId: "project-current",
+    });
+  });
+
   it("releases a live broker session through the selected project", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

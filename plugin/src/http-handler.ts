@@ -1711,7 +1711,14 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     }
     const error =
       payload && typeof payload === "object" ? (payload as { error?: unknown }).error : undefined;
-    const statusCode = error === "access_denied" ? 403 : error === "invalid_request" ? 400 : 503;
+    const statusCode =
+      error === "access_denied"
+        ? 403
+        : error === "invalid_request"
+          ? 400
+          : error === "item_in_use"
+            ? 409
+            : 503;
     json(res, statusCode, payload);
     return;
   }

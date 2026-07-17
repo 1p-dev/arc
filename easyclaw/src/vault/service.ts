@@ -1,5 +1,6 @@
 import { VaultLeaseStore } from "./leases.js";
 import { authorizeVaultAction, vaultPrincipalMatches } from "./policy.js";
+import type { VaultItemReference } from "./references.js";
 import { VaultStore } from "./store.js";
 import type {
   VaultAction,
@@ -40,6 +41,18 @@ export class VaultAccessDeniedError extends Error {
   constructor() {
     super("Vault access denied");
     this.name = "VaultAccessDeniedError";
+  }
+}
+
+export class VaultItemInUseError extends Error {
+  readonly itemId: string;
+  readonly references: VaultItemReference[];
+
+  constructor(itemId: string, references: VaultItemReference[]) {
+    super(`Vault item is still used by ${references.length} configured reference(s)`);
+    this.name = "VaultItemInUseError";
+    this.itemId = itemId;
+    this.references = references;
   }
 }
 
@@ -109,6 +122,7 @@ type VaultServiceOptions = {
   store: VaultStore;
   leases?: VaultLeaseStore;
   useSessions?: VaultUseSessionStore;
+  referenceResolver?: (item: VaultStoredItem) => Promise<readonly VaultItemReference[]>;
 };
 
 function normalizedText(value: string): string {
@@ -182,6 +196,7 @@ export class VaultService {
   readonly #store: VaultStore;
   readonly #leases: VaultLeaseStore;
   readonly #useSessions: VaultUseSessionStore;
+  readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
   readonly #index = new Map<string, IndexedItem>();
   #initialized = false;
 
@@ -189,6 +204,7 @@ export class VaultService {
     this.#store = options.store;
     this.#leases = options.leases ?? new VaultLeaseStore();
     this.#useSessions = options.useSessions ?? new VaultUseSessionStore();
+    this.#referenceResolver = options.referenceResolver;
   }
 
   async initialize(): Promise<void> {
@@ -247,19 +263,63 @@ export class VaultService {
     return item;
   }
 
-  async deleteItem(context: VaultAuthorizationContext, itemId: string): Promise<void> {
+  async deleteItem(
+    context: VaultAuthorizationContext,
+    itemId: string,
+    options: { force?: boolean } = {},
+  ): Promise<void> {
     const current = await this.#store.getItem(itemId);
     if (!current) {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     this.#requireManagement(context, "delete", this.#store.listGrants(itemId), itemId);
+    if (options.force !== true) {
+      let references: VaultItemReference[];
+      try {
+        references = await this.#collectItemReferences(current);
+      } catch (error) {
+        this.#audit(context, "delete", "error", itemId, "reference_check_failed");
+        throw error;
+      }
+      if (references.length > 0) {
+        this.#audit(context, "delete", "denied", itemId, "item_in_use");
+        throw new VaultItemInUseError(itemId, references);
+      }
+      const lateBindings = this.#useBindingReferences(itemId);
+      if (lateBindings.length > 0) {
+        this.#audit(context, "delete", "denied", itemId, "item_in_use");
+        throw new VaultItemInUseError(itemId, lateBindings);
+      }
+    }
     if (!(await this.#store.deleteItem(itemId))) {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     this.#index.delete(itemId);
     this.#leases.invalidateItem(itemId);
     this.#useSessions.invalidateItem(itemId);
-    this.#audit(context, "delete", "allowed", itemId);
+    this.#audit(
+      context,
+      "delete",
+      "allowed",
+      itemId,
+      options.force === true ? "forced" : undefined,
+    );
+  }
+
+  async listItemReferences(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<VaultItemReference[]> {
+    const item = await this.#managedItemOrDeny(itemId, context, "reference_list");
+    this.#requireManagement(context, "delete", this.#store.listGrants(item.id), item.id);
+    try {
+      const references = await this.#collectItemReferences(item);
+      this.#audit(context, "reference_list", "allowed", item.id);
+      return references;
+    } catch (error) {
+      this.#audit(context, "reference_list", "error", item.id, "reference_check_failed");
+      throw error;
+    }
   }
 
   async grantItem(
@@ -1115,6 +1175,36 @@ export class VaultService {
   async #refreshIndexedItem(itemId: string): Promise<void> {
     const item = await this.#store.getItem(itemId);
     if (item) this.#indexItem(item);
+  }
+
+  async #collectItemReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
+    const references: VaultItemReference[] = [];
+    if (this.#referenceResolver) {
+      references.push(...(await this.#referenceResolver(item)));
+    }
+    references.push(...this.#useBindingReferences(item.id));
+    const unique = new Map<string, VaultItemReference>();
+    for (const reference of references) {
+      unique.set(`${reference.source}:${reference.referenceId}`, reference);
+    }
+    return [...unique.values()].sort(
+      (left, right) =>
+        left.source.localeCompare(right.source) ||
+        left.location.localeCompare(right.location) ||
+        left.referenceId.localeCompare(right.referenceId),
+    );
+  }
+
+  #useBindingReferences(itemId: string): VaultItemReference[] {
+    return this.#store.listUseBindings({ itemId, activeOnly: true }).map((binding) => ({
+      referenceId: `use-binding:${binding.id}`,
+      kind: "use-binding",
+      source: "vault-broker",
+      location: binding.id,
+      consumer: binding.consumer,
+      purpose: binding.purpose,
+      projectId: binding.projectId,
+    }));
   }
 
   #searchResult(item: VaultStoredItem): VaultSearchResult {

@@ -144,6 +144,7 @@ import { createAcpxSetupTool } from "./src/tools/acpx-setup.js";
 import { loadToolConfigCache } from "./src/agent-tool-config.js";
 import { loadAgentOwnershipCache } from "./src/agent-ownership.js";
 import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
+import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
@@ -169,6 +170,7 @@ const teamOrchestration = {
 
   register(api: OpenClawPluginApi) {
     const { stateDir } = bootTimeSync("runBootSequence", () => runBootSequence(api));
+    bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
     // Wire the global tagged-logger sink so tools executed via the tool
     // registry (which don't receive `api` per call) can emit structured
     // [orch]/[task-claim]/etc. log lines without threading the logger
