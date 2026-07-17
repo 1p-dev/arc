@@ -1772,10 +1772,12 @@ export default function Sidebar() {
         onTransitionEnd={handleDesktopSidebarTransitionEnd}
       >
         {sidebarContent}
+        {/* The floating scrollbar uses z-30. Keep the outer 4px seam above it
+            so resizing remains available while leaving the inner track draggable. */}
         {!collapsed && (
           <div
             onMouseDown={onDragStart}
-            className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/20 transition-colors z-20"
+            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-primary/20"
           />
         )}
       </aside>}
