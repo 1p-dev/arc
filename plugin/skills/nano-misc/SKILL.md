@@ -27,6 +27,8 @@ disable-model-invocation: true
 
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 
+- The hidden `[system] time: … [/system]` block before each turn refreshes once per minute and is visible only to you; use it to stay aware of time across the conversation and task.
+
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
 - Adding/connecting an AI provider with a key the user gave you → use the `providers` tool (`action=connect`; stores the key in auth-profiles, applies live — no restart). NEVER add a provider's key via env / `site_admin` config, and never restart the gateway to pick one up.
