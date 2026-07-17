@@ -66,7 +66,7 @@ describe("vault service", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("searches encrypted names, descriptions, tags and aliases after permission filtering", async () => {
+  it("lets trusted agents search encrypted metadata while use remains grant-bound", async () => {
     const main = mainContext();
     const named = await service.createItem(main, {
       metadata: metadata("OpenAI release key", {
@@ -97,7 +97,8 @@ describe("vault service", () => {
       actions: ["discover", "use"],
     });
 
-    await expect(service.search(workerContext(), {})).resolves.toHaveLength(2);
+    expect(named.projectId).toBe("project-a");
+    await expect(service.search(workerContext(), {})).resolves.toHaveLength(3);
     await expect(service.search(workerContext(), { query: "primary model" })).resolves.toEqual([
       expect.objectContaining({ id: named.id, title: "OpenAI release key" }),
     ]);
@@ -106,7 +107,20 @@ describe("vault service", () => {
     ]);
     await expect(
       service.search(workerContext(), { query: "Private operator note" }),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual([
+      expect.objectContaining({ title: "Private operator note", projectId: "project-a" }),
+    ]);
+    const privateItem = (
+      await service.search(workerContext(), {
+        query: "Private operator note",
+      })
+    )[0]!;
+    await expect(
+      service.checkItemAccess(workerContext(), { itemId: privateItem.id, mode: "use" }),
+    ).resolves.toMatchObject({ allowed: false });
+    await expect(
+      service.getItem(workerContext(), { itemId: privateItem.id, mode: "use" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
   });
 
   it("paginates and searches operator metadata without returning material", async () => {
@@ -155,6 +169,29 @@ describe("vault service", () => {
       expect.objectContaining({
         metadata: expect.objectContaining({ title: "Database signing key" }),
       }),
+    ]);
+  });
+
+  it("keeps disabled item metadata and grants available to management", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Paused provider key"),
+      material: Buffer.from("paused-value"),
+    });
+    const grant = await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "project",
+      principalId: "project-a",
+      actions: ["use"],
+    });
+    await service.setItemEnabled(main, item.id, false);
+
+    await expect(service.getManagedItem(main, item.id)).resolves.toMatchObject({
+      id: item.id,
+      status: "disabled",
+    });
+    await expect(service.listItemGrants(main, item.id)).resolves.toEqual([
+      expect.objectContaining({ id: grant.id }),
     ]);
   });
 

@@ -150,6 +150,7 @@ function parseMetadata(value: unknown): VaultItemMetadata | undefined {
 function publicItem(item: VaultStoredItem) {
   return {
     ref: { source: "vault" as const, provider: "easy" as const, id: item.id },
+    projectId: item.projectId,
     status: item.status,
     currentVersion: item.currentVersion,
     createdAt: item.createdAt,
@@ -189,7 +190,7 @@ export function createOcVaultManageTool(context: VaultToolContext) {
     label: "Manage Secure Vault",
     ownerOnly: true,
     description:
-      "Operator vault administration for the default agent. Check lock status, create or rotate items from temporary user_prompt vault tokens, inspect and change grants, and read the redacted audit log. Material must arrive as a vault: token and is never returned by this tool. Items are private by default; add explicit grants to share them with an agent, project, integration or all trusted agents.",
+      "Operator vault administration for the default agent. Check lock status, create or rotate items from temporary user_prompt vault tokens, inspect and change grants, and read the redacted audit log. Material must arrive as a vault: token and is never returned by this tool. Trusted agents may discover metadata, but use and read access require an explicit agent, project, integration or trusted-agents grant.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -199,6 +200,7 @@ export function createOcVaultManageTool(context: VaultToolContext) {
           type: "string",
           enum: [
             "status",
+            "item",
             "items",
             "create",
             "replace",
@@ -299,6 +301,13 @@ export function createOcVaultManageTool(context: VaultToolContext) {
             total: page.total,
             nextCursor: page.nextCursor,
           });
+        }
+
+        if (action === "item") {
+          const ref = parseRef(raw.ref);
+          if (!ref) return errorResult("invalid_request");
+          const item = await service.getManagedItem(authorization, ref.id);
+          return jsonResult({ ok: true, item: publicItem(item) });
         }
 
         if (action === "migration_status") {

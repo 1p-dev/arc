@@ -28,6 +28,7 @@ export class VaultAccessDeniedError extends Error {
 
 export interface VaultSearchResult {
   id: string;
+  projectId?: string;
   kind: VaultItemKind;
   title: string;
   description?: string;
@@ -59,6 +60,11 @@ export type VaultGetResult =
       persistedPlaceholder: typeof REDACTED_PLACEHOLDER;
       item: VaultSearchResult;
     };
+
+export interface VaultAccessCheckResult {
+  item: VaultSearchResult;
+  allowed: boolean;
+}
 
 type IndexedItem = {
   item: VaultStoredItem;
@@ -158,7 +164,7 @@ export class VaultService {
     input: { metadata: VaultItemMetadata; material: Uint8Array; expiresAt?: number },
   ): Promise<VaultStoredItem> {
     this.#requireManagement(context, "manage", []);
-    const item = await this.#store.createItem(input);
+    const item = await this.#store.createItem({ ...input, projectId: context.projectId });
     this.#indexItem(item);
     this.#audit(context, "create", "allowed", item.id);
     return item;
@@ -219,7 +225,7 @@ export class VaultService {
       expiresAt?: number;
     },
   ): Promise<VaultGrant> {
-    await this.#itemOrDeny(input.itemId, context, "grant");
+    await this.#managedItemOrDeny(input.itemId, context, "grant");
     this.#requireManagement(context, "share", this.#store.listGrants(input.itemId), input.itemId);
     const grant = this.#store.addGrant(input);
     this.#audit(context, "grant", "allowed", input.itemId);
@@ -238,7 +244,7 @@ export class VaultService {
   }
 
   async listItemGrants(context: VaultAuthorizationContext, itemId: string): Promise<VaultGrant[]> {
-    const item = await this.#itemOrDeny(itemId, context, "grant_list");
+    const item = await this.#managedItemOrDeny(itemId, context, "grant_list");
     const grants = this.#store.listGrants(item.id);
     this.#requireManagement(context, "share", grants, item.id);
     this.#audit(context, "grant_list", "allowed", item.id);
@@ -260,6 +266,16 @@ export class VaultService {
     items.sort((left, right) => left.metadata.title.localeCompare(right.metadata.title));
     this.#audit(context, "item_list", "allowed");
     return items;
+  }
+
+  async getManagedItem(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<VaultStoredItem> {
+    const item = await this.#managedItemOrDeny(itemId, context, "item_get");
+    this.#requireManagement(context, "manage", this.#store.listGrants(item.id), item.id);
+    this.#audit(context, "item_get", "allowed", item.id);
+    return item;
   }
 
   async listItemsPage(
@@ -445,6 +461,27 @@ export class VaultService {
     };
   }
 
+  async checkItemAccess(
+    context: VaultAuthorizationContext,
+    input: { itemId: string; mode: "use" | "read" },
+  ): Promise<VaultAccessCheckResult> {
+    this.#requireAgentSurface(context);
+    const item = await this.#itemOrDeny(input.itemId, context, `access_check_${input.mode}`);
+    const grants = this.#store.listGrants(item.id);
+    if (!authorizeVaultAction(grants, "discover", context)) {
+      this.#deny(context, `access_check_${input.mode}`, undefined, "not_visible");
+    }
+    const allowed = authorizeVaultAction(grants, input.mode, context);
+    this.#audit(
+      context,
+      `access_check_${input.mode}`,
+      allowed ? "allowed" : "denied",
+      item.id,
+      allowed ? "already_granted" : "approval_required",
+    );
+    return { item: this.#searchResult(item), allowed };
+  }
+
   async consumeLease(token: string, context: VaultAuthorizationContext): Promise<Buffer> {
     this.#requireAgentSurface(context);
     if (!context.sessionKey) {
@@ -538,6 +575,18 @@ export class VaultService {
     return item;
   }
 
+  async #managedItemOrDeny(
+    itemId: string,
+    context: VaultAuthorizationContext,
+    action: string,
+  ): Promise<VaultStoredItem> {
+    const item = await this.#store.getItem(itemId);
+    if (!item || item.status === "deleted") {
+      this.#deny(context, action, undefined, "not_visible");
+    }
+    return item;
+  }
+
   #requireAgentSurface(context: VaultAuthorizationContext): void {
     if (
       context.principalType === "integration" ||
@@ -576,6 +625,7 @@ export class VaultService {
   #searchResult(item: VaultStoredItem): VaultSearchResult {
     return {
       id: item.id,
+      projectId: item.projectId,
       kind: item.metadata.kind,
       title: item.metadata.title,
       description: item.metadata.description,

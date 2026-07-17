@@ -49,6 +49,7 @@ export interface VaultItemMetadata {
 
 export interface VaultItem {
   ref: VaultRef;
+  projectId?: string;
   status: "active" | "disabled" | "deleted";
   currentVersion: number;
   createdAt: number;
@@ -120,7 +121,7 @@ function messageFromPayload(payload: unknown, fallback: string): string {
   return fallback;
 }
 
-export function createVaultApi(gateway: GatewayClient) {
+export function createVaultApi(gateway: GatewayClient, options: { projectId?: string } = {}) {
   async function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
     const baseUrl = gateway.httpBaseUrl;
     const token = gateway.token; // secret-scan-ok
@@ -141,7 +142,10 @@ export function createVaultApi(gateway: GatewayClient) {
   }
 
   async function manage<T extends ManageResponse>(body: Record<string, unknown>): Promise<T> {
-    return post<T>("admin", body);
+    return post<T>("admin", {
+      ...body,
+      ...(options.projectId ? { projectId: options.projectId } : {}),
+    });
   }
 
   async function storeTemporaryMaterial(value: string): Promise<string> {
@@ -171,6 +175,8 @@ export function createVaultApi(gateway: GatewayClient) {
         nextCursor: result.nextCursor,
       };
     },
+    item: async (ref: VaultRef) =>
+      (await manage<{ ok: true; item: VaultItem }>({ action: "item", ref })).item,
     create: async (metadata: VaultItemMetadata, value: string, expiresAt?: number) => {
       const materialToken = await storeTemporaryMaterial(value);
       return manage<{ ok: true; item: VaultItem; temporaryTokenRetained: true }>({

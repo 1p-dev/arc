@@ -39,6 +39,7 @@ describe("vault store", () => {
   it("persists arbitrary material and encrypted searchable metadata across restart", async () => {
     const first = open();
     const created = await first.createItem({
+      projectId: "project-a",
       metadata: {
         kind: "private-key",
         title: "Production signing key",
@@ -56,6 +57,7 @@ describe("vault store", () => {
     await expect(second.getStatus()).resolves.toMatchObject({ state: "unlocked", itemCount: 1 });
     await expect(second.getItem(created.id)).resolves.toMatchObject({
       id: created.id,
+      projectId: "project-a",
       currentVersion: 1,
       metadata: {
         kind: "private-key",
@@ -69,6 +71,33 @@ describe("vault store", () => {
     await expect(second.fingerprintMaterial(Buffer.from("same material"))).resolves.toBe(
       fingerprint,
     );
+  });
+
+  it("adds project ownership when opening an existing version-one database", async () => {
+    const sqlite = requireNodeSqlite();
+    const legacy = new sqlite.DatabaseSync(dbPath);
+    legacy.exec(`
+      CREATE TABLE vault_items (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        current_version INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        expires_at INTEGER
+      )
+    `);
+    legacy.close();
+
+    const store = open();
+    const item = await store.createItem({
+      projectId: "project-migrated",
+      metadata: { kind: "api-key", title: "Migrated schema", tags: [], aliases: [] },
+      material: Buffer.from("migrated-value"),
+    });
+
+    await expect(store.getItem(item.id)).resolves.toMatchObject({
+      projectId: "project-migrated",
+    });
   });
 
   it("does not place values or human metadata in the database files", async () => {

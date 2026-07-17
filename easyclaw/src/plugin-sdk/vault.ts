@@ -7,6 +7,7 @@ export {
 export {
   VaultAccessDeniedError,
   VaultService,
+  type VaultAccessCheckResult,
   type VaultGetResult,
   type VaultItemListInput,
   type VaultItemListPage,

@@ -1256,6 +1256,11 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
 
   if (action === "admin" && req.method === "POST") {
     const body = await readJsonBody(req);
+    const projectId = typeof body.projectId === "string" && body.projectId.trim()
+      ? body.projectId.trim()
+      : undefined;
+    const toolBody = { ...body };
+    delete toolBody.projectId;
     let config: VaultToolContext["config"];
     try {
       config = JSON.parse(readFileSync(getConfigPath(), "utf8")) as VaultToolContext["config"];
@@ -1267,13 +1272,14 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       agentId,
       sessionKey: "operator-ui:vault",
       senderIsOwner: true,
+      projectId,
       config,
     });
     if (!tool) {
       json(res, 403, { ok: false, error: "access_denied" });
       return;
     }
-    const result = await tool.execute("operator-ui", body);
+    const result = await tool.execute("operator-ui", toolBody);
     const text = result.content.find((entry) => entry.type === "text")?.text ?? "";
     let payload: unknown;
     try {

@@ -26,8 +26,8 @@ const grant = (overrides: Partial<VaultGrant>): VaultGrant => ({
 });
 
 describe("vault policy", () => {
-  it("keeps new items private when no grant matches", () => {
-    expect(authorizeVaultAction([], "discover", context())).toBe(false);
+  it("lets trusted agents discover metadata but keeps use explicitly granted", () => {
+    expect(authorizeVaultAction([], "discover", context())).toBe(true);
     expect(authorizeVaultAction([], "use", context())).toBe(false);
   });
 

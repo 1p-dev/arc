@@ -23,7 +23,7 @@ import type {
   VaultStoreStatus,
 } from "./types.js";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -36,6 +36,7 @@ type VaultStoreOptions = {
 
 type ItemRow = {
   id: string;
+  project_id: string | null;
   status: string;
   current_version: number;
   created_at: number;
@@ -110,6 +111,7 @@ function migrate(db: DatabaseSync): void {
       );
       CREATE TABLE IF NOT EXISTS vault_items (
         id TEXT PRIMARY KEY,
+        project_id TEXT,
         status TEXT NOT NULL,
         current_version INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
@@ -169,6 +171,13 @@ function migrate(db: DatabaseSync): void {
       CREATE INDEX IF NOT EXISTS idx_vault_grants_item ON vault_grants(item_id);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
+    const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
+      name: string;
+    }>;
+    if (!itemColumns.some((column) => column.name === "project_id")) {
+      db.exec("ALTER TABLE vault_items ADD COLUMN project_id TEXT");
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_vault_items_project ON vault_items(project_id)");
     db.prepare(
       `INSERT INTO vault_metadata (key, value) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -321,6 +330,7 @@ export class VaultStore {
   }
 
   async createItem(input: {
+    projectId?: string;
     metadata: VaultItemMetadata;
     material: Uint8Array;
     expiresAt?: number;
@@ -329,6 +339,10 @@ export class VaultStore {
     const material = this.#validateMaterial(input.material);
     await this.#requireUnlocked();
     const fingerprint = await this.fingerprintMaterial(material);
+    const projectId = input.projectId?.trim() || undefined;
+    if (projectId && projectId.length > 200) {
+      throw new Error("Vault item project ID is too long");
+    }
     const id = randomUUID();
     const now = this.#now();
     const encrypted = await this.#encryptItem(id, 1, metadata, material);
@@ -337,10 +351,10 @@ export class VaultStore {
       this.#db
         .prepare(
           `INSERT INTO vault_items
-             (id, status, current_version, created_at, updated_at, expires_at)
-           VALUES (?, 'active', 1, ?, ?, ?)`,
+             (id, project_id, status, current_version, created_at, updated_at, expires_at)
+           VALUES (?, ?, 'active', 1, ?, ?, ?)`,
         )
-        .run(id, now, now, input.expiresAt ?? null);
+        .run(id, projectId ?? null, now, now, input.expiresAt ?? null);
       this.#insertVersion(id, 1, encrypted, fingerprint, now);
       this.#db.exec("COMMIT");
     } catch (error) {
@@ -350,6 +364,7 @@ export class VaultStore {
     hardenDatabaseFiles(this.#dbPath);
     return {
       id,
+      projectId,
       status: "active",
       currentVersion: 1,
       createdAt: now,
@@ -442,7 +457,7 @@ export class VaultStore {
     await this.#requireUnlocked();
     const rows = this.#db
       .prepare(
-        `SELECT id, status, current_version, created_at, updated_at, expires_at
+        `SELECT id, project_id, status, current_version, created_at, updated_at, expires_at
          FROM vault_items WHERE status != 'deleted' ORDER BY created_at, id`,
       )
       .all() as ItemRow[];
@@ -902,6 +917,7 @@ export class VaultStore {
   #storedItem(row: ItemRow, metadata: VaultItemMetadata): VaultStoredItem {
     return {
       id: row.id,
+      projectId: row.project_id ?? undefined,
       status: row.status as VaultStoredItem["status"],
       currentVersion: row.current_version,
       createdAt: row.created_at,

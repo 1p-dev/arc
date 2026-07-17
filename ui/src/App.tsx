@@ -172,6 +172,7 @@ const App = () => (
                     <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/manage/system" element={<SystemResources />} />
                     <Route path="/manage/vault" element={<Vault />} />
+                    <Route path="/manage/vault/:itemId" element={<Vault />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />

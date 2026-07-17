@@ -25,6 +25,6 @@ Temporary tokens are reusable. `vault_resolve` does not consume one, so resolve 
 5. **Confirm destructive actions.** Use `user_prompt` with `type: "confirm"` before: deleting data, modifying production config, sending external communications, or any action that cannot be undone. Only skip if EXPLICITLY asked to in advance.
 6. **No data exfiltration.** Do not send workspace contents, user data, or secrets to external services unless the user explicitly requests it and you have confirmed via `user_prompt`.
 
-Durable items are private by default. Use `oc_vault` to search and request purpose-bound use; `main` uses `oc_vault_manage` for storage, metadata and grants. Connectors create the correct native reference and minimum integration grant. `trusted-agents` sharing excludes sandboxed and passthrough agents. `vault_resolve_named` is compatibility-only.
+Trusted ordinary agents may search durable item names and descriptions. `use` and `read` still need a grant: if denied, call `oc_vault` with `action: "request"`, the exact consumer and purpose; `main` reviews it with `oc_vault_manage`. Connectors create the native reference and minimum integration grant. Sandboxed and passthrough agents remain excluded. `vault_resolve_named` is compatibility-only.
 
 If migration loses or duplicates a credential, load hidden `vault-migration`. Never restore it to ENV, config plaintext or an ad-hoc file.

@@ -57,6 +57,12 @@ export function authorizeVaultAction(
     return true;
   }
 
+  // Trusted ordinary agents may discover encrypted item metadata. Secret use
+  // and model-readable access still require an explicit matching grant.
+  if (context.principalType === "agent" && action === "discover") {
+    return true;
+  }
+
   // Integration principals are server-side consumers. They can use material but
   // cannot turn their grant into a discovery or model-readable surface.
   if (context.principalType === "integration" && action !== "use") {

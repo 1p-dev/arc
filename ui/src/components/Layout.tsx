@@ -1500,6 +1500,8 @@ export default function Layout() {
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : location.pathname.startsWith("/manage/active-agents/by-project/")
     ? pageInfo["/manage/active-agents/by-project"]
+    : location.pathname.startsWith("/manage/vault/")
+    ? { title: "Vault item", subtitle: "Metadata and access grants" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showJobsBackButton = location.pathname.startsWith("/jobs/");

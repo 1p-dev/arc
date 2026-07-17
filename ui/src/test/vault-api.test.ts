@@ -16,8 +16,12 @@ describe("vault HTTP API", () => {
   });
 
   it("publishes a valid site-assist definition", async () => {
-    const module = await import("@/components/settings/VaultSection");
-    expect(module.VaultSection).toBeTypeOf("function");
+    const [listModule, detailsModule] = await Promise.all([
+      import("@/components/settings/VaultSection"),
+      import("@/components/settings/VaultItemDetails"),
+    ]);
+    expect(listModule.VaultSection).toBeTypeOf("function");
+    expect(detailsModule.VaultItemDetails).toBeTypeOf("function");
   });
 
   it("uses a reusable temporary token and never sends raw material to management", async () => {
@@ -101,6 +105,38 @@ describe("vault HTTP API", () => {
       kind: "api-key",
       cursor: "opaque-current-page",
       limit: 50,
+    });
+  });
+
+  it("scopes management calls to the selected project and loads one item", async () => {
+    const item = {
+      ref: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      projectId: "project-current",
+      status: "active",
+      currentVersion: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, item }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const gateway = {
+      httpBaseUrl: "https://gateway.example.test",
+      token: "device-token", // secret-scan-ok
+    } as GatewayClient;
+
+    await expect(
+      createVaultApi(gateway, { projectId: "project-current" }).item(item.ref),
+    ).resolves.toMatchObject({ projectId: "project-current" });
+    expect(JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+      action: "item",
+      ref: item.ref,
+      projectId: "project-current",
     });
   });
 });

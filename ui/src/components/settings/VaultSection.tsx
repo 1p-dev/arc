@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,7 +35,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -53,19 +53,17 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useProject } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import {
   VAULT_ITEM_KINDS,
   createVaultApi,
-  type VaultAction,
   type VaultApi,
   type VaultAuditRecord,
-  type VaultGrant,
   type VaultItem,
   type VaultItemKind,
   type VaultItemMetadata,
   type VaultMigrationStatus,
-  type VaultPrincipalType,
   type VaultRuntimeStatus,
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
@@ -313,153 +311,23 @@ function ItemEditorDialog({
   );
 }
 
-function AccessDialog({
-  api,
-  item,
-  open,
-  onOpenChange,
-}: {
-  api: VaultApi;
-  item: VaultItem | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [grants, setGrants] = useState<VaultGrant[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [principalType, setPrincipalType] = useState<VaultPrincipalType>("agent");
-  const [principalId, setPrincipalId] = useState("");
-  const [allowRead, setAllowRead] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!item) return;
-    setLoading(true);
-    try {
-      setGrants(await api.grants(item.ref));
-    } catch (error) {
-      toast.error(`Couldn't load access: ${errorMessage(error)}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, item]);
-
-  useEffect(() => {
-    if (open) void load();
-  }, [load, open]);
-
-  if (!item) return null;
-
-  async function grant(type: VaultPrincipalType, id?: string, read = false) {
-    const actions: VaultAction[] = type === "integration"
-      ? ["use"]
-      : read
-        ? ["discover", "use", "read"]
-        : ["discover", "use"];
-    try {
-      await api.grant(item!.ref, type, actions, id);
-      await load();
-      toast.success(type === "trusted-agents" ? "Shared with all trusted agents" : "Access granted");
-    } catch (error) {
-      toast.error(`Couldn't grant access: ${errorMessage(error)}`);
-    }
-  }
-
-  async function revoke(grantId: string) {
-    try {
-      await api.revoke(grantId);
-      await load();
-      toast.success("Access revoked");
-    } catch (error) {
-      toast.error(`Couldn't revoke access: ${errorMessage(error)}`);
-    }
-  }
-
-  const needsId = ["agent", "project", "integration"].includes(principalType);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Access to {item.metadata.title}</DialogTitle>
-          <DialogDescription>Grant use without revealing values. Sandboxed and passthrough agents are always excluded.</DialogDescription>
-        </DialogHeader>
-
-        <div className="rounded-xl border border-border bg-muted/30 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-medium">All trusted agents</div>
-              <div className="text-xs text-muted-foreground">Lets every ordinary agent find and use this item.</div>
-            </div>
-            <Button size="sm" variant="outline" onClick={() => void grant("trusted-agents", undefined, item.metadata.kind === "secure-note")}>
-              <Users /> Share with all agents
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-xl border border-border p-4">
-          <div className="text-sm font-medium">Add specific access</div>
-          <div className="grid gap-3 sm:grid-cols-[170px_1fr]">
-            <Select value={principalType} onValueChange={(value) => setPrincipalType(value as VaultPrincipalType)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="agent">Agent</SelectItem>
-                <SelectItem value="project">Project</SelectItem>
-                <SelectItem value="integration">Integration</SelectItem>
-                <SelectItem value="main-agent">Main agent</SelectItem>
-              </SelectContent>
-            </Select>
-            {needsId ? (
-              <Input value={principalId} onChange={(event) => setPrincipalId(event.target.value)} autoComplete="off" placeholder={principalType === "integration" ? "provider:openai" : `${principalType} ID`} />
-            ) : <div />}
-          </div>
-          {principalType !== "integration" && (
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Checkbox checked={allowRead} onCheckedChange={(checked) => setAllowRead(checked === true)} />
-              Allow the model to read the value. Leave off for API keys and passwords.
-            </label>
-          )}
-          <Button size="sm" onClick={() => void grant(principalType, principalId.trim() || undefined, allowRead)} disabled={needsId && !principalId.trim()}>
-            Grant access
-          </Button>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-sm font-medium">Current grants</div>
-          {loading ? (
-            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading access…</div>
-          ) : grants.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Private to the operator and main agent.</div>
-          ) : (
-            grants.map((grantRecord) => (
-              <div key={grantRecord.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">{grantRecord.principalType}{grantRecord.principalId ? ` · ${grantRecord.principalId}` : ""}</div>
-                  <div className="text-xs text-muted-foreground">{grantRecord.actions.join(", ")}</div>
-                </div>
-                <Button size="sm" variant="ghost" onClick={() => void revoke(grantRecord.id)}>Revoke</Button>
-              </div>
-            ))
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function ItemRow({
   item,
+  projectName,
   api,
   onChanged,
   onEdit,
   onRotate,
-  onAccess,
+  onDetails,
   onDelete,
 }: {
   item: VaultItem;
+  projectName: string;
   api: VaultApi;
   onChanged: () => Promise<void>;
   onEdit: () => void;
   onRotate: () => void;
-  onAccess: () => void;
+  onDetails: () => void;
   onDelete: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -495,7 +363,7 @@ function ItemRow({
             {conflict && <Badge variant="warn"><AlertTriangle /> Collision</Badge>}
           </div>
             <div className="mt-1 truncate text-xs text-muted-foreground">
-              {KIND_LABELS[item.metadata.kind]} · version {item.currentVersion} · ID {item.ref.id.slice(0, 8)}
+              {KIND_LABELS[item.metadata.kind]} · {projectName} · version {item.currentVersion} · ID {item.ref.id.slice(0, 8)}
             </div>
           </div>
         </div>
@@ -541,7 +409,7 @@ function ItemRow({
       <div className="mt-4 flex flex-wrap gap-2">
         <Button className="min-h-11 sm:min-h-8" size="sm" variant="outline" onClick={onEdit} disabled={busy}><Pencil /> Edit</Button>
         <Button className="min-h-11 sm:min-h-8" size="sm" variant="outline" onClick={onRotate} disabled={busy}><RotateCw /> Rotate</Button>
-        <Button className="min-h-11 sm:min-h-8" size="sm" variant="outline" onClick={onAccess} disabled={busy}><Users /> Access</Button>
+        <Button className="min-h-11 sm:min-h-8" size="sm" variant="outline" onClick={onDetails} disabled={busy}><Users /> Details &amp; access</Button>
         <Button className="min-h-11 sm:min-h-8" size="sm" variant="ghost" onClick={() => void setEnabled(item.status !== "active")} disabled={busy}>
           <Power /> {item.status === "active" ? "Disable" : "Enable"}
         </Button>
@@ -645,8 +513,17 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
 export function VaultSection({ assistSurface = "tab" }: { assistSurface?: AssistSurface }) {
   useAssistDefinition(VAULT_ASSIST_DEF, assistSurface);
   const gateway = useGateway();
+  const navigate = useNavigate();
+  const { projects, selectedProject, selectedProjectId } = useProject();
   const { status: connectionStatus } = useGatewayStatus();
-  const api = useMemo(() => createVaultApi(gateway), [gateway]);
+  const api = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
+  const projectNames = useMemo(
+    () => new Map(projects.map((project) => [project.id, project.name])),
+    [projects],
+  );
   const queryClient = useQueryClient();
   const [runtimeStatus, setRuntimeStatus] = useState<VaultRuntimeStatus | null>(null);
   const [migration, setMigration] = useState<VaultMigrationStatus | null>(null);
@@ -657,14 +534,13 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
   const [working, setWorking] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ mode: ItemEditorMode; item?: VaultItem } | null>(null);
-  const [accessItem, setAccessItem] = useState<VaultItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VaultItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim());
 
   const itemsQuery = useInfiniteQuery({
-    queryKey: ["vault", "items", debouncedQuery, kindFilter],
+    queryKey: ["vault", "items", selectedProjectId, debouncedQuery, kindFilter],
     initialPageParam: "",
     queryFn: ({ pageParam }) =>
       api.items({
@@ -810,7 +686,7 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
               <h1 className="text-lg font-semibold">Secure vault</h1>
               {runtimeStatus?.state === "unlocked" && <Badge variant="done"><CheckCircle2 /> Unlocked</Badge>}
             </div>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Store API keys, private keys, passwords, credential bundles and secure notes. Agents search the metadata they are allowed to see; this page never displays stored values.</p>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Store API keys, private keys, passwords, credential bundles and secure notes. Trusted agents can search names and descriptions, but use still needs an explicit grant. New items belong to {selectedProject?.name ?? "the current project"}; this page never displays stored values.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button className="min-h-11 sm:min-h-8" size="sm" variant="outline" onClick={() => void refreshItemsAndOverview()} disabled={loading || itemsQuery.isFetching}><RefreshCw className={loading || itemsQuery.isFetching ? "animate-spin" : ""} /> Refresh</Button>
@@ -900,11 +776,12 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
               <ItemRow
                 key={item.ref.id}
                 item={item}
+                projectName={item.projectId ? projectNames.get(item.projectId) ?? item.projectId : "Unassigned"}
                 api={api}
                 onChanged={refreshItemsAndOverview}
                 onEdit={() => setEditor({ mode: "edit", item })}
                 onRotate={() => setEditor({ mode: "rotate", item })}
-                onAccess={() => setAccessItem(item)}
+                onDetails={() => navigate(`/manage/vault/${encodeURIComponent(item.ref.id)}`)}
                 onDelete={() => setDeleteTarget(item)}
               />
             ))}
@@ -928,7 +805,6 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
         onOpenChange={(open) => { if (!open) setEditor(null); }}
         onSaved={refreshItemsAndOverview}
       />
-      <AccessDialog api={api} item={accessItem} open={accessItem !== null} onOpenChange={(open) => { if (!open) setAccessItem(null); }} />
       <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>

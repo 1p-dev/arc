@@ -146,6 +146,7 @@ describe("secure vault agent tools", () => {
     const created = payload(createdResult);
     expect(created.ok).toBe(true);
     expect(created.item.ref).toMatchObject({ source: "vault", provider: "easy" });
+    expect(created.item.projectId).toBe("project-a");
     expect(JSON.stringify(createdResult)).not.toContain(secret);
 
     const itemPage = payload(
@@ -164,11 +165,52 @@ describe("secure vault agent tools", () => {
     expect(itemPage.nextCursor).toBeUndefined();
     expect(JSON.stringify(itemPage)).not.toContain(secret);
 
-    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const notifyMain = vi.fn(async () => ({
+      requestId: "vault-request-1",
+      token: "request-token", // secret-scan-ok
+      deduplicated: false,
+    }));
+    const worker = requireTool(createOcVaultTool(context("worker-a"), { notifyMain }));
     const privateSearch = payload(
       (await worker.execute("search-private", { action: "search", query: "OpenAI" })) as ToolResult,
     );
-    expect(privateSearch.items).toEqual([]);
+    expect(privateSearch.items).toEqual([
+      expect.objectContaining({ ref: created.item.ref, title: "OpenAI production key" }),
+    ]);
+
+    const denied = payload(
+      (await worker.execute("use-denied", {
+        action: "get",
+        ref: created.item.ref,
+        mode: "use",
+        consumer: "provider:test",
+        purpose: "chat completion",
+      })) as ToolResult,
+    );
+    expect(denied).toMatchObject({ error: "access_denied", canRequest: true });
+
+    const requested = payload(
+      (await worker.execute("request", {
+        action: "request",
+        ref: created.item.ref,
+        mode: "use",
+        consumer: "provider:test",
+        purpose: "chat completion",
+      })) as ToolResult,
+    );
+    expect(requested).toMatchObject({
+      ok: true,
+      status: "pending_main_approval",
+      requestId: "vault-request-1",
+      targetAgentId: "main",
+    });
+    expect(notifyMain).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "main",
+        source: expect.objectContaining({ agentId: "worker-a" }),
+      }),
+    );
+    expect(JSON.stringify(notifyMain.mock.calls)).not.toContain(secret);
 
     const grant = payload(
       (await manage.execute("grant", {
@@ -176,10 +218,22 @@ describe("secure vault agent tools", () => {
         ref: created.item.ref,
         principalType: "agent",
         principalId: "worker-a",
-        actions: ["discover", "use", "read"],
+        actions: ["use", "read"],
       })) as ToolResult,
     );
     expect(grant.grant).toMatchObject({ principalId: "worker-a" });
+
+    const alreadyGranted = payload(
+      (await worker.execute("request-granted", {
+        action: "request",
+        ref: created.item.ref,
+        mode: "use",
+        consumer: "provider:test",
+        purpose: "chat completion",
+      })) as ToolResult,
+    );
+    expect(alreadyGranted).toMatchObject({ ok: true, status: "already_granted" });
+    expect(notifyMain).toHaveBeenCalledTimes(1);
 
     const search = payload(
       (await worker.execute("search", {
@@ -231,6 +285,13 @@ describe("secure vault agent tools", () => {
       (await manage.execute("grants", { action: "grants", ref: created.item.ref })) as ToolResult,
     );
     expect(grants.grants).toEqual([expect.objectContaining({ id: grant.grant.id })]);
+    const itemDetails = payload(
+      (await manage.execute("item", { action: "item", ref: created.item.ref })) as ToolResult,
+    );
+    expect(itemDetails.item).toMatchObject({
+      ref: created.item.ref,
+      projectId: "project-a",
+    });
     const audit = payload(
       (await manage.execute("audit", { action: "audit", limit: 100 })) as ToolResult,
     );

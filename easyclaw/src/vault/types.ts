@@ -52,6 +52,7 @@ export interface VaultItemMetadata {
 
 export interface VaultStoredItem {
   id: string;
+  projectId?: string;
   status: VaultItemStatus;
   currentVersion: number;
   createdAt: number;
