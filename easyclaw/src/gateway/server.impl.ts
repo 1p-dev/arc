@@ -102,6 +102,7 @@ import {
 } from "../secrets/runtime.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { runAutomaticVaultBootMigration } from "../vault/migration/boot.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
@@ -481,6 +482,30 @@ export async function startGatewayServer(
       );
     } catch (err) {
       log.warn(`gateway: failed to persist plugin auto-enable changes: ${String(err)}`);
+    }
+  }
+
+  // Existing customers move known active credentials into the encrypted vault
+  // before the first runtime secret snapshot is prepared. The version marker is
+  // persisted in vault.db; a safe failure leaves it pending and preserves any
+  // untouched legacy source for a later boot retry.
+  const runVaultBootMigration =
+    process.env.VITEST !== "1" || process.env.OPENCLAW_TEST_VAULT_BOOT_MIGRATION === "1";
+  if (runVaultBootMigration) {
+    const migration = await runAutomaticVaultBootMigration({
+      config: configSnapshot.config,
+      env: process.env,
+    });
+    if (migration.status === "completed") {
+      log.info(
+        `gateway: automatic vault migration completed (imported=${migration.imported} rotated=${migration.rotated} conflicts=${migration.conflicts} reviewRequired=${migration.reviewRequired})`,
+      );
+      configSnapshot = await readGatewayBootConfigSnapshot();
+      assertValidGatewayStartupConfigSnapshot(configSnapshot);
+    } else if (migration.status === "deferred") {
+      log.warn(
+        `gateway: automatic vault migration deferred (${migration.reason}); verified changes remain safe and the migration will retry next boot`,
+      );
     }
   }
 

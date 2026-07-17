@@ -9,6 +9,7 @@ import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.j
 import {
   cutoverLegacyUserPromptCredentials,
   importLegacyUserPromptCredentials,
+  runAutomaticLegacyUserPromptCredentialMigration,
   scanLegacyUserPromptCredentials,
 } from "../../plugin/src/user-prompt-credential-migration.js";
 
@@ -103,5 +104,44 @@ describe("legacy user_prompt credential migration", () => {
       expect.objectContaining({ name: "Collision", status: "review-required" }),
       expect.objectContaining({ name: "collision", artifact: "temporary", status: "review-required" }),
     ]));
+  });
+
+  it("cuts over once at boot and persists completion only after verification", async () => {
+    const sourcePath = path.join(legacyRoot, "boot-secret");
+    await writeFile(sourcePath, "boot-migration-value", { mode: 0o600 });
+    let complete = false;
+    const marker = {
+      claimMigration: async () =>
+        complete
+          ? ({ status: "complete" as const })
+          : ({ status: "acquired" as const, token: "process:test" }),
+      completeMigration: async () => {
+        complete = true;
+      },
+      releaseMigration: async () => undefined,
+    };
+
+    await expect(
+      runAutomaticLegacyUserPromptCredentialMigration({
+        service,
+        context: operator,
+        root: legacyRoot,
+        ...marker,
+      }),
+    ).resolves.toEqual({ status: "completed", removed: 1, reviewRequired: 0 });
+    expect(complete).toBe(true);
+    await expect(readFile(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await writeFile(path.join(legacyRoot, "late-legacy-file"), "left-for-review", {
+      mode: 0o600,
+    });
+    await expect(
+      runAutomaticLegacyUserPromptCredentialMigration({
+        service,
+        context: operator,
+        root: legacyRoot,
+        ...marker,
+      }),
+    ).resolves.toEqual({ status: "already-complete" });
   });
 });

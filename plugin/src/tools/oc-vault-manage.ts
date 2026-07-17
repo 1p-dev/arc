@@ -1,4 +1,5 @@
 import {
+  AUTOMATIC_VAULT_BOOT_MIGRATION_ID,
   VAULT_ITEM_KINDS,
   VaultAccessDeniedError,
   cutoverOpenClawConfigMigration,
@@ -7,6 +8,7 @@ import {
   getVaultService,
   importOpenClawConfigMigration,
   importProviderEnvironmentMigration,
+  isVaultMigrationComplete,
   reloadVaultKeyProviderFromEnvironment,
   scanOpenClawConfigMigration,
   scanProviderEnvironmentMigration,
@@ -20,6 +22,7 @@ import {
 } from "openclaw/plugin-sdk/vault";
 import { vaultResolve } from "../vault.js";
 import {
+  AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   cutoverLegacyUserPromptCredentials,
   importLegacyUserPromptCredentials,
   scanLegacyUserPromptCredentials,
@@ -311,6 +314,10 @@ export function createOcVaultManageTool(context: VaultToolContext) {
         }
 
         if (action === "migration_status") {
+          const [coreComplete, userPromptComplete] = await Promise.all([
+            isVaultMigrationComplete(AUTOMATIC_VAULT_BOOT_MIGRATION_ID),
+            isVaultMigrationComplete(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID),
+          ]);
           const providerEnvironment = await scanProviderEnvironmentMigration({
             service,
             context: authorization,
@@ -326,7 +333,12 @@ export function createOcVaultManageTool(context: VaultToolContext) {
           });
           return jsonResult({
             ok: true,
-            migration: { providerEnvironment, openClawConfig, userPrompt },
+            migration: {
+              automatic: { coreComplete, userPromptComplete },
+              providerEnvironment,
+              openClawConfig,
+              userPrompt,
+            },
           });
         }
 

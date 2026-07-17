@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import type { SecretRef } from "../config/types.secrets.js";
 import type { VaultSecretRefResolver } from "../secrets/resolve.js";
@@ -44,6 +45,29 @@ function getRuntime(): VaultRuntimeState {
 
 export async function getVaultRuntimeStatus(): Promise<VaultStoreStatus> {
   return await getRuntime().store.getStatus();
+}
+
+export type VaultMigrationClaim =
+  | { status: "acquired"; token: string }
+  | { status: "complete" }
+  | { status: "busy" };
+
+export async function isVaultMigrationComplete(id: string): Promise<boolean> {
+  return getRuntime().store.isMigrationComplete(id);
+}
+
+export async function claimVaultMigration(id: string): Promise<VaultMigrationClaim> {
+  const token = `process:${process.pid}:${randomUUID()}`; // secret-scan-ok: migration lease
+  const status = getRuntime().store.claimMigration(id, token);
+  return status === "acquired" ? { status, token } : { status };
+}
+
+export async function completeVaultMigration(id: string, token: string): Promise<void> {
+  getRuntime().store.completeMigration(id, token);
+}
+
+export async function releaseVaultMigration(id: string, token: string): Promise<void> {
+  getRuntime().store.releaseMigration(id, token);
 }
 
 export async function reloadVaultKeyProviderFromEnvironment(): Promise<VaultStoreStatus> {

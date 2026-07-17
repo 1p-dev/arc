@@ -19,6 +19,7 @@ type ConfigMigrationRuntime = {
   config: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
+  generatedBy?: SecretsApplyPlan["generatedBy"];
 };
 
 type ConfigCandidate = {
@@ -199,7 +200,7 @@ export async function cutoverOpenClawConfigMigration(
     version: 1,
     protocolVersion: 1,
     generatedAt: new Date((runtime.now ?? Date.now)()).toISOString(),
-    generatedBy: "manual",
+    generatedBy: runtime.generatedBy ?? "manual",
     targets,
     options: {
       scrubEnv: false,

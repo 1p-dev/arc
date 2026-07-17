@@ -23,7 +23,7 @@ import type {
   VaultStoreStatus,
 } from "./types.js";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -166,6 +166,13 @@ function migrate(db: DatabaseSync): void {
         outcome TEXT NOT NULL,
         detail_code TEXT
       );
+      CREATE TABLE IF NOT EXISTS vault_migrations (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        owner_id TEXT,
+        started_at INTEGER,
+        completed_at INTEGER
+      );
       CREATE INDEX IF NOT EXISTS idx_vault_items_status ON vault_items(status);
       CREATE INDEX IF NOT EXISTS idx_vault_versions_fingerprint ON vault_versions(fingerprint);
       CREATE INDEX IF NOT EXISTS idx_vault_grants_item ON vault_grants(item_id);
@@ -307,6 +314,79 @@ export class VaultStore {
     return (
       this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }
     ).count;
+  }
+
+  isMigrationComplete(id: string): boolean {
+    const migrationId = this.#migrationId(id);
+    return Boolean(
+      this.#db
+        .prepare("SELECT 1 FROM vault_migrations WHERE id = ? AND status = 'complete'")
+        .get(migrationId),
+    );
+  }
+
+  claimMigration(
+    id: string,
+    ownerId: string,
+    staleAfterMs = 15 * 60 * 1000,
+  ): "acquired" | "complete" | "busy" {
+    const migrationId = this.#migrationId(id);
+    const owner = this.#migrationOwner(ownerId);
+    const now = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.#db
+        .prepare("SELECT status, owner_id, started_at FROM vault_migrations WHERE id = ?")
+        .get(migrationId) as
+        | { status: string; owner_id: string | null; started_at: number | null }
+        | undefined;
+      if (row?.status === "complete") {
+        this.#db.exec("COMMIT");
+        return "complete";
+      }
+      if (
+        row?.status === "running" &&
+        row.owner_id !== owner &&
+        row.started_at !== null &&
+        now - row.started_at < staleAfterMs
+      ) {
+        this.#db.exec("COMMIT");
+        return "busy";
+      }
+      this.#db
+        .prepare(
+          `INSERT INTO vault_migrations (id, status, owner_id, started_at, completed_at)
+           VALUES (?, 'running', ?, ?, NULL)
+           ON CONFLICT(id) DO UPDATE SET
+             status = 'running', owner_id = excluded.owner_id,
+             started_at = excluded.started_at, completed_at = NULL`,
+        )
+        .run(migrationId, owner, now);
+      this.#db.exec("COMMIT");
+      return "acquired";
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  completeMigration(id: string, ownerId: string): void {
+    const result = this.#db
+      .prepare(
+        `UPDATE vault_migrations
+         SET status = 'complete', owner_id = NULL, completed_at = ?
+         WHERE id = ? AND status = 'running' AND owner_id = ?`,
+      )
+      .run(this.#now(), this.#migrationId(id), this.#migrationOwner(ownerId));
+    if (Number(result.changes) !== 1) {
+      throw new Error("Vault migration claim was lost before completion");
+    }
+  }
+
+  releaseMigration(id: string, ownerId: string): void {
+    this.#db
+      .prepare("DELETE FROM vault_migrations WHERE id = ? AND status = 'running' AND owner_id = ?")
+      .run(this.#migrationId(id), this.#migrationOwner(ownerId));
   }
 
   async getStatus(): Promise<VaultStoreStatus> {
@@ -925,6 +1005,22 @@ export class VaultStore {
       expiresAt: row.expires_at ?? undefined,
       metadata,
     };
+  }
+
+  #migrationId(value: string): string {
+    const id = value.trim();
+    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/u.test(id)) {
+      throw new Error("Vault migration ID is invalid");
+    }
+    return id;
+  }
+
+  #migrationOwner(value: string): string {
+    const owner = value.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(owner)) {
+      throw new Error("Vault migration owner is invalid");
+    }
+    return owner;
   }
 
   #validateMaterial(value: Uint8Array): Buffer {

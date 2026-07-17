@@ -1,8 +1,13 @@
 export {
+  claimVaultMigration,
+  completeVaultMigration,
   createVaultSecretRefResolver,
   getVaultRuntimeStatus,
   getVaultService,
+  isVaultMigrationComplete,
+  releaseVaultMigration,
   reloadVaultKeyProviderFromEnvironment,
+  type VaultMigrationClaim,
 } from "../vault/runtime.js";
 export {
   VaultAccessDeniedError,
@@ -15,6 +20,7 @@ export {
 } from "../vault/service.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
 export { VAULT_ITEM_KINDS } from "../vault/types.js";
+export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 export async function scanProviderEnvironmentMigration(
   input: Parameters<
     typeof import("../vault/migration/import.js").scanProviderEnvironmentMigration

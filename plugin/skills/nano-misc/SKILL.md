@@ -33,7 +33,7 @@ disable-model-invocation: true
 
 - Adding/connecting an AI provider with a key the user gave you → use `providers action=connect`; it stores the key in the encrypted vault, binds a native reference and applies live. Verify, then invalidate the reusable temporary token. Never add the key through ENV/config or restart the gateway for it.
 
-- Vault migration broke or duplicated a provider, image, voice or other credential, or a consumer still reads ENV/plaintext → load hidden `vault-migration`; follow its dry-report-first recovery and never restore legacy storage.
+- Automatic vault migration is pending/broken, duplicated a credential, or left a consumer on ENV/plaintext → load hidden `vault-migration`; recover without restoring legacy storage.
 
 - Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
 

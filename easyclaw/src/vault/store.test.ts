@@ -73,6 +73,30 @@ describe("vault store", () => {
     );
   });
 
+  it("persists versioned one-time migration completion markers", () => {
+    const first = open();
+    expect(first.isMigrationComplete("legacy-credentials-core-v1")).toBe(false);
+    expect(first.claimMigration("legacy-credentials-core-v1", "process:first")).toBe("acquired");
+    expect(first.claimMigration("legacy-credentials-core-v1", "process:second")).toBe("busy");
+    first.completeMigration("legacy-credentials-core-v1", "process:first");
+    expect(first.isMigrationComplete("legacy-credentials-core-v1")).toBe(true);
+    expect(first.claimMigration("legacy-credentials-core-v1", "process:second")).toBe("complete");
+    expect(first.isMigrationComplete("legacy-credentials-core-v2")).toBe(false);
+    expect(first.claimMigration("legacy-credentials-core-v2", "process:first")).toBe("acquired");
+    expect(first.claimMigration("legacy-credentials-core-v2", "process:second", 0)).toBe(
+      "acquired",
+    );
+    expect(() => first.completeMigration("legacy-credentials-core-v2", "process:first")).toThrow(
+      /claim was lost/i,
+    );
+    first.completeMigration("legacy-credentials-core-v2", "process:second");
+    first.close();
+
+    const second = open();
+    expect(second.isMigrationComplete("legacy-credentials-core-v1")).toBe(true);
+    expect(second.isMigrationComplete("legacy-credentials-core-v2")).toBe(true);
+  });
+
   it("adds project ownership when opening an existing version-one database", async () => {
     const sqlite = requireNodeSqlite();
     const legacy = new sqlite.DatabaseSync(dbPath);

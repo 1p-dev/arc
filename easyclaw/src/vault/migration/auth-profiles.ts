@@ -455,6 +455,7 @@ export async function cutoverProviderEnvironmentMigration(
     service: VaultService;
     context: VaultAuthorizationContext;
     agentDir?: string;
+    generatedBy?: SecretsApplyPlan["generatedBy"];
   },
 ): Promise<VaultProfileCutoverResult> {
   const { candidates } = discoverProviderCredentialCandidates(input);
@@ -510,7 +511,7 @@ export async function cutoverProviderEnvironmentMigration(
     version: 1,
     protocolVersion: 1,
     generatedAt: new Date().toISOString(),
-    generatedBy: "manual",
+    generatedBy: input.generatedBy ?? "manual",
     targets,
     options: {
       scrubEnv: true,
@@ -522,6 +523,7 @@ export async function cutoverProviderEnvironmentMigration(
     plan,
     env: input.env ?? process.env,
     write: true,
+    expectedSourceConfig: input.config,
     environmentMigration: environmentMigrationEntries(candidates, refs),
   });
   return {

@@ -3,6 +3,7 @@ import { readdir, readFile, stat, unlink } from "fs/promises";
 import path from "path";
 import type {
   VaultAuthorizationContext,
+  VaultMigrationClaim,
   VaultService,
   VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
@@ -48,6 +49,17 @@ export interface LegacyUserPromptMigrationResult {
   records: LegacyUserPromptMigrationRecord[];
   summary: Record<string, number>;
 }
+
+export const AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID = "legacy-user-prompt-v1";
+
+export type AutomaticUserPromptMigrationResult =
+  | { status: "already-complete" }
+  | { status: "completed"; removed: number; reviewRequired: number }
+  | {
+      status: "deferred";
+      reason: "migration-in-progress" | "migration-failed";
+      failed: number;
+    };
 
 function summarize(records: LegacyUserPromptMigrationRecord[]): Record<string, number> {
   return records.reduce<Record<string, number>>((summary, record) => {
@@ -319,4 +331,41 @@ export async function cutoverLegacyUserPromptCredentials(input: {
   }
 
   return { records, summary: summarize(records) };
+}
+
+/** Runs the plaintext saved-value cutover once during plugin boot. */
+export async function runAutomaticLegacyUserPromptCredentialMigration(input: {
+  service: VaultService;
+  context: VaultAuthorizationContext;
+  root?: string;
+  claimMigration: (id: string) => Promise<VaultMigrationClaim>;
+  completeMigration: (id: string, token: string) => Promise<void>;
+  releaseMigration: (id: string, token: string) => Promise<void>;
+}): Promise<AutomaticUserPromptMigrationResult> {
+  const claim = await input.claimMigration(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID);
+  if (claim.status === "complete") {
+    return { status: "already-complete" };
+  }
+  if (claim.status === "busy") {
+    return { status: "deferred", reason: "migration-in-progress", failed: 0 };
+  }
+  let release = true;
+  try {
+    const report = await cutoverLegacyUserPromptCredentials(input);
+    const failed = report.summary.failed ?? 0;
+    if (failed > 0) return { status: "deferred", reason: "migration-failed", failed };
+    await input.completeMigration(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID, claim.token);
+    release = false;
+    return {
+      status: "completed",
+      removed: report.summary.removed ?? 0,
+      reviewRequired: report.summary["review-required"] ?? 0,
+    };
+  } finally {
+    if (release) {
+      await input
+        .releaseMigration(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID, claim.token)
+        .catch(() => undefined);
+    }
+  }
 }
