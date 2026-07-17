@@ -48,8 +48,63 @@ describe("CgroupReader v2", () => {
     expect(mem).not.toBeNull();
     expect(mem?.currentBytes).toBe(1073741824);
     expect(mem?.limitBytes).toBe(4294967296);
-    // working set = current - inactive_file
-    expect(mem?.workingSetBytes).toBe(1073741824 - 134217728);
+    // working set = current - ALL file cache (active pages are just as
+    // reclaimable as inactive ones — #185), with the breakdown exposed.
+    expect(mem?.workingSetBytes).toBe(1073741824 - 268435456);
+    expect(mem?.anonBytes).toBe(805306368);
+    expect(mem?.fileBytes).toBe(268435456);
+  });
+
+  it("does not count active file cache as pressure (#185 tenant regression)", () => {
+    const MIB = 1024 ** 2;
+    const reader = v2Fixture();
+    // The evidence tenant: anon 982 + shmem 18 unreclaimable, 1210 MiB of
+    // file LRU pages (file = LRU + shmem = 1228). The old inactive_file-only
+    // subtraction reported 60% here and ~78% live; the truth is 31%.
+    write("cgroup/memory.current", `${2508 * MIB}\n`);
+    write("cgroup/memory.max", `${4096 * MIB}\n`);
+    write(
+      "cgroup/memory.stat",
+      `anon ${982 * MIB}\nfile ${1228 * MIB}\nshmem ${18 * MIB}\n` +
+        `active_file ${1156 * MIB}\ninactive_file ${54 * MIB}\n`,
+    );
+    const mem = reader.readMemory();
+    expect(mem?.workingSetBytes).toBe(1280 * MIB); // 31% of the limit, not 78%
+    expect((mem?.workingSetBytes ?? 0) / (mem?.limitBytes ?? 1)).toBeCloseTo(0.3125, 4);
+    expect(mem?.anonBytes).toBe(982 * MIB);
+    expect(mem?.fileBytes).toBe(1228 * MIB);
+  });
+
+  it("fails soft to current when memory.stat is missing or lacks the file key", () => {
+    const reader = v2Fixture();
+    write("cgroup/memory.stat", "anon 805306368\ninactive_file 134217728\n");
+    let mem = reader.readMemory();
+    expect(mem?.workingSetBytes).toBe(1073741824);
+    expect(mem?.fileBytes).toBeNull();
+    fs.rmSync(path.join(root, "cgroup/memory.stat"));
+    mem = reader.readMemory();
+    expect(mem?.workingSetBytes).toBe(1073741824);
+    expect(mem?.anonBytes).toBeNull();
+    expect(mem?.fileBytes).toBeNull();
+  });
+
+  it("reads PSI memory stall averages", () => {
+    const reader = v2Fixture();
+    write(
+      "cgroup/memory.pressure",
+      "some avg10=12.34 avg60=8.00 avg300=2.00 total=123456\n" +
+        "full avg10=5.67 avg60=3.00 avg300=1.00 total=65432\n",
+    );
+    expect(reader.readMemoryPressure()).toEqual({ someAvg10: 12.34, fullAvg10: 5.67 });
+  });
+
+  it("fails soft to null PSI when the file is absent, malformed, or missing full", () => {
+    const reader = v2Fixture();
+    expect(reader.readMemoryPressure()).toBeNull();
+    write("cgroup/memory.pressure", "not a psi file\n");
+    expect(reader.readMemoryPressure()).toBeNull();
+    write("cgroup/memory.pressure", "some avg10=3.00 avg60=1.00 avg300=0.00 total=42\n");
+    expect(reader.readMemoryPressure()).toEqual({ someAvg10: 3, fullAvg10: 0 });
   });
 
   it("treats memory.max 'max' as unlimited", () => {
@@ -99,7 +154,10 @@ describe("CgroupReader v1", () => {
   function v1Fixture() {
     write("cgroup/memory/memory.usage_in_bytes", "2147483648\n");
     write("cgroup/memory/memory.limit_in_bytes", "4294967296\n");
-    write("cgroup/memory/memory.stat", "cache 100\ntotal_inactive_file 1048576\n");
+    write(
+      "cgroup/memory/memory.stat",
+      "cache 100\ntotal_cache 536870912\ntotal_rss 1073741824\ntotal_inactive_file 1048576\n",
+    );
     write("cgroup/cpuacct/cpuacct.usage", "9000000000\n");
     write("cgroup/cpu/cpu.stat", "nr_periods 10\nnr_throttled 2\nthrottled_time 500000000\n");
     write("cgroup/cpu/cpu.cfs_quota_us", "150000\n");
@@ -113,10 +171,21 @@ describe("CgroupReader v1", () => {
   it("detects v1 and reads memory with the unlimited sentinel", () => {
     const reader = v1Fixture();
     expect(reader.cgroupMode).toBe("v1");
-    expect(reader.readMemory()?.currentBytes).toBe(2147483648);
-    expect(reader.readMemory()?.limitBytes).toBe(4294967296);
+    const mem = reader.readMemory();
+    expect(mem?.currentBytes).toBe(2147483648);
+    expect(mem?.limitBytes).toBe(4294967296);
+    // working set = usage - total_cache (all file cache, not just inactive).
+    expect(mem?.workingSetBytes).toBe(2147483648 - 536870912);
+    expect(mem?.anonBytes).toBe(1073741824);
+    expect(mem?.fileBytes).toBe(536870912);
     write("cgroup/memory/memory.limit_in_bytes", "9223372036854771712\n");
     expect(reader.readMemory()?.limitBytes).toBeNull();
+  });
+
+  it("has no PSI on v1", () => {
+    const reader = v1Fixture();
+    write("cgroup/memory/memory.pressure", "some avg10=50.00 avg60=1.00 avg300=0.00 total=1\n");
+    expect(reader.readMemoryPressure()).toBeNull();
   });
 
   it("converts v1 cpu nanoseconds to usec and reads quota", () => {

@@ -22,12 +22,28 @@ export interface ContainerMemory {
   /** Bytes charged to the cgroup (memory.current / usage_in_bytes). */
   currentBytes: number;
   /**
-   * current minus inactive file cache: the figure the kernel effectively
-   * OOMs against (reclaimable page cache does not count as pressure).
+   * current minus ALL file cache (v2 `file`, v1 `total_cache`): anon plus
+   * charged kernel memory, the usage the kernel actually OOMs against. The
+   * kernel demotes and reclaims active file pages just like inactive ones
+   * before it OOMs, so subtracting only inactive_file (kubectl-top working-set
+   * semantics) let ordinary file I/O ratchet this figure upward on healthy
+   * instances and fire phantom "out of memory" alerts (#185).
    */
   workingSetBytes: number;
   /** Limit in bytes; null when unlimited ("max") or unknown. */
   limitBytes: number | null;
+  /** Anonymous memory from memory.stat; null when the stat is unreadable. */
+  anonBytes: number | null;
+  /** Reclaimable file cache from memory.stat; null when unreadable. */
+  fileBytes: number | null;
+}
+
+/** PSI memory stall averages from <cgroup>/memory.pressure (v2 only). */
+export interface MemoryPsi {
+  /** "some" avg10: % of the last 10s at least one task stalled on memory. */
+  someAvg10: number;
+  /** "full" avg10: % of the last 10s ALL non-idle tasks stalled at once. */
+  fullAvg10: number;
 }
 
 export interface ContainerCpu {
@@ -156,11 +172,14 @@ export class CgroupReader {
           ? null
           : Number.parseInt(maxRaw.trim(), 10) || null;
       const statRaw = readText(path.join(this.v2Dir, "memory.stat"));
-      const inactiveFile = statRaw ? (parseStatFile(statRaw).get("inactive_file") ?? 0) : 0;
+      const stat = statRaw ? parseStatFile(statRaw) : null;
+      const fileBytes = stat?.get("file") ?? null;
       return {
         currentBytes: current,
-        workingSetBytes: Math.max(0, current - inactiveFile),
+        workingSetBytes: Math.max(0, current - (fileBytes ?? 0)),
         limitBytes,
+        anonBytes: stat?.get("anon") ?? null,
+        fileBytes,
       };
     }
     if (this.mode === "v1") {
@@ -172,14 +191,54 @@ export class CgroupReader {
       const limitRaw = readNumber(path.join(base, "memory.limit_in_bytes"));
       const limitBytes = limitRaw !== null && limitRaw < V1_UNLIMITED_FLOOR ? limitRaw : null;
       const statRaw = readText(path.join(base, "memory.stat"));
-      const inactiveFile = statRaw ? (parseStatFile(statRaw).get("total_inactive_file") ?? 0) : 0;
+      const stat = statRaw ? parseStatFile(statRaw) : null;
+      const fileBytes = stat?.get("total_cache") ?? null;
       return {
         currentBytes: current,
-        workingSetBytes: Math.max(0, current - inactiveFile),
+        workingSetBytes: Math.max(0, current - (fileBytes ?? 0)),
         limitBytes,
+        anonBytes: stat?.get("total_rss") ?? null,
+        fileBytes,
       };
     }
     return null;
+  }
+
+  /**
+   * PSI memory stall averages (v2 only): the kernel's own "is reclaim
+   * actually hurting" signal. The pressure tracker uses it to corroborate
+   * the one real case the byte metric deliberately no longer sees — a hot
+   * file working set larger than the envelope that refault-grinds while
+   * anon stays low (#185). Fail-soft: null when the file is absent (v1,
+   * non-Linux, PSI compiled out) or unparseable.
+   */
+  readMemoryPressure(): MemoryPsi | null {
+    if (this.mode !== "v2" || !this.v2Dir) {
+      return null;
+    }
+    const raw = readText(path.join(this.v2Dir, "memory.pressure"));
+    if (raw === null) {
+      return null;
+    }
+    let someAvg10: number | null = null;
+    // Some kernels omit the "full" line; its absence is not a stall.
+    let fullAvg10 = 0;
+    for (const line of raw.split("\n")) {
+      const match = /^(some|full)\s+avg10=(\d+(?:\.\d+)?)/.exec(line);
+      if (!match) {
+        continue;
+      }
+      const value = Number.parseFloat(match[2]);
+      if (!Number.isFinite(value)) {
+        continue;
+      }
+      if (match[1] === "some") {
+        someAvg10 = value;
+      } else {
+        fullAvg10 = value;
+      }
+    }
+    return someAvg10 === null ? null : { someAvg10, fullAvg10 };
   }
 
   readCpu(): ContainerCpu | null {
@@ -310,7 +369,13 @@ export class CgroupReader {
    */
   static devFallbackMemory(): ContainerMemory {
     const rss = process.memoryUsage().rss;
-    return { currentBytes: rss, workingSetBytes: rss, limitBytes: os.totalmem() };
+    return {
+      currentBytes: rss,
+      workingSetBytes: rss,
+      limitBytes: os.totalmem(),
+      anonBytes: null,
+      fileBytes: null,
+    };
   }
 }
 

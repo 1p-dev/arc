@@ -54,11 +54,34 @@ const SLOPE_MIN_POINTS = 4;
  */
 const SLOPE_MIN_FRACTION = 0.7;
 
+/**
+ * PSI corroboration guard (#185). The byte signal deliberately excludes file
+ * cache, which blinds it to one real failure mode: a hot file working set
+ * larger than the envelope that refault-grinds while anon stays low. When the
+ * kernel's own stall accounting says reclaim is hurting, escalate one level
+ * beyond what the bytes justify and refuse de-escalation. PSI stays out of
+ * the reported fraction and the slope projection: bytes remain the primary
+ * series.
+ */
+const PSI_SOME_AVG10_MIN = 10;
+const PSI_FULL_AVG10_MIN = 5;
+
+export interface MemoryPsiInput {
+  someAvg10: number;
+  fullAvg10: number;
+}
+
+export function isPsiElevated(psi: MemoryPsiInput | null | undefined): boolean {
+  return Boolean(psi && (psi.someAvg10 > PSI_SOME_AVG10_MIN || psi.fullAvg10 > PSI_FULL_AVG10_MIN));
+}
+
 export interface PressureInput {
   atMs: number;
   usedBytes: number;
   /** Container memory limit; null when no limit is resolvable. */
   limitBytes: number | null;
+  /** PSI stall averages; null/absent when unavailable (fail-open, no effect). */
+  psi?: MemoryPsiInput | null;
 }
 
 export interface PressureUpdate {
@@ -71,6 +94,8 @@ export interface PressureUpdate {
   projectedMsToLimit: number | null;
   /** True when the state was bumped one level by the slope projection. */
   slopeEscalated: boolean;
+  /** True when the state was bumped one level by the PSI stall guard. */
+  psiEscalated: boolean;
 }
 
 export function pressureLevelIndex(state: PressureState): number {
@@ -173,6 +198,7 @@ export class PressureTracker {
         fraction,
         projectedMsToLimit,
         slopeEscalated: false,
+        psiEscalated: false,
       };
     }
 
@@ -187,14 +213,23 @@ export class PressureTracker {
       target = PRESSURE_LEVELS[levelIndex(target) + 1];
       slopeEscalated = true;
     }
+    // A kernel-reported reclaim stall is real pressure whatever the byte
+    // fraction says: one level beyond the byte-derived target, no floor.
+    const psiElevated = isPsiElevated(input.psi);
+    let psiEscalated = false;
+    if (psiElevated && levelIndex(target) < PRESSURE_LEVELS.length - 1) {
+      target = PRESSURE_LEVELS[levelIndex(target) + 1];
+      psiEscalated = true;
+    }
 
     if (levelIndex(target) > levelIndex(this.state)) {
       // Escalation is immediate.
       this.state = target;
     } else if (levelIndex(target) < levelIndex(this.state)) {
-      // De-escalation: one level per sample, and only past the exit margin.
+      // De-escalation: one level per sample, only past the exit margin, and
+      // never while PSI still reports a reclaim stall.
       const exitBelow = entryThreshold(this.state, this.thresholds) - EXIT_MARGIN;
-      if (fraction < exitBelow) {
+      if (fraction < exitBelow && !psiElevated) {
         this.state = PRESSURE_LEVELS[levelIndex(this.state) - 1];
       }
     }
@@ -206,6 +241,7 @@ export class PressureTracker {
       fraction,
       projectedMsToLimit,
       slopeEscalated,
+      psiEscalated,
     };
   }
 }

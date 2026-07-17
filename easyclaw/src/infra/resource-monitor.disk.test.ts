@@ -29,7 +29,14 @@ const GIB = 1024 ** 3;
 function fakeReader(): CgroupReader {
   return {
     cgroupMode: "none",
-    readMemory: () => ({ currentBytes: HALF_GIB, workingSetBytes: HALF_GIB, limitBytes: 4 * GIB }),
+    readMemory: () => ({
+      currentBytes: HALF_GIB,
+      workingSetBytes: HALF_GIB,
+      limitBytes: 4 * GIB,
+      anonBytes: null,
+      fileBytes: null,
+    }),
+    readMemoryPressure: () => null,
     readCpu: () => null,
     listProcesses: () => [],
   } as unknown as CgroupReader;

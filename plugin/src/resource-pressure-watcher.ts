@@ -48,7 +48,14 @@ function memoryLine(event: ResourcePressureAlertEvent): string {
     typeof snapshot.memory.fraction === "number"
       ? ` (${Math.round(snapshot.memory.fraction * 100)}%)`
       : "";
-  return `${mib(snapshot.memory.workingSetBytes)} of ${mib(snapshot.memory.limitBytes)}${pct}`;
+  // The working set counts unreclaimable usage only (#185); name the file
+  // cache on top so "out of memory" wording is never pinned on cache. Older
+  // gateways omit fileBytes: degrade to the plain line.
+  const cacheNote =
+    typeof snapshot.memory.fileBytes === "number" && snapshot.memory.fileBytes > 0
+      ? `, plus ${mib(snapshot.memory.fileBytes)} reclaimable file cache`
+      : "";
+  return `${mib(snapshot.memory.workingSetBytes)} of ${mib(snapshot.memory.limitBytes)}${pct}${cacheNote}`;
 }
 
 function topConsumerLine(event: ResourcePressureAlertEvent): string {

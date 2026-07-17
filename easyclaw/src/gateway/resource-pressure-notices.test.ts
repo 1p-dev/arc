@@ -112,6 +112,17 @@ describe("formatPressureNotice", () => {
     expect(text).toContain("cleared");
   });
 
+  it("names the reclaimable file cache when the snapshot carries the breakdown", () => {
+    const cached = event({ kind: "notify", level: "high" });
+    cached.snapshot.memory.anonBytes = 3.4 * GIB;
+    cached.snapshot.memory.fileBytes = 1.2 * GIB;
+    const { text } = formatPressureNotice(cached);
+    expect(text).toContain("3584 MiB of 4096 MiB (88%), plus 1229 MiB reclaimable file cache");
+    // Old-marker snapshots without the breakdown stay on the plain line.
+    const plain = formatPressureNotice(event({ kind: "notify", level: "high" }));
+    expect(plain.text).not.toContain("reclaimable");
+  });
+
   it("explains a trend-escalated alert with the projected time to the limit", () => {
     const trendEvent = event({ kind: "notify", level: "elevated" });
     trendEvent.snapshot.projectedMsToLimit = 3 * 60_000;

@@ -91,6 +91,14 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
     typeof snapshot.memory.fraction === "number"
       ? ` (${Math.round(snapshot.memory.fraction * 100)}%)`
       : "";
+  // The working set is unreclaimable usage only (#185); saying how much file
+  // cache sits on top keeps the number honest against `kubectl top`-style
+  // figures the operator may compare it with.
+  const cacheNote =
+    typeof snapshot.memory.fileBytes === "number" && snapshot.memory.fileBytes > 0
+      ? `, plus ${mib(snapshot.memory.fileBytes)} reclaimable file cache`
+      : "";
+  const memLine = `${used} of ${limit}${pct}${cacheNote}`;
   const top = snapshot.topProcesses[0];
   const topNote = top ? ` Largest consumer: ${top.name} (${mib(top.rssBytes)}).` : "";
   // A trend-escalated state can sit below the level's absolute threshold
@@ -103,8 +111,8 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
       : "";
   if (action.kind === "open-chat") {
     const lead = action.persistedHigh
-      ? `Memory pressure has stayed high: ${used} of ${limit}${pct}.`
-      : `Memory critically low: ${used} of ${limit}${pct}.`;
+      ? `Memory pressure has stayed high: ${memLine}.`
+      : `Memory critically low: ${memLine}.`;
     const engagement = event.openChatAtCritical
       ? " Opening a chat with the main agent to reduce load."
       : ' A "Reduce load" notification is waiting in the inbox.';
@@ -116,19 +124,19 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
   switch (action.level) {
     case "critical":
       return {
-        text: `Memory critically low: ${used} of ${limit}${pct}.${trendNote}${topNote}`,
+        text: `Memory critically low: ${memLine}.${trendNote}${topNote}`,
         severity: "error",
       };
     case "high":
       return {
         text:
-          `Memory pressure high: ${used} of ${limit}${pct}.${trendNote} Background work may be slowed; ` +
+          `Memory pressure high: ${memLine}.${trendNote} Background work may be slowed; ` +
           `agents have been told to avoid heavy new work.${topNote}`,
         severity: "warn",
       };
     default:
       return {
-        text: `Memory pressure elevated: ${used} of ${limit}${pct}.${trendNote}${topNote}`,
+        text: `Memory pressure elevated: ${memLine}.${trendNote}${topNote}`,
         severity: "info",
       };
   }

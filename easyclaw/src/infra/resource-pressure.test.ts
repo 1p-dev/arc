@@ -156,3 +156,75 @@ describe("PressureTracker", () => {
     expect(second.changed).toBe(false);
   });
 });
+
+describe("PressureTracker PSI guard", () => {
+  const stall = { someAvg10: 25, fullAvg10: 8 };
+  const calm = { someAvg10: 3, fullAvg10: 1 };
+
+  it("escalates one level on a reclaim stall even at a low byte fraction", () => {
+    const tracker = new PressureTracker();
+    // The case the byte fix deliberately stops seeing: a hot file working
+    // set refault-grinding while anon stays low (#185).
+    const result = tracker.update({
+      atMs: 0,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+    });
+    expect(result.state).toBe("elevated");
+    expect(result.psiEscalated).toBe(true);
+    // The reported fraction stays byte-based: PSI never inflates the gauge.
+    expect(result.fraction).toBeCloseTo(0.3);
+  });
+
+  it("refuses de-escalation while PSI stays elevated, then decays normally", () => {
+    const tracker = new PressureTracker();
+    feed(tracker, [0.5, 0.87]); // high
+    const held = tracker.update({
+      atMs: 30_000,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+    });
+    expect(held.state).toBe("high");
+    const released = tracker.update({
+      atMs: 40_000,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: calm,
+    });
+    expect(released.state).toBe("elevated");
+  });
+
+  it("ignores PSI below the stall thresholds and when absent", () => {
+    const tracker = new PressureTracker();
+    const withCalmPsi = tracker.update({
+      atMs: 0,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: calm,
+    });
+    expect(withCalmPsi.state).toBe("ok");
+    expect(withCalmPsi.psiEscalated).toBe(false);
+    const withNullPsi = tracker.update({
+      atMs: 10_000,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: null,
+    });
+    expect(withNullPsi.state).toBe("ok");
+    expect(withNullPsi.psiEscalated).toBe(false);
+  });
+
+  it("bumps the byte-derived level by one, not straight to critical", () => {
+    const tracker = new PressureTracker();
+    const result = tracker.update({
+      atMs: 0,
+      usedBytes: 0.76 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+    });
+    expect(result.state).toBe("high");
+    expect(result.psiEscalated).toBe(true);
+  });
+});

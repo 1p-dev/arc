@@ -92,6 +92,13 @@ export interface ResourceSnapshot {
     workingSetBytes: number;
     limitBytes: number | null;
     fraction: number | null;
+    /**
+     * Anon/file breakdown (#185). Optional: markers written by older
+     * gateways lack them; absent means unknown.
+     */
+    anonBytes?: number | null;
+    /** Reclaimable file cache; the honest counterweight to workingSetBytes. */
+    fileBytes?: number | null;
   };
   cpu: {
     percent: number | null;
@@ -939,6 +946,7 @@ export function startResourceMonitor(opts: {
         atMs,
         usedBytes: memory.workingSetBytes,
         limitBytes: memory.limitBytes,
+        psi: reader.readMemoryPressure(),
       });
       recentPressurePeak = updateRecentPressurePeak({
         current: recentPressurePeak,
@@ -975,6 +983,8 @@ export function startResourceMonitor(opts: {
           workingSetBytes: memory.workingSetBytes,
           limitBytes: memory.limitBytes,
           fraction: update.fraction,
+          anonBytes: memory.anonBytes,
+          fileBytes: memory.fileBytes,
         },
         cpu: { percent: cpuPercent, throttledPercent, cpuLimit },
         activity: {
@@ -1015,6 +1025,7 @@ export function startResourceMonitor(opts: {
           to: update.state,
           fraction: update.fraction,
           slopeEscalated: update.slopeEscalated,
+          psiEscalated: update.psiEscalated,
           topProcesses: snapshot.topProcesses.slice(0, 3),
         });
         log.info(
