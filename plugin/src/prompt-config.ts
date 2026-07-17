@@ -222,7 +222,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   coordinator: ["work-router", "schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists -- the role's genuinely-additive skill(s) + agent-memory.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
-  // work-router, google-workspace, web-tools, sidecar, ...) is reached for free
+  // work-router, google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
   general: [...WORKER_COMMON],
