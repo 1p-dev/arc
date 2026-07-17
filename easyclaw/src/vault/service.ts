@@ -1,6 +1,13 @@
 import { VaultLeaseStore } from "./leases.js";
 import { authorizeVaultAction, vaultPrincipalMatches } from "./policy.js";
 import type { VaultItemReference } from "./references.js";
+import {
+  buildVaultMetadataSearchIndex,
+  normalizeVaultSearchText,
+  rankVaultMetadataSearch,
+  type VaultMetadataSearchIndex,
+  type VaultSearchMatchField,
+} from "./search-ranking.js";
 import { VaultStore } from "./store.js";
 import type {
   VaultAction,
@@ -9,6 +16,7 @@ import type {
   VaultGrant,
   VaultItemKind,
   VaultItemMetadata,
+  VaultItemProvenance,
   VaultPrincipalType,
   VaultStoredItem,
   VaultUseBinding,
@@ -66,8 +74,29 @@ export interface VaultSearchResult {
   aliases: string[];
   status: VaultStoredItem["status"];
   currentVersion: number;
+  createdAt: number;
+  updatedAt: number;
+  provenance?: VaultItemProvenance;
+  match?: {
+    score: number;
+    fields: VaultSearchMatchField[];
+  };
   /** Opaque equality token that is stable only within this vault instance. */
   materialFingerprint: string;
+}
+
+export interface VaultSearchInput {
+  query?: string;
+  kind?: VaultItemKind;
+  tags?: string[];
+  limit?: number;
+  cursor?: string;
+}
+
+export interface VaultSearchPage {
+  items: VaultSearchResult[];
+  total: number;
+  nextCursor?: string;
 }
 
 export interface VaultItemListPage {
@@ -115,7 +144,7 @@ export type VaultUseRequestResult =
 type IndexedItem = {
   item: VaultStoredItem;
   searchableText: string;
-  titleText: string;
+  searchIndex: VaultMetadataSearchIndex;
 };
 
 type VaultServiceOptions = {
@@ -126,23 +155,7 @@ type VaultServiceOptions = {
 };
 
 function normalizedText(value: string): string {
-  return value.normalize("NFKC").toLocaleLowerCase();
-}
-
-function searchDocument(metadata: VaultItemMetadata): string {
-  return normalizedText(
-    [
-      metadata.title,
-      metadata.description,
-      ...metadata.tags,
-      ...metadata.aliases,
-      metadata.provenance?.sourceName,
-      metadata.provenance?.provider,
-      metadata.provenance?.accountHint,
-    ]
-      .filter((value): value is string => Boolean(value))
-      .join("\n"),
-  );
+  return normalizeVaultSearchText(value);
 }
 
 function samePolicy(left: VaultUsePolicy, right: VaultUsePolicy): boolean {
@@ -189,6 +202,78 @@ function isItemAfterCursor(item: VaultStoredItem, cursor: VaultItemListCursor): 
   return (
     item.createdAt < cursor.createdAt ||
     (item.createdAt === cursor.createdAt && item.id.localeCompare(cursor.id) < 0)
+  );
+}
+
+type RankedVaultSearchResult = {
+  result: VaultSearchResult;
+  score: number;
+  title: string;
+};
+
+type VaultSearchCursor = {
+  score: number;
+  title: string;
+  id: string;
+};
+
+function vaultSearchKey(input: VaultSearchInput): string {
+  return JSON.stringify([
+    normalizeVaultSearchText(input.query ?? ""),
+    input.kind ?? "",
+    [...(input.tags ?? [])].map(normalizeVaultSearchText).sort(),
+  ]);
+}
+
+function encodeVaultSearchCursor(searchKey: string, match: RankedVaultSearchResult): string {
+  return Buffer.from(
+    JSON.stringify([searchKey, match.score, match.title, match.result.id]),
+    "utf8",
+  ).toString("base64url");
+}
+
+function decodeVaultSearchCursor(value: string, expectedSearchKey: string): VaultSearchCursor {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as unknown;
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 4 ||
+      parsed[0] !== expectedSearchKey ||
+      typeof parsed[1] !== "number" ||
+      !Number.isFinite(parsed[1]) ||
+      typeof parsed[2] !== "string" ||
+      typeof parsed[3] !== "string" ||
+      !parsed[3]
+    ) {
+      throw new Error("invalid cursor payload");
+    }
+    return { score: parsed[1], title: parsed[2], id: parsed[3] };
+  } catch (error) {
+    throw new Error("Invalid vault search cursor", { cause: error });
+  }
+}
+
+function compareVaultSearchResults(
+  left: RankedVaultSearchResult,
+  right: RankedVaultSearchResult,
+): number {
+  return (
+    right.score - left.score ||
+    left.title.localeCompare(right.title) ||
+    left.result.id.localeCompare(right.result.id)
+  );
+}
+
+function isVaultSearchResultAfterCursor(
+  match: RankedVaultSearchResult,
+  cursor: VaultSearchCursor,
+): boolean {
+  return (
+    match.score < cursor.score ||
+    (match.score === cursor.score && match.title.localeCompare(cursor.title) > 0) ||
+    (match.score === cursor.score &&
+      match.title === cursor.title &&
+      match.result.id.localeCompare(cursor.id) > 0)
   );
 }
 
@@ -872,19 +957,24 @@ export class VaultService {
 
   async search(
     context: VaultAuthorizationContext,
-    input: { query?: string; kind?: VaultItemKind; tags?: string[]; limit?: number },
+    input: Omit<VaultSearchInput, "cursor">,
   ): Promise<VaultSearchResult[]> {
+    return (await this.searchPage(context, input)).items;
+  }
+
+  async searchPage(
+    context: VaultAuthorizationContext,
+    input: VaultSearchInput = {},
+  ): Promise<VaultSearchPage> {
     this.#requireAgentSurface(context);
     await this.#ensureInitialized();
-    const queryTokens = normalizedText(input.query ?? "") // secret-scan-ok
-      .split(/\s+/u)
-      .filter(Boolean);
+    const query = normalizeVaultSearchText(input.query ?? ""); // secret-scan-ok
     const requiredTags = (input.tags ?? []).map(normalizedText);
     const limit = Math.max(
       1,
       Math.min(Math.trunc(input.limit ?? DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT),
     );
-    const matches: Array<{ result: VaultSearchResult; score: number }> = [];
+    const matches: RankedVaultSearchResult[] = [];
     for (const indexed of this.#index.values()) {
       if (
         indexed.item.status !== "active" ||
@@ -907,21 +997,33 @@ export class VaultService {
       if (requiredTags.some((tag) => !itemTags.includes(tag))) {
         continue;
       }
-      if (queryTokens.some((token) => !indexed.searchableText.includes(token))) {
-        continue;
-      }
-      const score = queryTokens.reduce(
-        (total, token) => total + (indexed.titleText.includes(token) ? 10 : 1),
-        0,
-      );
-      matches.push({ result: this.#searchResult(indexed.item), score });
+      const match = query ? rankVaultMetadataSearch(indexed.searchIndex, query) : undefined;
+      if (match === null) continue;
+      const score = match?.score ?? 0;
+      matches.push({
+        result: this.#searchResult(indexed.item, match),
+        score,
+        title: normalizeVaultSearchText(indexed.item.metadata.title),
+      });
     }
-    matches.sort(
-      (left, right) =>
-        right.score - left.score || left.result.title.localeCompare(right.result.title),
-    );
+    matches.sort(compareVaultSearchResults);
+
+    const searchKey = vaultSearchKey(input);
+    const cursor = input.cursor ? decodeVaultSearchCursor(input.cursor, searchKey) : undefined;
+    const remaining = cursor
+      ? matches.filter((match) => isVaultSearchResultAfterCursor(match, cursor))
+      : matches;
+    const page = remaining.slice(0, limit);
+    const nextCursor =
+      remaining.length > page.length && page.length > 0
+        ? encodeVaultSearchCursor(searchKey, page.at(-1)!)
+        : undefined;
     this.#audit(context, "search", "allowed");
-    return matches.slice(0, limit).map((match) => match.result);
+    return {
+      items: page.map((match) => match.result),
+      total: matches.length,
+      nextCursor,
+    };
   }
 
   async getItem(
@@ -1165,10 +1267,11 @@ export class VaultService {
   }
 
   #indexItem(item: VaultStoredItem): void {
+    const searchIndex = buildVaultMetadataSearchIndex(item.metadata);
     this.#index.set(item.id, {
       item,
-      searchableText: searchDocument(item.metadata),
-      titleText: normalizedText(item.metadata.title),
+      searchableText: searchIndex.searchableText,
+      searchIndex,
     });
   }
 
@@ -1207,7 +1310,10 @@ export class VaultService {
     }));
   }
 
-  #searchResult(item: VaultStoredItem): VaultSearchResult {
+  #searchResult(
+    item: VaultStoredItem,
+    match?: { score: number; fields: VaultSearchMatchField[] },
+  ): VaultSearchResult {
     return {
       id: item.id,
       projectId: item.projectId,
@@ -1218,6 +1324,17 @@ export class VaultService {
       aliases: [...item.metadata.aliases],
       status: item.status,
       currentVersion: item.currentVersion,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      provenance: item.metadata.provenance
+        ? {
+            ...item.metadata.provenance,
+            consumers: item.metadata.provenance.consumers
+              ? [...item.metadata.provenance.consumers]
+              : undefined,
+          }
+        : undefined,
+      match: match ? { score: match.score, fields: [...match.fields] } : undefined,
       materialFingerprint: item.materialFingerprint,
     };
   }

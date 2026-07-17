@@ -19,9 +19,12 @@ export {
   type VaultItemListInput,
   type VaultItemListPage,
   type VaultOpenedUseSession,
+  type VaultSearchInput,
+  type VaultSearchPage,
   type VaultSearchResult,
   type VaultUseRequestResult,
 } from "../vault/service.js";
+export { VAULT_SEARCH_MATCH_FIELDS, type VaultSearchMatchField } from "../vault/search-ranking.js";
 export {
   findNativeEasyVaultReferencePaths,
   listRegisteredVaultItemReferences,

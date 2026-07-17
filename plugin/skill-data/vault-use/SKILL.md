@@ -24,7 +24,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 ## Workflow
 
 1. Collect a new value with a `user_prompt` secret field. The browser writes it directly to the vault and returns only its native reference. Add searchable metadata and persistence for a long-lived item.
-2. Search with `oc_vault` before creating another item. Select an existing binding only when its project, principal, consumer, purpose and destination match the intended operation.
+2. Search with `oc_vault` before creating another item. Results are fuzzy-ranked metadata candidates. If none is recognisable, omit `query` to browse every discoverable item and follow `nextCursor` until absent because migrated titles and descriptions may be generic. Select an existing binding only when its project, principal, consumer, purpose and destination match the intended operation.
 3. If no matching authority exists, send an exact `oc_vault` use request to main. Include the destination, methods, path scope, response policy and expiry, then check `request_status` or wait for main's decision. Do not broaden or duplicate a request to avoid approval.
 4. After approval, leave the command unchanged and put the binding ID in the execution tool's separate `vaultBinding` field. For a CLI or SDK, use an approved HTTP `transport: "proxy"` binding: the trusted runtime wraps the command with `easy-vault`, supplies harmless markers through declared aliases and injects the credential only at the exact approved request field. The key remains broker-only. Flowdown uses structured bindings only through `rt.credentials.request/use/release`.
 5. Reuse the approved session for repeated calls while the same binding still applies. It is not consumed after one request.

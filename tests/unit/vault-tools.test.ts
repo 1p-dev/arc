@@ -298,6 +298,130 @@ describe("secure vault agent tools", () => {
       }),
     ]);
 
+    const migratedMaterial = Buffer.from("synthetic-migrated-voice-value", "utf8"); // secret-scan-ok
+    const migratedItem = await service
+      .createItem(
+        createVaultAgentContext(context("main", true), {
+          consumer: "test-seed",
+          purpose: "seed generic migrated metadata",
+        }),
+        {
+          metadata: {
+            kind: "api-key",
+            title: "Migrated legacy user-prompt credential",
+            description: "Imported during the encrypted vault upgrade",
+            tags: ["voice"],
+            aliases: ["ELEVENLABS_API_KEY"],
+            provenance: {
+              sourceType: "user-prompt",
+              provider: "elevenlabs",
+              consumers: ["voice-call"],
+            },
+          },
+          material: migratedMaterial,
+        },
+      )
+      .finally(() => migratedMaterial.fill(0));
+    const githubMaterial = Buffer.from("synthetic-github-value", "utf8"); // secret-scan-ok
+    const githubItem = await service
+      .createItem(
+        createVaultAgentContext(context("main", true), {
+          consumer: "test-seed",
+          purpose: "seed another browse candidate",
+        }),
+        {
+          metadata: {
+            kind: "api-key",
+            title: "GitHub automation key",
+            tags: ["development"],
+            aliases: ["GITHUB_TOKEN"],
+          },
+          material: githubMaterial,
+        },
+      )
+      .finally(() => githubMaterial.fill(0));
+
+    const fuzzySearch = payload(
+      (await worker.execute("search-fuzzy", {
+        action: "search",
+        query: "elevenlabz",
+      })) as ToolResult,
+    );
+    expect(fuzzySearch).toMatchObject({
+      ok: true,
+      mode: "fuzzy",
+      candidateCount: 1,
+      total: 1,
+      items: [
+        expect.objectContaining({
+          ref: { source: "vault", provider: "easy", id: migratedItem.id },
+          provenance: expect.objectContaining({ provider: "elevenlabs" }),
+          match: expect.objectContaining({ fields: expect.arrayContaining(["alias"]) }),
+        }),
+      ],
+      help: expect.objectContaining({ skill: "vault-use" }),
+    });
+
+    const missingSearch = payload(
+      (await worker.execute("search-missing", {
+        action: "search",
+        query: "unrelated-credential-name",
+      })) as ToolResult,
+    );
+    expect(missingSearch).toMatchObject({
+      ok: true,
+      candidateCount: 0,
+      next: { action: "search", omit: ["query", "cursor"] },
+      help: expect.objectContaining({ skill: "vault-use" }),
+    });
+
+    const firstBrowse = payload(
+      (await worker.execute("browse-first", { action: "search", limit: 2 })) as ToolResult,
+    );
+    expect(firstBrowse).toMatchObject({
+      ok: true,
+      mode: "browse",
+      candidateCount: 2,
+      total: 3,
+      nextCursor: expect.any(String),
+      next: { action: "search", cursor: firstBrowse.nextCursor },
+      help: expect.objectContaining({ skill: "vault-use" }),
+    });
+    const staleCursor = payload(
+      (await worker.execute("browse-stale-cursor", {
+        action: "search",
+        query: "OpenAI",
+        limit: 2,
+        cursor: firstBrowse.nextCursor,
+      })) as ToolResult,
+    );
+    expect(staleCursor).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      next: { action: "search", omit: ["cursor"] },
+      help: expect.objectContaining({ skill: "vault-use" }),
+    });
+    const secondBrowse = payload(
+      (await worker.execute("browse-second", {
+        action: "search",
+        limit: 2,
+        cursor: firstBrowse.nextCursor,
+      })) as ToolResult,
+    );
+    expect(secondBrowse).toMatchObject({
+      ok: true,
+      mode: "browse",
+      candidateCount: 1,
+      total: 3,
+    });
+    expect(secondBrowse.nextCursor).toBeUndefined();
+    expect(
+      new Set([...firstBrowse.items, ...secondBrowse.items].map((item) => item.ref.id)),
+    ).toEqual(new Set([createdItem.id, migratedItem.id, githubItem.id]));
+    expect(JSON.stringify({ fuzzySearch, missingSearch, firstBrowse, secondBrowse })).not.toContain(
+      secret,
+    );
+
     const requested = payload(
       (await worker.execute("request", {
         action: "request",

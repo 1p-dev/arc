@@ -164,6 +164,70 @@ describe("vault service", () => {
     ]);
   });
 
+  it("fuzzy-ranks generic migrated candidates and pages through the full discoverable list", async () => {
+    const main = mainContext();
+    const migrated = await service.createItem(main, {
+      metadata: metadata("Migrated legacy user-prompt credential", {
+        description: "Imported during the encrypted vault upgrade",
+        aliases: ["ELEVENLABS_API_KEY"],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "legacy:voice-provider",
+          provider: "elevenlabs",
+          consumers: ["voice-call"],
+        },
+      }),
+      material: Buffer.from("migrated-voice-value"),
+    });
+    const stripe = await service.createItem(main, {
+      metadata: metadata("Stripe billing key"),
+      material: Buffer.from("stripe-value"),
+    });
+    const github = await service.createItem(main, {
+      metadata: metadata("GitHub automation key"),
+      material: Buffer.from("github-value"),
+    });
+
+    const fuzzy = await service.searchPage(workerContext(), { query: "elevenlabz" });
+    expect(fuzzy).toMatchObject({
+      total: 1,
+      items: [
+        expect.objectContaining({
+          id: migrated.id,
+          createdAt: expect.any(Number),
+          updatedAt: expect.any(Number),
+          provenance: expect.objectContaining({ provider: "elevenlabs" }),
+          match: expect.objectContaining({ fields: expect.arrayContaining(["alias"]) }),
+        }),
+      ],
+    });
+
+    const rankedFirst = await service.searchPage(workerContext(), { query: "key", limit: 2 });
+    const rankedSecond = await service.searchPage(workerContext(), {
+      query: "key",
+      limit: 2,
+      cursor: rankedFirst.nextCursor,
+    });
+    expect(
+      new Set([...rankedFirst.items, ...rankedSecond.items].map((item) => item.id)),
+    ).toEqual(new Set([migrated.id, stripe.id, github.id]));
+
+    const first = await service.searchPage(workerContext(), { limit: 2 });
+    const second = await service.searchPage(workerContext(), {
+      limit: 2,
+      cursor: first.nextCursor,
+    });
+    expect(first).toMatchObject({ total: 3, nextCursor: expect.any(String) });
+    expect(second.total).toBe(3);
+    expect(second.nextCursor).toBeUndefined();
+    expect(new Set([...first.items, ...second.items].map((item) => item.id))).toEqual(
+      new Set([migrated.id, stripe.id, github.id]),
+    );
+    expect(first.items.some((item) => second.items.some((next) => next.id === item.id))).toBe(
+      false,
+    );
+  });
+
   it("paginates and searches operator metadata without returning material", async () => {
     const main = mainContext();
     await Promise.all([

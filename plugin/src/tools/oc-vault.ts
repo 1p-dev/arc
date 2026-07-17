@@ -7,6 +7,7 @@ import {
   type VaultItemKind,
   type VaultHttpInjection,
   type VaultRef,
+  type VaultSearchPage,
   type VaultSearchResult,
   type VaultUsePolicy,
   type VaultUseRequestStatus,
@@ -19,6 +20,11 @@ import {
 } from "../vault-access.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 import { notifyOpenChat } from "../operatorChannel.js";
+
+const VAULT_USE_HELP = {
+  skill: "vault-use",
+  instruction: "Load vault-use for candidate selection, permission and broker-use guidance.",
+} as const;
 
 const VAULT_REF_SCHEMA = {
   type: "object",
@@ -161,7 +167,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Search encrypted-vault metadata and compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Credential and private-key values and broker capabilities are never returned by this tool.",
+      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-use for selection and use guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -173,11 +179,18 @@ export function createOcVaultTool(
         },
         query: {
           type: "string",
-          description: "Words from the item's title, description, tags, aliases or provenance.",
+          description:
+            "Approximate words from title, description, tags, aliases or provenance. Matching is fuzzy. Omit to browse all discoverable items.",
         },
         kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
         tags: { type: "array", items: { type: "string" }, maxItems: 20 },
         limit: { type: "integer", minimum: 1, maximum: 100 },
+        cursor: {
+          type: "string",
+          maxLength: 2000,
+          description:
+            "Opaque nextCursor from a previous search. Keep the same query, kind and tags.",
+        },
         ref: VAULT_REF_SCHEMA,
         sessionId: {
           type: "string",
@@ -240,13 +253,54 @@ export function createOcVaultTool(
             purpose: "discover secure items",
           });
           const service = await getVaultService();
-          const items = await service.search(authorization, {
-            query: text(raw.query),
-            kind: kind as VaultItemKind | undefined,
-            tags,
-            limit: typeof raw.limit === "number" ? raw.limit : undefined,
+          const query = text(raw.query);
+          let page: VaultSearchPage;
+          try {
+            page = await service.searchPage(authorization, {
+              query,
+              kind: kind as VaultItemKind | undefined,
+              tags,
+              limit: typeof raw.limit === "number" ? raw.limit : undefined,
+              cursor: text(raw.cursor),
+            });
+          } catch (error) {
+            if (error instanceof Error && error.message === "Invalid vault search cursor") {
+              return errorResult("invalid_request", {
+                next: {
+                  action: "search",
+                  omit: ["cursor"],
+                  instruction: "Restart the search without a cursor.",
+                },
+                help: VAULT_USE_HELP,
+              });
+            }
+            throw error;
+          }
+          const items = page.items.map(publicItem);
+          const next = page.nextCursor
+            ? {
+                action: "search",
+                cursor: page.nextCursor,
+                instruction: "Repeat search with the same filters and this cursor.",
+              }
+            : items.length === 0 && query
+              ? {
+                  action: "search",
+                  omit: ["query", "cursor"],
+                  instruction:
+                    "Browse all discoverable items because migrated names and descriptions may be generic.",
+                }
+              : undefined;
+          return jsonResult({
+            ok: true,
+            mode: query ? "fuzzy" : "browse",
+            items,
+            candidateCount: items.length,
+            total: page.total,
+            nextCursor: page.nextCursor,
+            next,
+            help: VAULT_USE_HELP,
           });
-          return jsonResult({ ok: true, items: items.map(publicItem) });
         }
 
         if (raw.action === "request") {
