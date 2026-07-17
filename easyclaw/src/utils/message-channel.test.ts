@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createMSTeamsTestPluginBase, createTestRegistry } from "../test-utils/channel-plugins.js";
-import { resolveGatewayMessageChannel } from "./message-channel.js";
+import {
+  isChatUiClient,
+  isWebchatClient,
+  resolveGatewayMessageChannel,
+} from "./message-channel.js";
 
 const emptyRegistry = createTestRegistry([]);
 const msteamsPlugin: ChannelPlugin = {
@@ -30,5 +34,12 @@ describe("message-channel", () => {
       createTestRegistry([{ pluginId: "msteams", plugin: msteamsPlugin, source: "test" }]),
     );
     expect(resolveGatewayMessageChannel("teams")).toBe("msteams");
+  });
+
+  it("recognizes the control UI for chat correlation without widening webchat permissions", () => {
+    const controlUi = { id: "openclaw-control-ui", mode: "backend" };
+    expect(isChatUiClient(controlUi)).toBe(true);
+    expect(isWebchatClient(controlUi)).toBe(false);
+    expect(isChatUiClient({ id: "gateway-client", mode: "backend" })).toBe(false);
   });
 });

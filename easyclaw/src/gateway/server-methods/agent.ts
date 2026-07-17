@@ -41,6 +41,7 @@ import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sess
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
+  isChatUiClient,
   isDeliverableMessageChannel,
   isGatewayMessageChannel,
   normalizeMessageChannel,
@@ -362,7 +363,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
-    const clientMessageId = client?.connect && isWebchatConnect(client.connect) ? idem : undefined;
+    const clientMessageId = isChatUiClient(client?.connect?.client) ? idem : undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
       clientId: idem,

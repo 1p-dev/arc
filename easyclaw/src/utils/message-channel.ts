@@ -54,6 +54,14 @@ export function isWebchatClient(client?: GatewayClientInfoLike | null): boolean 
   return normalizeGatewayClientName(client?.id) === GATEWAY_CLIENT_NAMES.WEBCHAT_UI;
 }
 
+/** Browser chat clients that may attach UI delivery-correlation metadata. */
+export function isChatUiClient(client?: GatewayClientInfoLike | null): boolean {
+  return (
+    isWebchatClient(client) ||
+    normalizeGatewayClientName(client?.id) === GATEWAY_CLIENT_NAMES.CONTROL_UI
+  );
+}
+
 export function normalizeMessageChannel(raw?: string | null): string | undefined {
   const normalized = raw?.trim().toLowerCase();
   if (!normalized) {

@@ -34,6 +34,7 @@ import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/sys
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
+  isChatUiClient,
   isGatewayCliClient,
   isWebchatClient,
   normalizeMessageChannel,
@@ -1495,7 +1496,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     const now = Date.now();
     const clientRunId = p.idempotencyKey;
-    const clientMessageId = isWebchatClient(client?.connect?.client) ? clientRunId : undefined;
+    const clientMessageId = isChatUiClient(client?.connect?.client) ? clientRunId : undefined;
     traceChat("chat.send.received", {
       sessionKey,
       requestedSessionKey: rawSessionKey,

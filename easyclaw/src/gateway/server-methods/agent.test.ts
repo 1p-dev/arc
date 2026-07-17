@@ -977,6 +977,33 @@ describe("gateway agent handler", () => {
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
   });
 
+  it("carries client correlation for the browser control UI identity", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "browser turn",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "test-control-ui-client-id",
+      },
+      {
+        reqId: "control-ui-client-id-1",
+        client: {
+          connect: {
+            client: { id: "openclaw-control-ui", mode: "backend" },
+          },
+        } as AgentHandlerArgs["client"],
+        isWebchatConnect: () => false,
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      clientMessageId?: string;
+    };
+    expect(callArgs.clientMessageId).toBe("test-control-ui-client-id");
+  });
+
   it("forwards explicit Model Router context without deriving voice from the session key", async () => {
     primeMainAgentRun();
 
