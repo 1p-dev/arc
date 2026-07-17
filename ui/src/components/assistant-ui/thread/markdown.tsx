@@ -659,6 +659,9 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
 
 interface MarkdownTextProps {
   text: string;
+  /** Raw HTML is required for trusted assistant media tags. Disable it for
+   *  operator-authored text so tags are displayed literally. */
+  allowHtml?: boolean;
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
@@ -713,20 +716,28 @@ function hideIncompleteHtml(text: string): string {
 
 /** Renders text content as markdown and supports artifact and workspace link cards.
  *
- *  Memoised on `text` only (see exported `MarkdownText` below). Callback props
- *  are not part of the equality check on purpose — their behaviour is stable
+ *  Memoised on `text` and `allowHtml` (see exported `MarkdownText` below).
+ *  Callback props are not part of the equality check because their behaviour is stable
  *  and including them would defeat memo, since most parents create fresh
- *  function references each render. The text content is the only thing
- *  that drives ReactMarkdown's expensive re-parse on each streaming chunk —
+ *  function references each render. Text and HTML trust are the only values
+ *  that drive ReactMarkdown's expensive re-parse on each streaming chunk —
  *  Frank's perf fix from ce47a703.
  */
-const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen }: MarkdownTextProps) => {
-  const cleanText = hideIncompleteHtml(text);
+const MarkdownTextInner = ({
+  text,
+  allowHtml = true,
+  onArtifactOpen,
+  onWorkspaceOpen,
+  onPreviewUrlOpen,
+}: MarkdownTextProps) => {
+  const cleanText = allowHtml ? hideIncompleteHtml(text) : text;
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkBreaks]}
-      rehypePlugins={[rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]]}
+      rehypePlugins={
+        allowHtml ? [rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]] : []
+      }
       urlTransform={transformMarkdownUrl}
       components={{
         pre: CodeBlock,
@@ -871,4 +882,7 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrl
   );
 };
 
-export const MarkdownText = memo(MarkdownTextInner, (prev, next) => prev.text === next.text);
+export const MarkdownText = memo(
+  MarkdownTextInner,
+  (prev, next) => prev.text === next.text && prev.allowHtml === next.allowHtml,
+);

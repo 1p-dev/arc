@@ -33,7 +33,12 @@ function VoiceQuote({ text }: { text: string }) {
   );
 }
 
-const SmartTextInner = ({ text }: { text: string }) => {
+interface SmartTextProps {
+  text: string;
+  allowHtml?: boolean;
+}
+
+const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
   const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   const masked = maskSecrets(text);
   const eventCard = parseSystemEventCard(masked);
@@ -63,6 +68,7 @@ const SmartTextInner = ({ text }: { text: string }) => {
           <MarkdownText
             key={i}
             text={p.content}
+            allowHtml={allowHtml}
             onArtifactOpen={onArtifactOpen}
             onWorkspaceOpen={onWorkspaceOpen}
             onPreviewUrlOpen={onPreviewUrlOpen}
@@ -71,7 +77,13 @@ const SmartTextInner = ({ text }: { text: string }) => {
       )}
     </>
   ) : (
-    <MarkdownText text={display} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+    <MarkdownText
+      text={display}
+      allowHtml={allowHtml}
+      onArtifactOpen={onArtifactOpen}
+      onWorkspaceOpen={onWorkspaceOpen}
+      onPreviewUrlOpen={onPreviewUrlOpen}
+    />
   );
 
   return (
@@ -87,9 +99,17 @@ const SmartTextInner = ({ text }: { text: string }) => {
   );
 };
 
-// Frank's ce47a703 perf fix: memo on text-only equality skips ReactMarkdown's
-// expensive re-parse when settled messages re-render during streaming.
-export const SmartText = memo(SmartTextInner, (prev, next) => prev.text === next.text);
+// Frank's ce47a703 perf fix: memo skips ReactMarkdown's expensive re-parse
+// when settled messages re-render during streaming.
+export const SmartText = memo(
+  SmartTextInner,
+  (prev, next) => prev.text === next.text && prev.allowHtml === next.allowHtml,
+);
+
+/** Operator-authored markdown keeps formatting but displays raw HTML literally. */
+export function OperatorText({ text }: { text: string }) {
+  return <SmartText text={text} allowHtml={false} />;
+}
 
 /** Check if message content is a system-originated message (subagent/internal/system-event). */
 export function isSystemOriginatedMessage(content: MessageState["content"]): boolean {
@@ -111,6 +131,12 @@ export function isSystemOriginatedMessage(content: MessageState["content"]): boo
 /** Stable component refs for MessagePrimitive.Content -- no inline arrows. */
 export const smartTextComponents = {
   Text: SmartText,
+  Image: UserImagePart,
+  File: UserFilePart,
+};
+
+export const operatorTextComponents = {
+  Text: OperatorText,
   Image: UserImagePart,
   File: UserFilePart,
 };

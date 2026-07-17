@@ -50,7 +50,12 @@ import {
   UserFilePart,
   UserImagePart,
 } from "./message-parts";
-import { SmartText, isSystemOriginatedMessage, smartTextComponents } from "./smart-text";
+import {
+  OperatorText,
+  isSystemOriginatedMessage,
+  operatorTextComponents,
+  smartTextComponents,
+} from "./smart-text";
 import { VoiceTranscriptionReveal } from "./VoiceTranscriptionReveal";
 import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
 
@@ -381,7 +386,7 @@ export const UserMessage = memo(function UserMessage() {
         <div className="text-foreground text-base max-w-full">
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
-              <SmartText text={textContent} />
+              <OperatorText text={textContent} />
             </div>
           )}
           {fileParts.map((part, index) => {
@@ -457,7 +462,7 @@ export const UserMessage = memo(function UserMessage() {
         <div className="text-foreground text-base max-w-full">
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
-              <SmartText text={textContent} />
+              <OperatorText text={textContent} />
             </div>
           )}
           {imageParts.map((part, index) => (
@@ -519,9 +524,9 @@ export const UserMessage = memo(function UserMessage() {
       >
         <VoiceTranscriptionReveal pending={voiceTranscriptionPending}>
           {interruptedAt ? (
-            <SmartText text={textContent} />
+            <OperatorText text={textContent} />
           ) : (
-            <MessagePrimitive.Content components={smartTextComponents} />
+            <MessagePrimitive.Content components={operatorTextComponents} />
           )}
         </VoiceTranscriptionReveal>
         {audioUrls.map((url, i) => (
