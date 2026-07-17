@@ -50,6 +50,7 @@ import {
 import { buildMainUpdateDirective } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { buildComponentVersionsSection } from "../component-versions.js";
+import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";
 import {
   listJobs,
@@ -271,6 +272,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const isDefaultAgent =
       agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
+    const sandboxed = isAgentSandboxed(agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
@@ -297,64 +299,23 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // `nano-main-identity` (force-loaded on main). Only environment-specific paths
     // are injected here -- the skill points at this block as the source of
     // truth for them.
-    const systemPaths = (() => {
-      // No harness-docs line: the fork is internal (easyclaw/ in the platform
-      // repo) and upstream EasyClaw docs no longer describe this runtime.
-      // Config behaviour is documented by the config-* skills instead.
-      // State dir is the EasyClaw runtime root. On k8s tenants it's
-      // OPENCLAW_STATE_DIR=/data/state; on bare-metal it falls back to
-      // ~/.openclaw. The previous version hardcoded os.homedir() here,
-      // which silently misled agents on k8s -- they hunted for
-      // openclaw.json under /home/node and didn't find it.
-      const stateDir = getStateDir();
-      const configFile =
-        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
-      // Public UI/gateway base URL (OPENCLAW_PUBLIC_URL). When unset, omit the
-      // line entirely rather than emit a placeholder — agents that build URLs
-      // for external channels (telegram/email/voice) should branch on its
-      // presence, not paper over a missing config.
-      const lines = [
-        "## System paths",
-        "",
-        `State dir (gateway runtime — read freely; do NOT write \`openclaw.json\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
-        `  openclaw.json (gateway config), agents/ (per-agent sessions + auth-profiles), skills/ + skill-data/ (force-loaded skill bodies), workspaces/ (per-agent dirs), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)`,
-        "",
-        `Workspace dir (your own files — free to read/write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-        `  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace meta)`,
-        "",
-        `Config file (single source of truth, ${configFile === nodePath.join(stateDir, "openclaw.json") ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
-      ];
-      // Persistence note -- only on k8s/Docker tenants, where all state lives on
-      // the single `/data` PVC and everything else is the read-only image layer
-      // or the container's scratch space, wiped on every pod restart/reschedule.
-      // On bare-metal (stateDir = ~/.openclaw) the whole home dir persists, so we
-      // skip this to avoid scaring agents about paths that are actually durable.
-      // Shown by default on /data hosts; local installs with a durable filesystem
-      // (e.g. mai, host.example.com) can suppress it by setting OPENCLAW_HIDE_PERSISTENCE_NOTE
-      // to a truthy value (1/true/yes/on).
-      const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
-        (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
-      );
-      if (stateDir.startsWith("/data") && !persistenceNoteOff) {
-        const toolsDir = process.env.EASY_TOOLS?.trim() || nodePath.join(stateDir, "tools");
-        lines.push(
-          "",
-          "## What survives a restart",
-          "Only the directories listed above persist across restarts and redeploys. In plain terms, only these folders persist:",
-          "  - the State directory (and the Config directory inside it) — config, agents, skills, engram, jobs",
-          "  - your Workspace directory — your own files and notes",
-          `  - the tools directory \`${toolsDir}\` — tools you install survive too (\`npm i -g\`, \`pnpm add -g\`, \`pip install\`, \`pipx install\`, \`uv tool install\`, or a binary you drop in \`${toolsDir}/bin\`; these managers and your PATH already point here)`,
-          `Everything else is temporary scratch space, wiped on every restart: the home directory (including \`~/.config\`), the app code, \`/tmp\`, the legacy \`/data/tools\`, and anything you install or save outside the persistent directories above.`,
-          `So install durable tools into \`${toolsDir}\`, and keep files you need under the State or Workspace directory. Anything written elsewhere disappears when the pod restarts.`,
-          `Don't use \`sudo\` or \`apt-get\` to install software — you don't have sudo, and those changes land on the ephemeral image layer and are wiped on the next restart, so they never persist. Use the package managers already supplied and wired to the tools dir above (all on your PATH): \`npm i -g\` / \`pnpm add -g\` for Node, \`pip install\` / \`pipx install\` / \`uv tool install\` for Python.`,
-        );
-      }
-      const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");
-      if (publicUrl) {
-        lines.push(`Public UI base URL: \`${publicUrl}\` (prepend to relative UI routes like \`/jobs/<id>\` when linking from non-webchat channels)`);
-      }
-      return lines.join("\n");
-    })();
+    // Split host-wide paths from the agent workspace path. The host block is
+    // identical across roles and belongs in the reusable cache prefix; the
+    // workspace block follows role-specific content.
+    const stateDir = getStateDir();
+    const configFile =
+      process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
+    const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
+      (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
+    );
+    const systemPathSections = buildSystemPathPromptSections({
+      stateDir,
+      configFile,
+      workspaceDir,
+      publicUrl: process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, ""),
+      toolsDir: process.env.EASY_TOOLS?.trim() || nodePath.join(stateDir, "tools"),
+      showPersistenceNote: stateDir.startsWith("/data") && !persistenceNoteOff,
+    });
 
     // Config-driven prompt suppression (replaces hardcoded passthrough check).
     if (shouldSuppressBasePrompt(promptConfig)) {
@@ -446,16 +407,18 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
     };
 
-    let commonSkillsPrompt = diskSafeguardSkillPrompt;
+    let sharedSkillsPrompt = "";
+    let roleSpecificSkillsPrompt = "";
     let agentSpecificSkillsPrompt = "";
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
       const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
-      if (
-        diskSafeguardSkillEntry &&
-        !skillsVisibility.forceLoaded.some((skill) => skill.name === DISK_SAFEGUARD_SKILL)
-      ) {
-        skillsVisibility.forceLoaded.unshift(diskSafeguardSkillEntry);
+      if (diskSafeguardSkillEntry) {
+        // The safeguard has its own urgent prefix section. Remove a configured
+        // duplicate from the normal cache buckets while the safeguard is active.
+        skillsVisibility.forceLoaded = skillsVisibility.forceLoaded.filter(
+          (skill) => skill.name !== DISK_SAFEGUARD_SKILL,
+        );
       }
       const resolveAutoSkill = (name: string) => resolveSkillWithContext(name, {
         sessionKey,
@@ -569,11 +532,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
       console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
       const orderedSkills = buildCacheOrderedSkillSections(skillsVisibility, workspaceDir);
-      commonSkillsPrompt = orderedSkills.common;
+      sharedSkillsPrompt = orderedSkills.shared;
+      roleSpecificSkillsPrompt = orderedSkills.roleSpecific;
       agentSpecificSkillsPrompt = orderedSkills.agentSpecific;
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
-    const appendFinalSystemContext = [
+    const legacyFinalSystemContext = [
       agentSpecificSkillsPrompt,
       primaryMemoryReadSection,
     ]
@@ -588,7 +552,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // session map but have no observable effect until the patch ships.
     // Jailed agents have no tools_load, so hinting discoverable tools at them
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
-    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, isAgentSandboxed(agentId));
+    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
     console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
     const toolsPrompt = [
       buildHintedToolsSection(toolsVisibility.hinted),
@@ -599,7 +563,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
     const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
     const preloadSkillNames = (
-      !commonSkillsPrompt &&
+      !sharedSkillsPrompt &&
+      !roleSpecificSkillsPrompt &&
       !agentSpecificSkillsPrompt &&
       promptConfig.plugin.skillPreload &&
       isFirstTurn
@@ -723,16 +688,25 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // is known so the section disappears entirely.
     const componentVersionsSection = buildComponentVersionsSection();
 
-    const buildSystemPrompt = (jobContextText?: string): string => {
-      // Cache-first ordering: shared worker/platform skills form the opening
-      // prefix. Workspace-owned pack skills sit at the agent-specific tail,
-      // and the primary memory contract is returned through the gateway's
-      // final-context seam. The active low-disk safeguard is the sole
-      // exception: safety must outrank cache reuse while the host is at final
-      // capacity.
-      const sections = [
+    const buildSharedSystemPrompt = (): string => {
+      // The gateway turns appendFinalSystemContext into a separate provider
+      // system block. Keep only the guaranteed cache prefix here so Anthropic
+      // receives an explicit breakpoint before role and agent-specific text.
+      return [
         diskSafeguardDirective, // final-capacity interrupt for the default agent
-        commonSkillsPrompt,  // shared worker/platform force-loads, then skill hints
+        diskSafeguardSkillPrompt,
+        sharedSkillsPrompt,
+        sandboxed ? roleSpecificSkillsPrompt : "", // preserve the sandbox kernel before host guidance
+        systemPathSections.shared,
+        componentVersionsSection,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    };
+
+    const buildFinalSystemContext = (jobContextText?: string): string | undefined => {
+      const sections = [
+        sandboxed ? "" : roleSpecificSkillsPrompt,
         notFoundWarning,     // urgent loop-break
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
         largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
@@ -741,9 +715,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         forgeSessionDirective,
         flowEditorDirective,
         toolsPrompt,         // ## Available Tools (hinted tier)
-        systemPaths,
-        componentVersionsSection, // ## Component versions (live, cached in-process)
         bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
+        systemPathSections.agentSpecific,
         surfaceContext,
         conversationModeContext,
         updatesDirective,
@@ -752,19 +725,29 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         jobContextText,
         runtimeFooter,
         customAppend,
+        agentSpecificSkillsPrompt,
+        primaryMemoryReadSection,
       ];
-      return sections.filter(Boolean).join("\n\n");
+      return sections.filter(Boolean).join("\n\n") || undefined;
     };
 
     // Non-orchestration agents only get skills + custom text (no job context).
     if (!isOrchestrationAgent(agentId)) {
       logPromptSubStages();
       if (useCustomBuilder) {
-        return { systemPrompt: buildSystemPrompt(), appendFinalSystemContext };
+        return {
+          systemPrompt: buildSharedSystemPrompt(),
+          appendFinalSystemContext: buildFinalSystemContext(),
+        };
       }
       const combined = [
         diskSafeguardDirective,
-        commonSkillsPrompt,
+        diskSafeguardSkillPrompt,
+        sharedSkillsPrompt,
+        sandboxed ? roleSpecificSkillsPrompt : "",
+        systemPathSections.shared,
+        componentVersionsSection,
+        sandboxed ? "" : roleSpecificSkillsPrompt,
         pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
         largeUploadSection,
         updateGateDirective,
@@ -773,14 +756,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         conversationModeContext,
         updatesDirective,
         toolsPrompt,
-        systemPaths,
-        componentVersionsSection,
+        systemPathSections.agentSpecific,
         preloadDirective,
         imageIntentDirective,
         customAppend,
       ].filter(Boolean).join("\n\n");
-      return combined || appendFinalSystemContext
-        ? { appendSystemContext: combined || undefined, appendFinalSystemContext }
+      return combined || legacyFinalSystemContext
+        ? { appendSystemContext: combined || undefined, appendFinalSystemContext: legacyFinalSystemContext }
         : {};
     }
 
@@ -949,21 +931,25 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     if (useCustomBuilder) {
       const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
       return {
-        systemPrompt: buildSystemPrompt(combined || undefined),
-        appendFinalSystemContext,
+        systemPrompt: buildSharedSystemPrompt(),
+        appendFinalSystemContext: buildFinalSystemContext(combined || undefined),
       };
     }
 
     // Legacy fallback: preserve the same cache-first section order as custom mode.
     const parts = [
       diskSafeguardDirective,
-      commonSkillsPrompt,
+      diskSafeguardSkillPrompt,
+      sharedSkillsPrompt,
+      sandboxed ? roleSpecificSkillsPrompt : "",
+      systemPathSections.shared,
+      componentVersionsSection,
+      sandboxed ? "" : roleSpecificSkillsPrompt,
       customPrepend,
       surfaceContext,
       conversationModeContext,
       updatesDirective,
-      systemPaths,
-      componentVersionsSection,
+      systemPathSections.agentSpecific,
       preloadDirective,
       sandboxKnowledge,
       jobContext?.appendSystemContext,
@@ -972,9 +958,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     if (parts.length > 0) {
       return {
         appendSystemContext: parts.join("\n\n"),
-        appendFinalSystemContext,
+        appendFinalSystemContext: legacyFinalSystemContext,
       };
     }
-    return appendFinalSystemContext ? { appendFinalSystemContext } : {};
+    return legacyFinalSystemContext
+      ? { appendFinalSystemContext: legacyFinalSystemContext }
+      : {};
   };
 }

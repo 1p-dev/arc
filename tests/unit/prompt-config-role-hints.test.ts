@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEPRECATED_HINTED_SKILLS,
   buildForgedSkillsConfig,
+  getCacheSharedSkillNames,
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
   getEffectiveSkillsConfig,
@@ -101,6 +102,16 @@ describe("prompt-config role inference", () => {
     const main = getDefaultHintedSkills("main");
     expect(main).toContain("things-we-can-do");
     expect(main).toContain("work-router");
+  });
+
+  it("derives the cross-role cache prefix from the ordinary role defaults", () => {
+    const shared = getCacheSharedSkillNames();
+
+    expect([...shared.forceLoaded]).toContain("nano-loop");
+    expect([...shared.forceLoaded]).toContain("nano-agent-security");
+    expect([...shared.forceLoaded]).not.toContain("nano-main-identity");
+    expect([...shared.forceLoaded]).not.toContain("nano-worker-responsibilities");
+    expect([...shared.hinted]).toEqual(["agent-memory"]);
   });
 
   it("never deprecates a kept worker hint", () => {

@@ -302,9 +302,9 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
  * Nano-skills: small, focused skills carved from the old monolithic agent-core.
  * Each is a single rule or pointer. Agents force-load the subset they need.
  *
- * Ordering matters -- nano-skills render first in the force-loaded section
- * (anchored in skills-visibility.ts), and within that block they render in
- * list order. Put identity and the operating loop first.
+ * Ordering matters within each cache scope. The prompt builder moves the
+ * universal intersection ahead of role-specific entries, then preserves this
+ * list order inside both groups.
  */
 
 /** Nano-skills that every active agent loads. The baseline operating kit. */
@@ -332,7 +332,7 @@ const NANO_CONFIG = ["nano-config-safety"];
 
 /**
  * Nano-skills exclusive to the main user-facing agent. Identity lives
- * separately so it can anchor the very top of main's force-load list.
+ * separately so it can anchor main's role-specific prompt tail.
  * `nano-config-safety` is also in NANO_CONFIG (coordinator/sysadmin) but
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
@@ -377,16 +377,16 @@ const SANDBOX_FORCE = [
 /**
  * Default force-loaded skills per agent role/id.
  *
- * Ordering within each list is the render order -- nano-skills must come
- * first (the identity/loop sets up the operating model before anything else),
- * then nano-agent-security, then role-specific domain skills.
+ * Ordering within each list is retained inside the shared and role-specific
+ * cache groups. Universal nano-skills lead the shared prefix; role identity,
+ * responsibilities and domain skills follow after the shared boundary.
  */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   /**
-   * Main user-facing agent: the full nano-skill stack. `nano-main-identity`
-   * anchors first (you are Easy), then the shared baseline, then main-only
-   * extras, then security. Adding a nano-skill to NANO_BASELINE now
-   * propagates here automatically.
+   * Main user-facing agent: the full nano-skill stack. The configured list
+   * keeps identity first for role-tail ordering, while cache assembly promotes
+   * the shared baseline and security ahead of it. Adding a nano-skill to
+   * NANO_BASELINE propagates here automatically.
    */
   main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
   coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "job-coordinator"],
@@ -443,6 +443,42 @@ export async function resolveEffectiveHintedSkills(
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
   const list = ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
   return list.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s));
+}
+
+export interface CacheSharedSkillNames {
+  /** Force-loaded bodies present in every ordinary, non-sandbox role. */
+  forceLoaded: ReadonlySet<string>;
+  /** Hinted catalogue rows present in every ordinary, non-sandbox role. */
+  hinted: ReadonlySet<string>;
+}
+
+const CACHE_SHARED_ROLE_IDS = Object.keys(ROLE_FORCE_DEFAULTS).filter(
+  (role) => role !== "passthrough" && role !== "sandbox",
+);
+
+function intersectRoleSkillDefaults(
+  getDefaults: (role: string) => readonly string[],
+): string[] {
+  const [firstRole, ...remainingRoles] = CACHE_SHARED_ROLE_IDS;
+  if (!firstRole) return [];
+  const remainingSets = remainingRoles.map((role) => new Set(getDefaults(role)));
+  return getDefaults(firstRole).filter((name) =>
+    remainingSets.every((roleSkills) => roleSkills.has(name)),
+  );
+}
+
+const CACHE_SHARED_SKILL_NAMES: CacheSharedSkillNames = {
+  forceLoaded: new Set(intersectRoleSkillDefaults(getDefaultForceLoadedSkills)),
+  hinted: new Set(intersectRoleSkillDefaults(getDefaultHintedSkills)),
+};
+
+/**
+ * Skill names that can safely lead every ordinary agent prompt. The sets are
+ * derived from role defaults so adding or removing a universal skill updates
+ * cache ordering through the same source of truth as prompt configuration.
+ */
+export function getCacheSharedSkillNames(): CacheSharedSkillNames {
+  return CACHE_SHARED_SKILL_NAMES;
 }
 
 // ---------------------------------------------------------------------------

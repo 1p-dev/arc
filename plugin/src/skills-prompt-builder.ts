@@ -13,6 +13,7 @@
  */
 
 import * as nodePath from "node:path";
+import { getCacheSharedSkillNames } from "./prompt-config.js";
 import type { ResolvedSkillVisibility } from "./skills-visibility.js";
 
 /**
@@ -52,6 +53,7 @@ export function buildForceLoadedSection(
  */
 export function buildHintedSection(
   skills: ResolvedSkillVisibility["hinted"],
+  heading = "## Available Skills",
 ): string {
   if (skills.length === 0) return "";
 
@@ -61,7 +63,7 @@ export function buildHintedSection(
   });
 
   return [
-    "## Available Skills",
+    heading,
     "",
     "| Skill | Description |",
     "|-------|-------------|",
@@ -70,9 +72,11 @@ export function buildHintedSection(
 }
 
 export type CacheOrderedSkillSections = {
-  /** Shared, role and runtime skills that should form the reusable prefix. */
-  common: string;
-  /** Force-loaded skills owned by this agent's workspace. */
+  /** Skills guaranteed to be common to ordinary agent roles. */
+  shared: string;
+  /** Role, project, channel and session-specific skills. */
+  roleSpecific: string;
+  /** Skills owned by this agent's workspace. */
   agentSpecific: string;
 };
 
@@ -87,38 +91,73 @@ function isPathInside(parent: string, candidate: string): boolean {
 }
 
 /**
- * Split rendered skills at the agent-workspace boundary. Shared worker and
- * platform skills stay at the front of the system prompt, followed by the
- * hinted catalogue. A forged agent's workspace-owned force-loads are returned
- * separately so the prompt builder can place them at the agent-specific tail.
+ * Split rendered skills at guaranteed cross-role and agent-workspace
+ * boundaries. Universal defaults shared by every ordinary role lead the
+ * system prompt. Role, project and runtime additions follow later. A forged
+ * agent's workspace-owned skills are returned separately for the terminal
+ * agent-specific context.
  *
- * Relative order within each group is preserved. This means role defaults and
- * runtime additions keep their deliberate ordering while one agent's pack
- * cannot break the common prefix used by other workers.
+ * Relative order within each group is preserved. A project, role or workspace
+ * override of a normally shared skill is deliberately kept out of the shared
+ * prefix because its body may differ from the universal copy.
  */
 export function buildCacheOrderedSkillSections(
   skills: ResolvedSkillVisibility,
   workspaceDir: string,
 ): CacheOrderedSkillSections {
   const agentSkillsRoot = nodePath.join(workspaceDir, "skills");
-  const commonForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  const cacheSharedNames = getCacheSharedSkillNames();
+  const sharedForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  const roleForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
   const agentForceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  const sharedHinted: ResolvedSkillVisibility["hinted"] = [];
+  const roleHinted: ResolvedSkillVisibility["hinted"] = [];
+  const agentHinted: ResolvedSkillVisibility["hinted"] = [];
 
   for (const skill of skills.forceLoaded) {
-    if (isPathInside(agentSkillsRoot, skill.path)) {
+    if (skill.promptScope === "agent" || isPathInside(agentSkillsRoot, skill.path)) {
       agentForceLoaded.push(skill);
+    } else if (
+      skill.promptScope !== "role" &&
+      cacheSharedNames.forceLoaded.has(skill.name)
+    ) {
+      sharedForceLoaded.push(skill);
     } else {
-      commonForceLoaded.push(skill);
+      roleForceLoaded.push(skill);
+    }
+  }
+
+  for (const skill of skills.hinted) {
+    if (skill.promptScope === "agent" || isPathInside(agentSkillsRoot, skill.path)) {
+      agentHinted.push(skill);
+    } else if (
+      skill.promptScope !== "role" &&
+      cacheSharedNames.hinted.has(skill.name)
+    ) {
+      sharedHinted.push(skill);
+    } else {
+      roleHinted.push(skill);
     }
   }
 
   return {
-    common: [
-      buildForceLoadedSection(commonForceLoaded),
-      buildHintedSection(skills.hinted),
+    shared: [
+      buildForceLoadedSection(sharedForceLoaded),
+      buildHintedSection(sharedHinted),
     ]
       .filter(Boolean)
       .join("\n\n"),
-    agentSpecific: buildForceLoadedSection(agentForceLoaded),
+    roleSpecific: [
+      buildForceLoadedSection(roleForceLoaded),
+      buildHintedSection(roleHinted, "## Additional Skills"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    agentSpecific: [
+      buildForceLoadedSection(agentForceLoaded),
+      buildHintedSection(agentHinted, "## Agent Skills"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }

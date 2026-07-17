@@ -6,8 +6,19 @@ const promptState = vi.hoisted(() => ({
   primaryMemorySection: "",
   skillPreload: false,
   skillsVisibility: {
-    forceLoaded: [] as Array<{ name: string; content: string; path: string }>,
-    hinted: [] as Array<{ name: string; description: string; path: string; emoji?: string }>,
+    forceLoaded: [] as Array<{
+      name: string;
+      content: string;
+      path: string;
+      promptScope?: "shared" | "role" | "agent";
+    }>,
+    hinted: [] as Array<{
+      name: string;
+      description: string;
+      path: string;
+      emoji?: string;
+      promptScope?: "shared" | "role" | "agent";
+    }>,
     discoverable: [] as Array<{ name: string; description: string }>,
   },
 }));
@@ -39,6 +50,10 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
   isBootstrapFileEnabled: () => false,
   shouldSuppressBasePrompt: () => false,
   getCustomBasePrompt: () => promptState.customBase,
+  getCacheSharedSkillNames: () => ({
+    forceLoaded: new Set(["nano-loop", "nano-agent-security"]),
+    hinted: new Set(["agent-memory"]),
+  }),
 }));
 
 vi.mock("../../plugin/src/role-resolvers.js", () => ({
@@ -258,11 +273,12 @@ describe("custom prompt stability", () => {
     const second = await buildPrompt(event, context);
 
     expect(second.systemPrompt).toBe(first.systemPrompt);
-    expect(second.systemPrompt).toContain(
+    expect(second.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
+    expect(second.appendFinalSystemContext).toContain(
       "name=`Helper` | agent=`assistant` | ws=`/workspaces/assistant` | source=`webchat` | channel=`webchat`",
     );
-    expect(second.systemPrompt).toContain(" | tz=`");
-    expect(second.systemPrompt).not.toContain("now=");
+    expect(second.appendFinalSystemContext).toContain(" | tz=`");
+    expect(second.appendFinalSystemContext).not.toContain("now=");
   });
 
   it("starts with shared skills, keeps workspace skills at the tail, and puts primary memory last", async () => {
@@ -297,8 +313,33 @@ describe("custom prompt stability", () => {
             "SKILL.md",
           ),
         },
+        {
+          name: "nano-worker-responsibilities",
+          content: "# Worker Responsibilities",
+          path: nodePath.join(
+            nodePath.parse(process.cwd()).root,
+            "state",
+            "skills-worker",
+            "nano-worker-responsibilities",
+            "SKILL.md",
+          ),
+          promptScope: "role",
+        },
       ],
-      hinted: [],
+      hinted: [
+        {
+          name: "agent-memory",
+          description: "Memory routing guidance.",
+          path: nodePath.join(
+            nodePath.parse(process.cwd()).root,
+            "state",
+            "skills",
+            "agent-memory",
+            "SKILL.md",
+          ),
+          promptScope: "shared",
+        },
+      ],
       discoverable: [],
     };
     promptMocks.resolveSkill.mockImplementation(async (name: string) => {
@@ -337,10 +378,22 @@ describe("custom prompt stability", () => {
     );
 
     expect(result.systemPrompt.startsWith("# Shared Worker Loop")).toBe(true);
-    expect(result.systemPrompt.indexOf("# Shared Worker Loop")).toBeLessThan(
-      result.systemPrompt.indexOf("# Webchat Guidance"),
+    expect(result.systemPrompt.indexOf("| agent-memory |")).toBeLessThan(
+      result.systemPrompt.indexOf("## System paths"),
     );
-    expect(result.systemPrompt).toContain("## Runtime");
+    expect(result.systemPrompt).not.toContain("# Worker Responsibilities");
+    expect(result.systemPrompt).not.toContain("# Webchat Guidance");
+    expect(result.systemPrompt).not.toContain("## Agent workspace");
+    expect(result.appendFinalSystemContext).toContain("# Worker Responsibilities");
+    expect(result.appendFinalSystemContext).toContain("# Webchat Guidance");
+    expect(result.appendFinalSystemContext).toContain("## Agent workspace");
+    expect(result.appendFinalSystemContext!.indexOf("# Worker Responsibilities")).toBeLessThan(
+      result.appendFinalSystemContext!.indexOf("# Webchat Guidance"),
+    );
+    expect(result.appendFinalSystemContext!.indexOf("# Webchat Guidance")).toBeLessThan(
+      result.appendFinalSystemContext!.indexOf("## Agent workspace"),
+    );
+    expect(result.appendFinalSystemContext).toContain("## Runtime");
     expect(result.systemPrompt).not.toContain("# Assistant-specific Core");
     expect(result.systemPrompt).not.toContain("## Primary memory READ.md");
     expect(result.appendFinalSystemContext).toContain("# Assistant-specific Core");

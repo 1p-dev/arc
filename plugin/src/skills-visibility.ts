@@ -38,11 +38,37 @@ export { getLoadedSkills, loadSkill, unloadSkill } from "./session-skill-state.j
 
 export interface ResolvedSkillVisibility {
   /** Skills with full SKILL.md content to inject into the prompt. */
-  forceLoaded: Array<{ name: string; content: string; path: string }>;
+  forceLoaded: Array<{
+    name: string;
+    content: string;
+    path: string;
+    promptScope?: PromptSkillScope;
+  }>;
   /** Skills to show as name + description hints. */
-  hinted: Array<{ name: string; description: string; path: string; emoji?: string }>;
+  hinted: Array<{
+    name: string;
+    description: string;
+    path: string;
+    emoji?: string;
+    promptScope?: PromptSkillScope;
+  }>;
   /** Skills not in the prompt, discoverable via skills_search. */
   discoverable: Array<{ name: string; description: string }>;
+}
+
+/** Where a rendered skill may be reused in the base-prompt cache. */
+export type PromptSkillScope = "shared" | "role" | "agent";
+
+function promptScopeForResolvedSource(source: string): PromptSkillScope {
+  if (source === "workspace") return "agent";
+  if (source.startsWith("project/") || source.startsWith("global/")) return "role";
+  return "shared";
+}
+
+function promptScopeForSearchEntry(entry: SearchableSkill): PromptSkillScope {
+  if (entry.isWorkspaceLocal) return "agent";
+  if (entry.isProjectLocal || entry.role) return "role";
+  return "shared";
 }
 
 // ---------------------------------------------------------------------------
@@ -166,12 +192,10 @@ export async function resolveSkillVisibility(
   const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
   const modeForced = shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
 
-  // Build force-loaded set (config + per-session loaded + live modes). `nano-*`
-  // skills ALWAYS render first -- the operating loop, tool naming, boundaries,
-  // etc. set up the agent's operating model before any domain skill.
-  // Within the nano block the order is whatever the config specified (role
-  // defaults put identity and loop first). Per-session-loaded nano-skills
-  // join the block in load order. Everything else renders after.
+  // Build the force-loaded set (config + per-session loaded + live modes).
+  // Keep nano entries ahead of non-nano entries here; the prompt renderer then
+  // partitions that stable order into shared, role and agent cache scopes.
+  // Per-session-loaded nano-skills join the nano block in load order.
   const merged = [
     ...effective.forceLoaded,
     ...projectConfig.forceLoaded,
@@ -201,7 +225,12 @@ export async function resolveSkillVisibility(
   for (const name of forceLoadedNames) {
     const resolved = await resolveSkillWithContext(name, resolutionContext);
     if (resolved) {
-      forceLoaded.push({ name, content: resolved.content, path: resolved.skillFile });
+      forceLoaded.push({
+        name,
+        content: resolved.content,
+        path: resolved.skillFile,
+        promptScope: promptScopeForResolvedSource(resolved.source),
+      });
     }
   }
 
@@ -211,10 +240,21 @@ export async function resolveSkillVisibility(
     const entry = allSkills.find((s) => s.name === name);
     if (entry) {
       if (!entry.description) console.log(`[skills-visibility] WARN: skill "${name}" in index but no description`);
-      hinted.push({ name: entry.name, description: entry.description, path: entry.path, emoji: entry.emoji });
+      hinted.push({
+        name: entry.name,
+        description: entry.description,
+        path: entry.path,
+        emoji: entry.emoji,
+        promptScope: promptScopeForSearchEntry(entry),
+      });
     } else {
       console.log(`[skills-visibility] WARN: skill "${name}" not in search index (${allSkills.length} indexed)`);
-      hinted.push({ name, description: "", path: path.join(skillsDir, name, "SKILL.md") });
+      hinted.push({
+        name,
+        description: "",
+        path: path.join(skillsDir, name, "SKILL.md"),
+        promptScope: "shared",
+      });
     }
   }
 

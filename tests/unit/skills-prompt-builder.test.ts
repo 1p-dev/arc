@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildCacheOrderedSkillSections } from "../../plugin/src/skills-prompt-builder.js";
 
 describe("cache-ordered skill prompt sections", () => {
-  it("keeps shared skills first and moves workspace-owned skills to the agent-specific tail", () => {
+  it("puts universal skills and memory hints before role and agent-specific skills", () => {
     const workspaceDir = nodePath.join(
       nodePath.parse(process.cwd()).root,
       "workspaces",
@@ -21,6 +21,18 @@ describe("cache-ordered skill prompt sections", () => {
             path: nodePath.join(agentSkillsDir, "iris-core", "SKILL.md"),
           },
           {
+            name: "nano-main-identity",
+            content: "# Main Identity",
+            path: nodePath.join(
+              nodePath.parse(process.cwd()).root,
+              "state",
+              "skills-main",
+              "nano-main-identity",
+              "SKILL.md",
+            ),
+            promptScope: "role",
+          },
+          {
             name: "nano-loop",
             content: "---\nname: nano-loop\n---\n# Shared Worker Loop",
             path: nodePath.join(
@@ -30,6 +42,19 @@ describe("cache-ordered skill prompt sections", () => {
               "nano-loop",
               "SKILL.md",
             ),
+            promptScope: "shared",
+          },
+          {
+            name: "nano-agent-security",
+            content: "# Shared Security",
+            path: nodePath.join(
+              nodePath.parse(process.cwd()).root,
+              "state",
+              "skills",
+              "nano-agent-security",
+              "SKILL.md",
+            ),
+            promptScope: "shared",
           },
           {
             name: "channel-webchat",
@@ -41,9 +66,22 @@ describe("cache-ordered skill prompt sections", () => {
               "channel-webchat",
               "SKILL.md",
             ),
+            promptScope: "shared",
           },
         ],
         hinted: [
+          {
+            name: "create-agent",
+            description: "Creates an agent.",
+            path: nodePath.join(
+              nodePath.parse(process.cwd()).root,
+              "state",
+              "skills-main",
+              "create-agent",
+              "SKILL.md",
+            ),
+            promptScope: "role",
+          },
           {
             name: "agent-memory",
             description: "Memory routing guidance.",
@@ -54,6 +92,13 @@ describe("cache-ordered skill prompt sections", () => {
               "agent-memory",
               "SKILL.md",
             ),
+            promptScope: "shared",
+          },
+          {
+            name: "iris-reference",
+            description: "Iris-specific reference.",
+            path: nodePath.join(agentSkillsDir, "iris-reference", "SKILL.md"),
+            promptScope: "agent",
           },
         ],
         discoverable: [],
@@ -61,13 +106,21 @@ describe("cache-ordered skill prompt sections", () => {
       workspaceDir,
     );
 
-    expect(result.common).toContain("# Shared Worker Loop");
-    expect(result.common).toContain("# Webchat Guidance");
-    expect(result.common).toContain("## Available Skills");
-    expect(result.common).not.toContain("# Iris Core");
-    expect(result.agentSpecific).toBe("# Iris Core");
-    expect(result.common.indexOf("# Shared Worker Loop")).toBeLessThan(
-      result.common.indexOf("# Webchat Guidance"),
+    expect(result.shared).toContain("# Shared Worker Loop");
+    expect(result.shared).toContain("# Shared Security");
+    expect(result.shared).toContain("## Available Skills");
+    expect(result.shared).toContain("| agent-memory | Memory routing guidance. |");
+    expect(result.shared).not.toContain("# Main Identity");
+    expect(result.shared).not.toContain("# Webchat Guidance");
+    expect(result.roleSpecific).toContain("# Main Identity");
+    expect(result.roleSpecific).toContain("# Webchat Guidance");
+    expect(result.roleSpecific).toContain("## Additional Skills");
+    expect(result.roleSpecific).toContain("| create-agent | Creates an agent. |");
+    expect(result.agentSpecific).toContain("# Iris Core");
+    expect(result.agentSpecific).toContain("## Agent Skills");
+    expect(result.agentSpecific).toContain("| iris-reference | Iris-specific reference. |");
+    expect(result.shared.indexOf("# Shared Worker Loop")).toBeLessThan(
+      result.shared.indexOf("| agent-memory |"),
     );
   });
 
@@ -97,7 +150,40 @@ describe("cache-ordered skill prompt sections", () => {
       workspaceDir,
     );
 
-    expect(result.common).toBe("# Shared Copy");
+    expect(result.shared).toBe("");
+    expect(result.roleSpecific).toBe("# Shared Copy");
     expect(result.agentSpecific).toBe("");
+  });
+
+  it("keeps a role override of a universal skill out of the shared prefix", () => {
+    const workspaceDir = nodePath.join(
+      nodePath.parse(process.cwd()).root,
+      "workspaces",
+      "iris",
+    );
+    const result = buildCacheOrderedSkillSections(
+      {
+        forceLoaded: [
+          {
+            name: "nano-loop",
+            content: "# Main-specific Loop Override",
+            path: nodePath.join(
+              nodePath.parse(process.cwd()).root,
+              "state",
+              "skills-main",
+              "nano-loop",
+              "SKILL.md",
+            ),
+            promptScope: "role",
+          },
+        ],
+        hinted: [],
+        discoverable: [],
+      },
+      workspaceDir,
+    );
+
+    expect(result.shared).toBe("");
+    expect(result.roleSpecific).toBe("# Main-specific Loop Override");
   });
 });
