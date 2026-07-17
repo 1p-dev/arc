@@ -271,7 +271,7 @@ describe("agentCommand ACP runtime routing", () => {
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionKey: "agent:codex:acp:test",
-          text: "ping",
+          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
           mode: "prompt",
         }),
       );
@@ -627,7 +627,7 @@ describe("agentCommand ACP runtime routing", () => {
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionKey: "agent:kimi:acp:test",
-          text: "ping",
+          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
         }),
       );
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();

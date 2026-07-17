@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
+import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
@@ -541,16 +542,21 @@ export async function runPreparedReply(
     isNewSession,
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
+  const enqueuedAt = Date.now();
+  const requestSystemContext = [
+    buildAgentRequestTimeContext(enqueuedAt),
+    isBareSessionReset ? undefined : inboundUserContext || undefined,
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join("\n\n");
   const followupRun = {
     prompt: queuedBody,
-    // Inbound sender/conversation "untrusted metadata": injected as a hidden
-    // entry ahead of the clean user turn (see attempt.ts) so the model gets it
-    // without the transcript showing metadata cards. Empty for webchat/direct.
-    // Skipped for a bare session reset (its body carries no metadata anyway).
-    inboundSystemContext: isBareSessionReset ? undefined : inboundUserContext || undefined,
+    // Compact time plus optional inbound metadata, injected as a hidden entry
+    // immediately before the clean turn. It is a new suffix, never base prompt.
+    inboundSystemContext: requestSystemContext,
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
     summaryLine: baseBodyTrimmedRaw,
-    enqueuedAt: Date.now(),
+    enqueuedAt,
     // Originating channel for reply routing.
     originatingChannel: ctx.OriginatingChannel,
     originatingTo: ctx.OriginatingTo,

@@ -444,6 +444,21 @@ describe("agentCommand", () => {
     });
   });
 
+  it("keeps the compact time out of the base and visible user prompts", async () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 6, 6, 13, 30, 59));
+    try {
+      const callArgs = await runEmbeddedWithTempConfig({
+        args: { message: "hi", to: "+1555" },
+      });
+
+      expect(callArgs?.prompt).toBe("hi");
+      expect(callArgs?.extraSystemPrompt).toBeUndefined();
+      expect(callArgs?.inboundSystemContext).toBe("[system] time: 1:30pm 6/Jul/2026 UTC [/system]");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it.each([
     {
       name: "defaults senderIsOwner to true for local agent runs",
@@ -1393,6 +1408,9 @@ describe("agentCommand", () => {
           "original task",
           "original task",
         ]);
+        const requestContexts = calls.map((call) => call.inboundSystemContext);
+        expect(requestContexts[0]).toMatch(/^\[system\] time: .+ UTC \[\/system\]$/);
+        expect(new Set(requestContexts).size).toBe(1);
       });
     });
   });
@@ -1751,9 +1769,9 @@ describe("agentCommand", () => {
           stop();
         }
 
-        expect(runCliAgentSpy.mock.calls[0]?.[0]?.prompt).toContain(
-          'message from agent "coordinator", not the operator',
-        );
+        const cliPrompt = runCliAgentSpy.mock.calls[0]?.[0]?.prompt;
+        expect(cliPrompt).toMatch(/^\[system\] time: .+ UTC \[\/system\]\n\n/);
+        expect(cliPrompt).toContain('message from agent "coordinator", not the operator');
         const persistedStore = loadSessionStore(store) as Record<string, { sessionFile?: string }>;
         const sessionFile = persistedStore[sessionKey]?.sessionFile;
         const messages = readSessionMessages("session-cli-team", store, sessionFile);

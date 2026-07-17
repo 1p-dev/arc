@@ -205,10 +205,10 @@ type PromptBuildHookRunner = {
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "openclaw.sessions_yield";
-// Inbound sender/conversation "untrusted metadata" injected as a HIDDEN entry
-// immediately before the user turn: the model reads it (this turn + on replay)
-// but the transcript reader skips display:false custom_messages, so it never
-// renders as an untrusted-metadata card. See get-reply-run.ts inboundSystemContext.
+// System-provided request context injected as a HIDDEN entry immediately before
+// the turn: the model reads it (this turn + on replay), while the transcript
+// reader skips display:false custom_messages. This keeps changing context out
+// of the stable base prompt and out of the user interface.
 const INBOUND_CONTEXT_CUSTOM_TYPE = "openclaw.inbound_context";
 const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.OPENCLAW_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
@@ -3261,21 +3261,21 @@ export async function runEmbeddedAttempt(
             ...(promptForModel ? { inFlightPrompt: promptForModel } : {}),
           });
 
-          // Deliver the inbound "untrusted metadata" (sender / conversation info)
-          // as a HIDDEN entry immediately before the user turn. Go through the
+          // Deliver system-provided request context as a HIDDEN entry immediately
+          // before the turn. Go through the
           // LIVE session -- NOT appendSystemEntry, which opens a second
           // SessionManager and would fork the parentId chain mid-run -- so it
           // lands in both the model's in-memory context (seen this turn) and the
-          // transcript (seen on replay), ordered [metadata][user]. display:false
+          // transcript (seen on replay), ordered [context][turn]. display:false
           // keeps it out of the UI. Skip when continuing a persisted turn: the
           // first attempt already injected it.
-          if (params.inboundSystemContext && !params.resumeFailedTurn && !params.inputSystemEntry) {
+          if (params.inboundSystemContext && !params.resumeFailedTurn) {
             await activeSession.sendCustomMessage(
               {
                 customType: INBOUND_CONTEXT_CUSTOM_TYPE,
                 content: params.inboundSystemContext,
                 display: false,
-                details: { source: "inbound_meta" },
+                details: { source: "request_context" },
               },
               { triggerTurn: false },
             );

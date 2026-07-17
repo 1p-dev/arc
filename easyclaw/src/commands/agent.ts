@@ -38,6 +38,7 @@ import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
+import { buildAgentRequestTimeContext } from "../agents/current-time.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js";
@@ -431,6 +432,8 @@ function runAgentAttempt(params: {
   sessionFile: string;
   workspaceDir: string;
   body: string;
+  /** Stable hidden context computed once for the whole request and all fallback attempts. */
+  requestSystemContext: string;
   /** Non-primary fallback attempt (attempt index > 0): skips hook model overrides in the runner. */
   isFallbackRetry: boolean;
   /**
@@ -474,6 +477,7 @@ function runAgentAttempt(params: {
       params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
         ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
         : effectivePrompt;
+    const requestPrompt = `${params.requestSystemContext}\n\n${cliPrompt}`;
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
         sessionId: params.sessionId,
@@ -483,7 +487,7 @@ function runAgentAttempt(params: {
         sessionFile: params.sessionFile,
         workspaceDir: params.workspaceDir,
         config: params.cfg,
-        prompt: cliPrompt,
+        prompt: requestPrompt,
         provider: params.providerOverride,
         model: params.modelOverride,
         thinkLevel: params.resolvedThinkLevel,
@@ -633,6 +637,7 @@ function runAgentAttempt(params: {
     config: params.cfg,
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
+    inboundSystemContext: params.requestSystemContext,
     inputSystemEntry: params.opts.inputSystemEntry,
     suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
     images: params.resumeFailedTurn ? undefined : params.opts.images,
@@ -676,6 +681,9 @@ async function prepareAgentCommandExecution(
   if (!rawMessage) {
     throw new Error("Message (--message) is required");
   }
+  // This stays outside the base/system prompt. Reuse it across preparation,
+  // retries and fallback candidates so one request never crosses time buckets.
+  const requestSystemContext = buildAgentRequestTimeContext(Date.now());
 
   // API ingress (openai-compat) opts out of inline-directive parsing: its
   // payloads are machine-built and can EMBED directive-shaped text (file
@@ -851,6 +859,7 @@ async function prepareAgentCommandExecution(
 
   return {
     body,
+    requestSystemContext,
     cfg,
     normalizedSpawned,
     agentCfg,
@@ -886,6 +895,7 @@ async function agentCommandInternal(
   const prepared = await prepareAgentCommandExecution(opts, runtime);
   const {
     body,
+    requestSystemContext,
     cfg,
     normalizedSpawned,
     agentCfg,
@@ -1038,13 +1048,14 @@ async function agentCommandInternal(
           throw agentPolicyError;
         }
 
+        const acpPrompt =
+          opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
+            ? buildTeamChatModelText(body, opts.teamChat.record)
+            : body;
         await acpManager.runTurn({
           cfg,
           sessionKey,
-          text:
-            opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-              ? buildTeamChatModelText(body, opts.teamChat.record)
-              : body,
+          text: `${requestSystemContext}\n\n${acpPrompt}`,
           mode: "prompt",
           requestId: runId,
           signal: opts.abortSignal,
@@ -1584,6 +1595,7 @@ async function agentCommandInternal(
             sessionFile,
             workspaceDir,
             body,
+            requestSystemContext,
             isFallbackRetry,
             resumeFailedTurn: isFallbackRetry && turnPersisted,
             onTurnPersisted: () => {

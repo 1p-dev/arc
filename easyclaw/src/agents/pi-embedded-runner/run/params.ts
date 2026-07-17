@@ -100,10 +100,9 @@ export type RunEmbeddedPiAgentParams = {
   /** Persist the assistant result while suppressing user-facing events and payloads. */
   suppressAssistantDisplay?: boolean;
   /**
-   * Inbound "untrusted metadata" (sender / conversation info) injected as a
-   * HIDDEN custom_message immediately before the user turn, so the model reads
-   * it this turn and on replay while the transcript shows only the clean turn.
-   * Empty/undefined for webchat and direct sessions.
+   * System-provided request context injected as a HIDDEN custom_message
+   * immediately before the turn. The model reads it this turn and on replay,
+   * while the transcript shows only the clean turn.
    */
   inboundSystemContext?: string;
   images?: ImageContent[];

@@ -309,9 +309,8 @@ async function runAgentTurnWithFallbackUnchecked(
                   workspaceDir: params.followupRun.run.workspaceDir,
                   config: params.followupRun.run.config,
                   // The CLI runner has no hidden-message channel, so keep the
-                  // inbound metadata in the prompt body here (unchanged behaviour
-                  // for CLI-provider agents); only the embedded runner splits it
-                  // out into a hidden entry.
+                  // system-provided context in this newest prompt suffix. Only
+                  // the embedded runner can split it into a hidden entry.
                   prompt: [params.followupRun.inboundSystemContext, attemptPrompt]
                     .filter(Boolean)
                     .join("\n\n"),
@@ -408,8 +407,8 @@ async function runAgentTurnWithFallbackUnchecked(
                 ...senderContext,
                 ...runBaseParams,
                 prompt: attemptPrompt,
-                // Inbound "untrusted metadata" rides a hidden entry ahead of the
-                // clean user turn (kept out of the visible prompt body).
+                // System-provided request context rides a hidden entry ahead of
+                // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: params.followupRun.inboundSystemContext,
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
