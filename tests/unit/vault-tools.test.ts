@@ -171,7 +171,12 @@ describe("secure vault agent tools", () => {
     expect(itemPage).toMatchObject({
       ok: true,
       total: 1,
-      items: [expect.objectContaining({ ref: created.item.ref })],
+      items: [
+        expect.objectContaining({
+          ref: created.item.ref,
+          materialFingerprint: createdItem.materialFingerprint,
+        }),
+      ],
     });
     expect(itemPage.nextCursor).toBeUndefined();
     expect(JSON.stringify(itemPage)).not.toContain(secret);
@@ -210,7 +215,11 @@ describe("secure vault agent tools", () => {
       (await worker.execute("search-private", { action: "search", query: "OpenAI" })) as ToolResult,
     );
     expect(privateSearch.items).toEqual([
-      expect.objectContaining({ ref: created.item.ref, title: "OpenAI production key" }),
+      expect.objectContaining({
+        ref: created.item.ref,
+        title: "OpenAI production key",
+        materialFingerprint: createdItem.materialFingerprint,
+      }),
     ]);
 
     const requested = payload(
@@ -318,6 +327,7 @@ describe("secure vault agent tools", () => {
       expect.objectContaining({
         ref: created.item.ref,
         title: "OpenAI production key",
+        materialFingerprint: createdItem.materialFingerprint,
       }),
     ]);
     expect(JSON.stringify(search)).not.toContain(secret);
@@ -358,6 +368,7 @@ describe("secure vault agent tools", () => {
     expect(itemDetails.item).toMatchObject({
       ref: created.item.ref,
       projectId: "project-a",
+      materialFingerprint: createdItem.materialFingerprint,
     });
     const audit = payload(
       (await manage.execute("audit", { action: "audit", limit: 100 })) as ToolResult,

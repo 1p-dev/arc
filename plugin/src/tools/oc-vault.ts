@@ -161,7 +161,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Search encrypted-vault metadata, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Credential and private-key values and broker capabilities are never returned by this tool.",
+      "Search encrypted-vault metadata and compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Credential and private-key values and broker capabilities are never returned by this tool.",
     parameters: {
       type: "object",
       additionalProperties: false,

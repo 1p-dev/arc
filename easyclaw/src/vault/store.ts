@@ -576,6 +576,7 @@ export class VaultStore {
       projectId,
       status: "active",
       currentVersion: 1,
+      materialFingerprint: fingerprint,
       policyEpoch: 1,
       createdAt: now,
       updatedAt: now,
@@ -618,6 +619,7 @@ export class VaultStore {
     return {
       ...current,
       currentVersion: version,
+      materialFingerprint: fingerprint,
       updatedAt: now,
       expiresAt: input.expiresAt,
       metadata,
@@ -657,7 +659,7 @@ export class VaultStore {
     }
     await this.#requireUnlocked();
     const payload = await this.#readPayload(id, row.current_version);
-    return this.#storedItem(row, payload.metadata);
+    return this.#storedItem(row, payload.metadata, payload.fingerprint);
   }
 
   async listItems(): Promise<VaultStoredItem[]> {
@@ -672,9 +674,10 @@ export class VaultStore {
       )
       .all() as ItemRow[];
     return Promise.all(
-      rows.map(async (row) =>
-        this.#storedItem(row, (await this.#readPayload(row.id, row.current_version)).metadata),
-      ),
+      rows.map(async (row) => {
+        const payload = await this.#readPayload(row.id, row.current_version);
+        return this.#storedItem(row, payload.metadata, payload.fingerprint);
+      }),
     );
   }
 
@@ -1455,7 +1458,7 @@ export class VaultStore {
   async #readPayload(
     id: string,
     version: number,
-  ): Promise<{ metadata: VaultItemMetadata; material: Buffer }> {
+  ): Promise<{ metadata: VaultItemMetadata; material: Buffer; fingerprint: string }> {
     const row = this.#db
       .prepare("SELECT * FROM vault_versions WHERE item_id = ? AND version = ?")
       .get(id, version) as VersionRow | undefined;
@@ -1470,6 +1473,7 @@ export class VaultStore {
       return {
         metadata: normalizeMetadata(parsed.metadata),
         material: Buffer.from(parsed.material, "base64"),
+        fingerprint: row.fingerprint,
       };
     } catch (error) {
       throw new VaultIntegrityError("Vault item integrity check failed", { cause: error });
@@ -1526,12 +1530,17 @@ export class VaultStore {
       );
   }
 
-  #storedItem(row: ItemRow, metadata: VaultItemMetadata): VaultStoredItem {
+  #storedItem(
+    row: ItemRow,
+    metadata: VaultItemMetadata,
+    materialFingerprint: string,
+  ): VaultStoredItem {
     return {
       id: row.id,
       projectId: row.project_id ?? undefined,
       status: row.status as VaultStoredItem["status"],
       currentVersion: row.current_version,
+      materialFingerprint,
       policyEpoch: row.policy_epoch,
       createdAt: row.created_at,
       updatedAt: row.updated_at,

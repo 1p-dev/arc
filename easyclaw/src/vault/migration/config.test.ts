@@ -92,6 +92,35 @@ describe("OpenClaw config vault migration", () => {
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
+  it("ignores empty optional credential fields without review noise", async () => {
+    const config = { talk: { apiKey: "" } } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+
+    expect(scan.candidates).toEqual([]);
+    expect(scan.unknown).toEqual([]);
+    expect(scan.summary.reviewRequired).toBe(0);
+  });
+
+  it("keeps oversized credential fields marked for review", async () => {
+    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+
+    expect(scan.candidates).toEqual([]);
+    expect(scan.unknown).toEqual([
+      expect.objectContaining({
+        sourceName: "talk.apiKey",
+        status: "review-required",
+      }),
+    ]);
+    expect(scan.summary.reviewRequired).toBe(1);
+  });
+
   it("migrates secret-like skill env values without treating ordinary env settings as secrets", async () => {
     const secret = "notion-config-secret"; // secret-scan-ok
     const config = {

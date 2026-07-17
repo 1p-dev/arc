@@ -73,6 +73,57 @@ describe("vault store", () => {
     );
   });
 
+  it("returns stable equality fingerprints scoped to one vault instance", async () => {
+    const first = open();
+    const material = Buffer.from("shared-material");
+    const create = (title: string) =>
+      first.createItem({
+        metadata: {
+          kind: "api-key",
+          title,
+          tags: [],
+          aliases: [],
+        },
+        material,
+      });
+    const primary = await create("Primary key");
+    const duplicate = await create("Duplicate key");
+    const different = await first.createItem({
+      metadata: {
+        kind: "api-key",
+        title: "Different key",
+        tags: [],
+        aliases: [],
+      },
+      material: Buffer.from("different-material"),
+    });
+
+    expect(primary.materialFingerprint).toBe(duplicate.materialFingerprint);
+    expect(primary.materialFingerprint).not.toBe(different.materialFingerprint);
+
+    const other = new VaultStore({
+      dbPath: path.join(root, "other-vault.db"),
+      keyProvider: provider("key-1", 1),
+    });
+    stores.push(other);
+    const otherItem = await other.createItem({
+      metadata: {
+        kind: "api-key",
+        title: "Other instance key",
+        tags: [],
+        aliases: [],
+      },
+      material,
+    });
+    expect(otherItem.materialFingerprint).not.toBe(primary.materialFingerprint);
+
+    first.close();
+    const reopened = open();
+    await expect(reopened.getItem(primary.id)).resolves.toMatchObject({
+      materialFingerprint: primary.materialFingerprint,
+    });
+  });
+
   it("persists versioned one-time migration completion markers", () => {
     const first = open();
     expect(first.isMigrationComplete("legacy-credentials-core-v1")).toBe(false);

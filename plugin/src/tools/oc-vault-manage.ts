@@ -156,6 +156,7 @@ function publicItem(item: VaultStoredItem) {
     projectId: item.projectId,
     status: item.status,
     currentVersion: item.currentVersion,
+    materialFingerprint: item.materialFingerprint,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     expiresAt: item.expiresAt,
@@ -199,7 +200,7 @@ export function createOcVaultManageTool(
     label: "Manage Secure Vault",
     ownerOnly: true,
     description:
-      "Operator vault administration for the default agent. Check lock status, inspect metadata, manage grants and bindings, decide exact-use requests, revoke sessions, and read the redacted audit log. New or replacement material must use the direct browser capture surface and never enters an agent tool call.",
+      "Operator vault administration for the default agent. Check lock status, inspect metadata and instance-scoped equality fingerprints, manage grants and bindings, decide exact-use requests, revoke sessions, and read the redacted audit log. New or replacement material must use the direct browser capture surface and never enters an agent tool call.",
     parameters: {
       type: "object",
       additionalProperties: false,

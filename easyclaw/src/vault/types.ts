@@ -55,6 +55,8 @@ export interface VaultStoredItem {
   projectId?: string;
   status: VaultItemStatus;
   currentVersion: number;
+  /** Opaque equality token that is stable only within this vault instance. */
+  materialFingerprint: string;
   policyEpoch: number;
   createdAt: number;
   updatedAt: number;

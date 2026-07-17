@@ -36,6 +36,7 @@ const LEGACY_MEMORY_ENV_NAMES = new Set([
   "VOYAGE_API_KEY",
   "MISTRAL_API_KEY",
 ]);
+const MAX_CONFIG_MIGRATION_MATERIAL_BYTES = 1024 * 1024;
 
 function isMigratableConfigTarget(path: string, targetId: string): boolean {
   if (targetId !== "skills.entries.*.env.*") return true;
@@ -64,6 +65,14 @@ function materialForValue(value: unknown): Buffer | undefined {
   return undefined;
 }
 
+function isEmptyOptionalValue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim().length === 0)
+  );
+}
+
 function discoverConfigCandidates(
   config: OpenClawConfig,
   env: NodeJS.ProcessEnv,
@@ -85,11 +94,13 @@ function discoverConfigCandidates(
       LEGACY_MEMORY_ENV_NAMES.has(target.value.trim())
         ? target.value.trim()
         : undefined;
-    const material = legacyMemoryEnvName
-      ? materialForValue(env[legacyMemoryEnvName])
-      : materialForValue(target.value);
+    const sourceValue = legacyMemoryEnvName ? env[legacyMemoryEnvName] : target.value;
+    const material = materialForValue(sourceValue);
     const sourceId = `openclaw-config:${target.path}`;
-    if (!material || material.length > 1024 * 1024) {
+    if (!material && !legacyMemoryEnvName && isEmptyOptionalValue(target.value)) {
+      continue;
+    }
+    if (!material || material.length > MAX_CONFIG_MIGRATION_MATERIAL_BYTES) {
       unknown.push({
         sourceId,
         sourceType: "openclaw-config",

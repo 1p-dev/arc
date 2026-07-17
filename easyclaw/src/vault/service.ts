@@ -53,6 +53,8 @@ export interface VaultSearchResult {
   aliases: string[];
   status: VaultStoredItem["status"];
   currentVersion: number;
+  /** Opaque equality token that is stable only within this vault instance. */
+  materialFingerprint: string;
 }
 
 export interface VaultItemListPage {
@@ -1126,6 +1128,7 @@ export class VaultService {
       aliases: [...item.metadata.aliases],
       status: item.status,
       currentVersion: item.currentVersion,
+      materialFingerprint: item.materialFingerprint,
     };
   }
 
