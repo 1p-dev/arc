@@ -1439,6 +1439,9 @@ export type SessionIndexBulkEntry = {
   sessionId: string;
   agentId?: string;
   title?: string;
+  /** Provenance for a seed title on a newly imported row. Existing rows keep
+   *  their current title and provenance. */
+  titleSource?: "user" | "auto" | "derived" | "system";
   kind?: string;
   model?: string;
   updatedAt?: string;
@@ -1476,8 +1479,8 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   }
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
@@ -1509,6 +1512,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
       entry.sessionId,
       entry.agentId || deriveAgentId(entry.sessionKey),
       title,
+      title ? (entry.titleSource ?? null) : null,
       entry.kind ?? null,
       entry.model ?? null,
       entry.firstText ?? null,

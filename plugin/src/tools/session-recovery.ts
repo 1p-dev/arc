@@ -33,6 +33,14 @@
 
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../gateway-loopback.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { sessionIndexBulkUpsert } from "../session-index.js";
+import {
+  loadSessionMeta,
+  parseAgentIdFromKey,
+  readTranscript,
+  resolveSessionFile,
+} from "./debug-utils.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -63,6 +71,27 @@ interface SessionsRepointPayload {
   entry?: Record<string, unknown>;
 }
 
+interface SessionsListRow {
+  key?: string;
+  sessionId?: string;
+  kind?: string;
+  label?: string;
+  derivedTitle?: string;
+  lastMessagePreview?: string;
+  model?: string;
+  updatedAt?: number | string | null;
+}
+
+interface SessionsListPayload {
+  sessions?: SessionsListRow[];
+}
+
+interface AdoptedSessionIndexResult {
+  messageCount: number;
+  title?: string;
+  kind?: string;
+}
+
 interface SessionsReloadPayload {
   ok?: boolean;
   clearedAt?: number;
@@ -72,6 +101,117 @@ interface SessionsReloadPayload {
 /** Loopback rationale + lifecycle live in gateway-loopback.ts (shared helper). */
 const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> =>
   withLoopbackGateway(fn);
+
+/**
+ * Populate the sidebar index immediately after a transcript is adopted into
+ * the authoritative session store. The normal session_start/message hooks do
+ * not run for an imported transcript, so without this step the chat exists but
+ * remains invisible to session_index consumers. sessions.list supplies the
+ * gateway's canonical classification/title fields; the transcript read gives
+ * us the real message count required by the sidebar's minMessages=1 filter.
+ */
+async function indexAdoptedSession(
+  c: LoopbackGatewayClient,
+  key: string,
+  sessionId: string,
+): Promise<AdoptedSessionIndexResult> {
+  const listed = await c.request<SessionsListPayload>("sessions.list", {
+    search: key,
+    limit: 10,
+    includeDerivedTitles: true,
+    includeLastMessage: true,
+  });
+  const row = listed?.sessions?.find(
+    (candidate) => candidate.key === key && candidate.sessionId === sessionId,
+  );
+  if (!row) {
+    throw new Error(`adopted session was not returned by sessions.list: ${key}`);
+  }
+
+  const meta = await loadSessionMeta(key);
+  const transcriptPath = meta ? await resolveSessionFile(meta, key) : null;
+  if (!transcriptPath) {
+    throw new Error(`adopted transcript could not be resolved: ${key}`);
+  }
+  const transcript = await readTranscript(transcriptPath, {
+    messagesOnly: true,
+    // readTranscript still counts every matching line while collecting no
+    // message bodies, so large imports do not duplicate the transcript in RAM.
+    limit: 0,
+  });
+
+  const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : undefined;
+  const derivedTitle =
+    typeof row.derivedTitle === "string" && row.derivedTitle.trim()
+      ? row.derivedTitle.trim()
+      : undefined;
+  const title = label ?? derivedTitle;
+  const updatedAtRaw = row.updatedAt;
+  const updatedAt =
+    typeof updatedAtRaw === "number" || typeof updatedAtRaw === "string"
+      ? new Date(updatedAtRaw).toISOString()
+      : undefined;
+
+  sessionIndexBulkUpsert([
+    {
+      sessionKey: key,
+      sessionId,
+      agentId: parseAgentIdFromKey(key),
+      title,
+      titleSource: label ? "user" : title ? "derived" : undefined,
+      kind: typeof row.kind === "string" ? row.kind : undefined,
+      model: typeof row.model === "string" ? row.model : undefined,
+      updatedAt,
+      firstText: derivedTitle,
+      lastText:
+        typeof row.lastMessagePreview === "string" ? row.lastMessagePreview : undefined,
+      messageCount: transcript.total,
+    },
+  ]);
+  emitSessionIndexUpdated(key, {
+    action: "adopt",
+    agentId: parseAgentIdFromKey(key),
+    sessionId,
+    messageCount: transcript.total,
+  });
+  return {
+    messageCount: transcript.total,
+    title,
+    kind: typeof row.kind === "string" ? row.kind : undefined,
+  };
+}
+
+async function adoptSession(
+  c: LoopbackGatewayClient,
+  params: {
+    key: string;
+    sessionId: string;
+    skipExistenceCheck?: boolean;
+  },
+): Promise<{
+  payload: SessionsRepointPayload & { created?: boolean };
+  indexed: AdoptedSessionIndexResult;
+}> {
+  const payload = await c.request<SessionsRepointPayload & { created?: boolean }>(
+    "sessions.repoint",
+    {
+      key: params.key,
+      sessionId: params.sessionId,
+      create: true,
+      ...(params.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+    },
+  );
+  const canonicalKey = payload?.key ?? params.key;
+  const canonicalSessionId = payload?.sessionId ?? params.sessionId;
+  try {
+    const indexed = await indexAdoptedSession(c, canonicalKey, canonicalSessionId);
+    return { payload, indexed };
+  } catch (error) {
+    throw new Error(
+      `session was adopted but session_index import failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
 
 // ---------------------------------------------------------------------------
 // oc_sessions_repoint -- TEMPORARY-#74-RECOVERY-TOOLS
@@ -279,13 +419,23 @@ export function createSessionsBatchTool() {
                   });
                   continue;
                 }
-                const reqParams: Record<string, unknown> = { key, sessionId };
-                if (op.do === "adopt") reqParams.create = true;
-                if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
-                const r = await c.request<SessionsRepointPayload & { created?: boolean }>(
-                  "sessions.repoint",
-                  reqParams,
-                );
+                const r =
+                  op.do === "adopt"
+                    ? (
+                        await adoptSession(c, {
+                          key,
+                          sessionId,
+                          skipExistenceCheck: op.skipExistenceCheck,
+                        })
+                      ).payload
+                    : await c.request<SessionsRepointPayload & { created?: boolean }>(
+                        "sessions.repoint",
+                        {
+                          key,
+                          sessionId,
+                          ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                        },
+                      );
                 out.push({
                   key,
                   do: op.do,
@@ -473,12 +623,23 @@ export function createSessionsRecoverAllTool() {
                     });
                     continue;
                   }
-                  const reqParams: Record<string, unknown> = { key, sessionId };
-                  if (op.do === "adopt") reqParams.create = true;
-                  if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
-                  const r = await c.request<
-                    SessionsRepointPayload & { created?: boolean }
-                  >("sessions.repoint", reqParams);
+                  const r =
+                    op.do === "adopt"
+                      ? (
+                          await adoptSession(c, {
+                            key,
+                            sessionId,
+                            skipExistenceCheck: op.skipExistenceCheck,
+                          })
+                        ).payload
+                      : await c.request<SessionsRepointPayload & { created?: boolean }>(
+                          "sessions.repoint",
+                          {
+                            key,
+                            sessionId,
+                            ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                          },
+                        );
                   out.push({
                     key,
                     do: op.do,
@@ -576,12 +737,11 @@ export function createSessionsAdoptTool() {
       if (!sessionId)
         return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
       try {
-        const payload = await withGateway((c) =>
-          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+        const { payload, indexed } = await withGateway((c) =>
+          adoptSession(c, {
             key,
             sessionId,
-            create: true,
-            ...(skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+            skipExistenceCheck,
           }),
         );
         return ok({
@@ -589,6 +749,10 @@ export function createSessionsAdoptTool() {
           sessionId: payload?.sessionId ?? sessionId,
           created: payload?.created === true,
           previousSessionId: payload?.previousSessionId,
+          indexed: true,
+          messageCount: indexed.messageCount,
+          title: indexed.title,
+          kind: indexed.kind,
         });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
@@ -681,24 +845,19 @@ export function createSessionsRestoreFromArchiveTool() {
         return err("rename_failed", e instanceof Error ? e.message : String(e));
       }
 
-      // Now adopt via sessions.repoint with create:true. If it fails, roll
-      // back the rename so the operator can investigate.
+      // Now adopt via sessions.repoint with create:true. If that gateway write
+      // fails, roll back the rename so the operator can investigate. Once the
+      // store write succeeds the file must stay in place, even if the separate
+      // sidebar-index import fails.
+      let payload: SessionsRepointPayload & { created?: boolean };
       try {
-        const payload = await withGateway((c) =>
+        payload = await withGateway((c) =>
           c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
             key,
             sessionId,
             create: true,
           }),
         );
-        return ok({
-          key: payload?.key ?? key,
-          sessionId,
-          created: payload?.created === true,
-          previousSessionId: payload?.previousSessionId,
-          renamedFrom: archive,
-          renamedTo: derivedPath,
-        });
       } catch (e) {
         // Roll back the rename so we don't leave the FS in an unexpected
         // state (archive gone, session store unchanged).
@@ -709,6 +868,30 @@ export function createSessionsRestoreFromArchiveTool() {
           // change the error we surface to the caller.
         }
         return err("adopt_failed", e instanceof Error ? e.message : String(e));
+      }
+
+      try {
+        const canonicalKey = payload?.key ?? key;
+        const indexed = await withGateway((c) =>
+          indexAdoptedSession(c, canonicalKey, payload?.sessionId ?? sessionId),
+        );
+        return ok({
+          key: canonicalKey,
+          sessionId,
+          created: payload?.created === true,
+          previousSessionId: payload?.previousSessionId,
+          renamedFrom: archive,
+          renamedTo: derivedPath,
+          indexed: true,
+          messageCount: indexed.messageCount,
+          title: indexed.title,
+          kind: indexed.kind,
+        });
+      } catch (e) {
+        return err(
+          "session_index_error",
+          `Session was restored and adopted, but sidebar indexing failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     },
   };
