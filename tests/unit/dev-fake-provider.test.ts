@@ -16,6 +16,7 @@ import {
   DEV_FAKE_TOOL_MODEL_ID,
   devFakeAgentId,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
+import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 
@@ -137,6 +138,46 @@ describe("dev-fake-provider catalogue", () => {
     const body = overflowErrorBody(50_000, 4_000, "echo-tiny");
     expect(body.error.code).toBe("context_window_exceeded");
     expect(body.error.message).toContain("context_window_exceeded");
+  });
+});
+
+describe("dev-fake-provider model routes", () => {
+  const unrelatedRule = {
+    id: "voice",
+    when: [{ provider: "surface", value: "voice" }],
+    use: { models: ["anthropic/claude-opus-4-8"] },
+  };
+
+  it("pins every fake agent ahead of unrelated routes", () => {
+    const result = applyDevFakeRoutingMutations({ rules: [unrelatedRule] }, true);
+    expect(result.changed).toBe(true);
+    expect(result.table.rules).toHaveLength(DEV_FAKE_MODELS.length + 1);
+    expect(result.table.rules?.at(-1)).toEqual(unrelatedRule);
+    expect(result.table.rules?.find((rule) => rule.id === "agent-dev-fake-tool-128k")).toEqual({
+      id: "agent-dev-fake-tool-128k",
+      enabled: true,
+      when: [{ provider: "agent", value: "dev-fake-tool-128k" }],
+      use: { models: ["easy-dev-fake/tool-128k"] },
+    });
+  });
+
+  it("replaces stale fake routes idempotently and removes them when disabled", () => {
+    const staleRule = {
+      id: "custom-old-fake-route",
+      enabled: false,
+      when: [{ provider: "agent", value: "dev-fake-tool-128k" }],
+      use: { models: ["anthropic/claude-opus-4-8"] },
+    };
+    const enabled = applyDevFakeRoutingMutations({ rules: [unrelatedRule, staleRule] }, true);
+    expect(enabled.table.rules?.[0]?.id).toBe("agent-dev-fake-16k");
+    expect(applyDevFakeRoutingMutations(enabled.table, true)).toEqual({
+      table: enabled.table,
+      changed: false,
+    });
+
+    const disabled = applyDevFakeRoutingMutations(enabled.table, false);
+    expect(disabled.changed).toBe(true);
+    expect(disabled.table.rules).toEqual([unrelatedRule]);
   });
 });
 

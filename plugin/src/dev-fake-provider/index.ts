@@ -26,12 +26,12 @@ import {
   buildProviderEntry,
   devFakeAgentId,
   devFakeAgentName,
-  devFakeModelRef,
   isDevFakeAgentId,
   resolveDevFakePort,
   type DevFakeModel,
 } from "./catalog.js";
 import { createDevFakeServer } from "./server.js";
+import { reconcileDevFakeRouting } from "./routing.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { ensureAuthProfileSymlink } from "../auth-profiles-link.js";
 import { getDb } from "../db.js";
@@ -87,12 +87,6 @@ function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
     name,
     workspace: workspaceDirFor(id),
     agentDir: agentDirFor(id),
-    // fallbacks: [] disables model fallback (an explicit empty array is the
-    // documented disable). A dev-fake agent must surface its own echo-provider
-    // failures, never silently fall back to a real model -- both so the failure
-    // injection is testable and so FAKE-AGENTS' "no fallback to a real model"
-    // promise actually holds on failure.
-    model: { primary: devFakeModelRef(model), fallbacks: [] },
     skills: [],
     tools: { profile: "coding" },
     identity: { name, emoji: "🧪" },
@@ -125,21 +119,10 @@ function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolea
     for (const model of DEV_FAKE_MODELS) {
       const id = devFakeAgentId(model);
       desiredIds.add(id);
-      const ref = devFakeModelRef(model);
       const idx = list.findIndex((a) => a?.id === id);
       if (idx === -1) {
         list.push(buildAgentEntry(model));
         changed = true;
-      } else {
-        // Keep each agent pinned to its own window with fallbacks disabled.
-        const entry = list[idx]!;
-        const model0 = entry.model as { primary?: string; fallbacks?: unknown } | undefined;
-        const fallbacksDisabled =
-          Array.isArray(model0?.fallbacks) && model0.fallbacks.length === 0;
-        if (model0?.primary !== ref || !fallbacksDisabled) {
-          entry.model = { primary: ref, fallbacks: [] };
-          changed = true;
-        }
       }
     }
     // Prune any stale dev-fake-* agent that is no longer a current window
@@ -314,7 +297,8 @@ export function startDevFakeServer(logger: Logger): void {
  * sequenced after the other boot writers by the caller.
  */
 export async function reconcileDevFakeProvider(logger: Logger): Promise<void> {
-  if (isDevFakeProviderEnabled()) {
+  const enabled = isDevFakeProviderEnabled();
+  if (enabled) {
     startDevFakeServer(logger);
     await bootstrapDevFakeWorkspaces(logger);
     await reconcileDevFakeConfig(true, logger);
@@ -323,4 +307,5 @@ export async function reconcileDevFakeProvider(logger: Logger): Promise<void> {
     await reconcileDevFakeConfig(false, logger);
     reconcileDevFakeAgentTags(false, logger);
   }
+  await reconcileDevFakeRouting(enabled, logger);
 }
