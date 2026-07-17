@@ -239,7 +239,7 @@ export function refreshProviderDiscovery(opts?: {
     // cache require cycle. No thrash: refresh runs at most per REFRESH_TTL_MS.
     if (changed) {
       try {
-        const { resetModelCatalogCache } = await import("../model-catalog.js");
+        const { resetModelCatalogCache } = await import("../model-catalog.runtime.js");
         resetModelCatalogCache();
       } catch {
         // best-effort: a failed invalidation just defers to the next flush.

@@ -174,7 +174,7 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     // module; a static edge to model-catalog would drag the provider-plugin
     // runtime into the core chunk graph (the build's
     // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
-    const { loadModelCatalog } = await import("../model-catalog.js");
+    const { loadModelCatalog } = await import("../model-catalog.runtime.js");
     const catalog = await loadModelCatalog({ config: cfg });
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();

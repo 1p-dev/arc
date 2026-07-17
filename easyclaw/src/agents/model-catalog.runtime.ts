@@ -1,1 +1,1 @@
-export { loadModelCatalog } from "./model-catalog.js";
+export { loadModelCatalog, resetModelCatalogCache } from "./model-catalog.js";
