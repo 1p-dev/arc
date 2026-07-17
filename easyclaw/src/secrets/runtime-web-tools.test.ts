@@ -217,8 +217,11 @@ describe("runtime web tools resolution", () => {
     vi.resetModules();
   });
 
-  it("skips loading web search providers when search config is absent", async () => {
-    const providerSpy = vi.mocked(runtimeWebSearchProviders.resolvePluginWebSearchProviders);
+  it("skips loading web search providers when search config and provider refs are absent", async () => {
+    const bundledProviderSpy = vi.mocked(
+      bundledWebSearchProviders.resolveBundledPluginWebSearchProviders,
+    );
+    const runtimeProviderSpy = vi.mocked(runtimeWebSearchProviders.resolvePluginWebSearchProviders);
 
     const { metadata } = await runRuntimeWebTools({
       config: asConfig({
@@ -237,10 +240,84 @@ describe("runtime web tools resolution", () => {
       },
     });
 
-    expect(providerSpy).not.toHaveBeenCalled();
+    expect(bundledProviderSpy).not.toHaveBeenCalled();
+    expect(runtimeProviderSpy).not.toHaveBeenCalled();
     expect(metadata.search.providerSource).toBe("none");
     expect(metadata.fetch.firecrawl.active).toBe(true);
     expect(metadata.fetch.firecrawl.apiKeySource).toBe("env");
+  });
+
+  it("resolves a migrated provider SecretRef when search config is absent", async () => {
+    const providerSpy = vi.mocked(bundledWebSearchProviders.resolveBundledPluginWebSearchProviders);
+    const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
+      config: asConfig({
+        plugins: {
+          entries: {
+            google: {
+              enabled: true,
+              config: {
+                webSearch: {
+                  apiKey: { source: "env", provider: "default", id: "MIGRATED_GOOGLE_REF" },
+                },
+              },
+            },
+          },
+        },
+      }),
+      env: {
+        MIGRATED_GOOGLE_REF: "migrated-google-key", // pragma: allowlist secret
+      },
+    });
+
+    expect(providerSpy).toHaveBeenCalledOnce();
+    expect(metadata.search.providerSource).toBe("auto-detect");
+    expect(metadata.search.selectedProvider).toBe("gemini");
+    expect(metadata.search.selectedProviderKeySource).toBe("secretRef");
+    expect(readProviderKey(resolvedConfig, "gemini")).toBe("migrated-google-key");
+    expect(resolvedConfig.tools?.web?.search?.apiKey).toBe("migrated-google-key");
+    expect(context.warnings.map((warning) => warning.code)).not.toContain(
+      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
+    );
+  });
+
+  it("keeps an unresolved migrated vault ref inactive behind the keyless fallback", async () => {
+    const vaultRef = {
+      source: "vault",
+      provider: "easy",
+      id: "missing-migrated-google-vault-item",
+    } as const;
+    const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
+      config: asConfig({
+        plugins: {
+          entries: {
+            google: {
+              enabled: true,
+              config: {
+                webSearch: { apiKey: vaultRef },
+              },
+            },
+          },
+        },
+      }),
+      env: {
+        GEMINI_API_KEY: "must-not-bypass-native-vault", // pragma: allowlist secret // secret-scan-ok
+      },
+    });
+
+    expect(metadata.search.providerSource).toBe("auto-detect");
+    expect(metadata.search.selectedProvider).toBe("duckduckgo");
+    expect(readProviderKey(resolvedConfig, "gemini")).toEqual(vaultRef);
+    expect(context.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
+          path: "plugins.entries.google.config.webSearch.apiKey",
+        }),
+      ]),
+    );
+    expect(context.warnings.map((warning) => warning.code)).not.toContain(
+      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
+    );
   });
 
   it("auto-selects a keyless provider when no credentials are configured", async () => {

@@ -287,6 +287,24 @@ function hasConfiguredSecretRef(value: unknown, defaults: SecretDefaults | undef
   );
 }
 
+function hasConfiguredPluginWebSearchSecretRef(
+  config: OpenClawConfig,
+  defaults: SecretDefaults | undefined,
+): boolean {
+  const entries = config.plugins?.entries;
+  if (!isRecord(entries)) {
+    return false;
+  }
+  return Object.values(entries).some((entry) => {
+    if (!isRecord(entry)) {
+      return false;
+    }
+    const pluginConfig = isRecord(entry.config) ? entry.config : undefined;
+    const webSearch = isRecord(pluginConfig?.webSearch) ? pluginConfig.webSearch : undefined;
+    return hasConfiguredSecretRef(webSearch?.apiKey, defaults);
+  });
+}
+
 export async function resolveRuntimeWebTools(params: {
   sourceConfig: OpenClawConfig;
   resolvedConfig: OpenClawConfig;
@@ -298,11 +316,14 @@ export async function resolveRuntimeWebTools(params: {
   const tools = isRecord(params.sourceConfig.tools) ? params.sourceConfig.tools : undefined;
   const web = isRecord(tools?.web) ? tools.web : undefined;
   const search = isRecord(web?.search) ? web.search : undefined;
+  const shouldResolveSearch =
+    Boolean(search) || hasConfiguredPluginWebSearchSecretRef(params.sourceConfig, defaults);
+  const searchConfig = search ?? {};
   const rawProvider =
-    typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
+    typeof searchConfig.provider === "string" ? searchConfig.provider.trim().toLowerCase() : "";
   const configuredBundledPluginId = resolveBundledWebSearchPluginId(rawProvider);
   const providers = sortWebSearchProvidersForAutoDetect(
-    search
+    shouldResolveSearch
       ? configuredBundledPluginId
         ? resolveBundledPluginWebSearchProviders({
             config: params.sourceConfig,
@@ -329,7 +350,7 @@ export async function resolveRuntimeWebTools(params: {
     diagnostics: [],
   };
 
-  const searchEnabled = search?.enabled !== false;
+  const searchEnabled = searchConfig.enabled !== false;
   const configuredProvider = normalizeProvider(rawProvider, providers);
 
   if (rawProvider && !configuredProvider) {
@@ -352,7 +373,7 @@ export async function resolveRuntimeWebTools(params: {
     searchMetadata.providerSource = "configured";
   }
 
-  if (searchEnabled && search) {
+  if (searchEnabled && shouldResolveSearch) {
     const candidates = configuredProvider
       ? providers.filter((provider) => provider.id === configuredProvider)
       : providers;
@@ -380,7 +401,7 @@ export async function resolveRuntimeWebTools(params: {
       const path = keyPathForProvider(provider);
       const value =
         provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(search);
+        provider.getCredentialValue(searchConfig);
       const resolution = await resolveSecretInputWithEnvFallback({
         sourceConfig: params.sourceConfig,
         context: params.context,
@@ -503,7 +524,7 @@ export async function resolveRuntimeWebTools(params: {
           searchMetadata,
           await provider.resolveRuntimeMetadata({
             config: params.sourceConfig,
-            searchConfig: search,
+            searchConfig,
             runtimeMetadata: searchMetadata,
             resolvedCredential: selectedResolution
               ? {
@@ -518,14 +539,19 @@ export async function resolveRuntimeWebTools(params: {
     }
   }
 
-  if (searchEnabled && search && !configuredProvider && searchMetadata.selectedProvider) {
+  if (
+    searchEnabled &&
+    shouldResolveSearch &&
+    !configuredProvider &&
+    searchMetadata.selectedProvider
+  ) {
     for (const provider of providers) {
       if (provider.id === searchMetadata.selectedProvider) {
         continue;
       }
       const value =
         provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(search);
+        provider.getCredentialValue(searchConfig);
       if (!hasConfiguredSecretRef(value, defaults)) {
         continue;
       }
@@ -555,14 +581,14 @@ export async function resolveRuntimeWebTools(params: {
     }
   }
 
-  if (searchEnabled && search && configuredProvider) {
+  if (searchEnabled && shouldResolveSearch && configuredProvider) {
     for (const provider of providers) {
       if (provider.id === configuredProvider) {
         continue;
       }
       const value =
         provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(search);
+        provider.getCredentialValue(searchConfig);
       if (!hasConfiguredSecretRef(value, defaults)) {
         continue;
       }

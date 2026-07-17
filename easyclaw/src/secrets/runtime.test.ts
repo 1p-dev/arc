@@ -575,6 +575,42 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
+  it("resolves a migrated plugin web-search ref without a top-level search config", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        plugins: {
+          entries: {
+            google: {
+              enabled: true,
+              config: {
+                webSearch: {
+                  apiKey: { source: "env", provider: "default", id: "MIGRATED_GOOGLE_REF" },
+                },
+              },
+            },
+          },
+        },
+      }),
+      env: {
+        MIGRATED_GOOGLE_REF: "migrated-google-key", // pragma: allowlist secret
+      },
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(
+      (
+        snapshot.config.plugins?.entries?.google?.config as {
+          webSearch?: { apiKey?: unknown };
+        }
+      )?.webSearch?.apiKey,
+    ).toBe("migrated-google-key");
+    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBe("migrated-google-key");
+    expect(snapshot.webTools.search.providerSource).toBe("auto-detect");
+    expect(snapshot.webTools.search.selectedProvider).toBe("gemini");
+    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("secretRef");
+  });
+
   it("resolves selected web search provider ref even when provider config is disabled", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
