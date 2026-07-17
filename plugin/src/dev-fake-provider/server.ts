@@ -1,10 +1,11 @@
-// Tiny OpenAI-compatible HTTP server for deterministic compaction/overflow
-// tests. Implements exactly one endpoint, POST /v1/chat/completions, in both
+// Tiny OpenAI-compatible HTTP server for deterministic provider tests.
+// Implements exactly one endpoint, POST /v1/chat/completions, in both
 // non-streaming and streaming (SSE) forms. No auth -- bound to loopback only.
 //
 // Command grammar (parsed from the last user message, trimmed + lowercased):
 //   time      -> "The current server time is <ISO timestamp>"
 //   lorem N   -> N paragraphs of lorem ipsum, blank-line separated
+//   tool <name> <json-object> -> one function call on the tool-128k model
 //   <other>   -> echo the user message back verbatim
 //
 // Context-window enforcement: prompt tokens are estimated as
@@ -13,13 +14,12 @@
 // `context_window_exceeded`, which is what openclaw's
 // isLikelyContextOverflowError matches to trigger auto-compaction.
 //
-// Pure helpers (estimatePromptTokens / lastUserText / buildReply) are exported
-// for unit testing; the module imports node builtins only so it stays testable
-// without a gateway.
+// Pure helpers are exported for unit testing; the module imports node builtins
+// only so it stays testable without a gateway.
 
 import * as http from "node:http";
 
-import { contextWindowFor } from "./catalog.js";
+import { contextWindowFor, DEV_FAKE_TOOL_MODEL_ID } from "./catalog.js";
 import { decideFailure, failureResponseFor, parseFailDirective } from "./failure-modes.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
@@ -35,13 +35,39 @@ const MAX_LOREM_PARAGRAPHS = 50;
 interface ChatMessage {
   role?: string;
   content?: unknown;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ChatToolCall[];
+}
+
+interface ChatToolDefinition {
+  type?: string;
+  function?: { name?: string };
+}
+
+interface ChatToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
 }
 
 interface ChatCompletionRequest {
   model?: string;
   messages?: ChatMessage[];
   stream?: boolean;
+  tools?: ChatToolDefinition[];
 }
+
+export type ParsedToolCallCommand =
+  | { ok: true; name: string; argumentsJson: string }
+  | { ok: false; error: string };
+
+type ToolSimulationDecision =
+  | { kind: "tool_call"; call: ChatToolCall }
+  | { kind: "reply"; reply: string };
 
 /** Rough token estimate: ~4 chars per token over the serialised messages. */
 export function estimatePromptTokens(messages: unknown): number {
@@ -84,6 +110,129 @@ function cleanUserText(text: string): string {
     .trim()
     .replace(/^\[[^\]]*\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
     .trim();
+}
+
+const HIDDEN_TIME_CONTEXT = /^\[system\]\s+time:[^\r\n]+?\s+\[\/system\]$/i;
+
+/** Parse `tool <name> <json-object>` for the tool-capable fake model. */
+export function parseToolCallCommand(text: string): ParsedToolCallCommand | undefined {
+  const command = cleanUserText(text);
+  if (!/^tool(?:\s|$)/i.test(command)) {
+    return undefined;
+  }
+  const match = command.match(/^tool\s+([A-Za-z0-9_.:-]+)(?:\s+([\s\S]+))?$/i);
+  if (!match) {
+    return { ok: false, error: "Use: tool <name> <json-object>" };
+  }
+
+  const name = match[1];
+  const rawArguments = match[2]?.trim() || "{}";
+  try {
+    const parsed = JSON.parse(rawArguments) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "Tool arguments must be a JSON object." };
+    }
+    return { ok: true, name, argumentsJson: JSON.stringify(parsed) };
+  } catch {
+    return { ok: false, error: "Tool arguments are not valid JSON." };
+  }
+}
+
+function findLatestToolCommand(
+  messages: ChatMessage[] | undefined,
+): { index: number; command: ParsedToolCallCommand } | undefined {
+  if (!Array.isArray(messages)) {
+    return undefined;
+  }
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "user") {
+      continue;
+    }
+    const text = cleanUserText(extractText(message.content));
+    if (HIDDEN_TIME_CONTEXT.test(text)) {
+      continue;
+    }
+    const command = parseToolCallCommand(text);
+    return command ? { index, command } : undefined;
+  }
+  return undefined;
+}
+
+function findLatestToolResult(
+  messages: ChatMessage[] | undefined,
+  afterIndex: number,
+): ChatMessage | undefined {
+  if (!Array.isArray(messages)) {
+    return undefined;
+  }
+  for (let index = messages.length - 1; index > afterIndex; index -= 1) {
+    if (messages[index]?.role === "tool") {
+      return messages[index];
+    }
+  }
+  return undefined;
+}
+
+function toolResultText(message: ChatMessage): string {
+  const text = extractText(message.content).trim();
+  if (text) {
+    return text;
+  }
+  if (message.content === undefined || message.content === null) {
+    return "(empty result)";
+  }
+  try {
+    return JSON.stringify(message.content);
+  } catch {
+    return String(message.content);
+  }
+}
+
+function resolveToolSimulation(
+  messages: ChatMessage[] | undefined,
+  tools: ChatToolDefinition[] | undefined,
+): ToolSimulationDecision | undefined {
+  const latest = findLatestToolCommand(messages);
+  if (!latest) {
+    return undefined;
+  }
+  if (!latest.command.ok) {
+    return { kind: "reply", reply: `Fake tool command error: ${latest.command.error}` };
+  }
+
+  const toolResult = findLatestToolResult(messages, latest.index);
+  if (toolResult) {
+    return {
+      kind: "reply",
+      reply: `Tool ${latest.command.name} returned:\n${toolResultText(toolResult)}`,
+    };
+  }
+
+  const offered = new Set(
+    (tools ?? [])
+      .filter((tool) => tool?.type === "function")
+      .map((tool) => tool.function?.name)
+      .filter((name): name is string => Boolean(name)),
+  );
+  if (!offered.has(latest.command.name)) {
+    return {
+      kind: "reply",
+      reply: `Fake tool model could not call "${latest.command.name}": the tool was not offered.`,
+    };
+  }
+
+  return {
+    kind: "tool_call",
+    call: {
+      id: `call_dev_fake_${Math.random().toString(36).slice(2, 14)}`,
+      type: "function",
+      function: {
+        name: latest.command.name,
+        arguments: latest.command.argumentsJson,
+      },
+    },
+  };
 }
 
 /**
@@ -155,6 +304,79 @@ function nonStreamingBody(modelId: string, reply: string, promptTokens: number) 
       total_tokens: promptTokens + completionTokens,
     },
   };
+}
+
+function toolCallCompletionTokens(call: ChatToolCall): number {
+  return Math.ceil((call.function.name.length + call.function.arguments.length) / 4);
+}
+
+function nonStreamingToolCallBody(
+  modelId: string,
+  call: ChatToolCall,
+  promptTokens: number,
+) {
+  const completionTokens = toolCallCompletionTokens(call); // secret-scan-ok: OpenAI usage count
+  return {
+    id: randomId(),
+    object: "chat.completion",
+    created: nowUnix(),
+    model: modelId,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: null, tool_calls: [call] },
+        finish_reason: "tool_calls",
+      },
+    ],
+    usage: {
+      prompt_tokens: promptTokens, // secret-scan-ok: OpenAI usage count
+      completion_tokens: completionTokens, // secret-scan-ok: OpenAI usage count
+      total_tokens: promptTokens + completionTokens, // secret-scan-ok: OpenAI usage count
+    },
+  };
+}
+
+function streamToolCall(
+  res: http.ServerResponse,
+  modelId: string,
+  call: ChatToolCall,
+  promptTokens: number,
+): void {
+  const id = randomId();
+  const created = nowUnix();
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+  });
+
+  const frame = (choices: unknown[], usage?: unknown) => {
+    const chunk: Record<string, unknown> = {
+      id,
+      object: "chat.completion.chunk",
+      created,
+      model: modelId,
+      choices,
+    };
+    if (usage) chunk.usage = usage;
+    res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+  };
+
+  frame([
+    {
+      index: 0,
+      delta: { role: "assistant", tool_calls: [{ index: 0, ...call }] },
+      finish_reason: "tool_calls",
+    },
+  ]);
+  const completionTokens = toolCallCompletionTokens(call); // secret-scan-ok: OpenAI usage count
+  frame([], {
+    prompt_tokens: promptTokens, // secret-scan-ok: OpenAI usage count
+    completion_tokens: completionTokens, // secret-scan-ok: OpenAI usage count
+    total_tokens: promptTokens + completionTokens, // secret-scan-ok: OpenAI usage count
+  });
+  res.write("data: [DONE]\n\n");
+  res.end();
 }
 
 async function streamChat(
@@ -261,6 +483,27 @@ function handleChatCompletions(
     );
     writeJson(res, 400, overflowErrorBody(promptTokens, contextWindow, modelId));
     return;
+  }
+
+  if (modelId === DEV_FAKE_TOOL_MODEL_ID) {
+    const decision = resolveToolSimulation(req.messages, req.tools);
+    if (decision?.kind === "tool_call") {
+      logger?.info(`[dev-fake] simulating tool call: ${decision.call.function.name}`);
+      if (req.stream) {
+        streamToolCall(res, modelId, decision.call, promptTokens);
+      } else {
+        writeJson(res, 200, nonStreamingToolCallBody(modelId, decision.call, promptTokens));
+      }
+      return;
+    }
+    if (decision?.kind === "reply") {
+      if (req.stream) {
+        void streamChat(res, modelId, decision.reply, promptTokens);
+      } else {
+        writeJson(res, 200, nonStreamingBody(modelId, decision.reply, promptTokens));
+      }
+      return;
+    }
   }
 
   // `slow` / `slow <seconds>`: stream a long reply paced out over N seconds

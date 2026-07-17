@@ -1,12 +1,12 @@
 // Dev fake-provider activation (ENV-gated test fixture).
 //
 // When EASY_DEV_FAKE_PROVIDER=1 this module:
-//   1. Starts a loopback OpenAI-compatible echo server (see server.ts).
-//   2. Injects models.providers.easy-dev-fake into openclaw.json so the echo-*
-//      ids are dispatchable and surface in models.list.
+//   1. Starts a loopback OpenAI-compatible test server (see server.ts).
+//   2. Injects models.providers.easy-dev-fake into openclaw.json so the fake
+//      model ids are dispatchable and surface in models.list.
 //   3. Provisions one dedicated agent per fake model (dev-fake-16k ..
-//      dev-fake-128k), each pinned to its window. A tester just talks to the
-//      agent whose window they want to exercise -- no /model juggling.
+//      dev-fake-tool-128k), each pinned to its model. A tester just talks to the
+//      agent for the behaviour they want to exercise -- no /model juggling.
 //
 // When the flag is unset it starts nothing and removes the provider entry and
 // every dev-fake-* agent it previously wrote (workspace files are left in place).
@@ -225,7 +225,7 @@ async function bootstrapDevFakeWorkspaces(logger: Logger): Promise<void> {
         agentDir,
         name: devFakeAgentName(model),
         domain: "dev-fake",
-        description: `Throwaway agent pinned to the dev fake-provider model ${model.id} (${model.contextWindow}-token window). Use it to exercise compaction/overflow without burning real tokens.`,
+        description: `Throwaway agent pinned to the dev fake-provider model ${model.id} (${model.contextWindow}-token window). Use it for deterministic provider tests without burning real tokens.`,
         role: "worker",
       });
       if (result.filesWritten.length > 0) {
@@ -291,7 +291,7 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
   }
 }
 
-/** Start the loopback echo server once per process (globalThis-guarded). */
+/** Start the loopback test server once per process (globalThis-guarded). */
 export function startDevFakeServer(logger: Logger): void {
   const g = globalThis as Record<string, unknown>;
   if (g.__easyDevFakeServerStarted) return;
@@ -303,7 +303,7 @@ export function startDevFakeServer(logger: Logger): void {
     logger.warn(`[dev-fake] server error: ${err instanceof Error ? err.message : String(err)}`),
   );
   server.listen(port, "127.0.0.1", () => {
-    logger.info(`[dev-fake] echo server listening on http://127.0.0.1:${port}`);
+    logger.info(`[dev-fake] test server listening on http://127.0.0.1:${port}`);
   });
   server.unref();
 }

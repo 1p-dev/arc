@@ -7,11 +7,14 @@ import {
   estimatePromptTokens,
   lastUserText,
   overflowErrorBody,
+  parseToolCallCommand,
 } from "../../plugin/src/dev-fake-provider/server.js";
 import {
   buildProviderModelDefs,
   contextWindowFor,
   DEV_FAKE_MODELS,
+  DEV_FAKE_TOOL_MODEL_ID,
+  devFakeAgentId,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
 
 const ISO = "2026-06-02T00:00:00Z";
@@ -67,13 +70,45 @@ describe("dev-fake-provider command parsing", () => {
     // Both the prefix and the comment are stripped from the echo too.
     expect(buildReply([{ role: "user", content: wrap("hello there") }], ISO)).toBe("hello there");
   });
+
+  it("parses a deterministic tool command with canonical JSON arguments", () => {
+    expect(parseToolCallCommand('tool exec {"command":"printf ok"}')).toEqual({
+      ok: true,
+      name: "exec",
+      argumentsJson: '{"command":"printf ok"}',
+    });
+    expect(parseToolCallCommand("tool read")).toEqual({
+      ok: true,
+      name: "read",
+      argumentsJson: "{}",
+    });
+  });
+
+  it("rejects invalid tool arguments without treating ordinary text as a command", () => {
+    expect(parseToolCallCommand("ordinary text")).toBeUndefined();
+    expect(parseToolCallCommand("tool exec nope")).toEqual({
+      ok: false,
+      error: "Tool arguments are not valid JSON.",
+    });
+    expect(parseToolCallCommand("tool exec []")).toEqual({
+      ok: false,
+      error: "Tool arguments must be a JSON object.",
+    });
+  });
 });
 
 describe("dev-fake-provider catalogue", () => {
   it("resolves context windows for known ids only", () => {
     expect(contextWindowFor("echo-16k")).toBe(16_000);
     expect(contextWindowFor("echo-128k")).toBe(128_000);
+    expect(contextWindowFor(DEV_FAKE_TOOL_MODEL_ID)).toBe(128_000);
     expect(contextWindowFor("gpt-5.5")).toBeUndefined();
+  });
+
+  it("provisions a dedicated agent id for the tool-capable model", () => {
+    const model = DEV_FAKE_MODELS.find((entry) => entry.id === DEV_FAKE_TOOL_MODEL_ID);
+    expect(model).toBeDefined();
+    expect(devFakeAgentId(model!)).toBe("dev-fake-tool-128k");
   });
 
   it("keeps every window at or above openclaw's 16k hard floor", () => {
@@ -180,5 +215,89 @@ describe("dev-fake-provider HTTP server", () => {
     expect(text).toContain("chat.completion.chunk");
     expect(text).toContain('"finish_reason":"stop"');
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  it("returns a standard tool call and then a deterministic tool-result reply", async () => {
+    const url = await start();
+    const command = 'tool exec {"command":"printf tool-ok"}';
+    const tools = [
+      {
+        type: "function",
+        function: {
+          name: "exec",
+          description: "Run a command",
+          parameters: { type: "object", properties: { command: { type: "string" } } },
+        },
+      },
+    ];
+    const first = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [
+        { role: "user", content: command },
+        { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+      ],
+      tools,
+    });
+    expect(first.status).toBe(200);
+    expect(first.json.choices[0].finish_reason).toBe("tool_calls");
+    const call = first.json.choices[0].message.tool_calls[0];
+    expect(call).toMatchObject({
+      type: "function",
+      function: { name: "exec", arguments: '{"command":"printf tool-ok"}' },
+    });
+
+    const second = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [
+        { role: "user", content: command },
+        first.json.choices[0].message,
+        { role: "tool", tool_call_id: call.id, content: "tool-ok" },
+        { role: "user", content: "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]" },
+      ],
+      tools,
+    });
+    expect(second.status).toBe(200);
+    expect(second.json.choices[0].finish_reason).toBe("stop");
+    expect(second.json.choices[0].message).toEqual({
+      role: "assistant",
+      content: "Tool exec returned:\ntool-ok",
+    });
+  });
+
+  it("streams an OpenAI-compatible tool-call delta", async () => {
+    const url = await start();
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: DEV_FAKE_TOOL_MODEL_ID,
+        stream: true,
+        messages: [{ role: "user", content: 'tool read {"path":"README.md"}' }],
+        tools: [
+          {
+            type: "function",
+            function: { name: "read", parameters: { type: "object" } },
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('"finish_reason":"tool_calls"');
+    expect(text).toContain('"name":"read"');
+    expect(text).toContain('"arguments":"{\\"path\\":\\"README.md\\"}"');
+    expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  it("returns a clear reply when the requested tool was not offered", async () => {
+    const url = await start();
+    const { status, json } = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [{ role: "user", content: "tool missing {}" }],
+      tools: [],
+    });
+    expect(status).toBe(200);
+    expect(json.choices[0].finish_reason).toBe("stop");
+    expect(json.choices[0].message.content).toContain('could not call "missing"');
   });
 });

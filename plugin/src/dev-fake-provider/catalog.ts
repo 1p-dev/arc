@@ -30,6 +30,7 @@ export const DEV_FAKE_DEFAULT_PORT = 19790;
 // env var) -- a missing-env SecretRef crashes the gateway at boot. See the
 // note in plugin/src/inject-curated-models.ts.
 export const DEV_FAKE_API_KEY = "sk-easy-dev-fake-local";
+export const DEV_FAKE_TOOL_MODEL_ID = "tool-128k";
 
 export interface DevFakeModel {
   id: string;
@@ -42,28 +43,29 @@ export interface DevFakeModel {
 // window (for compaction testing). echo-error is for ERROR testing: a roomy
 // window so it doesn't overflow, and it generates a provider error on the
 // `error` / `error <type>` command (random if no type). See server.ts +
-// failure-modes.ts.
+// failure-modes.ts. tool-128k emits a deterministic OpenAI function call for
+// `tool <name> <json-object>`, then reports the matching tool result.
 export const DEV_FAKE_MODELS: readonly DevFakeModel[] = [
   { id: "echo-16k", contextWindow: 16_000, maxTokens: 4_096 },
   { id: "echo-32k", contextWindow: 32_000, maxTokens: 4_096 },
   { id: "echo-64k", contextWindow: 64_000, maxTokens: 8_192 },
   { id: "echo-128k", contextWindow: 128_000, maxTokens: 8_192 },
   { id: "echo-error", contextWindow: 200_000, maxTokens: 8_192 },
+  { id: DEV_FAKE_TOOL_MODEL_ID, contextWindow: 128_000, maxTokens: 8_192 },
 ] as const;
 
-// One dedicated agent is provisioned per fake model when the flag is on, each
-// pinned to its window. A tester just talks to the agent whose window they want
-// to exercise -- dev-fake-16k overflows almost immediately (good for forcing
-// compaction), dev-fake-128k is comfortable for ordinary chat -- with no need
-// to juggle the /model directive.
+// One dedicated agent is provisioned per fake model when the flag is on. A
+// tester talks to the agent for the behaviour they need: dev-fake-16k forces
+// compaction, dev-fake-128k handles ordinary echo tests, and
+// dev-fake-tool-128k emits tool calls. No /model juggling is needed.
 export const DEV_FAKE_AGENT_PREFIX = "dev-fake";
 
-/** Short window label for a model id, e.g. "echo-16k" -> "16k". */
+/** Agent suffix for a model id, e.g. "echo-16k" -> "16k". */
 function windowLabel(modelId: string): string {
   return modelId.replace(/^echo-/, "");
 }
 
-/** Agent id for a fake model, e.g. echo-16k -> "dev-fake-16k". */
+/** Agent id for a fake model, e.g. tool-128k -> "dev-fake-tool-128k". */
 export function devFakeAgentId(model: DevFakeModel): string {
   return `${DEV_FAKE_AGENT_PREFIX}-${windowLabel(model.id)}`;
 }
