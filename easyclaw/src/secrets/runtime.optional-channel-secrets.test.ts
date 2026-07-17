@@ -99,16 +99,10 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
   });
 
-  it("still fails closed (throws) when a REQUIRED non-channel secret cannot resolve", async () => {
+  it("still fails closed when a required non-integration secret cannot resolve", async () => {
     const config = asConfig({
-      models: {
-        providers: {
-          myprov: {
-            baseUrl: "https://api.example.com/v1",
-            apiKey: envRef("TEST_PROVIDER_KEY_DEFINITELY_MISSING"),
-            models: [],
-          },
-        },
+      cron: {
+        webhookToken: envRef("TEST_CRON_TOKEN_DEFINITELY_MISSING"),
       },
     });
 
@@ -118,7 +112,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
         env: {},
         loadAuthStore: emptyAuthStore,
       }),
-    ).rejects.toThrow(/TEST_PROVIDER_KEY_DEFINITELY_MISSING|missing or empty/);
+    ).rejects.toThrow(/TEST_CRON_TOKEN_DEFINITELY_MISSING|missing or empty/);
   });
 
   it("does not emit a degraded warning for a disabled channel's missing secret", async () => {

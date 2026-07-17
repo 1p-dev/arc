@@ -133,6 +133,45 @@ describe("requireApiKey", () => {
   });
 });
 
+describe("resolveApiKeyForProvider unresolved refs", () => {
+  it("names the configured environment variable in the per-request error", async () => {
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "incident-provider",
+        store: { version: 1, profiles: {} },
+        cfg: {
+          models: {
+            providers: {
+              "incident-provider": {
+                baseUrl: "https://incident-provider.example.com/v1",
+                apiKey: {
+                  source: "env",
+                  provider: "default",
+                  id: "MISSING_INCIDENT_PROVIDER_KEY",
+                },
+                api: "openai-completions",
+                models: [
+                  {
+                    id: "incident-model",
+                    name: "Incident model",
+                    reasoning: false,
+                    input: ["text"],
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                    contextWindow: 8192,
+                    maxTokens: 4096,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    ).rejects.toThrow(
+      'Configured API key environment variable "MISSING_INCIDENT_PROVIDER_KEY" is missing or empty.',
+    );
+  });
+});
+
 describe("resolveUsableCustomProviderApiKey", () => {
   it("returns literal custom provider keys", () => {
     const resolved = resolveUsableCustomProviderApiKey({

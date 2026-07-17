@@ -180,9 +180,9 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     authStores.push({ agentDir, store });
   }
 
-  // Channel secrets degrade instead of bricking boot: a missing/unresolved
-  // channel token disables only that surface. Everything else (auth,
-  // control-plane, web tools, command secrets) stays fail-closed.
+  // Channel and model-provider secrets degrade instead of bricking boot: a
+  // missing integration credential disables only that surface. Everything
+  // else (auth, control-plane, web tools, command secrets) stays fail-closed.
   for (const assignment of context.assignments) {
     if (isOptionalSecretAssignmentPath(assignment.path)) {
       assignment.optional = true;
@@ -215,9 +215,9 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     }
   }
 
-  // Optional (channel) secrets resolve one ref at a time so a single missing
-  // token degrades just that surface rather than the whole batch. Mirrors the
-  // graceful downgrade already used for web-tool keys (runtime-web-tools.ts).
+  // Optional integration secrets resolve one ref at a time so a single missing
+  // credential degrades just that surface rather than the whole batch. Mirrors
+  // the graceful downgrade already used for web-tool keys (runtime-web-tools.ts).
   for (const assignment of optionalAssignments) {
     try {
       const value = await resolveSecretRefValue(assignment.ref, {
@@ -239,15 +239,18 @@ export async function prepareSecretsRuntimeSnapshot(params: {
       });
       assignment.apply(value);
     } catch (err) {
-      // Clear the surface so downstream channel startup sees "no secret"
-      // instead of an unresolved SecretRef object, and record why it degraded.
+      // Clear the surface so downstream startup sees "no secret" instead of an
+      // unresolved SecretRef object, and record why it degraded.
       assignment.apply(undefined);
+      const isModelProvider = assignment.path.startsWith("models.providers.");
       pushWarning(context, {
-        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        code: isModelProvider
+          ? "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED"
+          : "CHANNEL_SECRET_UNRESOLVED_DISABLED",
         path: assignment.path,
         message: `${assignment.path}: ${String(
           err,
-        )} -- channel secret unresolved; this surface is disabled until it is provided.`,
+        )} -- ${isModelProvider ? "model-provider" : "channel"} secret unresolved; this surface is disabled until it is provided.`,
       });
     }
   }

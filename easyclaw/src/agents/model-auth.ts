@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type Api, type Model } from "@mariozechner/pi-ai";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { OpenClawConfig } from "../config/config.js";
+import { getRuntimeConfigSourceSnapshot, type OpenClawConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
@@ -59,6 +59,25 @@ function resolveProviderConfig(
     (providers[normalized] as ModelProviderConfig | undefined) ??
     Object.entries(providers).find(([key]) => normalizeProviderId(key) === normalized)?.[1]
   );
+}
+
+function describeUnresolvedProviderApiKeyRef(
+  cfg: OpenClawConfig | undefined,
+  provider: string,
+): string | undefined {
+  const runtimeSource = getRuntimeConfigSourceSnapshot();
+  const sourceConfig = resolveProviderConfig(runtimeSource ?? undefined, provider)
+    ? (runtimeSource ?? undefined)
+    : cfg;
+  const sourceProvider = resolveProviderConfig(sourceConfig, provider);
+  const ref = coerceSecretRef(sourceProvider?.apiKey, sourceConfig?.secrets?.defaults);
+  if (!ref) {
+    return undefined;
+  }
+  if (ref.source === "env") {
+    return `Configured API key environment variable "${ref.id}" is missing or empty.`;
+  }
+  return `Configured API key secret reference "${ref.source}:${ref.provider}:${ref.id}" is unresolved.`;
 }
 
 export function getCustomProviderApiKey(
@@ -432,9 +451,11 @@ export async function resolveApiKeyForProvider(params: {
 
   const authStorePath = resolveAuthStorePathForDisplay(params.agentDir);
   const resolvedAgentDir = path.dirname(authStorePath);
+  const configuredRefProblem = describeUnresolvedProviderApiKeyRef(cfg, provider);
   throw new Error(
     [
       `No API key found for provider "${provider}".`,
+      ...(configuredRefProblem ? [configuredRefProblem] : []),
       `Auth store: ${authStorePath} (agentDir: ${resolvedAgentDir}).`,
       `Configure auth for this agent (${formatCliCommand("openclaw agents add <id>")}) or copy auth-profiles.json from the main agentDir.`,
     ].join(" "),

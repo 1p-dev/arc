@@ -14,7 +14,10 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("startup");
 
-export type StartupDegradedCode = "CONFIG_SANITIZED" | "CHANNEL_SECRET_UNRESOLVED";
+export type StartupDegradedCode =
+  | "CONFIG_SANITIZED"
+  | "CHANNEL_SECRET_UNRESOLVED"
+  | "MODEL_PROVIDER_SECRET_UNRESOLVED";
 
 export type StartupDegradedEntry = {
   code: StartupDegradedCode;

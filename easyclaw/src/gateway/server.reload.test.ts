@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
+import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { drainSystemEvents } from "../infra/system-events.js";
 import {
   connectOk,
@@ -450,6 +451,24 @@ describe("gateway hot reload", () => {
     );
   }
 
+  async function expectOneShotOptionalSecretWarning(params: {
+    applyReload: () => Promise<unknown> | undefined;
+    sessionKey: string;
+    expectedWarning: string;
+  }) {
+    await expect(params.applyReload()).resolves.toBeUndefined();
+    const degradedEvents = drainSystemEvents(params.sessionKey);
+    expect(
+      degradedEvents.some(
+        (event) =>
+          event.includes("[SECRETS_RELOADER_DEGRADED]") && event.includes(params.expectedWarning),
+      ),
+    ).toBe(true);
+
+    await expect(params.applyReload()).resolves.toBeUndefined();
+    expect(drainSystemEvents(params.sessionKey)).toEqual([]);
+  }
+
   it("applies hot reload actions and emits restart signal", async () => {
     await withGatewayServer(async () => {
       const onHotReload = hoisted.getOnHotReload();
@@ -557,9 +576,25 @@ describe("gateway hot reload", () => {
     });
   });
 
-  it("fails startup when required secret refs are unresolved", async () => {
+  it("boots degraded when a model-provider secret ref is unresolved", async () => {
     await writeEnvRefConfig();
     delete process.env.OPENAI_API_KEY;
+    await withGatewayServer(async () => {
+      expect(getStartupDegradedState()).toMatchObject({
+        active: true,
+        entries: [
+          {
+            code: "MODEL_PROVIDER_SECRET_UNRESOLVED",
+            message: expect.stringContaining("OPENAI_API_KEY"),
+          },
+        ],
+      });
+    });
+  });
+
+  it("fails startup when a required non-integration secret ref is unresolved", async () => {
+    await writeTalkApiKeyEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
+    delete process.env.MISSING_REQUIRED_TALK_KEY;
     await expect(withGatewayServer(async () => {})).rejects.toThrow(
       "Startup failed: required secrets are unavailable",
     );
@@ -619,7 +654,7 @@ describe("gateway hot reload", () => {
     }
   });
 
-  it("emits one-shot degraded and recovered system events during secret reload transitions", async () => {
+  it("surfaces one-shot degraded and recovered events for model-provider reloads", async () => {
     await writeEnvRefConfig();
     process.env.OPENAI_API_KEY = "sk-startup"; // pragma: allowlist secret
 
@@ -653,10 +688,10 @@ describe("gateway hot reload", () => {
       };
 
       delete process.env.OPENAI_API_KEY;
-      await expectOneShotSecretReloadEvents({
+      await expectOneShotOptionalSecretWarning({
         applyReload: () => onHotReload?.(plan, nextConfig),
         sessionKey,
-        expectedError: 'Environment variable "OPENAI_API_KEY" is missing or empty.',
+        expectedWarning: 'Environment variable "OPENAI_API_KEY" is missing or empty.',
       });
 
       process.env.OPENAI_API_KEY = "sk-recovered"; // pragma: allowlist secret
