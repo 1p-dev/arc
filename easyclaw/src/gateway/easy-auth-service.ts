@@ -142,6 +142,12 @@ const GATEWAY_URL_ENV_NAMES = [
   "SIDECAR_GATEWAYURL",
 ] as const;
 
+const PUBLIC_GATEWAY_URL_ENV_NAMES = [
+  "OPENCLAW_GATEWAY_PUBLIC_URL",
+  "OPENCLAW_GATEWAY_URL",
+  "OPENCLAW_PUBLIC_URL",
+] as const;
+
 function readFirstEnvironmentValue(
   env: NodeJS.ProcessEnv,
   names: readonly string[],
@@ -155,13 +161,54 @@ function readFirstEnvironmentValue(
   return undefined;
 }
 
+function hasEnvironmentValue(env: NodeJS.ProcessEnv, names: readonly string[]): boolean {
+  return names.some((name) => typeof env[name] === "string");
+}
+
+function derivePublicGatewayWebSocketUrl(rawUrl: string): string | undefined {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol === "https:") {
+      url.protocol = "wss:";
+    } else if (url.protocol === "http:") {
+      url.protocol = "ws:";
+    } else if (url.protocol !== "wss:" && url.protocol !== "ws:") {
+      return undefined;
+    }
+    if (url.pathname === "/") {
+      url.pathname = "/ws";
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveEasyGatewayUrl(env: NodeJS.ProcessEnv): string {
+  const configuredUrl = readFirstEnvironmentValue(env, GATEWAY_URL_ENV_NAMES);
+  if (configuredUrl) {
+    return configuredUrl;
+  }
+
+  const publicUrl = readFirstEnvironmentValue(env, PUBLIC_GATEWAY_URL_ENV_NAMES);
+  const derivedUrl = publicUrl ? derivePublicGatewayWebSocketUrl(publicUrl) : undefined;
+  if (derivedUrl) {
+    return derivedUrl;
+  }
+
+  // ASP.NET preserved an explicitly empty Sidecar__GatewayUrl. The UI uses
+  // that empty value to select its same-origin /ws endpoint.
+  return hasEnvironmentValue(env, GATEWAY_URL_ENV_NAMES) ? "" : DEFAULT_EASY_GATEWAY_URL;
+}
+
 export function resolveEasyAuthEnvironment(
   env: NodeJS.ProcessEnv = process.env,
 ): EasyAuthEnvironment {
   return {
     seedUsername: readFirstEnvironmentValue(env, SEED_USERNAME_ENV_NAMES) ?? "",
     seedPassword: readFirstEnvironmentValue(env, SEED_PASSWORD_ENV_NAMES) ?? "", // secret-scan-ok: env lookup
-    gatewayUrl: readFirstEnvironmentValue(env, GATEWAY_URL_ENV_NAMES) ?? DEFAULT_EASY_GATEWAY_URL,
+    gatewayUrl: resolveEasyGatewayUrl(env),
   };
 }
 
@@ -249,7 +296,7 @@ export class InMemoryEasyAuthService implements EasyAuthService {
         ? options.tokenLifetimeMs
         : EASY_AUTH_TOKEN_LIFETIME_MS;
     const service = new InMemoryEasyAuthService({
-      gatewayUrl: gatewayUrl.trim() || DEFAULT_EASY_GATEWAY_URL,
+      gatewayUrl: gatewayUrl.trim(),
       tokenLifetimeMs,
       now: options.now ?? Date.now,
       deviceBootstrapBaseDir: options.deviceBootstrapBaseDir,

@@ -37,6 +37,45 @@ describe("easy auth service", () => {
     });
   });
 
+  it("derives the public browser WebSocket URL from existing gateway environment", () => {
+    expect(
+      resolveEasyAuthEnvironment({
+        Sidecar__GatewayUrl: "wss://configured.example.test/socket",
+        OPENCLAW_GATEWAY_PUBLIC_URL: "https://public.example.test",
+      }).gatewayUrl,
+    ).toBe("wss://configured.example.test/socket");
+
+    expect(
+      resolveEasyAuthEnvironment({
+        Sidecar__GatewayUrl: "",
+        OPENCLAW_GATEWAY_PUBLIC_URL: "https://tenant.example.test",
+        OPENCLAW_GATEWAY_URL: "https://ignored-gateway.example.test",
+        OPENCLAW_PUBLIC_URL: "https://ignored-ui.example.test",
+      }).gatewayUrl,
+    ).toBe("wss://tenant.example.test/ws");
+
+    expect(
+      resolveEasyAuthEnvironment({
+        OPENCLAW_GATEWAY_URL: "http://tenant.example.test/custom-gateway",
+      }).gatewayUrl,
+    ).toBe("ws://tenant.example.test/custom-gateway");
+
+    expect(
+      resolveEasyAuthEnvironment({
+        Sidecar__GatewayUrl: "",
+        OPENCLAW_PUBLIC_URL: "https://ui.example.test",
+      }).gatewayUrl,
+    ).toBe("wss://ui.example.test/ws");
+  });
+
+  it("preserves an explicitly empty legacy URL for the UI same-origin fallback", async () => {
+    const environment = resolveEasyAuthEnvironment({ Sidecar__GatewayUrl: "" });
+    expect(environment.gatewayUrl).toBe("");
+
+    const service = await createEasyAuthService({ env: { Sidecar__GatewayUrl: "" } });
+    expect(service.gatewayUrl).toBe("");
+  });
+
   it("rotates opaque device sessions and preserves the 24 hour lifetime", async () => {
     let now = Date.UTC(2026, 6, 16, 12);
     const bootstrapIssuer = vi.fn(async () => ({ token: "bootstrap-token", expiresAtMs: now + 1 }));
