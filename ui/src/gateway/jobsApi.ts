@@ -2567,8 +2567,10 @@ const COOLDOWN_POLL_INTERVAL_MS = 30_000;
  * `cooldowns.list` RPC (an auth-store read, never a provider-API call) on a
  * short visibility-gated cadence and keys the result by profileId, so a cooled
  * account greys ONLY its own chip. A toast fires when a NEW account cools,
- * detected by diffing successive polls -- there is no cooldown push event now,
- * and the first load is adopted silently so pre-existing cooldowns don't toast.
+ * detected by diffing successive snapshots. The `cooldowns.changed` push
+ * triggers an immediate refresh; polling remains a safety net for dropped
+ * advisory events. The first load is adopted silently so existing cooldowns
+ * don't toast.
  */
 export function useProviderCooldowns(): ActiveProviderCooldowns {
   const gw = useGateway();
@@ -2612,6 +2614,10 @@ export function useProviderCooldowns(): ActiveProviderCooldowns {
   }, [doFetch]);
 
   useVisiblePolling(doFetch, status === "connected", COOLDOWN_POLL_INTERVAL_MS);
+
+  // Cooldown set/clear operations are already persisted before this advisory
+  // event is broadcast, so the cheap list read can reconcile immediately.
+  useEffect(() => gw.on("cooldowns.changed", () => doFetch()), [doFetch, gw]);
 
   // A credential change can clear/alter cooldowns -- refresh on the same signal
   // the usage chips use.
