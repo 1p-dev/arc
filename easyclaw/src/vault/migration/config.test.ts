@@ -182,4 +182,46 @@ describe("OpenClaw config vault migration", () => {
       id: itemId,
     });
   });
+
+  it("fails closed when the resolved config file is not the scanned config", async () => {
+    const scannedSecret = "scanned-config-secret"; // secret-scan-ok
+    const liveSecret = "unrelated-live-secret"; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as OpenClawConfig; // secret-scan-ok
+    const liveConfig = {
+      messages: { tts: { openai: { apiKey: liveSecret } } },
+    } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(liveConfig, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    await expect(
+      cutoverOpenClawConfigMigration({
+        service,
+        context: operator,
+        config,
+        env: process.env,
+      }),
+    ).rejects.toThrow("Secrets apply source changed at talk.apiKey; re-scan before cutover.");
+
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual(liveConfig);
+  });
+
+  it("fails closed when a target changes between discovery and cutover", async () => {
+    const scannedSecret = "stale-config-secret"; // secret-scan-ok
+    const replacementSecret = "replacement-config-secret"; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as OpenClawConfig; // secret-scan-ok
+    const changedConfig = { talk: { apiKey: replacementSecret } } as OpenClawConfig; // secret-scan-ok
+    fs.writeFileSync(configPath, `${JSON.stringify(changedConfig, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    await expect(
+      cutoverOpenClawConfigMigration({
+        service,
+        context: operator,
+        config,
+        env: process.env,
+      }),
+    ).rejects.toThrow("Secrets apply source changed at talk.apiKey; re-scan before cutover.");
+
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual(changedConfig);
+  });
 });

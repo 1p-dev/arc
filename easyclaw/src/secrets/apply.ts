@@ -245,12 +245,34 @@ async function projectPlanState(params: {
   env: NodeJS.ProcessEnv;
   write: boolean;
   allowExecInDryRun: boolean;
+  expectedSourceConfig?: OpenClawConfig;
   environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
 }): Promise<ProjectedState> {
   const io = createSecretsConfigIO({ env: params.env });
   const { snapshot, writeOptions } = await io.readConfigFileSnapshotForWrite();
   if (!snapshot.valid) {
     throw new Error("Cannot apply secrets plan: config is invalid.");
+  }
+
+  if (params.expectedSourceConfig) {
+    for (const target of params.plan.targets) {
+      const resolved = resolveTarget(target);
+      if (resolved.entry.configFile !== "openclaw.json") continue;
+      const currentValue = getPath(snapshot.config, resolved.pathSegments);
+      const expectedValue = getPath(params.expectedSourceConfig, resolved.pathSegments);
+      const currentRef = resolved.refPathSegments
+        ? getPath(snapshot.config, resolved.refPathSegments)
+        : undefined;
+      const expectedRef = resolved.refPathSegments
+        ? getPath(params.expectedSourceConfig, resolved.refPathSegments)
+        : undefined;
+      if (
+        !isDeepStrictEqual(currentValue, expectedValue) ||
+        !isDeepStrictEqual(currentRef, expectedRef)
+      ) {
+        throw new Error(`Secrets apply source changed at ${target.path}; re-scan before cutover.`);
+      }
+    }
   }
 
   const options = normalizeSecretsPlanOptions(params.plan.options);
@@ -831,6 +853,7 @@ export async function runSecretsApply(params: {
   env?: NodeJS.ProcessEnv;
   write?: boolean;
   allowExec?: boolean;
+  expectedSourceConfig?: OpenClawConfig;
   environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
 }): Promise<SecretsApplyResult> {
   const env = params.env ?? process.env;
@@ -845,6 +868,7 @@ export async function runSecretsApply(params: {
     env,
     write,
     allowExecInDryRun,
+    expectedSourceConfig: params.expectedSourceConfig,
     environmentMigration: params.environmentMigration,
   });
   const changedFiles = [...projected.changedFiles].toSorted();

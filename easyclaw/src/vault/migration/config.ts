@@ -211,6 +211,7 @@ export async function cutoverOpenClawConfigMigration(
     plan,
     env: runtime.env ?? process.env,
     write: true,
+    expectedSourceConfig: runtime.config,
   });
   return { imported, applied };
 }
