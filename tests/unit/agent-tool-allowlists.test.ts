@@ -26,6 +26,7 @@ import {
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
+  TOOLS_TIER_MANAGEMENT,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
   TOOLS_VAULT_MANAGEMENT,
@@ -79,6 +80,25 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
+  describe("discovery and trusted operator surfaces", () => {
+    it("keeps skill loading on every ordinary active role", () => {
+      expect(TOOLS_TIER_MANAGEMENT).toContain("skills_load");
+      expect(MAIN_EXTRA_TOOLS).toContain("skills_load");
+      expect(COORDINATOR_TOOLS).toContain("skills_load");
+      expect(WORKER_TOOLS).toContain("skills_load");
+      expect(SUPPORT_TOOLS).not.toContain("skills_load");
+      expect(SANDBOX_BUILTINS).not.toContain("skills_load");
+    });
+
+    it("limits open-chat invitations to trusted main and coordinator roles", () => {
+      expect(MAIN_EXTRA_TOOLS).toContain("operator_open_chat");
+      expect(COORDINATOR_TOOLS).toContain("operator_open_chat");
+      expect(WORKER_TOOLS).not.toContain("operator_open_chat");
+      expect(SUPPORT_TOOLS).not.toContain("operator_open_chat");
+      expect(SANDBOX_BUILTINS).not.toContain("operator_open_chat");
+    });
+  });
+
   describe("secure vault", () => {
     it("gives the basic vault tool to ordinary active agents only", () => {
       expect(TOOLS_ANY_ACTIVE).toContain("oc_vault");

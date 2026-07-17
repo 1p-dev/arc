@@ -15,20 +15,91 @@
  */
 import { describe, it, expect } from "vitest";
 
-import { resolveTools, type ToolGroup } from "../../plugin/src/agent-groups";
+import {
+  resolveTools,
+  sameResolvedConfig,
+  type ToolGroup,
+} from "../../plugin/src/agent-groups";
 import {
   allowlistFromConfig,
   classifyNotFoundFromAllowlist,
 } from "../../plugin/src/agent-tool-allowlist";
+import {
+  getDefaultForceLoadedTools,
+  TOOLS_DISCOVERY_KERNEL,
+} from "../../plugin/src/prompt-config";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
 
 function readerFor(group: ToolGroup): Set<string> | null {
+  return readerForAgent(group, group);
+}
+
+function readerForAgent(agentId: string, group: ToolGroup): Set<string> | null {
   return allowlistFromConfig(
-    { agents: { list: [{ id: group, tools: resolveTools(group) }] } },
-    group,
+    { agents: { list: [{ id: agentId, tools: resolveTools(group) }] } },
+    agentId,
   );
 }
+
+describe("prompt-tool policy alignment", () => {
+  it("permits every discovery-kernel tool for main, coordinator and worker", () => {
+    for (const group of ["main", "coordinator", "worker"] as const) {
+      const allowlist = readerFor(group);
+      const missing = TOOLS_DISCOVERY_KERNEL.filter((tool) => !allowlist?.has(tool));
+      expect(missing, `${group} policy is missing discovery-kernel tools`).toEqual([]);
+    }
+  });
+
+  it("permits every default force-loaded tool for each ordinary active role", () => {
+    const cases: Array<{ agentId: string; group: ToolGroup }> = [
+      { agentId: "main", group: "main" },
+      { agentId: "coordinator", group: "coordinator" },
+      { agentId: "worker", group: "worker" },
+      { agentId: "general", group: "worker" },
+      { agentId: "flowdown-compiler", group: "worker" },
+    ];
+
+    for (const { agentId, group } of cases) {
+      const allowlist = readerForAgent(agentId, group);
+      const missing = getDefaultForceLoadedTools(agentId).filter(
+        (tool) => !allowlist?.has(tool),
+      );
+      expect(missing, `${agentId} policy is missing force-loaded tools`).toEqual([]);
+    }
+  });
+
+  it("refreshes pre-repair customer policies while preserving operator overrides", () => {
+    const customTool = "customer_runtime_tool";
+    const mainTarget = resolveTools("main", {
+      alsoAllow: [customTool],
+      deny: ["web_fetch"],
+    });
+    const oldMain = {
+      ...mainTarget,
+      alsoAllow: mainTarget.alsoAllow?.filter((tool) => tool !== "skills_load"),
+    };
+    expect(mainTarget.alsoAllow).toContain(customTool);
+    expect(mainTarget.alsoAllow).toContain("skills_load");
+    expect(mainTarget.deny).toContain("web_fetch");
+    expect(sameResolvedConfig(oldMain, mainTarget)).toBe(false);
+
+    const coordinatorTarget = resolveTools("coordinator", {
+      alsoAllow: [customTool],
+      deny: ["web_fetch"],
+    });
+    const oldCoordinator = {
+      ...coordinatorTarget,
+      alsoAllow: coordinatorTarget.alsoAllow?.filter(
+        (tool) => tool !== "operator_open_chat",
+      ),
+    };
+    expect(coordinatorTarget.alsoAllow).toContain(customTool);
+    expect(coordinatorTarget.alsoAllow).toContain("operator_open_chat");
+    expect(coordinatorTarget.deny).toContain("web_fetch");
+    expect(sameResolvedConfig(oldCoordinator, coordinatorTarget)).toBe(false);
+  });
+});
 
 describe("allowlistFromConfig reader output", () => {
   describe("main (profile:full + MAIN_EXTRA_TOOLS)", () => {

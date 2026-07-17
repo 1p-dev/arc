@@ -496,7 +496,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * `context_search` is the unified Fold + FTS + skills + flows + tools fan-out
  * (see plugin/src/tools/context-search.ts).
  */
-const TOOLS_DISCOVERY_KERNEL = [
+export const TOOLS_DISCOVERY_KERNEL = [
   "context_search",
   "skills_search",
   "skills_load",
