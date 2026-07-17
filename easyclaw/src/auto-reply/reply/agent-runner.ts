@@ -564,6 +564,7 @@ export async function runReplyAgent(params: {
       activeSessionStore,
       storePath,
       resolvedVerboseLevel,
+      isOpeningTurn: activeIsNewSession,
     });
 
     if (runOutcome.kind === "final") {

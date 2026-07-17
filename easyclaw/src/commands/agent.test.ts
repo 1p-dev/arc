@@ -453,7 +453,9 @@ describe("agentCommand", () => {
 
       expect(callArgs?.prompt).toBe("hi");
       expect(callArgs?.extraSystemPrompt).toBeUndefined();
-      expect(callArgs?.inboundSystemContext).toBe("[system] time: 1:30pm 6/Jul/2026 UTC [/system]");
+      expect(callArgs?.inboundSystemContext).toBe(
+        "[system] time: 1:30:59pm 6/Jul/2026 UTC [/system]",
+      );
     } finally {
       nowSpy.mockRestore();
     }

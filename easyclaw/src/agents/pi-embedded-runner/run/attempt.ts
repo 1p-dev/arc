@@ -184,6 +184,7 @@ import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { installAgentReplyTimeContext } from "./reply-time-context.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
@@ -2233,6 +2234,7 @@ export async function runEmbeddedAttempt(
 
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
+    let removeReplyTimeContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     try {
       await repairSessionFileIfNeeded({
@@ -2406,6 +2408,7 @@ export async function runEmbeddedAttempt(
       // messages are queued, they all land at the first seam together rather
       // than trickling out across successive tool calls.
       activeSession.agent.setSteeringMode("all");
+      removeReplyTimeContext = installAgentReplyTimeContext({ agent: activeSession.agent });
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
@@ -3654,6 +3657,7 @@ export async function runEmbeddedAttempt(
       // flushPendingToolResults() fires while tools are still executing, inserting
       // synthetic "missing tool result" errors and causing silent agent failures.
       // See: https://github.com/openclaw/openclaw/issues/8643
+      removeReplyTimeContext?.();
       removeToolResultContextGuard?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
       // trigger we published so a later attempt on the same session does not

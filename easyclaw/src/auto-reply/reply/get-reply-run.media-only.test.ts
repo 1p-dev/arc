@@ -184,7 +184,7 @@ describe("runPreparedReply media-only handling", () => {
     expect(call?.followupRun.prompt).toContain("[User sent media without caption]");
   });
 
-  it("keeps the minute-stable time in hidden request context", async () => {
+  it("keeps the second-precision time in hidden request context", async () => {
     const now = Date.UTC(2026, 6, 6, 13, 30, 59);
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(now);
     try {
@@ -193,7 +193,7 @@ describe("runPreparedReply media-only handling", () => {
       const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
       expect(call?.followupRun.prompt).not.toContain("[system] time:");
       expect(call?.followupRun.inboundSystemContext?.split("\n\n")[0]).toBe(
-        "[system] time: 1:30pm 6/Jul/2026 UTC [/system]",
+        "[system] time: 1:30:59pm 6/Jul/2026 UTC [/system]",
       );
       expect(call?.followupRun.enqueuedAt).toBe(now);
     } finally {

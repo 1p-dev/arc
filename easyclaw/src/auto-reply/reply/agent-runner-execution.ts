@@ -4,6 +4,7 @@ import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-pay
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
+import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.js";
 import {
   combineModelFallbackAbortSignals,
   runWithModelFallback,
@@ -115,6 +116,8 @@ async function runAgentTurnWithFallbackUnchecked(
     activeSessionStore?: Record<string, SessionEntry>;
     storePath?: string;
     resolvedVerboseLevel: VerboseLevel;
+    /** Opening replies are stamped even when they start in the statement's minute. */
+    isOpeningTurn: boolean;
   },
   registerTerminalScope: (scope: AgentTurnTerminalScope) => void,
 ): Promise<AgentRunLoopResult> {
@@ -288,6 +291,13 @@ async function runAgentTurnWithFallbackUnchecked(
 
           if (isCliProvider(provider, params.followupRun.run.config)) {
             const startedAt = Date.now();
+            const timedPrompt = buildAgentTurnPromptWithTimeContext({
+              requestSystemContext: params.followupRun.inboundSystemContext,
+              prompt: attemptPrompt,
+              requestTimestampMs: params.followupRun.enqueuedAt,
+              replyTimestampMs: startedAt,
+              forceReplyTimestamp: params.isOpeningTurn,
+            });
             notifyAgentRunStart();
             emitAgentEvent({
               runId,
@@ -311,9 +321,7 @@ async function runAgentTurnWithFallbackUnchecked(
                   // The CLI runner has no hidden-message channel, so keep the
                   // system-provided context in this newest prompt suffix. Only
                   // the embedded runner can split it into a hidden entry.
-                  prompt: [params.followupRun.inboundSystemContext, attemptPrompt]
-                    .filter(Boolean)
-                    .join("\n\n"),
+                  prompt: timedPrompt,
                   provider,
                   model,
                   thinkLevel: params.followupRun.run.thinkLevel,

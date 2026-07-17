@@ -38,7 +38,10 @@ import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
-import { buildAgentRequestTimeContext } from "../agents/current-time.js";
+import {
+  buildAgentRequestTimeContext,
+  buildAgentTurnPromptWithTimeContext,
+} from "../agents/current-time.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js";
@@ -434,6 +437,10 @@ function runAgentAttempt(params: {
   body: string;
   /** Stable hidden context computed once for the whole request and all fallback attempts. */
   requestSystemContext: string;
+  /** Timestamp used to build requestSystemContext. */
+  requestTimestampMs: number;
+  /** Opening replies are stamped even when they start in the statement's minute. */
+  isOpeningTurn: boolean;
   /** Non-primary fallback attempt (attempt index > 0): skips hook model overrides in the runner. */
   isFallbackRetry: boolean;
   /**
@@ -477,7 +484,13 @@ function runAgentAttempt(params: {
       params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
         ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
         : effectivePrompt;
-    const requestPrompt = `${params.requestSystemContext}\n\n${cliPrompt}`;
+    const requestPrompt = buildAgentTurnPromptWithTimeContext({
+      requestSystemContext: params.requestSystemContext,
+      prompt: cliPrompt,
+      requestTimestampMs: params.requestTimestampMs,
+      replyTimestampMs: Date.now(),
+      forceReplyTimestamp: params.isOpeningTurn,
+    });
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
         sessionId: params.sessionId,
@@ -682,8 +695,9 @@ async function prepareAgentCommandExecution(
     throw new Error("Message (--message) is required");
   }
   // This stays outside the base/system prompt. Reuse it across preparation,
-  // retries and fallback candidates so one request never crosses time buckets.
-  const requestSystemContext = buildAgentRequestTimeContext(Date.now());
+  // retries and fallback candidates so its exact timestamp stays immutable.
+  const requestTimestampMs = Date.now();
+  const requestSystemContext = buildAgentRequestTimeContext(requestTimestampMs);
 
   // API ingress (openai-compat) opts out of inline-directive parsing: its
   // payloads are machine-built and can EMBED directive-shaped text (file
@@ -860,6 +874,7 @@ async function prepareAgentCommandExecution(
   return {
     body,
     requestSystemContext,
+    requestTimestampMs,
     cfg,
     normalizedSpawned,
     agentCfg,
@@ -896,6 +911,7 @@ async function agentCommandInternal(
   const {
     body,
     requestSystemContext,
+    requestTimestampMs,
     cfg,
     normalizedSpawned,
     agentCfg,
@@ -1052,10 +1068,17 @@ async function agentCommandInternal(
           opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
             ? buildTeamChatModelText(body, opts.teamChat.record)
             : body;
+        const timedPrompt = buildAgentTurnPromptWithTimeContext({
+          requestSystemContext,
+          prompt: acpPrompt,
+          requestTimestampMs,
+          replyTimestampMs: Date.now(),
+          forceReplyTimestamp: isNewSession,
+        });
         await acpManager.runTurn({
           cfg,
           sessionKey,
-          text: `${requestSystemContext}\n\n${acpPrompt}`,
+          text: timedPrompt,
           mode: "prompt",
           requestId: runId,
           signal: opts.abortSignal,
@@ -1596,6 +1619,8 @@ async function agentCommandInternal(
             workspaceDir,
             body,
             requestSystemContext,
+            requestTimestampMs,
+            isOpeningTurn: isNewSession,
             isFallbackRetry,
             resumeFailedTurn: isFallbackRetry && turnPersisted,
             onTurnPersisted: () => {
