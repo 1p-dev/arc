@@ -1,6 +1,6 @@
 ---
 name: ui-vault
-description: "Page skill for the Easy Vault UI at /manage/vault and /settings/vault. Use for its searchable secure-item inventory, safe metadata, creation, rotation, access, deletion, lock status, redacted audit and migration controls. Routes migration failures to the hidden vault-migration skill."
+description: "Page skill for the Easy Vault UI at /manage/vault. Use for its searchable secure-item inventory, safe metadata, creation, rotation, access, deletion, lock status, redacted audit and migration controls. Routes migration failures to the hidden vault-migration skill."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Vault (web UI)
 
-The primary page is [System → Vault](/manage/vault); the Settings tab at `/settings/vault` is the same management surface.
+Open Vault from [System → Vault](/manage/vault).
 
 - The list searches names, descriptions, tags, aliases and provenance, and loads in bounded pages as the operator scrolls. It shows safe metadata such as type, state, version, created, updated, expiry and source. It never shows stored values.
 - **Add secure item** stores an API key, private key, password, bundle, note or other secret. Give it a clear name, description and aliases so agents can find the right item.

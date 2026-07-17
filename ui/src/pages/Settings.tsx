@@ -14,7 +14,6 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
-import { VaultSection } from "@/components/settings/VaultSection";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ImagesSection } from "@/components/settings/ImagesSection";
@@ -63,7 +62,7 @@ const SETTINGS_ASSIST = defineAssist({
       "The Models tab has dedicated coverage; other tabs rely on general platform knowledge and tools.",
   },
   summary:
-    "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Vault, Models, Voice, " +
+    "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Models, Voice, " +
     "Search, Fold and Development Testing). The on-screen markers name the active tab. Most settings " +
     "map to gateway config or dedicated tools.",
   panel: {
@@ -545,8 +544,6 @@ export default function Settings() {
         {activeTab === "Models" ? (
           <RoutingSection />
         ) : null}
-
-        {activeTab === "Vault" ? <VaultSection /> : null}
 
         {activeTab === "Voice" ? (
           <div className="space-y-6">
