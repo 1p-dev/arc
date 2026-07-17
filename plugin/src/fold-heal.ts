@@ -74,7 +74,7 @@ export async function waitForFold(opts?: {
   logger?: Log;
 }): Promise<boolean> {
   if (!isFoldConfigured()) return false;
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return false;
   const timeoutMs = opts?.timeoutMs ?? 10 * 60_000;
   const intervalMs = opts?.intervalMs ?? 15_000;
@@ -130,7 +130,7 @@ export async function runFoldBindingHealSweep(opts: {
     return skipped("already_done");
   }
   if (!isFoldConfigured()) return skipped("fold_not_configured");
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return skipped("fold_not_configured");
 
   const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
@@ -249,7 +249,7 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
   const logger = opts?.logger;
   const result: EmptyIndexProbeResult = { checked: 0, reindexed: [], errors: [] };
   if (!isFoldConfigured()) return result;
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return result;
 
   const { listMemorySystems } = await import("./memory-systems.js");

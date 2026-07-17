@@ -1,0 +1,341 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { StaticVaultKeyProvider } from "./key-provider.js";
+import { VaultAccessDeniedError, VaultService } from "./service.js";
+import { VaultStore } from "./store.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "./types.js";
+
+const mainContext = (): VaultAuthorizationContext => ({
+  principalType: "agent",
+  principalId: "main",
+  agentId: "main",
+  projectId: "project-a",
+  sessionKey: "main-session",
+  consumer: "agent-tool",
+  purpose: "vault management",
+  mainAgent: true,
+});
+
+const workerContext = (
+  overrides: Partial<VaultAuthorizationContext> = {},
+): VaultAuthorizationContext => ({
+  principalType: "agent",
+  principalId: "worker-a",
+  agentId: "worker-a",
+  projectId: "project-a",
+  sessionKey: "worker-session",
+  consumer: "provider:openai",
+  purpose: "chat completion",
+  ...overrides,
+});
+
+const metadata = (
+  title: string,
+  overrides: Partial<VaultItemMetadata> = {},
+): VaultItemMetadata => ({
+  kind: "api-key",
+  title,
+  tags: [],
+  aliases: [],
+  ...overrides,
+});
+
+describe("vault service", () => {
+  let root: string;
+  let store: VaultStore;
+  let service: VaultService;
+
+  beforeEach(async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-service-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 11) },
+        protection: "memory",
+      }),
+    });
+    service = new VaultService({ store });
+    await service.initialize();
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("searches encrypted names, descriptions, tags and aliases after permission filtering", async () => {
+    const main = mainContext();
+    const named = await service.createItem(main, {
+      metadata: metadata("OpenAI release key", {
+        description: "Used for production chat",
+        tags: ["llm", "production"],
+        aliases: ["primary model key"],
+      }),
+      material: Buffer.from("named-secret"),
+    });
+    const project = await service.createItem(main, {
+      metadata: metadata("Image rendering key", { tags: ["images"] }),
+      material: Buffer.from("project-secret"),
+    });
+    await service.createItem(main, {
+      metadata: metadata("Private operator note", { kind: "secure-note" }),
+      material: Buffer.from("private-secret"),
+    });
+    await service.grantItem(main, {
+      itemId: named.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    await service.grantItem(main, {
+      itemId: project.id,
+      principalType: "project",
+      principalId: "project-a",
+      actions: ["discover", "use"],
+    });
+
+    await expect(service.search(workerContext(), {})).resolves.toHaveLength(2);
+    await expect(service.search(workerContext(), { query: "primary model" })).resolves.toEqual([
+      expect.objectContaining({ id: named.id, title: "OpenAI release key" }),
+    ]);
+    await expect(service.search(workerContext(), { tags: ["images"] })).resolves.toEqual([
+      expect.objectContaining({ id: project.id }),
+    ]);
+    await expect(
+      service.search(workerContext(), { query: "Private operator note" }),
+    ).resolves.toEqual([]);
+  });
+
+  it("paginates and searches operator metadata without returning material", async () => {
+    const main = mainContext();
+    await Promise.all([
+      store.fingerprintMaterial(Buffer.from("parallel-fingerprint-a")),
+      store.fingerprintMaterial(Buffer.from("parallel-fingerprint-b")),
+    ]);
+    const itemMetadata = [
+      metadata("OpenAI primary", { aliases: ["OPENAI_API_KEY"] }),
+      metadata("OpenAI backup", { aliases: ["OPENAI_API_KEY_2"] }),
+      metadata("Image provider", { kind: "password", tags: ["images"] }),
+      metadata("Database signing key", { kind: "private-key" }),
+      metadata("Deployment note", { kind: "secure-note" }),
+    ];
+    const created: VaultStoredItem[] = [];
+    for (const [index, nextMetadata] of itemMetadata.entries()) {
+      created.push(
+        await service.createItem(main, {
+          metadata: nextMetadata,
+          material: Buffer.from(`material-${index}`),
+        }),
+      );
+    }
+
+    const first = await service.listItemsPage(main, { limit: 2 });
+    const second = await service.listItemsPage(main, { limit: 2, cursor: first.nextCursor });
+    const third = await service.listItemsPage(main, { limit: 2, cursor: second.nextCursor });
+    expect(first.total).toBe(5);
+    expect(first.nextCursor).toBeTruthy();
+    expect(second.nextCursor).toBeTruthy();
+    expect(third.nextCursor).toBeUndefined();
+    expect(
+      new Set([...first.items, ...second.items, ...third.items].map((item) => item.id)),
+    ).toEqual(new Set(created.map((item) => item.id)));
+
+    const matching = await service.listItemsPage(main, { query: "openai api", limit: 10 });
+    expect(matching.total).toBe(2);
+    expect(matching.items.map((item) => item.metadata.title)).toEqual(
+      expect.arrayContaining(["OpenAI primary", "OpenAI backup"]),
+    );
+    expect(JSON.stringify(matching)).not.toContain("material-");
+
+    const privateKeys = await service.listItemsPage(main, { kind: "private-key" });
+    expect(privateKeys.items).toEqual([
+      expect.objectContaining({
+        metadata: expect.objectContaining({ title: "Database signing key" }),
+      }),
+    ]);
+  });
+
+  it("returns a purpose-bound lease for use without returning the value", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Provider key"),
+      material: Buffer.from("never-in-the-tool-result"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+
+    const result = await service.getItem(workerContext(), { itemId: item.id, mode: "use" });
+    expect(result).toMatchObject({ mode: "use" });
+    expect(JSON.stringify(result)).not.toContain("never-in-the-tool-result");
+    if (result.mode !== "use") {
+      throw new Error("Expected a vault lease");
+    }
+    await expect(service.consumeLease(result.lease, workerContext())).resolves.toEqual(
+      Buffer.from("never-in-the-tool-result"),
+    );
+  });
+
+  it("keeps read separate, explicit and marked for sensitive transport", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Readable note", { kind: "secure-note" }),
+      material: Buffer.from("model-readable-note"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    await expect(
+      service.getItem(workerContext(), { itemId: item.id, mode: "read" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["read"],
+    });
+    const result = await service.getItem(workerContext(), { itemId: item.id, mode: "read" });
+    expect(result).toMatchObject({
+      mode: "read",
+      sensitive: true,
+      persistedPlaceholder: "[vault value redacted]",
+    });
+    if (result.mode !== "read") {
+      throw new Error("Expected a sensitive vault value");
+    }
+    expect(result.value).toEqual(Buffer.from("model-readable-note"));
+  });
+
+  it("invalidates leases on rotation and revocation", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Rotating key"),
+      material: Buffer.from("version-one"),
+    });
+    const grant = await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    const beforeRotation = await service.getItem(workerContext(), {
+      itemId: item.id,
+      mode: "use",
+    });
+    if (beforeRotation.mode !== "use") throw new Error("Expected lease");
+
+    await service.replaceItem(main, item.id, {
+      metadata: item.metadata,
+      material: Buffer.from("version-two"),
+    });
+    await expect(service.consumeLease(beforeRotation.lease, workerContext())).rejects.toThrow(
+      /invalid/i,
+    );
+
+    const beforeRevoke = await service.getItem(workerContext(), { itemId: item.id, mode: "use" });
+    if (beforeRevoke.mode !== "use") throw new Error("Expected lease");
+    await service.revokeGrant(main, grant.id);
+    await expect(service.consumeLease(beforeRevoke.lease, workerContext())).rejects.toThrow(
+      /invalid/i,
+    );
+  });
+
+  it("defends the service boundary against sandbox and passthrough callers", async () => {
+    await expect(service.search(workerContext({ sandboxed: true }), {})).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.search(workerContext({ passthrough: true }), {})).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+  });
+
+  it("resolves integration-bound material only inside the named server-side consumer", async () => {
+    const item = await service.createItem(mainContext(), {
+      metadata: metadata("Image provider key"),
+      material: Buffer.from("server-side-image-key"),
+    });
+    await service.grantItem(mainContext(), {
+      itemId: item.id,
+      principalType: "integration",
+      principalId: "image:openai",
+      actions: ["use"],
+    });
+    const integrationContext = workerContext({
+      principalType: "integration",
+      principalId: "image:openai",
+      agentId: undefined,
+      consumer: "image:openai",
+      purpose: "image generation",
+      sandboxed: true,
+    });
+
+    await expect(service.resolveForIntegration(integrationContext, item.id)).resolves.toEqual(
+      Buffer.from("server-side-image-key"),
+    );
+    await expect(
+      service.resolveForIntegration(
+        { ...integrationContext, principalId: "image:xai", consumer: "image:xai" },
+        item.id,
+      ),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
+  it("resolves imported bindings by source ID without granting metadata discovery", async () => {
+    const item = await service.createItem(mainContext(), {
+      metadata: metadata("Anthropic usage session", {
+        provenance: {
+          sourceType: "process-env",
+          sourceId: "process-env:CLAUDE_AI_SESSION_KEY",
+        },
+      }),
+      material: Buffer.from("sk-ant-vault-session"),
+    });
+    await service.grantItem(mainContext(), {
+      itemId: item.id,
+      principalType: "integration",
+      principalId: "provider-usage:anthropic",
+      actions: ["use"],
+    });
+    const context = workerContext({
+      principalType: "integration",
+      principalId: "provider-usage:anthropic",
+      agentId: undefined,
+      consumer: "provider-usage:anthropic",
+      purpose: "provider usage reporting",
+    });
+
+    await expect(
+      service.resolveImportedForIntegration(context, "process-env:CLAUDE_AI_SESSION_KEY"),
+    ).resolves.toEqual(Buffer.from("sk-ant-vault-session"));
+    await expect(
+      service.resolveImportedForIntegration(
+        { ...context, principalId: "provider:anthropic", consumer: "provider:anthropic" },
+        "process-env:CLAUDE_AI_SESSION_KEY",
+      ),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
+  it("stores redacted audit facts without values or human metadata", async () => {
+    const item = await service.createItem(mainContext(), {
+      metadata: metadata("Audit-sensitive title"),
+      material: Buffer.from("audit-sensitive-value"),
+    });
+    await service.search(mainContext(), { query: "Audit-sensitive title" });
+
+    const audit = store.listAudit(100);
+    expect(audit.some((entry) => entry.itemId === item.id && entry.action === "create")).toBe(true);
+    const serialized = JSON.stringify(audit);
+    expect(serialized).not.toContain("Audit-sensitive title");
+    expect(serialized).not.toContain("audit-sensitive-value");
+  });
+});

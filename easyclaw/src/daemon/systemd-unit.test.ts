@@ -35,4 +35,17 @@ describe("buildSystemdUnit", () => {
       }),
     ).toThrow(/CR or LF/);
   });
+
+  it("never persists raw vault key material in a unit", () => {
+    const unit = buildSystemdUnit({
+      description: "EasyClaw Gateway",
+      programArguments: ["/usr/bin/openclaw", "gateway"],
+      environment: {
+        OPENCLAW_VAULT_KEY: "raw-key-material",
+        OPENCLAW_VAULT_KEY_FILE: "/run/credentials/easy-vault",
+      },
+    });
+    expect(unit).not.toContain("raw-key-material");
+    expect(unit).toContain("OPENCLAW_VAULT_KEY_FILE=/run/credentials/easy-vault");
+  });
 });

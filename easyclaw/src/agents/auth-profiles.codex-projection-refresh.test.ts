@@ -72,11 +72,13 @@ describe("Codex refresh projection", () => {
       "utf8",
     );
     expect(
-      provisionCliFromCanonical("codex", {
-        store: loadAuthProfileStore({ mode: "canonical-no-external-sync" }),
-        homeDir,
-        onlyIfProfileId: profileId,
-      }).provisioned,
+      (
+        await provisionCliFromCanonical("codex", {
+          store: loadAuthProfileStore({ mode: "canonical-no-external-sync" }),
+          homeDir,
+          onlyIfProfileId: profileId,
+        })
+      ).provisioned,
     ).toBe(true);
     expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
       access: "old-access",
@@ -97,11 +99,13 @@ describe("Codex refresh projection", () => {
     if (refreshed.status !== "updated") return;
 
     expect(
-      provisionCliFromCanonical("codex", {
-        store: refreshed.store,
-        homeDir,
-        onlyIfProfileId: profileId,
-      }).provisioned,
+      (
+        await provisionCliFromCanonical("codex", {
+          store: refreshed.store,
+          homeDir,
+          onlyIfProfileId: profileId,
+        })
+      ).provisioned,
     ).toBe(true);
     expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
       access: "fresh-access",

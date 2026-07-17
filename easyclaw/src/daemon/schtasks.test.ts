@@ -3,11 +3,27 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildTaskScript,
   deriveScheduledTaskRuntimeStatus,
   parseSchtasksQuery,
   readScheduledTaskCommand,
   resolveTaskScriptPath,
 } from "./schtasks.js";
+
+describe("scheduled task service environment", () => {
+  it("never persists raw vault key material", () => {
+    const script = buildTaskScript({
+      description: "EasyClaw Gateway",
+      programArguments: ["openclaw", "gateway"],
+      environment: {
+        OPENCLAW_VAULT_KEY: "raw-key-material",
+        OPENCLAW_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
+      },
+    });
+    expect(script).not.toContain("raw-key-material");
+    expect(script).toContain("OPENCLAW_VAULT_KEY_FILE");
+  });
+});
 
 describe("schtasks runtime parsing", () => {
   it.each(["Ready", "Running"])("parses %s status", (status) => {

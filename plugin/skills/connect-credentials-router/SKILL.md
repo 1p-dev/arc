@@ -1,6 +1,6 @@
 ---
 name: connect-credentials-router
-description: "Routes any 'connect / hook up / authenticate / store a key / add my secret' request to the one skill that owns it. Use whenever the operator says connect / hook up / link / authenticate an account, or add / store / save an API key, secret, token, or password -- 'connect my Gmail', 'add my OpenAI key', 'store this API key', 'hook up Notion', 'connect 1Password', 'connect an MCP server', 'connect my X account'. The #1 job: a MODEL-provider key goes to models-providers (auth-profiles), NEVER the generic vault. Load this first; it names the skill to load next."
+description: "Routes any 'connect / hook up / authenticate / store a key / add my secret' request to the one skill that owns it. Use whenever the operator says connect / hook up / link / authenticate an account, or add / store / save an API key, secret, token, or password -- 'connect my Gmail', 'add my OpenAI key', 'store this API key', 'hook up Notion', 'connect 1Password', 'connect an MCP server', 'connect my X account'. The key rule: a model-provider key goes through models-providers so the provider tool stores it in the encrypted vault and binds it correctly. Load this first; it names the skill to load next."
 tier: core
 tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate]
 metadata:
@@ -17,7 +17,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 ## The rule that fixes the common failure
 
-**A model-provider key** (OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint) goes to `models-providers` -- its `providers` tool stores it in auth-profiles where the model can use it. Do **not** collect it with the generic vault or hand-write it into config: stored there, the model never sees it.
+**A model-provider key** (OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint) goes to `models-providers`. Its `providers` tool stores the value in the encrypted vault, grants the provider use-only access and writes the native vault reference into the provider's auth profile. Do not create an unbound vault item or hand-write the key into config.
 
 ## Route by what kind of credential it is
 
@@ -33,9 +33,9 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Connect or authenticate an MCP server | `mcporter` |
 | A model-provider key | `models-providers` |
 | Read a secret from the operator's external 1Password vault | `1password` |
-| Hand-write `secrets.*` / `auth.*` in config (SecretRef, provider auth profiles) | `config-secrets` / `config-auth` (via `config-safety`) |
+| Bind an existing vault item or an operator-managed external secret source into config | `config-secrets` / `config-auth` (via `config-safety`) |
 
 ## Two things to get right
 
-- **Two stores** (see `nano-agent-security`): system/shared keys (LLM, channel, platform) live in `env.vars` in gateway config; user-supplied service creds go through `user_prompt` secret with **persist** -- the vault is wiped on restart without it.
+- **One durable store** (see `nano-agent-security`): long-lived credentials and secure notes live in the encrypted vault. Use each service's connector when one exists because it creates the correct reference and grant. Use `user_prompt` secret with `persist` for a bare secret. The temporary `vault:` setup token remains in memory until explicit invalidation, expiry or restart.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

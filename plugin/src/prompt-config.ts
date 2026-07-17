@@ -502,6 +502,10 @@ const TOOLS_DISCOVERY_KERNEL = [
   "skills_load",
   "tools_search",
   "tools_load",
+  // Secure-item discovery and purpose-bound access is a basic capability for
+  // every ordinary agent. The runtime factory still excludes sandbox and
+  // passthrough agents even if a stale config names it.
+  "oc_vault",
   // save_memory is force-loaded for every non-passthrough agent. Earlier
   // it was kernel-excluded for schema-weight reasons, but Frank's
   // directive: the save step of search/work/save is universal and
@@ -677,8 +681,16 @@ export function getEffectiveToolsConfig(
   isSandbox: boolean = false,
 ): ToolsConfig {
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
-  const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded);
+  const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
+    (name) => !(
+      (isSandbox || agentId === "passthrough") &&
+      (name === "oc_vault" || name === "oc_vault_manage")
+    ),
+  );
   const universallyRequired = agentId === "passthrough" ? [] : ["todo"];
+  const universallyRequiredVault = !isSandbox && agentId !== "passthrough"
+    ? ["oc_vault"]
+    : [];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
     // ADVERTISEMENT half of jailed reachability: a sandboxed agent has no
@@ -700,6 +712,7 @@ export function getEffectiveToolsConfig(
       ...new Set([
         ...(configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools(agentId)),
         ...universallyRequired,
+        ...universallyRequiredVault,
       ]),
     ],
     hinted: tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(agentId),

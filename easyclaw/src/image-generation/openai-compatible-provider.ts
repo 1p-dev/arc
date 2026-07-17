@@ -1,4 +1,9 @@
-import { resolveApiKeyForProvider } from "../agents/model-auth.js";
+import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import {
+  ensureAuthProfileStore,
+  hasVaultCutoverForProvider,
+  resolveApiKeyForProvider,
+} from "../agents/model-auth.js";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
@@ -74,20 +79,25 @@ async function resolveCustomApiKey(
     authStore?: unknown;
   },
 ): Promise<string | undefined> {
+  const authStore =
+    (req.authStore as AuthProfileStore | undefined) ?? ensureAuthProfileStore(req.agentDir);
+  const vaultCutover = hasVaultCutoverForProvider(authStore, providerId);
   // Vault (providers-tool connect, keyed by the connection name) + named env vars.
   try {
     const auth = await resolveApiKeyForProvider({
       provider: providerId,
       cfg: req.cfg,
       agentDir: req.agentDir,
-      store: req.authStore as never,
+      store: authStore,
     });
     if (auth?.apiKey) {
       return auth.apiKey;
     }
-  } catch {
+  } catch (error) {
+    if (vaultCutover) throw error;
     // fall through to the derived env var
   }
+  if (vaultCutover) return undefined;
   // "make its own name": a derived <ID>_API_KEY for an unnamed provider.
   const fromEnv = (process.env[deriveEnvVarName(providerId)] ?? "").trim();
   return fromEnv || undefined;

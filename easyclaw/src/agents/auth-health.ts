@@ -162,7 +162,9 @@ function buildProfileHealth(params: {
     };
   }
 
-  const hasRefreshToken = typeof credential.refresh === "string" && credential.refresh.length > 0;
+  const hasRefreshToken =
+    (typeof credential.refresh === "string" && credential.refresh.length > 0) ||
+    credential.oauthRef?.source === "vault";
   const { status: rawStatus, remainingMs } = resolveOAuthStatus(
     credential.expires,
     now,

@@ -25,6 +25,7 @@ import type {
   RuntimeWebSearchMetadata,
   RuntimeWebToolsMetadata,
 } from "./runtime-web-tools.types.js";
+import { createVaultResolverForSecretPath } from "./vault-resolution.js";
 
 type WebSearchProvider = string;
 
@@ -172,6 +173,7 @@ async function resolveSecretInputWithEnvFallback(params: {
       config: params.sourceConfig,
       env: params.context.env,
       cache: params.context.cache,
+      vaultResolver: createVaultResolverForSecretPath({ path: params.path }),
     });
     const resolvedValue = resolved.get(secretRefKey(ref));
     if (typeof resolvedValue !== "string") {
@@ -207,7 +209,8 @@ async function resolveSecretInputWithEnvFallback(params: {
     };
   }
 
-  const fallback = readNonEmptyEnvValue(params.context.env, params.envVars);
+  const fallback =
+    ref.source === "vault" ? {} : readNonEmptyEnvValue(params.context.env, params.envVars);
   if (fallback.value) {
     return {
       value: fallback.value,

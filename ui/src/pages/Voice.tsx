@@ -591,7 +591,6 @@ export default function VoicePage() {
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
-        ...(preparedSession.runtime ?? {}),
       };
       if (requestData.realtimeMode) preparedPayload.realtimeMode = true;
       if (requestData.realtimeVoice) preparedPayload.realtimeVoice = requestData.realtimeVoice;

@@ -1,6 +1,6 @@
 ---
 name: config-skills
-description: "Writing to `skills.*` -- bundled-skill allowlist, additional skill discovery dirs, watcher/debounce, install preferences, load limits, and per-skill `entries.*` config (enable + apiKey + env + config payload). Read before enabling/disabling a skill, before changing skill discovery paths, before tuning the model-facing skills prompt size."
+description: "Writing to `skills.*` -- bundled-skill allowlist, discovery dirs, watcher/debounce, install preferences, load limits, and per-skill `entries.*` config. Covers vault-backed `apiKey` and `env` projections. Read before enabling/disabling a skill, changing discovery paths, binding a skill credential or tuning prompt size."
 parent: config-safety
 metadata:
   openclaw:
@@ -35,8 +35,8 @@ disable-model-invocation: true
     "entries": {
       "<skill-name>": {
         "enabled": true,
-        "apiKey": { "source": "env", "provider": "default", "id": "..." },
-        "env": { "FOO": "bar" },
+        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" },
+        "env": { "SERVICE_TOKEN": { "source": "vault", "provider": "easy", "id": "vault-item-id" } },
         "config": { /* skill-defined */ }
       }
     }
@@ -59,7 +59,12 @@ disable-model-invocation: true
 - **`skills.allowBundled: ["..."]` accidentally narrow.** Removing a bundled skill that another skill depends on causes silent runtime failures (the dependent skill loads but its references fail). Be intentional.
 - **`watch: true` in production with frequent file churn.** Causes constant reload pressure. Pair with a reasonable `watchDebounceMs` (500-2000).
 
-## Per-skill API keys -- SecretRef
+## Per-skill credentials
+
+Store long-lived material in the encrypted Easy vault. Put its native reference
+in `apiKey` or in the specific `env` entry the skill expects. The gateway resolves
+the value in memory and projects it only into the skill process. Never place the
+raw value in `openclaw.json`, `.env` or the skill directory.
 
 ```
 site_admin({
@@ -67,11 +72,36 @@ site_admin({
   section: "skills",
   updates: {
     entries: {
-      firecrawl: { apiKey: { source: "env", provider: "default", id: "FIRECRAWL_API_KEY" } }
+      firecrawl: { apiKey: { source: "vault", provider: "easy", id: "vault-item-id" } }
     }
   }
 })
 ```
+
+If a skill requires a named environment variable, bind the same vault item under
+that name rather than creating a permanent environment variable:
+
+```
+site_admin({
+  action: "update_config",
+  section: "skills",
+  updates: {
+    entries: {
+      notion: {
+        env: {
+          NOTION_API_KEY: { source: "vault", provider: "easy", id: "vault-item-id" }
+        }
+      }
+    }
+  }
+})
+```
+
+Use `user_prompt type: "secret"` with persistence or `oc_vault_manage` to create
+the item. Grant the integration principal `skill:<skill-name>` `use` access, bind
+the returned native reference, verify the skill, then invalidate the reusable
+temporary token. Reusing an existing provider item is valid: add the skill grant
+instead of copying the value into a second item.
 
 ## Restart impact
 

@@ -73,10 +73,19 @@ const ExecSecretRefSchema = z
   })
   .strict();
 
+const VaultSecretRefSchema = z
+  .object({
+    source: z.literal("vault"),
+    provider: z.literal("easy"),
+    id: z.string().trim().min(1).max(128),
+  })
+  .strict();
+
 export const SecretRefSchema = z.discriminatedUnion("source", [
   EnvSecretRefSchema,
   FileSecretRefSchema,
   ExecSecretRefSchema,
+  VaultSecretRefSchema,
 ]);
 
 export const SecretInputSchema = z.union([z.string(), SecretRefSchema]);

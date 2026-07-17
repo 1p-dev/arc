@@ -7,7 +7,7 @@ import { saveAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 
 describe("saveAuthProfileStore", () => {
-  it("strips plaintext when keyRef/tokenRef are present", async () => {
+  it("strips plaintext when credential refs are present", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-save-"));
     try {
       const store: AuthProfileStore = {
@@ -30,6 +30,17 @@ describe("saveAuthProfileStore", () => {
             provider: "anthropic",
             key: "sk-anthropic-plain",
           },
+          "openai-codex:default": {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "oauth-access",
+            refresh: "oauth-refresh",
+            expires: Date.now() + 60_000,
+            oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+            idToken: "oauth-id-token", // secret-scan-ok
+            clientSecret: "oauth-client-secret", // secret-scan-ok
+            accountId: "account-one",
+          },
         },
       };
 
@@ -38,7 +49,18 @@ describe("saveAuthProfileStore", () => {
       const parsed = JSON.parse(await fs.readFile(resolveAuthStorePath(agentDir), "utf8")) as {
         profiles: Record<
           string,
-          { key?: string; keyRef?: unknown; token?: string; tokenRef?: unknown }
+          {
+            key?: string;
+            keyRef?: unknown;
+            token?: string;
+            tokenRef?: unknown;
+            access?: string;
+            refresh?: string;
+            oauthRef?: unknown;
+            idToken?: string;
+            clientSecret?: string;
+            accountId?: string;
+          }
         >;
       };
 
@@ -57,6 +79,14 @@ describe("saveAuthProfileStore", () => {
       });
 
       expect(parsed.profiles["anthropic:default"]?.key).toBe("sk-anthropic-plain");
+      expect(parsed.profiles["openai-codex:default"]).toMatchObject({
+        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        accountId: "account-one",
+      });
+      expect(parsed.profiles["openai-codex:default"]?.access).toBeUndefined();
+      expect(parsed.profiles["openai-codex:default"]?.refresh).toBeUndefined();
+      expect(parsed.profiles["openai-codex:default"]?.idToken).toBeUndefined();
+      expect(parsed.profiles["openai-codex:default"]?.clientSecret).toBeUndefined();
     } finally {
       await fs.rm(agentDir, { recursive: true, force: true });
     }

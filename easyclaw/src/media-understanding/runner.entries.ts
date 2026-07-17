@@ -352,6 +352,7 @@ async function resolveProviderExecutionAuth(params: {
     apiKeys: collectProviderApiKeysForExecution({
       provider: params.providerId,
       primaryApiKey: requireApiKey(auth, params.providerId),
+      includeEnvironment: auth.environmentFallbacksDisabled !== true,
     }),
     providerConfig: params.cfg.models?.providers?.[params.providerId],
   };

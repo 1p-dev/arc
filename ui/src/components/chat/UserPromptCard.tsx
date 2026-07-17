@@ -97,6 +97,11 @@ interface PromptPersistConfig {
   name: string;
   label?: string;
   default?: boolean;
+  title?: string;
+  description?: string;
+  kind?: "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
+  tags?: string[];
+  aliases?: string[];
 }
 
 interface PromptField {
@@ -149,6 +154,8 @@ export interface UserPromptCardProps {
   onSubmit: (text: string, displayText: string) => void;
   /** HTTP base URL for the gateway (used for vault POST). */
   gatewayHttpBaseUrl?: string;
+  /** Per-device operator token used to authenticate the vault POST. */
+  gatewayHttpToken?: string;
   /**
    * Id of the agent whose session this prompt belongs to. Sent to the
    * vault so owner agents (main + any recorded owner) get a longer TTL
@@ -575,10 +582,16 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
   return answers;
 }
 
+interface NativeVaultRef {
+  source: "vault";
+  provider: "easy";
+  id: string;
+}
+
 interface PersistedSecretInfo {
   name: string;
-  path: string;
-  secretRef: { type: "file"; path: string };
+  ref: NativeVaultRef;
+  secretRef: NativeVaultRef;
 }
 
 interface StoredSecretMeta {
@@ -590,20 +603,31 @@ interface StoredSecretMeta {
 
 /**
  * POST a secret to the vault and return the token + expiry.
- * When `persist` is supplied, the server also writes the value to a
- * durable file under `~/.openclaw/credentials/user-prompt/<name>` and
- * returns its path so the agent can record a stable reference.
+ * When `persist` is supplied, the server also writes the value to the
+ * encrypted durable vault and returns a native reference.
  */
 async function storeSecret(
   baseUrl: string,
+  authToken: string,
   value: string,
   agentId?: string,
-  persist?: { name: string },
+  persist?: {
+    name: string;
+    fieldId: string;
+    title: string;
+    description?: string;
+    kind?: PromptPersistConfig["kind"];
+    tags?: string[];
+    aliases?: string[];
+  },
 ): Promise<StoredSecretMeta> {
   const res = await fetch(`${baseUrl}/__jobs__/vault/store`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // `ttl: 120` is the non-owner floor; the server upgrades to 15 min
+    headers: {
+      Authorization: `Bearer ${authToken}`,
+      "Content-Type": "application/json",
+    },
+    // `ttl: 120` is the non-owner floor; the server upgrades to 24 hours
     // when agentId matches an owner-class agent (main + recorded owners).
     body: JSON.stringify({ value, ttl: 120, agentId, persist }),
   });
@@ -640,7 +664,7 @@ function formatRemaining(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, gatewayHttpBaseUrl, agentId }: UserPromptCardProps) {
+export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, gatewayHttpBaseUrl, gatewayHttpToken, agentId }: UserPromptCardProps) {
   const fields = useMemo(() => args.fields ?? [], [args.fields]);
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
@@ -693,6 +717,7 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
   const isLastPage = currentPage === fields.length - 1;
 
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   // Track which fields were skipped (paginated forms)
   const [skippedFields, setSkippedFields] = useState<Set<string>>(new Set());
   // Per-secret-field "Save permanently" toggle. Default is the schema's
@@ -711,6 +736,7 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
   const handleSubmit = useCallback(async (overrides?: Record<string, unknown>) => {
     if (submitting || localSubmitted) return; // guard against double-fire
     setSubmitting(true);
+    setSubmitError(null);
     try {
       // Resolve answers -- vault-store any secret fields, omit skipped.
       // `overrides` lets a click handler commit its value directly without
@@ -725,13 +751,26 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
         // Choice field: if user picked "Other..." but typed nothing, drop the
         // internal sentinel so the LLM never sees "__custom__".
         if (f.type === "choice" && raw === "__custom__") raw = "";
-        if (f.type === "secret" && typeof raw === "string" && raw && gatewayHttpBaseUrl) {
+        if (f.type === "secret" && typeof raw === "string" && raw) {
+          if (!gatewayHttpBaseUrl || !gatewayHttpToken) {
+            throw new Error("Secure vault unavailable. Reconnect to the gateway and try again.");
+          }
           // POST to vault, swap plaintext for token. Pass agentId so owner
           // agents (main + recorded owners) get the 15-min TTL upgrade.
           // Pass persist when the user ticked the "Save permanently" box on
           // a field whose schema offered it.
-          const persist = f.persist && persistFlags[f.id] ? { name: f.persist.name } : undefined;
-          const stored = await storeSecret(gatewayHttpBaseUrl, raw, agentId, persist);
+          const persist = f.persist && persistFlags[f.id]
+            ? {
+                name: f.persist.name,
+                fieldId: f.id,
+                title: f.persist.title ?? f.label,
+                description: f.persist.description ?? f.description,
+                kind: f.persist.kind,
+                tags: f.persist.tags,
+                aliases: f.persist.aliases,
+              }
+            : undefined;
+          const stored = await storeSecret(gatewayHttpBaseUrl, gatewayHttpToken, raw, agentId, persist);
           resolvedAnswers[f.id] = stored.token;
           if (stored.persisted) persistedAnswers[f.id] = stored.persisted;
           newlyStored.push({ fieldId: f.id, fieldLabel: f.label, expiresAt: stored.expiresAt });
@@ -782,10 +821,12 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
       onSubmit(messageText, displayText);
       submittedPrompts.add(stableKey);
       setLocalSubmitted(true);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Could not store the secret securely.");
     } finally {
       setSubmitting(false);
     }
-  }, [answers, fields, promptId, stableKey, onSubmit, gatewayHttpBaseUrl, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
+  }, [answers, fields, promptId, stableKey, onSubmit, gatewayHttpBaseUrl, gatewayHttpToken, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
 
   const handleSkipField = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return; // guard against double-fire
@@ -1098,6 +1139,11 @@ export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, 
               );
             })()}
           </div>
+          {submitError && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {submitError}
+            </p>
+          )}
     </div>
   );
 }

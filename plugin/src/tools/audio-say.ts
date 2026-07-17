@@ -249,7 +249,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       let apiKey: string | undefined;
       let baseUrl: string | undefined;
       try {
-        const resolved = resolveVoiceCredentials({ ttsProvider: provider });
+        const resolved = await resolveVoiceCredentials({ ttsProvider: provider });
         apiKey = resolved.ttsApiKey;
         baseUrl = resolved.ttsBaseUrl;
       } catch (error) {

@@ -28,6 +28,7 @@ import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
+import { readAgentToolAllowlistSync } from "./agent-tool-allowlist.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -178,16 +179,22 @@ export function resolveToolVisibility(
   isSandbox: boolean = false,
 ): ResolvedToolVisibility {
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
-  const loaded = getLoadedTools(agentId, sessionKey);
+  const allowlist = readAgentToolAllowlistSync(agentId);
+  const isHardExcludedVaultTool = (name: string) =>
+    (isSandbox || agentId === "passthrough") &&
+    (name === "oc_vault" || name === "oc_vault_manage");
+  const isAllowed = (name: string) =>
+    !isHardExcludedVaultTool(name) && (!allowlist || allowlist.has(name));
+  const loaded = getLoadedTools(agentId, sessionKey).filter(isAllowed);
 
   // `"*"` sentinel is retained only as a defensive reader for stale configs.
   // New defaults do not use it: broad specialist surfaces are loaded through
   // named toolsets so the force-loaded role kernel stays small.
-  let baseNames = effective.forceLoaded;
+  let baseNames = effective.forceLoaded.filter(isAllowed);
   if (baseNames.includes("*")) {
     const explicit = baseNames.filter((n) => n !== "*");
     const explicitSet = new Set(explicit);
-    const rest = listTools().map((t) => t.name).filter((n) => !explicitSet.has(n));
+    const rest = listTools().map((t) => t.name).filter((n) => !explicitSet.has(n) && isAllowed(n));
     baseNames = [...explicit, ...rest];
   }
   const baseSet = new Set(baseNames);
@@ -196,7 +203,7 @@ export function resolveToolVisibility(
   const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...modeForced]);
 
   const hintedNames = new Set(
-    effective.hinted.filter((n) => !forceLoadedNames.has(n)),
+    effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)),
   );
 
   const lookup = (name: string) => {
@@ -209,7 +216,7 @@ export function resolveToolVisibility(
 
   const used = new Set<string>([...forceLoadedNames, ...hintedNames]);
   const discoverable = listTools()
-    .filter((t) => !used.has(t.name))
+    .filter((t) => isAllowed(t.name) && !used.has(t.name))
     .map((t) => ({ name: t.name, description: t.description }));
 
   return { forceLoaded, hinted, discoverable };

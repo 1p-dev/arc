@@ -1,6 +1,6 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Easy web UI (/manage/* and /cron). One hop: it names which ui-* leaf or platform skill holds the material for the page the operator is on -- Active agents, Flows, Memories, Contacts, Webhooks, Messaging, Alerts, scheduled jobs. This is dispatch, not content."
+description: "Router for the Manage area of the Easy web UI (/manage/* and /cron). One hop: it names which ui-* leaf or platform skill holds the material for the page the operator is on -- Active agents, Flows, Memories, Contacts, Webhooks, Messaging, Vault, Alerts, scheduled jobs. This is dispatch, not content."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -16,6 +16,7 @@ The Manage expander contains direct Manage entries plus nested System and Advanc
 |---|---|---|
 | Active agents (`/manage/active-agents/by-project`, under System) | the `ui-active-agents` skill | genuinely live agent conversations, grouped or filtered by project; open or stop a run |
 | Messaging (`/manage/messaging`) | the `ui-messaging` skill | which chat apps the assistant is connected to; connect/test |
+| Vault (`/manage/vault`, under System) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |
 | Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs: create, edit, run now, delete |

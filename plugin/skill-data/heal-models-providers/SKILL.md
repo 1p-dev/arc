@@ -172,5 +172,5 @@ The operator-facing UI gauge in the composer reads `lastTurnPromptTokens / model
 ## Guardrails
 
 - Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart Gateway" for any model/provider staleness.
-- Never hand-edit `openclaw.json` or `auth-profiles.json` on a running gateway to "fix" or REMOVE a provider — raw edits race the gateway's writers, and removing a provider that way leaves its providers-store row behind, so the "removed" provider keeps showing in the list through cache flushes and even a gateway restart (the list mirrors the store). Correct the source through the proper path: a config tool, an auth action, or the `providers` tool — `connect` to add, `disconnect` (deletes the store row) to remove. Then flush.
+- Never hand-edit `openclaw.json`, `auth-profiles.json` or vault state to repair or remove a provider. Use the auth action or `providers`: `connect` creates the encrypted item, native reference and store row; `disconnect` removes the binding, store row and provider-owned vault item. Then flush.
 - A flush is not a fix for a missing credential or a genuinely-absent model. If the picker is empty for a provider, that provider is not connected — that's an auth task, not a cache task.

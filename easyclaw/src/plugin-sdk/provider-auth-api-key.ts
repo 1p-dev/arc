@@ -3,7 +3,7 @@
 export type { OpenClawConfig } from "../config/config.js";
 export type { SecretInput } from "../config/types.secrets.js";
 
-export { upsertAuthProfile } from "../agents/auth-profiles.js";
+export { upsertAuthProfile, upsertAuthProfileVaultBacked } from "../agents/auth-profiles.js";
 export {
   formatApiKeyPreview,
   normalizeApiKeyInput,

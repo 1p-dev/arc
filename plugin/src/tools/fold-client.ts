@@ -6,6 +6,7 @@
  */
 
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+import { resolveDefaultFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -475,10 +476,10 @@ export class FoldClient {
 // Singleton
 // ---------------------------------------------------------------------------
 
-let _client: FoldClient | null = null;
-let _configCache: { url: string | null; token: string | null } | undefined;
+let _client: { credentialId: string; client: FoldClient } | null = null;
+let _configCache: { url: string | null } | undefined;
 
-function readFoldConfigFromOpenclaw(): { url: string | null; token: string | null } {
+function readFoldConfigFromOpenclaw(): { url: string | null } {
   if (_configCache !== undefined) return _configCache;
   try {
     // Lazy require so unit tests that stub `fs` don't break.
@@ -487,41 +488,33 @@ function readFoldConfigFromOpenclaw(): { url: string | null; token: string | nul
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { getConfigPath } = require("../openclaw-paths.js") as typeof import("../openclaw-paths.js");
     const raw = fs.readFileSync(getConfigPath(), "utf-8");
-    const parsed = JSON.parse(raw) as { fold?: { url?: unknown; token?: unknown } };
+    const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
-    const token = typeof parsed?.fold?.token === "string" && parsed.fold.token.trim() ? parsed.fold.token.trim() : null;
-    _configCache = { url, token };
+    _configCache = { url };
   } catch {
-    _configCache = { url: null, token: null };
+    _configCache = { url: null };
   }
   return _configCache;
 }
 
-function resolveFoldConfig(): { url: string | null; token: string | null } {
-  // Env vars win (production deployments); fall back to openclaw.json
-  // fold.{url,token} so bare-metal `pnpm gateway:dev` can pick up local-dev
-  // settings without needing an exported shell env.
+function resolveFoldUrl(): string | null {
+  // The URL is non-secret routing metadata. Credential resolution and legacy
+  // token migration are owned by fold-endpoint-credentials.
   const envUrl = process.env.FOLD_URL?.trim() || null;
-  const envToken = process.env.FOLD_TOKEN?.trim() || null;
-  if (envUrl && envToken) return { url: envUrl, token: envToken };
-  const fileCfg = readFoldConfigFromOpenclaw();
-  return {
-    url: envUrl ?? fileCfg.url,
-    token: envToken ?? fileCfg.token,
-  };
+  return envUrl ?? readFoldConfigFromOpenclaw().url;
 }
 
-export function getFoldClient(): FoldClient | null {
-  if (_client) return _client;
-  const { url, token } = resolveFoldConfig();
-  if (!url || !token) return null;
-  _client = new FoldClient(url, token);
-  return _client;
+export async function getFoldClient(): Promise<FoldClient | null> {
+  const resolved = await resolveDefaultFoldEndpointCredential();
+  if (!resolved) return null;
+  if (_client?.credentialId === resolved.credentialId) return _client.client;
+  const client = new FoldClient(resolved.url, resolved.token);
+  _client = { credentialId: resolved.credentialId, client };
+  return client;
 }
 
 export function isFoldConfigured(): boolean {
-  const { url, token } = resolveFoldConfig();
-  return !!(url && token);
+  return Boolean(resolveFoldUrl());
 }
 
 /** The resolved Fold endpoint URL (env-first, openclaw.json fallback),
@@ -530,6 +523,6 @@ export function isFoldConfigured(): boolean {
  *  to — healing a binding against the WRONG endpoint on multi-endpoint
  *  installs would corrupt it. */
 export function getFoldBaseUrl(): string | null {
-  const { url } = resolveFoldConfig();
+  const url = resolveFoldUrl();
   return url ? url.replace(/\/+$/, "") : null;
 }

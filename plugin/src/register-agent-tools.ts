@@ -126,6 +126,8 @@ import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
 import { createVaultResolveTool } from "./tools/vault-resolve.js";
 import { createVaultResolveNamedTool } from "./tools/vault-resolve-named.js";
+import { createOcVaultTool } from "./tools/oc-vault.js";
+import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import {
   createToolCreateTool,
   createToolUpdateTool,
@@ -578,5 +580,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- User prompt (interactive UI input) ---
   api.registerTool((_ctx: any) => createUserPromptTool());
   api.registerTool((_ctx: any) => createVaultResolveTool());
-  api.registerTool((_ctx: any) => createVaultResolveNamedTool());
+  api.registerTool((ctx: any) => createVaultResolveNamedTool(ctx));
+  api.registerTool((ctx: any) => createOcVaultTool(ctx));
+  api.registerTool((ctx: any) => createOcVaultManageTool(ctx));
 }

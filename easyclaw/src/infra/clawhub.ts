@@ -256,12 +256,21 @@ function resolveClawHubConfigPaths(): string[] {
 }
 
 export async function resolveClawHubAuthToken(): Promise<string | undefined> {
-  const envToken =
-    process.env.OPENCLAW_CLAWHUB_TOKEN?.trim() ||
-    process.env.CLAWHUB_TOKEN?.trim() ||
-    process.env.CLAWHUB_AUTH_TOKEN?.trim();
-  if (envToken) {
-    return envToken;
+  const [{ ensureAuthProfileStore }, { hasVaultCutoverForProvider, resolveApiKeyForProvider }] =
+    await Promise.all([import("../agents/auth-profiles.js"), import("../agents/model-auth.js")]);
+  const authStore = ensureAuthProfileStore(undefined, {
+    allowKeychainPrompt: false,
+  });
+  const vaultCutover = hasVaultCutoverForProvider(authStore, "clawhub");
+  try {
+    return (
+      await resolveApiKeyForProvider({
+        provider: "clawhub",
+        store: authStore,
+      })
+    ).apiKey;
+  } catch (error) {
+    if (vaultCutover) throw error;
   }
 
   for (const configPath of resolveClawHubConfigPaths()) {

@@ -25,6 +25,7 @@ export type ChutesOAuthAppConfig = {
 
 export type ChutesStoredOAuth = OAuthCredentials & {
   clientId?: string;
+  clientSecret?: string;
 };
 
 export function generateChutesPkce(): ChutesPkce {
@@ -161,6 +162,7 @@ export async function exchangeChutesCodeForTokens(params: {
     email: info?.username,
     accountId: info?.sub,
     clientId: params.app.clientId,
+    ...(params.app.clientSecret ? { clientSecret: params.app.clientSecret } : {}), // secret-scan-ok
   } as unknown as ChutesStoredOAuth;
 }
 
@@ -181,7 +183,8 @@ export async function refreshChutesTokens(params: {
   if (!clientId) {
     throw new Error("Missing CHUTES_CLIENT_ID for Chutes OAuth refresh (set env var or re-auth).");
   }
-  const clientSecret = process.env.CHUTES_CLIENT_SECRET?.trim() || undefined;
+  const clientSecret =
+    params.credential.clientSecret?.trim() || process.env.CHUTES_CLIENT_SECRET?.trim() || undefined;
 
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -222,5 +225,6 @@ export async function refreshChutesTokens(params: {
     refresh: newRefresh || refreshToken,
     expires: coerceExpiresAt(expiresIn, now),
     clientId,
+    ...(clientSecret ? { clientSecret } : {}),
   } as unknown as ChutesStoredOAuth;
 }

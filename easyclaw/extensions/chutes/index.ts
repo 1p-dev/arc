@@ -85,6 +85,7 @@ async function runChutesOAuth(ctx: ProviderAuthContext): Promise<ProviderAuthRes
       email: typeof creds.email === "string" ? creds.email : undefined,
       credentialExtra: {
         clientId,
+        ...(clientSecret ? { clientSecret } : {}),
         ...("accountId" in creds && typeof creds.accountId === "string"
           ? { accountId: creds.accountId }
           : {}),

@@ -18,6 +18,8 @@ describe("provider env vars", () => {
         "PERPLEXITY_API_KEY",
         "OPENROUTER_API_KEY",
         "TAVILY_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "XI_API_KEY",
       ]),
     );
     expect(listKnownSecretEnvVarNames()).toEqual(
@@ -30,6 +32,8 @@ describe("provider env vars", () => {
         "PERPLEXITY_API_KEY",
         "OPENROUTER_API_KEY",
         "TAVILY_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "XI_API_KEY",
       ]),
     );
     expect(listKnownProviderAuthEnvVarNames()).toEqual(
@@ -57,5 +61,21 @@ describe("provider env vars", () => {
     expect(getProviderEnvVars("__proto__")).toEqual([]);
     expect(getProviderEnvVars("constructor")).toEqual([]);
     expect(getProviderEnvVars("openai")).toEqual(["OPENAI_API_KEY"]);
+  });
+
+  it("includes active list and numbered rotation variables in scrub lists", () => {
+    const env = {
+      OPENAI_API_KEYS: "one,two",
+      OPENAI_API_KEY_3: "three",
+      UNRELATED_API_KEY_3: "keep",
+    };
+
+    expect(listKnownProviderAuthEnvVarNames(env)).toEqual(
+      expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]),
+    );
+    expect(listKnownProviderAuthEnvVarNames(env)).not.toContain("UNRELATED_API_KEY_3");
+    expect(listKnownSecretEnvVarNames(env)).toEqual(
+      expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]),
+    );
   });
 });

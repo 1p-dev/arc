@@ -24,8 +24,13 @@ import {
 } from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
-import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
-import { saveUserPromptCredential, InvalidCredentialNameError } from "./user-prompt-credentials.js";
+import { vaultInvalidate, vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
+import {
+  InvalidCredentialNameError,
+  saveUserPromptVaultCredential,
+} from "./user-prompt-vault.js";
+import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
+import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "./site-settings.js";
 import { readBrandingIndex } from "./branding/materialise.js";
 import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
@@ -512,7 +517,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
       // Validate and resolve credentials before registering the call. The HTTP
       // compatibility route must not leave an active voice marker behind when
       // the selected provider has no usable key.
-      const runtime = resolveVoiceCredentials({
+      const runtime = await resolveVoiceCredentials({
         stateDir: getStateDir(),
         sttProvider: sessionInput.sttProvider ?? preexistingCall?.sttProvider,
         ttsProvider: sessionInput.ttsProvider ?? preexistingCall?.ttsProvider,
@@ -542,7 +547,6 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         sessionKey: session.sessionKey,
         callId: session.callId,
         instanceId: session.instanceId,
-        runtime,
         gatewayId: getVoiceGatewayId(),
         voiceBotUrl: getVoiceBotPublicUrl(),
       });
@@ -651,7 +655,7 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
         apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token, // secret-scan-ok: authenticated request value, not a literal
         baseUrl: payload?.baseUrl ?? payload?.base_url,
       });
-      const result = upsertVoiceCredential({
+      const result = await upsertVoiceCredential({
         stateDir: getStateDir(),
         provider: payload?.provider,
         apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token,
@@ -673,7 +677,7 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (action === "remove") {
-      const removed = removeVoiceCredential(
+      const removed = await removeVoiceCredential(
         getStateDir(),
         payload?.credentialId ?? payload?.credential_id,
       );
@@ -1212,20 +1216,82 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
 // Vault (secret storage) endpoints
 // ---------------------------------------------------------------------------
 
-const VAULT_CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-};
+function vaultCorsHeaders(req: IncomingMessage): Record<string, string> {
+  const origin = req.headers.origin;
+  if (typeof origin !== "string" || !origin) return {};
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return {};
+    return {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Max-Age": "600",
+      Vary: "Origin",
+    };
+  } catch {
+    return {};
+  }
+}
 
 async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const corsHeaders = vaultCorsHeaders(req);
+  for (const [name, value] of Object.entries(corsHeaders)) {
+    res.setHeader(name, value);
+  }
+  res.setHeader("Cache-Control", "no-store");
+
   if (req.method === "OPTIONS") {
-    res.writeHead(204, VAULT_CORS_HEADERS);
+    res.writeHead(Object.keys(corsHeaders).length > 0 ? 204 : 403);
     res.end();
     return;
   }
 
+  if (!checkAuth(req, url, { allowDeviceToken: true })) {
+    json(res, 401, { error: "unauthorized", message: "Missing or invalid operator token" });
+    return;
+  }
+
   const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "resolve"
+
+  if (action === "admin" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    let config: VaultToolContext["config"];
+    try {
+      config = JSON.parse(readFileSync(getConfigPath(), "utf8")) as VaultToolContext["config"];
+    } catch {
+      config = undefined;
+    }
+    const agentId = resolveDefaultAgentId(config);
+    const tool = createOcVaultManageTool({
+      agentId,
+      sessionKey: "operator-ui:vault",
+      senderIsOwner: true,
+      config,
+    });
+    if (!tool) {
+      json(res, 403, { ok: false, error: "access_denied" });
+      return;
+    }
+    const result = await tool.execute("operator-ui", body);
+    const text = result.content.find((entry) => entry.type === "text")?.text ?? "";
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = { ok: false, error: "vault_unavailable" };
+    }
+    if (!("isError" in result) || result.isError !== true) {
+      json(res, 200, payload);
+      return;
+    }
+    const error = payload && typeof payload === "object"
+      ? (payload as { error?: unknown }).error
+      : undefined;
+    const statusCode = error === "access_denied" ? 403 : error === "invalid_request" ? 400 : 503;
+    json(res, statusCode, payload);
+    return;
+  }
 
   if (action === "store" && req.method === "POST") {
     const body = await readJsonBody(req);
@@ -1247,24 +1313,43 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     const token = vaultStore(value, ttl);
     const expiresAt = Date.now() + ttl;
 
-    // Optional `persist: { name }` writes the plaintext to a durable
-    // file under `~/.openclaw/credentials/user-prompt/<name>`. The agent
-    // gets back a stable name + SecretRef path it can record in memory
-    // or drop into config (file-source SecretRef pattern, like the email
-    // channel uses). Persistence is independent of the in-memory vault
-    // TTL -- the file stays until explicitly deleted.
-    const persist = body.persist as { name?: unknown } | undefined;
+    // Optional persistence writes the value into the encrypted durable vault.
+    // The temporary token remains independent and reusable until the agent
+    // explicitly invalidates it or the TTL expires.
+    const persist = body.persist as {
+      name?: unknown;
+      fieldId?: unknown;
+      title?: unknown;
+      description?: unknown;
+      kind?: unknown;
+      tags?: unknown;
+      aliases?: unknown;
+    } | undefined;
     if (persist && typeof persist.name === "string" && persist.name.length > 0) {
       try {
-        const saved = await saveUserPromptCredential(persist.name, value);
+        const saved = await saveUserPromptVaultCredential({
+          name: persist.name,
+          value,
+          agentId: typeof body.agentId === "string" ? body.agentId : undefined,
+          fieldId: typeof persist.fieldId === "string" ? persist.fieldId : undefined,
+          title: typeof persist.title === "string" ? persist.title : undefined,
+          description: typeof persist.description === "string" ? persist.description : undefined,
+          kind: typeof persist.kind === "string" ? persist.kind : undefined,
+          tags: Array.isArray(persist.tags)
+            ? persist.tags.filter((entry): entry is string => typeof entry === "string")
+            : undefined,
+          aliases: Array.isArray(persist.aliases)
+            ? persist.aliases.filter((entry): entry is string => typeof entry === "string")
+            : undefined,
+        });
         json(res, 200, {
           token,
           expiresAt,
           ttlMs: ttl,
           persisted: {
             name: saved.name,
-            path: saved.path,
-            secretRef: { type: "file", path: saved.path },
+            ref: saved.ref,
+            secretRef: saved.ref,
           },
         });
         return;
@@ -1293,6 +1378,17 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       return;
     }
     json(res, 200, { value: resolved });
+    return;
+  }
+
+  if (action === "invalidate" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const token = typeof body.token === "string" ? body.token : "";
+    if (!token.startsWith("vault:")) {
+      json(res, 400, { error: "invalid_request", message: "Missing or invalid token" });
+      return;
+    }
+    json(res, 200, { invalidated: vaultInvalidate(token) });
     return;
   }
 

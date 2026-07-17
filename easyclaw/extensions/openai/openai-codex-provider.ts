@@ -8,6 +8,7 @@ import {
   ensureAuthProfileStore,
   listProfilesForProvider,
   type OAuthCredential,
+  type ResolvedOAuthCredential,
 } from "openclaw/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "openclaw/plugin-sdk/provider-auth";
 import { loginOpenAICodexOAuth } from "openclaw/plugin-sdk/provider-auth-login";
@@ -123,7 +124,7 @@ function resolveCodexForwardCompatModel(
   );
 }
 
-async function refreshOpenAICodexOAuthCredential(cred: OAuthCredential) {
+async function refreshOpenAICodexOAuthCredential(cred: ResolvedOAuthCredential) {
   try {
     const { getOAuthApiKey } = await import("./openai-codex-provider.runtime.js");
     const refreshed = await getOAuthApiKey("openai-codex", {

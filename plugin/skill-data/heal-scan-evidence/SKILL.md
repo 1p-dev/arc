@@ -117,7 +117,7 @@ If a scan says many sessions point at missing JSONLs, first confirm the scan use
 $OPENCLAW_STATE_DIR/agents/<agentId>/agent/auth-profiles.json
 ```
 
-OAuth tokens (Anthropic, Google, etc), client IDs, expiry timestamps. Stale `expires` or missing `refresh` is the typical "agent silently can't reach LLM" cause. In Docker deploys two tree copies are symlinked to one canonical file — if you see divergent copies, the unification at startup was bypassed.
+Auth profiles hold account metadata, expiry and native vault references. Legacy profiles may still contain plaintext until the operator completes migration. A stale `expires`, missing reference or locked vault can explain a silent provider failure. In Docker deploys two tree copies are symlinked to one canonical file; divergent copies mean startup unification was bypassed.
 
 **Runtime config:**
 
@@ -127,7 +127,7 @@ OAuth tokens (Anthropic, Google, etc), client IDs, expiry timestamps. Stale `exp
 
 The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `OPENCLAW_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the gateway logs for the rejected key.
 
-**Never `cat` or print the contents of this file or any `auth-profiles.json` — they contain OAuth tokens and other secrets. Inspect with structural checks only (file presence, size, top-level keys, expiry timestamps).**
+**Never print `openclaw.json`, `auth-profiles.json` or vault files. Use structural checks and the redacted vault/provider tools. A legacy copy may still contain credentials.**
 
 **Workspace files (per-workspace evidence):**
 
@@ -285,7 +285,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid config, draining or OOM (group 1); compare `/health` warm-up with `/healthz` liveness (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
-| "Agent silently not answering / no LLM reply" | `auth-profiles.json` expiry (group 3); provider-key env vars; `usage` log lines (group 1). If the token on disk is valid but calls still 401, the runtime auth snapshot might be stale — flush, don't restart. See `heal-models-providers`. |
+| "Agent silently not answering / no LLM reply" | Provider account expiry/reference, vault status and `usage` log lines. Check `migration_status` only for pre-cutover ENV/plaintext. If stored state is valid but calls still 401, the runtime auth snapshot may be stale: flush, do not restart. See `heal-models-providers`. |
 | "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |

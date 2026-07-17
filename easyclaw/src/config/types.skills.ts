@@ -3,7 +3,7 @@ import type { SecretInput } from "./types.secrets.js";
 export type SkillConfig = {
   enabled?: boolean;
   apiKey?: SecretInput;
-  env?: Record<string, string>;
+  env?: Record<string, SecretInput>;
   config?: Record<string, unknown>;
 };
 

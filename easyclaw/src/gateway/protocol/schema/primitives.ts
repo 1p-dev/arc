@@ -93,6 +93,7 @@ export const SecretRefSourceSchema = Type.Union([
   Type.Literal("env"),
   Type.Literal("file"),
   Type.Literal("exec"),
+  Type.Literal("vault"),
 ]);
 
 const SecretProviderAliasString = Type.String({
@@ -126,10 +127,20 @@ const ExecSecretRefSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const VaultSecretRefSchema = Type.Object(
+  {
+    source: Type.Literal("vault"),
+    provider: Type.Literal("easy"),
+    id: Type.String({ minLength: 1, maxLength: 128 }),
+  },
+  { additionalProperties: false },
+);
+
 export const SecretRefSchema = Type.Union([
   EnvSecretRefSchema,
   FileSecretRefSchema,
   ExecSecretRefSchema,
+  VaultSecretRefSchema,
 ]);
 
 export const SecretInputSchema = Type.Union([Type.String(), SecretRefSchema]);

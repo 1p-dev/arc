@@ -6,6 +6,7 @@ import { findVerifiedGatewayListenerPidsOnPortSync } from "../infra/gateway-proc
 import { inspectPortUsage } from "../infra/ports.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { sleep } from "../utils.js";
+import { isVaultKeyMaterialEnvironmentVariable } from "../vault/env-security.js";
 import { parseCmdScriptCommandLine, quoteCmdScriptArg } from "./cmd-argv.js";
 import { assertNoCmdLineBreak, parseCmdSetAssignment, renderCmdSetAssignment } from "./cmd-set.js";
 import { resolveGatewayServiceDescription, resolveGatewayWindowsTaskName } from "./constants.js";
@@ -234,7 +235,7 @@ export function deriveScheduledTaskRuntimeStatus(parsed: ScheduledTaskInfo): {
   return { status: "unknown" };
 }
 
-function buildTaskScript({
+export function buildTaskScript({
   description,
   programArguments,
   workingDirectory,
@@ -252,6 +253,9 @@ function buildTaskScript({
   if (environment) {
     for (const [key, value] of Object.entries(environment)) {
       if (!value) {
+        continue;
+      }
+      if (isVaultKeyMaterialEnvironmentVariable(key)) {
         continue;
       }
       if (key.toUpperCase() === "PATH") {

@@ -1009,7 +1009,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
-        ...(preparedSession.runtime ?? {}),
       };
       const effectiveSttProvider = String(preparedPayload.sttProvider ?? "").toLowerCase();
       const effectiveTtsProvider = String(preparedPayload.ttsProvider ?? "").toLowerCase();

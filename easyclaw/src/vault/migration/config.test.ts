@@ -1,0 +1,185 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import { StaticVaultKeyProvider } from "../key-provider.js";
+import {
+  closeVaultRuntimeForTests,
+  getVaultService,
+  setVaultRuntimeOptionsForTests,
+} from "../runtime.js";
+import type { VaultAuthorizationContext } from "../types.js";
+import {
+  cutoverOpenClawConfigMigration,
+  importOpenClawConfigMigration,
+  scanOpenClawConfigMigration,
+} from "./config.js";
+
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+const operator: VaultAuthorizationContext = {
+  principalType: "operator",
+  principalId: "migration-test",
+  consumer: "migration-test",
+  purpose: "migrate config credential",
+  operator: true,
+};
+
+describe("OpenClaw config vault migration", () => {
+  let root: string;
+  let configPath: string;
+  let previousStateDir: string | undefined;
+  let previousConfigPath: string | undefined;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-config-migration-"));
+    configPath = path.join(root, "openclaw.json");
+    previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+    process.env.OPENCLAW_STATE_DIR = root;
+    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-v1",
+        keys: { "test-v1": Buffer.alloc(32, 4) },
+        protection: "memory",
+      }),
+    });
+  });
+
+  afterEach(() => {
+    closeVaultRuntimeForTests();
+    if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+    else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("imports, grants, and atomically replaces plaintext config values with native refs", async () => {
+    const secret = "config-only-example-secret";
+    const config = { talk: { apiKey: secret } } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    expect(scan.candidates).toEqual([
+      expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" }),
+    ]);
+    expect(JSON.stringify(scan)).not.toContain(secret);
+
+    const imported = await importOpenClawConfigMigration({ service, context: operator, config });
+    expect(imported.records[0]).toEqual(expect.objectContaining({ status: "imported" }));
+    const itemId = imported.records[0].ref?.id;
+    expect(itemId).toBeTruthy();
+    expect(await service.listItemGrants(operator, itemId!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ principalType: "integration", principalId: "voice:default" }),
+      ]),
+    );
+
+    const cutover = await cutoverOpenClawConfigMigration({
+      service,
+      context: operator,
+      config,
+      env: process.env,
+    });
+    expect(cutover.applied).toEqual(expect.objectContaining({ mode: "write", changed: true }));
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "easy", id: itemId });
+    expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
+  });
+
+  it("migrates secret-like skill env values without treating ordinary env settings as secrets", async () => {
+    const secret = "notion-config-secret"; // secret-scan-ok
+    const config = {
+      skills: {
+        entries: {
+          notion: {
+            env: {
+              NOTION_API_KEY: secret,
+              NOTION_REGION: "eu",
+            },
+          },
+        },
+      },
+    } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    expect(scan.candidates).toEqual([
+      expect.objectContaining({
+        sourceName: "skills.entries.notion.env.NOTION_API_KEY",
+        status: "ready",
+      }),
+    ]);
+    expect(JSON.stringify(scan)).not.toContain(secret);
+
+    const cutover = await cutoverOpenClawConfigMigration({
+      service,
+      context: operator,
+      config,
+      env: process.env,
+    });
+    const itemId = cutover.imported.records[0]?.ref?.id;
+    expect(itemId).toBeTruthy();
+    expect(await service.listItemGrants(operator, itemId!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ principalType: "integration", principalId: "skill:notion" }),
+      ]),
+    );
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    expect(written.skills?.entries?.notion?.env?.NOTION_API_KEY).toEqual({
+      source: "vault",
+      provider: "easy",
+      id: itemId,
+    });
+    expect(written.skills?.entries?.notion?.env?.NOTION_REGION).toBe("eu");
+    expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
+  });
+
+  it("resolves a legacy memory environment marker before storing it", async () => {
+    const secret = "legacy-memory-provider-secret"; // secret-scan-ok
+    const config = {
+      agents: {
+        defaults: {
+          memorySearch: {
+            provider: "gemini",
+            remote: { apiKey: "GEMINI_API_KEY" }, // secret-scan-ok
+          },
+        },
+      },
+    } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+
+    const cutover = await cutoverOpenClawConfigMigration({
+      service,
+      context: operator,
+      config,
+      env: { ...process.env, GEMINI_API_KEY: secret },
+    });
+    const itemId = cutover.imported.records[0]?.ref?.id;
+    expect(itemId).toBeTruthy();
+    await expect(
+      service.resolveForIntegration(
+        {
+          principalType: "integration",
+          principalId: "memory-search",
+          consumer: "memory-search",
+          purpose: "test migrated memory key",
+        },
+        itemId!,
+      ),
+    ).resolves.toEqual(Buffer.from(secret));
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    expect(written.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
+      source: "vault",
+      provider: "easy",
+      id: itemId,
+    });
+  });
+});

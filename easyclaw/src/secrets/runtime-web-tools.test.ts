@@ -704,6 +704,34 @@ describe("runtime web tools resolution", () => {
     );
   });
 
+  it("does not fall back to environment after an explicit native vault ref fails", async () => {
+    const sourceConfig = asConfig({
+      tools: {
+        web: {
+          fetch: {
+            firecrawl: {
+              apiKey: {
+                source: "vault",
+                provider: "easy",
+                id: "missing-native-vault-item",
+              },
+            },
+          },
+        },
+      },
+    });
+    const resolvedConfig = structuredClone(sourceConfig);
+    const context = createResolverContext({
+      sourceConfig,
+      env: { FIRECRAWL_API_KEY: "must-not-be-used" }, // pragma: allowlist secret // secret-scan-ok
+    });
+
+    await expect(resolveRuntimeWebTools({ sourceConfig, resolvedConfig, context })).rejects.toThrow(
+      "[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK]",
+    );
+    expect(resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).not.toBe("must-not-be-used");
+  });
+
   it("fails fast when active Firecrawl SecretRef is unresolved with no fallback", async () => {
     const sourceConfig = asConfig({
       tools: {

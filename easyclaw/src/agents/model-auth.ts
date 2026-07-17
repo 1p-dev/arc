@@ -12,6 +12,7 @@ import {
   normalizeOptionalSecretInput,
   normalizeSecretInput,
 } from "../utils/normalize-secret-input.js";
+import { isVaultCutoverCredential } from "../vault/migration/auth-profiles.js";
 import {
   type AuthProfileStore,
   ensureAuthProfileStore,
@@ -271,7 +272,14 @@ export type ResolvedProviderAuth = {
   profileId?: string;
   source: string;
   mode: "api-key" | "oauth" | "token" | "aws-sdk";
+  environmentFallbacksDisabled?: true;
 };
+
+export function hasVaultCutoverForProvider(store: AuthProfileStore, provider: string): boolean {
+  return listProfilesForProvider(store, provider).some((profileId) =>
+    isVaultCutoverCredential(store.profiles[profileId]),
+  );
+}
 
 // THE ONE PATH (auth side). CREDENTIALS resolve here, SEPARATELY from the model
 // registry: model resolution (model.ts / pi-model-discovery.ts) decides WHAT to
@@ -289,6 +297,7 @@ export async function resolveApiKeyForProvider(params: {
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
+  const vaultCutover = hasVaultCutoverForProvider(store, provider);
 
   if (profileId) {
     const resolved = await resolveApiKeyForProfile({
@@ -306,6 +315,7 @@ export async function resolveApiKeyForProvider(params: {
       profileId,
       source: `profile:${profileId}`,
       mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+      ...(vaultCutover ? { environmentFallbacksDisabled: true as const } : {}),
     };
   }
 
@@ -335,6 +345,7 @@ export async function resolveApiKeyForProvider(params: {
           profileId: candidate,
           source: `profile:${candidate}`,
           mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+          ...(vaultCutover ? { environmentFallbacksDisabled: true as const } : {}),
         };
       }
     } catch (err) {
@@ -342,28 +353,36 @@ export async function resolveApiKeyForProvider(params: {
     }
   }
 
-  const envResolved = resolveEnvApiKey(provider);
-  if (envResolved) {
-    return {
-      apiKey: envResolved.apiKey,
-      source: envResolved.source,
-      mode: envResolved.source.includes("OAUTH_TOKEN") ? "oauth" : "api-key",
-    };
+  if (!vaultCutover) {
+    const envResolved = resolveEnvApiKey(provider);
+    if (envResolved) {
+      return {
+        apiKey: envResolved.apiKey, // secret-scan-ok
+        source: envResolved.source,
+        mode: envResolved.source.includes("OAUTH_TOKEN") ? "oauth" : "api-key",
+      };
+    }
+
+    const customKey = resolveUsableCustomProviderApiKey({ cfg, provider });
+    if (customKey) {
+      return { apiKey: customKey.apiKey, source: customKey.source, mode: "api-key" }; // secret-scan-ok
+    }
+
+    const syntheticLocalAuth = resolveSyntheticLocalProviderAuth({ cfg, provider });
+    if (syntheticLocalAuth) {
+      return syntheticLocalAuth;
+    }
+
+    const normalized = normalizeProviderId(provider);
+    if (authOverride === undefined && normalized === "amazon-bedrock") {
+      return resolveAwsSdkAuthInfo();
+    }
   }
 
-  const customKey = resolveUsableCustomProviderApiKey({ cfg, provider });
-  if (customKey) {
-    return { apiKey: customKey.apiKey, source: customKey.source, mode: "api-key" };
-  }
-
-  const syntheticLocalAuth = resolveSyntheticLocalProviderAuth({ cfg, provider });
-  if (syntheticLocalAuth) {
-    return syntheticLocalAuth;
-  }
-
-  const normalized = normalizeProviderId(provider);
-  if (authOverride === undefined && normalized === "amazon-bedrock") {
-    return resolveAwsSdkAuthInfo();
+  if (vaultCutover) {
+    throw new Error(
+      `Vault-backed credentials for provider "${provider}" are unavailable; legacy environment and inline fallbacks are disabled after cutover.`,
+    );
   }
 
   // Nothing resolved from the auth store, env, inline config, or a local synth.
@@ -520,14 +539,16 @@ export async function hasAvailableAuthForProvider(params: {
     }
   }
 
-  if (resolveEnvApiKey(provider)) {
-    return true;
-  }
-  if (resolveUsableCustomProviderApiKey({ cfg, provider })) {
-    return true;
-  }
-  if (resolveSyntheticLocalProviderAuth({ cfg, provider })) {
-    return true;
+  if (!hasVaultCutoverForProvider(store, provider)) {
+    if (resolveEnvApiKey(provider)) {
+      return true;
+    }
+    if (resolveUsableCustomProviderApiKey({ cfg, provider })) {
+      return true;
+    }
+    if (resolveSyntheticLocalProviderAuth({ cfg, provider })) {
+      return true;
+    }
   }
 
   return authOverride === undefined && normalizeProviderId(provider) === "amazon-bedrock";

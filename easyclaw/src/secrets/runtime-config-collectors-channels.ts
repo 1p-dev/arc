@@ -611,6 +611,24 @@ function collectMatrixAssignments(params: {
     matrix.accessToken,
     params.defaults,
   );
+  const topLevelAccessTokenActive =
+    surface.channelEnabled &&
+    (!surface.hasExplicitAccounts ||
+      surface.accounts.some(
+        ({ account, enabled }) => enabled && !hasOwnProperty(account, "accessToken"),
+      ));
+  collectSecretInputAssignment({
+    value: matrix.accessToken,
+    path: "channels.matrix.accessToken",
+    expected: "string",
+    defaults: params.defaults,
+    context: params.context,
+    active: topLevelAccessTokenActive,
+    inactiveReason: "no enabled Matrix surface inherits this top-level accessToken.",
+    apply: (value) => {
+      matrix.accessToken = value;
+    },
+  });
   const topLevelPasswordActive = !surface.channelEnabled
     ? false
     : !surface.hasExplicitAccounts
@@ -639,6 +657,20 @@ function collectMatrixAssignments(params: {
     return;
   }
   for (const { accountId, account, enabled } of surface.accounts) {
+    if (hasOwnProperty(account, "accessToken")) {
+      collectSecretInputAssignment({
+        value: account.accessToken,
+        path: `channels.matrix.accounts.${accountId}.accessToken`,
+        expected: "string",
+        defaults: params.defaults,
+        context: params.context,
+        active: enabled,
+        inactiveReason: "Matrix account is disabled.",
+        apply: (value) => {
+          account.accessToken = value;
+        },
+      });
+    }
     if (!hasOwnProperty(account, "password")) {
       continue;
     }
@@ -1059,6 +1091,31 @@ function collectGoogleChatAssignments(params: {
   }
 }
 
+function collectExtensionChannelAssignments(params: {
+  config: OpenClawConfig;
+  defaults: SecretDefaults | undefined;
+  context: ResolverContext;
+  channelKey: string;
+  fields: readonly string[];
+}): void {
+  const channels = params.config.channels as Record<string, unknown> | undefined;
+  const channel = channels?.[params.channelKey];
+  if (!isRecord(channel)) return;
+  const surface = resolveChannelAccountSurface(channel);
+  for (const field of params.fields) {
+    collectSimpleChannelFieldAssignments({
+      channelKey: params.channelKey,
+      field,
+      channel,
+      surface,
+      defaults: params.defaults,
+      context: params.context,
+      topInactiveReason: `no enabled ${params.channelKey} surface inherits this field.`,
+      accountInactiveReason: `${params.channelKey} account is disabled.`,
+    });
+  }
+}
+
 export function collectChannelConfigAssignments(params: {
   config: OpenClawConfig;
   defaults: SecretDefaults | undefined;
@@ -1083,4 +1140,24 @@ export function collectChannelConfigAssignments(params: {
   collectNextcloudTalkAssignments(params);
   collectFeishuAssignments(params);
   collectZaloAssignments(params);
+  collectExtensionChannelAssignments({
+    ...params,
+    channelKey: "line",
+    fields: ["channelAccessToken", "channelSecret"],
+  });
+  collectExtensionChannelAssignments({
+    ...params,
+    channelKey: "nostr",
+    fields: ["privateKey"],
+  });
+  collectExtensionChannelAssignments({
+    ...params,
+    channelKey: "synology-chat",
+    fields: ["token", "incomingUrl"],
+  });
+  collectExtensionChannelAssignments({
+    ...params,
+    channelKey: "twitch",
+    fields: ["accessToken", "clientSecret", "refreshToken"],
+  });
 }

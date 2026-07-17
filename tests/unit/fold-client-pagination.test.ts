@@ -49,10 +49,9 @@ describe("FoldClient.listProjects pagination", () => {
       return jsonResponse({ projects: all.slice(offset, offset + limit), total: TOTAL });
     });
 
-    const { getFoldClient } = await import("../../plugin/src/tools/fold-client.js");
-    const client = getFoldClient();
-    expect(client).not.toBeNull();
-    const res = await client!.listProjects();
+    const { FoldClient } = await import("../../plugin/src/tools/fold-client.js");
+    const client = new FoldClient(process.env.FOLD_URL!, process.env.FOLD_TOKEN!);
+    const res = await client.listProjects();
     expect(res.total).toBe(TOTAL);
     expect(res.projects).toHaveLength(TOTAL);
     expect(res.projects[0].slug).toBe("p-0");

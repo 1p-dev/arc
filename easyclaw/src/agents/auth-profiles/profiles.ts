@@ -1,5 +1,12 @@
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
+import {
+  isVaultBackedOAuthCredential,
+  resolveOAuthCredential,
+  rotateOAuthCredential,
+  storeOAuthCredential,
+} from "../../vault/oauth-credentials.js";
+import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import { readStoredAccounts } from "./accounts.js";
 import {
@@ -7,7 +14,12 @@ import {
   saveAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
-import type { AuthProfileCredential, AuthProfileStore, OAuthCredential } from "./types.js";
+import type {
+  AuthProfileCredential,
+  AuthProfileStore,
+  OAuthCredential,
+  ResolvedOAuthCredential,
+} from "./types.js";
 
 export function dedupeProfileIds(profileIds: string[]): string[] {
   return [...new Set(profileIds)];
@@ -99,6 +111,74 @@ export function upsertAuthProfile(params: {
   saveAuthProfileStore(store, params.agentDir);
 }
 
+function profileLabel(profileId: string, provider: string): string {
+  const prefix = `${provider.trim().toLowerCase()}:`;
+  const normalized = profileId.trim();
+  return normalized.toLowerCase().startsWith(prefix) ? normalized.slice(prefix.length) : normalized;
+}
+
+/** Persist newly supplied provider material in the vault before writing its auth profile. */
+export async function upsertAuthProfileVaultBacked(params: {
+  profileId: string;
+  credential: AuthProfileCredential; // secret-scan-ok
+  agentDir?: string;
+}): Promise<AuthProfileCredential> {
+  let credential = params.credential; // secret-scan-ok
+  if (credential.type === "oauth" && credential.access?.trim() && credential.refresh?.trim()) {
+    credential = (
+      await storeOAuthCredential({
+        profileId: params.profileId,
+        credential,
+        metadata: {
+          vaultCutover: "easy-vault-v1",
+          vaultManaged: "auth-profile-write-v1",
+        },
+      })
+    ).credential;
+  } else if (credential.type === "api_key" && credential.key?.trim()) {
+    const stored = await storeProviderVaultCredential({
+      provider: credential.provider,
+      label: profileLabel(params.profileId, credential.provider),
+      value: credential.key,
+      credentialType: "api_key",
+    });
+    const { key: _key, ...publicCredential } = credential;
+    credential = {
+      ...publicCredential,
+      keyRef: stored.ref,
+      metadata: {
+        ...credential.metadata,
+        vaultCutover: "easy-vault-v1",
+        vaultMigrationSource: stored.sourceId,
+        vaultManaged: "auth-profile-write-v1",
+      },
+    };
+  } else if (credential.type === "token" && credential.token?.trim()) {
+    const stored = await storeProviderVaultCredential({
+      provider: credential.provider,
+      label: profileLabel(params.profileId, credential.provider),
+      value: credential.token,
+      credentialType: "token",
+    });
+    const { token: _token, ...publicCredential } = credential;
+    credential = {
+      ...publicCredential,
+      tokenRef: stored.ref,
+      metadata: {
+        ...credential.metadata,
+        vaultCutover: "easy-vault-v1",
+        vaultMigrationSource: stored.sourceId,
+        vaultManaged: "auth-profile-write-v1",
+      },
+    };
+  }
+  const updated = await upsertAuthProfileWithLock({ ...params, credential });
+  if (!updated) {
+    throw new Error(`Unable to update auth profile ${params.profileId}`);
+  }
+  return credential;
+}
+
 export async function upsertAuthProfileWithLock(params: {
   profileId: string;
   credential: AuthProfileCredential;
@@ -137,9 +217,9 @@ export type RefreshOAuthProfileResult =
 export const OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS = 20_000;
 
 async function exchangeOAuthCredentialWithTimeout(params: {
-  credential: OAuthCredential; // secret-scan-ok: type only
+  credential: ResolvedOAuthCredential; // secret-scan-ok: type only
   exchange: (
-    credential: Readonly<OAuthCredential>, // secret-scan-ok: type only
+    credential: Readonly<ResolvedOAuthCredential>, // secret-scan-ok: type only
     signal: AbortSignal,
   ) => Promise<OAuthRefreshUpdate>;
 }): Promise<OAuthRefreshUpdate> {
@@ -179,7 +259,7 @@ export async function refreshOAuthProfileWithLock(params: {
   profileId: string;
   provider: string;
   exchange: (
-    credential: Readonly<OAuthCredential>, // secret-scan-ok: type only
+    credential: Readonly<ResolvedOAuthCredential>, // secret-scan-ok: type only
     signal: AbortSignal,
   ) => Promise<OAuthRefreshUpdate>;
   agentDir?: string;
@@ -207,10 +287,22 @@ export async function refreshOAuthProfileWithLock(params: {
         return false;
       }
 
+      let resolvedCurrent: ResolvedOAuthCredential;
+      try {
+        resolvedCurrent = await resolveOAuthCredential({
+          profileId: params.profileId,
+          credential: current,
+        });
+      } catch (error) {
+        result.status = "exchange_failed";
+        result.error = error;
+        return false;
+      }
+
       let refreshed: OAuthRefreshUpdate;
       try {
         refreshed = await exchangeOAuthCredentialWithTimeout({
-          credential: current,
+          credential: resolvedCurrent, // secret-scan-ok
           exchange: params.exchange,
         });
       } catch (error) {
@@ -232,13 +324,26 @@ export async function refreshOAuthProfileWithLock(params: {
         return false;
       }
 
-      const credential: OAuthCredential = { // secret-scan-ok: runtime store value
-        ...current,
+      const credential/* secret-scan-ok */ : OAuthCredential = {
+        // secret-scan-ok: runtime store value
+        ...resolvedCurrent,
         ...refreshed,
         type: "oauth",
         provider: current.provider,
       };
-      store.profiles[params.profileId] = credential;
+      try {
+        store.profiles[params.profileId] = isVaultBackedOAuthCredential(current)
+          ? await rotateOAuthCredential({
+              profileId: params.profileId,
+              stored: current,
+              credential,
+            })
+          : credential;
+      } catch (error) {
+        result.status = "exchange_failed";
+        result.error = error;
+        return false;
+      }
       delete store.externalCliRemoved?.[params.profileId];
 
       const failureState = store.usageStats?.[params.profileId];

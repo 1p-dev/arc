@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import {
+  resolveAgentConfig,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../agents/agent-scope.js";
 import { createOpenClawTools } from "../agents/openclaw-tools.js";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
@@ -8,6 +12,7 @@ import {
   resolveGroupToolPolicy,
   resolveSubagentToolPolicy,
 } from "../agents/pi-tools.policy.js";
+import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
 import {
   applyToolPolicyPipeline,
   buildDefaultToolPolicyPipelineSteps,
@@ -17,7 +22,6 @@ import {
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
 } from "../agents/tool-policy.js";
-import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
@@ -40,6 +44,8 @@ import { getBearerToken, getHeader } from "./http-utils.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
 const MEMORY_TOOL_NAMES = new Set(["memory_search", "memory_get"]);
+const VAULT_TOOL_NAME = "oc_vault";
+const VAULT_MANAGE_TOOL_NAME = "oc_vault_manage";
 
 type ToolsInvokeBody = {
   tool?: unknown;
@@ -78,6 +84,16 @@ function resolveMemoryToolDisableReasons(cfg: ReturnType<typeof loadConfig>): st
     reasons.push("memory plugin disabled by test default");
   }
   return reasons;
+}
+
+function isHardExcludedVaultCaller(cfg: ReturnType<typeof loadConfig>, agentId: string): boolean {
+  if (agentId === "passthrough") return true;
+  const defaultAgentId = resolveDefaultAgentId(cfg);
+  const agentConfig = resolveAgentConfig(cfg, agentId);
+  const mode = agentConfig?.sandbox?.mode ?? cfg.agents?.defaults?.sandbox?.mode ?? "off";
+  if (mode === "off") return false;
+  if (mode === "non-main") return agentId !== defaultAgentId;
+  return true;
 }
 
 function mergeActionIntoArgsIfSupported(params: {
@@ -247,6 +263,27 @@ export async function handleToolsInvokeHttpRequest(
       },
     });
     return true;
+  }
+
+  // Vault tools carry a hard role boundary independent of configurable tool
+  // policy. A stale or wildcard allowlist must never expose secure items to a
+  // sandbox/passthrough caller, and administration belongs only to the default
+  // agent's owner lane.
+  if (toolName === VAULT_TOOL_NAME || toolName === VAULT_MANAGE_TOOL_NAME) {
+    const vaultAgentId = agentId ?? resolveDefaultAgentId(cfg);
+    const managementDenied =
+      toolName === VAULT_MANAGE_TOOL_NAME &&
+      (vaultAgentId !== resolveDefaultAgentId(cfg) || isSubagentSessionKey(sessionKey));
+    if (isHardExcludedVaultCaller(cfg, vaultAgentId) || managementDenied) {
+      sendJson(res, 403, {
+        ok: false,
+        error: {
+          type: "vault_boundary",
+          message: "Vault tool is not available to this caller",
+        },
+      });
+      return true;
+    }
   }
 
   // Sandbox tool boundary (call-time, FAIL-CLOSED) -- enforced BEFORE tool-list

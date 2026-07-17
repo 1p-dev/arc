@@ -1,0 +1,396 @@
+import { createHash } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { getConfigPath, statePath } from "./openclaw-paths.js";
+import {
+  readFoldSourceCredential,
+  setFoldSourceCredential,
+} from "./fold-source-credentials.js";
+
+export type ResolvedFoldEndpointCredential = {
+  url: string;
+  tokenVar: string;
+  label?: string;
+  credentialId: string;
+  token: string;
+};
+
+export type FoldCredentialMigrationReport = {
+  imported: number;
+  alreadyImported: number;
+  rotated: number;
+  configValuesRemoved: number;
+  dotenvValuesRemoved: number;
+  externallyManagedNames: string[];
+};
+
+type FoldConfig = {
+  url: string | null;
+  token: string | null;
+};
+
+type EndpointDescriptor = {
+  url: string;
+  tokenVar: string;
+  label?: string;
+  includeConfigToken: boolean;
+};
+
+type MigrationState = {
+  endpoints: Map<string, ResolvedFoldEndpointCredential>;
+  report: FoldCredentialMigrationReport;
+};
+
+type ConfigSnapshotForWrite = {
+  snapshot: {
+    valid: boolean;
+    config: Record<string, unknown>;
+  };
+  writeOptions: Record<string, unknown>;
+};
+
+async function loadConfigRuntime(): Promise<{
+  readConfigFileSnapshotForWrite: () => Promise<ConfigSnapshotForWrite>;
+  writeConfigFile: (
+    config: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ) => Promise<void>;
+}> {
+  const moduleId = "openclaw/plugin-sdk/config-runtime";
+  return await import(
+    /* @vite-ignore */ moduleId
+  ) as unknown as {
+    readConfigFileSnapshotForWrite: () => Promise<ConfigSnapshotForWrite>;
+    writeConfigFile: (
+      config: Record<string, unknown>,
+      options?: Record<string, unknown>,
+    ) => Promise<void>;
+  };
+}
+
+let migrationPromise: Promise<MigrationState> | null = null;
+let latestReport: FoldCredentialMigrationReport | null = null;
+
+function normaliseUrl(url: string): string {
+  return url.trim().replace(/\/+$/u, "");
+}
+
+function endpointKey(url: string, tokenVar: string): string {
+  return `${normaliseUrl(url)}\u0000${tokenVar.trim()}`;
+}
+
+function safeName(value: string): string {
+  return value.trim().replace(/[^A-Za-z0-9_.-]+/gu, "-").slice(0, 80);
+}
+
+export function foldEndpointCredentialId(params: {
+  url: string;
+  source: "process-env" | "config";
+  sourceName: string;
+}): string {
+  const digest = createHash("sha256").update(normaliseUrl(params.url)).digest("hex").slice(0, 16);
+  return `endpoint:${digest}:${params.source}:${safeName(params.sourceName)}`;
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function parseExtraEndpoints(): Array<{ url: string; tokenVar: string; label?: string }> {
+  const raw = process.env.FOLD_ENDPOINTS?.trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const record = entry as Record<string, unknown>;
+      const url = nonEmpty(record.url);
+      const tokenVar = nonEmpty(record.tokenVar);
+      const label = nonEmpty(record.label);
+      if (!url || !tokenVar) return [];
+      return [{ url: normaliseUrl(url), tokenVar, ...(label ? { label } : {}) }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function readFoldConfig(): Promise<{
+  fold: FoldConfig;
+  snapshot?: ConfigSnapshotForWrite;
+}> {
+  let rawFold: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await readFile(getConfigPath(), "utf8")) as Record<string, unknown>;
+    const value = parsed.fold;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      rawFold = value as Record<string, unknown>;
+    }
+  } catch {
+    // Missing or JSON5 config. The gateway reader below handles both when a
+    // config value is needed; pure ENV setups avoid loading that wider graph.
+  }
+  let fold = { url: nonEmpty(rawFold.url), token: nonEmpty(rawFold.token) }; // secret-scan-ok
+  if (!fold.url || fold.token) {
+    try {
+      const runtime = await loadConfigRuntime();
+      const snapshot = await runtime.readConfigFileSnapshotForWrite();
+      if (!snapshot.snapshot.valid) return { fold };
+      const value = snapshot.snapshot.config.fold;
+      const resolved = value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+      fold = { url: nonEmpty(resolved.url) ?? fold.url, token: nonEmpty(resolved.token) ?? fold.token }; // secret-scan-ok
+      return { fold, snapshot };
+    } catch {
+      return { fold };
+    }
+  }
+  return { fold };
+}
+
+async function ensureCandidate(params: {
+  credentialId: string;
+  token: string | null;
+  report: FoldCredentialMigrationReport;
+}): Promise<string | null> {
+  const existing = await readFoldSourceCredential(params.credentialId);
+  if (!params.token) return existing;
+  if (existing === params.token) {
+    params.report.alreadyImported += 1;
+    return existing;
+  }
+  await setFoldSourceCredential(params.credentialId, params.token);
+  const verified = await readFoldSourceCredential(params.credentialId);
+  if (verified !== params.token) throw new Error("fold_credential_migration_verification_failed");
+  if (existing === null) params.report.imported += 1;
+  else params.report.rotated += 1;
+  return verified;
+}
+
+async function resolveDescriptor(params: {
+  descriptor: EndpointDescriptor;
+  config: FoldConfig;
+  report: FoldCredentialMigrationReport;
+  migratedDotenvValues: Map<string, Set<string>>;
+}): Promise<ResolvedFoldEndpointCredential | null> {
+  const { descriptor } = params;
+  const processId = foldEndpointCredentialId({
+    url: descriptor.url,
+    source: "process-env",
+    sourceName: descriptor.tokenVar,
+  });
+  const processToken = nonEmpty(process.env[descriptor.tokenVar]); // secret-scan-ok
+  const processValue = await ensureCandidate({
+    credentialId: processId,
+    token: processToken, // secret-scan-ok
+    report: params.report,
+  });
+  if (processToken) {
+    params.report.externallyManagedNames.push(descriptor.tokenVar);
+    const values = params.migratedDotenvValues.get(descriptor.tokenVar) ?? new Set<string>();
+    values.add(processToken);
+    params.migratedDotenvValues.set(descriptor.tokenVar, values);
+  }
+
+  let configId: string | null = null;
+  let configValue: string | null = null;
+  if (descriptor.includeConfigToken) {
+    configId = foldEndpointCredentialId({
+      url: descriptor.url,
+      source: "config",
+      sourceName: "fold.token",
+    });
+    configValue = await ensureCandidate({
+      credentialId: configId,
+      token: params.config.token, // secret-scan-ok
+      report: params.report,
+    });
+  }
+
+  const selected = processValue
+    ? { credentialId: processId, token: processValue } // secret-scan-ok
+    : configId && configValue
+      ? { credentialId: configId, token: configValue }
+      : null;
+  if (!selected) return null;
+  return {
+    url: normaliseUrl(descriptor.url),
+    tokenVar: descriptor.tokenVar,
+    ...(descriptor.label ? { label: descriptor.label } : {}),
+    ...selected,
+  };
+}
+
+function parseEnvAssignmentValue(raw: string): string {
+  const value = raw.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) return value.slice(1, -1);
+  return value;
+}
+
+async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<number> {
+  if (valuesByName.size === 0) return 0;
+  const pathname = statePath(".env");
+  let raw: string;
+  try {
+    raw = await readFile(pathname, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  let removed = 0;
+  const next = raw.split(/\r?\n/u).filter((line) => {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u);
+    if (!match) return true;
+    const values = valuesByName.get(match[1] ?? "");
+    if (!values?.has(parseEnvAssignmentValue(match[2] ?? ""))) return true;
+    removed += 1;
+    return false;
+  });
+  if (removed === 0) return 0;
+  const content = `${next.filter((line, index) => line || index < next.length - 1).join("\n")}\n`;
+  const tempPath = `${pathname}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600 });
+  await rename(tempPath, pathname);
+  return removed;
+}
+
+async function scrubConfigToken(params: {
+  config: FoldConfig;
+  snapshot?: ConfigSnapshotForWrite;
+}): Promise<number> {
+  if (!params.config.token || !params.snapshot) return 0;
+  const fold = params.snapshot.snapshot.config.fold;
+  const current = fold && typeof fold === "object" && !Array.isArray(fold)
+    ? nonEmpty((fold as Record<string, unknown>).token)
+    : null;
+  if (current !== params.config.token) return 0;
+  const runtime = await loadConfigRuntime();
+  await runtime.writeConfigFile(params.snapshot.snapshot.config, {
+    ...params.snapshot.writeOptions,
+    unsetPaths: [["fold", "token"]],
+  });
+  return 1;
+}
+
+async function migrateConfiguredEndpoints(): Promise<MigrationState> {
+  const read = await readFoldConfig();
+  const defaultUrl = nonEmpty(process.env.FOLD_URL) ?? read.fold.url;
+  const descriptors: EndpointDescriptor[] = [];
+  if (defaultUrl) {
+    descriptors.push({
+      url: normaliseUrl(defaultUrl),
+      tokenVar: "FOLD_TOKEN",
+      label: "local",
+      includeConfigToken: true,
+    });
+  }
+  for (const endpoint of parseExtraEndpoints()) {
+    if (
+      descriptors.some(
+        (existing) => endpointKey(existing.url, existing.tokenVar) === endpointKey(endpoint.url, endpoint.tokenVar),
+      )
+    ) continue;
+    descriptors.push({ ...endpoint, includeConfigToken: false });
+  }
+
+  const report: FoldCredentialMigrationReport = {
+    imported: 0,
+    alreadyImported: 0,
+    rotated: 0,
+    configValuesRemoved: 0,
+    dotenvValuesRemoved: 0,
+    externallyManagedNames: [],
+  };
+  const migratedDotenvValues = new Map<string, Set<string>>();
+  const endpoints = new Map<string, ResolvedFoldEndpointCredential>();
+  for (const descriptor of descriptors) {
+    const resolved = await resolveDescriptor({
+      descriptor,
+      config: read.fold,
+      report,
+      migratedDotenvValues,
+    });
+    if (resolved) endpoints.set(endpointKey(resolved.url, resolved.tokenVar), resolved);
+  }
+
+  if (read.fold.token && defaultUrl) {
+    const configId = foldEndpointCredentialId({
+      url: defaultUrl,
+      source: "config",
+      sourceName: "fold.token",
+    });
+    if (await readFoldSourceCredential(configId)) {
+      report.configValuesRemoved = await scrubConfigToken({
+        config: read.fold,
+        snapshot: read.snapshot,
+      });
+    }
+  }
+  report.dotenvValuesRemoved = await scrubDotenv(migratedDotenvValues);
+  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
+  latestReport = report;
+  return { endpoints, report };
+}
+
+export async function initialiseFoldEndpointCredentials(): Promise<FoldCredentialMigrationReport> {
+  if (!migrationPromise) {
+    migrationPromise = migrateConfiguredEndpoints().catch((error) => {
+      migrationPromise = null;
+      throw error;
+    });
+  }
+  return (await migrationPromise).report;
+}
+
+export async function resolveFoldEndpointCredential(params: {
+  url: string;
+  tokenVar: string;
+  label?: string;
+}): Promise<ResolvedFoldEndpointCredential | null> {
+  const state = await (migrationPromise ?? (migrationPromise = migrateConfiguredEndpoints()));
+  const key = endpointKey(params.url, params.tokenVar);
+  const cached = state.endpoints.get(key);
+  if (cached) return cached;
+
+  const read = await readFoldConfig();
+  const report = state.report;
+  const migratedDotenvValues = new Map<string, Set<string>>();
+  const resolved = await resolveDescriptor({
+    descriptor: {
+      url: normaliseUrl(params.url),
+      tokenVar: params.tokenVar,
+      ...(params.label ? { label: params.label } : {}),
+      includeConfigToken:
+        params.tokenVar === "FOLD_TOKEN" &&
+        Boolean(read.fold.url && normaliseUrl(read.fold.url) === normaliseUrl(params.url)),
+    },
+    config: read.fold,
+    report,
+    migratedDotenvValues,
+  });
+  if (resolved) state.endpoints.set(key, resolved);
+  report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
+  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
+  latestReport = report;
+  return resolved;
+}
+
+export async function resolveDefaultFoldEndpointCredential(): Promise<ResolvedFoldEndpointCredential | null> {
+  const read = await readFoldConfig();
+  const url = nonEmpty(process.env.FOLD_URL) ?? read.fold.url;
+  if (!url) return null;
+  return resolveFoldEndpointCredential({ url, tokenVar: "FOLD_TOKEN", label: "local" });
+}
+
+export function getFoldCredentialMigrationReport(): FoldCredentialMigrationReport | null {
+  return latestReport ? structuredClone(latestReport) : null;
+}
+
+export function resetFoldEndpointCredentialsForTests(): void {
+  migrationPromise = null;
+  latestReport = null;
+}

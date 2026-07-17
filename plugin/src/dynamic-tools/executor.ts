@@ -398,7 +398,7 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
 
   // 2. Resolve secrets
   const neededSecrets = referencedSecretNames(definition);
-  const secrets = resolveSecrets(neededSecrets);
+  const secrets = await resolveSecrets(neededSecrets);
   const missing = neededSecrets.filter((n) => !(n in secrets));
   if (missing.length > 0) {
     return finish(
@@ -586,10 +586,10 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
 }
 
 // Also export helper for tool_test to show redacted-preview without executing.
-export function previewResolvedRequest(
+export async function previewResolvedRequest(
   definition: DynamicToolDefinition,
   input: Record<string, unknown>,
-): {
+): Promise<{
   method: HttpMethod;
   url: string;
   headers: Record<string, string>;
@@ -604,7 +604,7 @@ export function previewResolvedRequest(
   resolved_args: Record<string, unknown>;
   dropped_input_fields: string[];
   response_fields: string[];
-} | { error: string } {
+} | { error: string }> {
   if (definition.impl.kind === "alias") {
     const a = definition.impl;
     const effectiveInput = applyInputDefaults(definition.input_schema, input);
@@ -620,7 +620,7 @@ export function previewResolvedRequest(
   }
   if (definition.impl.kind !== "http") return { error: "unsupported_impl" };
   const neededSecrets = referencedSecretNames(definition);
-  const presentSecrets = resolveSecrets(neededSecrets);
+  const presentSecrets = await resolveSecrets(neededSecrets);
   const resolved_secrets_present = Object.keys(presentSecrets);
   const resolved_secrets_missing = neededSecrets.filter((n) => !(n in presentSecrets));
   // Redact: show secret names in-place rather than values.

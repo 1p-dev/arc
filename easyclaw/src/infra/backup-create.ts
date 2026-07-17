@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import {
 } from "../commands/backup-shared.js";
 import { isPathWithin } from "../commands/cleanup-utils.js";
 import { resolveHomeDir, resolveUserPath } from "../utils.js";
+import { createVaultDatabaseSnapshot } from "../vault/backup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 
 export type BackupCreateOptions = {
@@ -187,6 +188,28 @@ async function canonicalizePathForContainment(targetPath: string): Promise<strin
   }
 }
 
+function canonicalizePathForArchiveFilter(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  const suffix: string[] = [];
+  let probe = resolved;
+  let canonical = resolved;
+
+  while (true) {
+    try {
+      const realProbe = realpathSync.native(probe);
+      canonical = suffix.length === 0 ? realProbe : path.join(realProbe, ...suffix.toReversed());
+      break;
+    } catch {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      suffix.push(path.basename(probe));
+      probe = parent;
+    }
+  }
+
+  return process.platform === "win32" ? canonical.toLowerCase() : canonical;
+}
+
 function buildManifest(params: {
   createdAt: string;
   archiveRoot: string;
@@ -327,6 +350,28 @@ export async function createBackupArchive(
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-backup-"));
   const manifestPath = path.join(tempDir, "manifest.json");
   const tempArchivePath = buildTempArchivePath(outputPath);
+  const vaultDbPath = path.join(plan.stateDir, "vault.db");
+  const canonicalVaultDbPath = canonicalizePathForArchiveFilter(vaultDbPath);
+  const vaultDbCovered = result.assets.some((asset) =>
+    isPathWithin(canonicalVaultDbPath, canonicalizePathForArchiveFilter(asset.sourcePath)),
+  );
+  const vaultDbExists =
+    vaultDbCovered &&
+    (await fs.stat(vaultDbPath).then(
+      (entry) => entry.isFile(),
+      () => false,
+    ));
+  const vaultSnapshotPath = vaultDbExists ? path.join(tempDir, "vault.db.snapshot") : undefined;
+  const excludedSourcePaths = new Set<string>();
+  if (vaultSnapshotPath) {
+    for (const candidate of [vaultDbPath, `${vaultDbPath}-wal`, `${vaultDbPath}-shm`]) {
+      excludedSourcePaths.add(canonicalizePathForArchiveFilter(candidate));
+    }
+  }
+  const configuredKeyPath = process.env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  if (configuredKeyPath) {
+    excludedSourcePaths.add(canonicalizePathForArchiveFilter(configuredKeyPath));
+  }
   try {
     const manifest = buildManifest({
       createdAt,
@@ -341,6 +386,9 @@ export async function createBackupArchive(
       workspaceDirs: plan.workspaceDirs,
     });
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    if (vaultSnapshotPath) {
+      await createVaultDatabaseSnapshot(vaultDbPath, vaultSnapshotPath);
+    }
 
     await tar.c(
       {
@@ -348,15 +396,24 @@ export async function createBackupArchive(
         gzip: true,
         portable: true,
         preservePaths: true,
+        filter: (entryPath) =>
+          !excludedSourcePaths.has(canonicalizePathForArchiveFilter(entryPath)),
         onWriteEntry: (entry) => {
-          entry.path = remapArchiveEntryPath({
-            entryPath: entry.path,
-            manifestPath,
-            archiveRoot,
-          });
+          entry.path =
+            vaultSnapshotPath && path.resolve(entry.path) === path.resolve(vaultSnapshotPath)
+              ? buildBackupArchivePath(archiveRoot, vaultDbPath)
+              : remapArchiveEntryPath({
+                  entryPath: entry.path,
+                  manifestPath,
+                  archiveRoot,
+                });
         },
       },
-      [manifestPath, ...result.assets.map((asset) => asset.sourcePath)],
+      [
+        manifestPath,
+        ...result.assets.map((asset) => asset.sourcePath),
+        ...(vaultSnapshotPath ? [vaultSnapshotPath] : []),
+      ],
     );
     await publishTempArchive({ tempArchivePath, outputPath });
   } finally {

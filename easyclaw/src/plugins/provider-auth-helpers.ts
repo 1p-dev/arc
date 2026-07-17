@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { OAuthCredentials } from "@mariozechner/pi-ai";
 import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
-import { upsertAuthProfile } from "../agents/auth-profiles/profiles.js";
+import {
+  upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
+} from "../agents/auth-profiles/profiles.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -234,7 +237,7 @@ export async function writeOAuthCredentials(
     ...creds,
   };
 
-  upsertAuthProfile({
+  const storedCredential = await upsertAuthProfileVaultBacked({
     profileId,
     credential,
     agentDir: resolvedAgentDir,
@@ -250,7 +253,7 @@ export async function writeOAuthCredentials(
       try {
         upsertAuthProfile({
           profileId,
-          credential,
+          credential: storedCredential, // secret-scan-ok
           agentDir: targetAgentDir,
         });
       } catch {

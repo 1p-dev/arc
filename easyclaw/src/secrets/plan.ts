@@ -136,12 +136,16 @@ export function isSecretsApplyPlan(value: unknown): value is SecretsApplyPlan {
       !resolved ||
       !ref ||
       typeof ref !== "object" ||
-      (ref.source !== "env" && ref.source !== "file" && ref.source !== "exec") ||
+      (ref.source !== "env" &&
+        ref.source !== "file" &&
+        ref.source !== "exec" &&
+        ref.source !== "vault") ||
       typeof ref.provider !== "string" ||
       ref.provider.trim().length === 0 ||
       typeof ref.id !== "string" ||
       ref.id.trim().length === 0 ||
-      (ref.source === "exec" && !isValidExecSecretRefId(ref.id))
+      (ref.source === "exec" && !isValidExecSecretRefId(ref.id)) ||
+      (ref.source === "vault" && ref.provider !== "easy")
     ) {
       return false;
     }

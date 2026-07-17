@@ -124,8 +124,8 @@ to ElevenLabs). Instead:
    })
    ```
 
-2. Stop after `user_prompt`. On the next turn, pass its opaque `vault:` value
-   directly to `voice_setup`. Do not inspect its shape or call `vault_resolve`.
+2. Stop after `user_prompt`. On the next turn, pass its opaque, reusable `vault:`
+   value directly to `voice_setup`. Do not inspect its shape or read its value.
 
 3. **Save and validate the credential** with the selected provider:
    ```
@@ -133,8 +133,10 @@ to ElevenLabs). Instead:
    ```
 
 4. Continue only when the result includes `validated: true`, then retry
-   `audio_say` with the same text. If the secure reference expired, issue the
-   same prompt again. If provider validation fails, show its actionable error.
+   `audio_say` with the same text. After that succeeds, invalidate the temporary
+   token with `vault_resolve(action: "invalidate", token: "<vault reference>")`.
+   Saving does not consume the token. If it expired first, issue the same secure
+   prompt again. If provider validation fails, show its actionable error.
 
 Never repeat the API key back to the operator -- `voice_setup` returns a
 masked preview which is what you confirm against.

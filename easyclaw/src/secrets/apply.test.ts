@@ -451,6 +451,96 @@ describe("secrets apply", () => {
     await expect(fs.readFile(fixture.envPath, "utf8")).resolves.toBe(envAfterFirst);
   });
 
+  it("scrubs only matching owned environment sources and reports external injection", async () => {
+    const migratedValue = "sk-owned-migration-value"; // pragma: allowlist secret // secret-scan-ok
+    await writeJsonFile(fixture.configPath, {
+      env: {
+        vars: {
+          OPENAI_API_KEY: migratedValue, // secret-scan-ok
+          UNRELATED: "keep-me",
+        },
+      },
+    });
+    await fs.writeFile(
+      fixture.envPath,
+      `OPENAI_API_KEY=${migratedValue}\nUNRELATED=keep-me\n`, // secret-scan-ok
+      "utf8",
+    );
+    const plan = createPlan({
+      targets: [],
+      options: {
+        scrubEnv: true,
+        scrubAuthProfilesForProviderTargets: false,
+        scrubLegacyAuthJson: false,
+      },
+    });
+    const environmentMigration = [
+      { source: "config-env" as const, name: "OPENAI_API_KEY", value: migratedValue },
+      { source: "process-env" as const, name: "OPENAI_API_KEY", value: migratedValue },
+    ];
+
+    const first = await runSecretsApply({
+      plan,
+      env: fixture.env,
+      write: true,
+      environmentMigration,
+    });
+    expect(first.environmentMigration).toEqual({
+      configEnvRemoved: 1,
+      dotenvRemoved: 1,
+      externallyManagedNames: ["OPENAI_API_KEY"],
+    });
+    const config = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
+      env?: { vars?: Record<string, string> };
+    };
+    expect(config.env?.vars?.OPENAI_API_KEY).toBeUndefined();
+    expect(config.env?.vars?.UNRELATED).toBe("keep-me");
+    await expect(fs.readFile(fixture.envPath, "utf8")).resolves.toBe("UNRELATED=keep-me\n");
+
+    const second = await runSecretsApply({
+      plan,
+      env: fixture.env,
+      write: true,
+      environmentMigration,
+    });
+    expect(second.environmentMigration).toEqual({
+      configEnvRemoved: 0,
+      dotenvRemoved: 0,
+      externallyManagedNames: ["OPENAI_API_KEY"],
+    });
+  });
+
+  it("retains an owned environment source that changed after discovery", async () => {
+    await writeJsonFile(fixture.configPath, {
+      env: { vars: { OPENAI_API_KEY: "sk-new-value" } }, // pragma: allowlist secret // secret-scan-ok
+    });
+    const plan = createPlan({
+      targets: [],
+      options: {
+        scrubEnv: true,
+        scrubAuthProfilesForProviderTargets: false,
+        scrubLegacyAuthJson: false,
+      },
+    });
+    const result = await runSecretsApply({
+      plan,
+      env: fixture.env,
+      write: true,
+      environmentMigration: [
+        {
+          source: "config-env",
+          name: "OPENAI_API_KEY",
+          value: "sk-stale-value", // pragma: allowlist secret
+        },
+      ],
+    });
+    expect(result.environmentMigration?.configEnvRemoved).toBe(0);
+    const config = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
+      env?: { vars?: Record<string, string> };
+    };
+    expect(config.env?.vars?.OPENAI_API_KEY).toBe("sk-new-value"); // pragma: allowlist secret
+  });
+
   it("applies targets safely when map keys contain dots", async () => {
     await writeJsonFile(fixture.configPath, {
       models: {

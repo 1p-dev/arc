@@ -10,7 +10,7 @@ import {
   normalizeOptionalSecretInput,
   resolveNonEnvSecretRefApiKeyMarker,
   type SecretInput,
-  upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
   validateApiKeyInput,
 } from "openclaw/plugin-sdk/provider-auth";
 import {
@@ -197,7 +197,7 @@ export default definePluginEntry({
               if (!credential) {
                 return null;
               }
-              upsertAuthProfile({
+              await upsertAuthProfileVaultBacked({
                 profileId: PROFILE_ID,
                 credential,
                 agentDir: ctx.agentDir,

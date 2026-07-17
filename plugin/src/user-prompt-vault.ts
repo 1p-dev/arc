@@ -1,0 +1,163 @@
+import {
+  VAULT_ITEM_KINDS,
+  getVaultService,
+  type VaultAuthorizationContext,
+  type VaultGrant,
+  type VaultItemKind,
+  type VaultItemMetadata,
+  type VaultRef,
+  type VaultService,
+  type VaultStoredItem,
+} from "openclaw/plugin-sdk/vault";
+import { isAgentSandboxed } from "./agent-sandbox.js";
+import {
+  assertValidUserPromptCredentialName,
+  InvalidCredentialNameError,
+} from "./user-prompt-credentials.js";
+
+const USER_PROMPT_TAG = "user-prompt";
+const USER_SUPPLIED_TAG = "user-supplied";
+const PASSTHROUGH_AGENT_ID = "passthrough";
+
+export interface SaveUserPromptVaultCredentialInput {
+  name: string;
+  value: string;
+  agentId?: string;
+  fieldId?: string;
+  title?: string;
+  description?: string;
+  kind?: string;
+  tags?: string[];
+  aliases?: string[];
+  importedAt?: number;
+}
+
+export interface SavedUserPromptVaultCredential {
+  name: string;
+  ref: VaultRef;
+  item: VaultStoredItem;
+  grantedToAgent: boolean;
+}
+
+function normalizedOptionalText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim();
+  return normalized || undefined;
+}
+
+function uniqueStrings(values: Array<string | undefined>): string[] {
+  return [...new Set(values.map(normalizedOptionalText).filter((value): value is string => Boolean(value)))];
+}
+
+function operatorContext(): VaultAuthorizationContext {
+  return {
+    principalType: "operator",
+    principalId: "operator-ui",
+    consumer: "user_prompt",
+    purpose: "persist a user-supplied credential",
+    operator: true,
+  };
+}
+
+function canGrantAgent(agentId: string | undefined): agentId is string {
+  return Boolean(agentId && agentId !== PASSTHROUGH_AGENT_ID && !isAgentSandboxed(agentId));
+}
+
+function hasAgentGrant(grants: readonly VaultGrant[], agentId: string): boolean {
+  return grants.some(
+    (grant) =>
+      grant.principalType === "agent" &&
+      grant.principalId === agentId &&
+      ["discover", "use", "read"].every((action) =>
+        grant.actions.includes(action as "discover" | "use" | "read"),
+      ),
+  );
+}
+
+export function userPromptVaultSourceId(name: string): string {
+  assertValidUserPromptCredentialName(name);
+  return `user-prompt:${name.toLocaleLowerCase()}`;
+}
+
+export async function saveUserPromptVaultCredential(
+  input: SaveUserPromptVaultCredentialInput,
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<SavedUserPromptVaultCredential> {
+  assertValidUserPromptCredentialName(input.name);
+  if (typeof input.value !== "string" || input.value.length === 0) {
+    throw new Error("Credential value must be a non-empty string.");
+  }
+  if (
+    input.kind !== undefined &&
+    !VAULT_ITEM_KINDS.includes(input.kind as VaultItemKind)
+  ) {
+    throw new Error("Unsupported vault item kind.");
+  }
+
+  const name = input.name.toLocaleLowerCase();
+  const sourceId = userPromptVaultSourceId(name);
+  const context = dependencies.context ?? operatorContext();
+  const service = dependencies.service ?? (await getVaultService());
+  const existing = await service.findImportedItem(context, sourceId);
+  const existingMetadata = existing?.metadata;
+  const agentId = normalizedOptionalText(input.agentId);
+  const metadata: VaultItemMetadata = {
+    kind: (input.kind as VaultItemKind | undefined) ?? existingMetadata?.kind ?? "secret-text",
+    title: normalizedOptionalText(input.title) ?? existingMetadata?.title ?? name,
+    description: normalizedOptionalText(input.description) ?? existingMetadata?.description,
+    tags: uniqueStrings([
+      ...(existingMetadata?.tags ?? []),
+      USER_PROMPT_TAG,
+      USER_SUPPLIED_TAG,
+      ...(input.tags ?? []),
+    ]),
+    aliases: uniqueStrings([
+      ...(existingMetadata?.aliases ?? []),
+      name,
+      input.name,
+      input.fieldId,
+      ...(input.aliases ?? []),
+    ]),
+    provenance: {
+      ...existingMetadata?.provenance,
+      sourceType: "user-prompt",
+      sourceId,
+      sourceName: name,
+      importedAt: input.importedAt ?? existingMetadata?.provenance?.importedAt,
+      consumers: uniqueStrings([
+        ...(existingMetadata?.provenance?.consumers ?? []),
+        agentId,
+      ]),
+    },
+  };
+  const material = Buffer.from(input.value, "utf8");
+  const item = existing
+    ? await service.replaceItem(context, existing.id, { metadata, material })
+    : await service.createItem(context, { metadata, material });
+
+  let grantedToAgent = false;
+  if (canGrantAgent(agentId)) {
+    const grants = await service.listItemGrants(context, item.id);
+    if (!hasAgentGrant(grants, agentId)) {
+      await service.grantItem(context, {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: agentId,
+        actions: ["discover", "use", "read"],
+      });
+    }
+    grantedToAgent = true;
+  }
+
+  return {
+    name,
+    ref: { source: "vault", provider: "easy", id: item.id },
+    item,
+    grantedToAgent,
+  };
+}
+
+export { InvalidCredentialNameError };

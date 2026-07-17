@@ -1,4 +1,7 @@
-import type { AuthProfileCredential, OAuthCredential } from "../agents/auth-profiles/types.js";
+import type {
+  AuthProfileCredential,
+  ResolvedOAuthCredential,
+} from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveOwningPluginIdsForProvider } from "./providers.js";
@@ -279,7 +282,7 @@ export async function refreshProviderOAuthCredentialWithPlugin(params: {
   config?: OpenClawConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
-  context: OAuthCredential;
+  context: ResolvedOAuthCredential;
 }) {
   return await resolveProviderRuntimePlugin(params)?.refreshOAuth?.(params.context);
 }

@@ -14,7 +14,7 @@ import {
   clearAuthProfileCooldown,
   listProfilesForProvider,
   loadAuthProfileStoreForRuntime,
-  upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
 } from "../../agents/auth-profiles.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -219,7 +219,7 @@ async function persistProviderAuthResult(params: {
   setDefault?: boolean;
 }) {
   for (const profile of params.result.profiles) {
-    upsertAuthProfile({
+    await upsertAuthProfileVaultBacked({
       profileId: profile.profileId,
       credential: profile.credential,
       agentDir: params.agentDir,
@@ -378,7 +378,7 @@ export async function modelsAuthPasteTokenCommand(
       ? Date.now() + parseDurationMs(String(opts.expiresIn ?? "").trim(), { defaultUnit: "d" })
       : undefined;
 
-  upsertAuthProfile({
+  await upsertAuthProfileVaultBacked({
     profileId,
     credential: {
       type: "token",

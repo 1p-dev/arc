@@ -1,4 +1,3 @@
-import type { OAuthCredentials } from "@mariozechner/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -24,13 +23,28 @@ export type TokenCredential = {
   /** Optional expiry timestamp (ms since epoch). */
   expires?: number;
   email?: string;
+  /** Migration and provider-specific non-secret metadata. */
+  metadata?: Record<string, string>;
 };
 
-export type OAuthCredential = OAuthCredentials & {
+export type OAuthCredential = {
   type: "oauth";
   provider: string;
+  /** Legacy plaintext fields. Vault-backed profiles omit both at rest. */
+  access?: string;
+  refresh?: string;
+  expires: number;
+  oauthRef?: SecretRef;
   clientId?: string;
   email?: string;
+  /** Migration and provider-specific non-secret metadata. */
+  metadata?: Record<string, string>;
+  [key: string]: unknown;
+};
+
+export type ResolvedOAuthCredential /* secret-scan-ok */ = OAuthCredential & {
+  access: string;
+  refresh: string;
 };
 
 export type AuthProfileCredential = ApiKeyCredential | TokenCredential | OAuthCredential;

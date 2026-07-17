@@ -177,6 +177,24 @@ describe("voice.session.start", () => {
     }));
   });
 
+  it("never returns resolved provider keys to the browser RPC", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    resolveVoiceCredentials.mockReturnValueOnce({
+      sttCredentialId: "voice:openai:default",
+      sttApiKey: "stt-provider-secret", // secret-scan-ok
+      ttsCredentialId: "voice:openai:default",
+      ttsApiKey: "tts-provider-secret", // secret-scan-ok
+    });
+    const api = makeApi();
+
+    const response = await api.callStart();
+    expect(response).toMatchObject({ ok: true });
+    const serialized = JSON.stringify(response);
+    expect(serialized).not.toContain("stt-provider-secret");
+    expect(serialized).not.toContain("tts-provider-secret");
+    expect(response?.payload).not.toHaveProperty("runtime");
+  });
+
   it("waits for the hidden preparation run before the call can continue", async () => {
     const api = makeApi();
     const runPrime = configureVoicePrimeRuntime.mock.calls[0]?.[0];

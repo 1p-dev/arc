@@ -716,6 +716,13 @@ export async function resolveImplicitProviders(
   const resolveProviderApiKey: ProviderApiKeyResolver = (
     provider: string,
   ): { apiKey: string | undefined; discoveryApiKey?: string } => {
+    const fromProfiles = resolveApiKeyFromProfiles({ provider, store: authStore, env });
+    if (fromProfiles) {
+      return {
+        apiKey: fromProfiles.apiKey, // secret-scan-ok
+        discoveryApiKey: fromProfiles.discoveryApiKey, // secret-scan-ok
+      };
+    }
     const envVar = resolveEnvApiKeyVarName(provider, env);
     if (envVar) {
       return {
@@ -723,26 +730,12 @@ export async function resolveImplicitProviders(
         discoveryApiKey: toDiscoveryApiKey(env[envVar]),
       };
     }
-    const fromProfiles = resolveApiKeyFromProfiles({ provider, store: authStore, env });
-    return {
-      apiKey: fromProfiles?.apiKey,
-      discoveryApiKey: fromProfiles?.discoveryApiKey,
-    };
+    return { apiKey: undefined, discoveryApiKey: undefined };
   };
   const resolveProviderAuth: ProviderAuthResolver = (
     provider: string,
     options?: { oauthMarker?: string },
   ) => {
-    const envVar = resolveEnvApiKeyVarName(provider, env);
-    if (envVar) {
-      return {
-        apiKey: envVar,
-        discoveryApiKey: toDiscoveryApiKey(env[envVar]),
-        mode: "api_key",
-        source: "env",
-      };
-    }
-
     const ids = listProfilesForProvider(authStore, provider);
     let oauthCandidate:
       | {
@@ -782,6 +775,16 @@ export async function resolveImplicitProviders(
     }
     if (oauthCandidate) {
       return oauthCandidate;
+    }
+
+    const envVar = resolveEnvApiKeyVarName(provider, env);
+    if (envVar) {
+      return {
+        apiKey: envVar,
+        discoveryApiKey: toDiscoveryApiKey(env[envVar]), // secret-scan-ok
+        mode: "api_key",
+        source: "env",
+      };
     }
 
     return {

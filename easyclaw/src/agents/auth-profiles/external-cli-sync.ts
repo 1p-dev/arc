@@ -95,6 +95,11 @@ function syncExternalCliCredentialsForProvider(
   }
 
   const existingOAuth = existing?.type === "oauth" ? existing : undefined;
+  // Once the vault owns this profile, an external CLI remains an optional
+  // source/projection. Never copy its plaintext tokens back into auth-profiles.
+  if (existingOAuth?.oauthRef?.source === "vault") {
+    return tombstoneCleared;
+  }
   if (shallowEqualOAuthCredentials(existingOAuth, creds)) {
     return tombstoneCleared;
   }

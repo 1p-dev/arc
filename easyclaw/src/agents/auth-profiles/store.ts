@@ -823,6 +823,23 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
         delete sanitized.token;
         return [profileId, sanitized];
       }
+      if (credential.type === "oauth" && credential.oauthRef) {
+        const sanitized = { ...credential } as Record<string, unknown>;
+        for (const field of [
+          "access",
+          "refresh",
+          "clientSecret",
+          "idToken",
+          "id_token",
+          "accessToken",
+          "access_token",
+          "refreshToken",
+          "refresh_token",
+        ]) {
+          delete sanitized[field];
+        }
+        return [profileId, sanitized];
+      }
       return [profileId, credential];
     }),
   ) as AuthProfileStore["profiles"];

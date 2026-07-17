@@ -86,6 +86,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
+| `/manage/vault` | Vault | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. The endless list shows safe metadata and dates, with access, rotation, status and permanent deletion controls. Stored values are never displayed. |
 | `/manage/system` | Resources | Live resource monitor — memory used vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with event markers, and the top processes by memory. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
@@ -110,6 +111,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|-----|
 | `/settings` | Site (default — name, branding, profile) |
 | `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
+| `/settings/vault` | Vault — manage encrypted credentials and secure notes, searchable metadata, access grants, legacy migration, key status and redacted audit history. Secret values are never displayed. |
 | `/settings/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
 | `/settings/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
 | `/settings/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |

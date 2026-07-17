@@ -30,6 +30,10 @@ import {
 } from "./runtime-shared.js";
 import { resolveRuntimeWebTools, type RuntimeWebToolsMetadata } from "./runtime-web-tools.js";
 import { assertExpectedResolvedSecretValue } from "./secret-value.js";
+import {
+  createVaultResolverForSecretPath,
+  vaultConsumerForSecretPath,
+} from "./vault-resolution.js";
 
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
@@ -188,16 +192,27 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   const optionalAssignments = context.assignments.filter((assignment) => assignment.optional);
 
   if (requiredAssignments.length > 0) {
-    const refs = requiredAssignments.map((assignment) => assignment.ref);
-    const resolved = await resolveSecretRefValues(refs, {
-      config: sourceConfig,
-      env: context.env,
-      cache: context.cache,
-    });
-    applyResolvedAssignments({
-      assignments: requiredAssignments,
-      resolved,
-    });
+    const assignmentsByConsumer = new Map<string, typeof requiredAssignments>();
+    for (const assignment of requiredAssignments) {
+      const consumer = assignment.vaultConsumer ?? vaultConsumerForSecretPath(assignment.path);
+      const group = assignmentsByConsumer.get(consumer) ?? [];
+      group.push(assignment);
+      assignmentsByConsumer.set(consumer, group);
+    }
+    for (const [consumer, assignments] of assignmentsByConsumer) {
+      const refs = assignments.map((assignment) => assignment.ref);
+      const resolved = await resolveSecretRefValues(refs, {
+        config: sourceConfig,
+        env: context.env,
+        cache: context.cache,
+        vaultResolver: createVaultResolverForSecretPath({
+          path: assignments[0].path,
+          consumer,
+          purpose: `resolve ${assignments.length} runtime secret assignment${assignments.length === 1 ? "" : "s"}`,
+        }),
+      });
+      applyResolvedAssignments({ assignments, resolved });
+    }
   }
 
   // Optional (channel) secrets resolve one ref at a time so a single missing
@@ -209,6 +224,10 @@ export async function prepareSecretsRuntimeSnapshot(params: {
         config: sourceConfig,
         env: context.env,
         cache: context.cache,
+        vaultResolver: createVaultResolverForSecretPath({
+          path: assignment.path,
+          consumer: assignment.vaultConsumer,
+        }),
       });
       assertExpectedResolvedSecretValue({
         value,

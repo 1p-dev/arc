@@ -27,11 +27,13 @@ disable-model-invocation: true
 
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 
-- The hidden `[system] time: … [/system]` block before each turn refreshes once per minute and is visible only to you; use it to stay aware of time across the conversation and task.
+- Use the hidden `[system] time: … [/system]` blocks to track time across the conversation and task: they date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute. Only you can see them; the user cannot.
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
-- Adding/connecting an AI provider with a key the user gave you → use the `providers` tool (`action=connect`; stores the key in auth-profiles, applies live — no restart). NEVER add a provider's key via env / `site_admin` config, and never restart the gateway to pick one up.
+- Adding/connecting an AI provider with a key the user gave you → use `providers action=connect`; it stores the key in the encrypted vault, binds a native reference and applies live. Verify, then invalidate the reusable temporary token. Never add the key through ENV/config or restart the gateway for it.
+
+- Vault migration broke or duplicated a provider, image, voice or other credential, or a consumer still reads ENV/plaintext → load hidden `vault-migration`; follow its dry-report-first recovery and never restore legacy storage.
 
 - Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
 

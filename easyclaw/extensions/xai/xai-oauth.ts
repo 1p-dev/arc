@@ -13,7 +13,7 @@
 // discovery fetch is cheap, and it keeps the stored credential shape identical
 // to the other OAuth providers (access/refresh/expires/clientId).
 
-import type { OAuthCredential } from "openclaw/plugin-sdk/provider-auth";
+import type { ResolvedOAuthCredential } from "openclaw/plugin-sdk/provider-auth";
 
 const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_OAUTH_ISSUER = "https://auth.x.ai";
@@ -119,7 +119,9 @@ function parseXaiTokenResponse(value: unknown): XaiOAuthTokens {
  * Wired into the provider definition as `refreshOAuth` so core auth-profile
  * code can renew the credential without knowing xAI's OAuth specifics.
  */
-export async function refreshXaiOAuthCredential(credential: OAuthCredential): Promise<OAuthCredential> {
+export async function refreshXaiOAuthCredential(
+  credential: ResolvedOAuthCredential, // secret-scan-ok
+): Promise<ResolvedOAuthCredential> {
   const refreshToken = credential.refresh;
   if (!refreshToken) {
     throw new Error("xAI OAuth credential is missing refresh token");

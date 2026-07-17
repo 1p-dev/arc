@@ -2,6 +2,7 @@ export const SETTINGS_TABS = [
   "Site",
   "Gateway",
   "Providers",
+  "Vault",
   "Models",
   "Images",
   "Search",

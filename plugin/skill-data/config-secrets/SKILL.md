@@ -1,6 +1,6 @@
 ---
 name: config-secrets
-description: "Writing to `secrets.*` -- secret provider definitions (env, file, exec), defaults, and the SecretRef shape used everywhere else in the config (`apiKey`, channel tokens, plugin secrets). Read before adding a credential source, before writing any SecretRef anywhere, before configuring a vault-style exec provider."
+description: "Writing native Easy vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
 parent: config-safety
 metadata:
   openclaw:
@@ -8,23 +8,23 @@ metadata:
 disable-model-invocation: true
 ---
 
-# `secrets.*` -- credential sources + the SecretRef contract
+# Native vault references and `secrets.*`
 
-## Not for provider API keys anymore
+## Provider API keys use the provider connector
 
-One exception up front: **LLM provider credentials are no longer SecretRefs in
-config.** `models.providers.*.apiKey` has moved -- provider keys live in
-auth-profiles (`auth-profiles.json`), set via the `providers` tool (see
-`config-models` / `ui-providers`). A raw key or SecretRef in a provider block is
-a misconfiguration to flag. SecretRef still governs every OTHER secret, which is
-what this skill is for.
+Do not write `models.providers.*.apiKey`. The `providers` tool stores an LLM or image
+provider key in the encrypted Easy vault and writes the native reference into its
+auth profile. Use this skill for other config fields that accept SecretRef.
 
 ## The SecretRef shape (used everywhere)
 
-Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a SecretRef object:
+Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a native Easy vault reference:
 
 ```jsonc
-// env source
+// encrypted Easy vault
+{ "source": "vault", "provider": "easy", "id": "vault-item-id" }
+
+// operator-managed external sources, retained as adapters
 { "source": "env", "provider": "default", "id": "OPENAI_API_KEY" }
 
 // file source (absolute JSON pointer, or "value" for singleValue providers)
@@ -38,12 +38,18 @@ Anywhere a non-provider config field accepts a secret (`channels.discord.token`,
 
 ### Id regex rules (load-failure-on-violation)
 
-- **`provider`** for any source: `/^[a-z][a-z0-9_-]{0,63}$/`. Example: `default`. Wrong format = load fail.
+- **Native vault ref:** `source` is `vault`, `provider` is exactly `easy`, and `id` is the non-empty vault item ID (max 128 characters).
+- **External adapter `provider`:** `/^[a-z][a-z0-9_-]{0,63}$/`. Example: `default`. Wrong format = load fail.
 - **`env.id`**: `/^[A-Z][A-Z0-9_]{0,127}$/`. Example: `OPENAI_API_KEY`. Lowercase, dashes, or leading digit = load fail.
 - **`file.id`**: absolute JSON pointer (e.g. `/providers/openai/apiKey`) OR the literal string `"value"` for `mode: "singleValue"` providers.
 - **`exec.id`**: provider-defined; validated by the exec provider's contract.
 
-## `secrets.providers.<alias>` -- the three provider types
+## `secrets.providers.<alias>` -- external adapters
+
+Native Easy vault references need no `secrets.providers` entry. Define one of the
+following adapters only when the operator deliberately keeps the source in an
+external environment, mounted file or secret-manager command. Do not use them as a
+new local plaintext store.
 
 `<alias>` must match `/^[a-z][a-z0-9_-]{0,63}$/`. Pick stable aliases (`default`, `vault`, `prod`, ...).
 
@@ -127,6 +133,13 @@ Keep defaults unless resolving many refs is a measurable bottleneck.
 Inline the SecretRef object as the update value -- the schema validates the shape before the write lands:
 
 ```
+// Native Easy vault ref (preferred)
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: { discord: { token: { source: "vault", provider: "easy", id: "vault-item-id" } } }
+})
+
 // Env ref
 site_admin({
   action: "update_config",
@@ -149,9 +162,11 @@ site_admin({
 })
 ```
 
-`site_admin` does not eagerly resolve the ref at write time -- if the ref points at an unset env var, the write succeeds and the failure surfaces later as a runtime auth error. Verify the env var (or vault entry) exists before writing the ref.
+`site_admin` does not eagerly resolve the ref at write time. Verify that the vault
+item exists and has a use grant for the intended integration before writing it.
+External adapter failures also surface later as runtime authentication errors.
 
-## Defining a provider
+## Defining an external adapter
 
 `secrets.providers.<alias>` is just another nested key under the `secrets` section -- write the provider object directly:
 
@@ -194,17 +209,16 @@ The gateway resolves SecretRefs eagerly at startup into an in-memory snapshot. I
 
 ## Failure modes
 
+- **Wrong native vault provider.** Native refs require `provider: "easy"`.
 - **Lowercase env id.** `id: "openai_api_key"` fails the env-id regex. Use uppercase.
 - **Relative command path on exec provider.** Always absolute (`/usr/local/bin/...`).
 - **Provider alias with uppercase or hyphen-prefix.** Aliases are lowercase, must start with a letter. `Vault` or `-vault` is rejected.
 - **`mode: "singleValue"` with a JSON-pointer id.** Mismatch. SingleValue refs always use `id: "value"`.
-- **Inlining a secret value as a string.** Schema accepts it (string union) but exposes the secret. Always SecretRef.
+- **Inlining a secret value as a string.** Schema accepts it (string union) but exposes the secret. Use a native vault reference.
 - **Exec provider rejecting at startup.** Common: `command` is symlinked, in an un-trusted dir, or the binary has unsafe chars in its path. Use `allowSymlinkCommand` / `allowInsecurePath` only with explicit operator approval.
 
 ## Why this matters
 
-A bad write here means either:
-- Secrets are exposed in plaintext config (worst), OR
-- The gateway can't authenticate to providers/channels (causes silent runtime failures across the whole platform).
-
-Always SecretRef. Always check the env id regex before writing -- `site_admin` validates against the schema, but it can't tell you whether the env var on the other side of the ref actually exists.
+A bad write here can expose plaintext config or leave channels and integrations unable
+to authenticate. Prefer a native Easy vault reference, verify its use grant, and use
+ENV, file or exec only for an explicitly operator-managed external source.

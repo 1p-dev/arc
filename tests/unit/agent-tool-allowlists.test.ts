@@ -28,6 +28,7 @@ import {
   TOOLS_SESSIONS,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
+  TOOLS_VAULT_MANAGEMENT,
 } from "../../plugin/src/agent-tool-groups";
 import { getToolset } from "../../plugin/src/toolsets";
 
@@ -78,6 +79,26 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
+  describe("secure vault", () => {
+    it("gives the basic vault tool to ordinary active agents only", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("oc_vault");
+      expect(MAIN_EXTRA_TOOLS).toContain("oc_vault");
+      expect(COORDINATOR_TOOLS).toContain("oc_vault");
+      expect(WORKER_TOOLS).toContain("oc_vault");
+      expect(SUPPORT_TOOLS).not.toContain("oc_vault");
+      expect(SANDBOX_BUILTINS).not.toContain("oc_vault");
+    });
+
+    it("keeps vault administration on main only", () => {
+      expect(TOOLS_VAULT_MANAGEMENT).toEqual(["oc_vault_manage"]);
+      expect(MAIN_EXTRA_TOOLS).toContain("oc_vault_manage");
+      expect(COORDINATOR_TOOLS).not.toContain("oc_vault_manage");
+      expect(WORKER_TOOLS).not.toContain("oc_vault_manage");
+      expect(SUPPORT_TOOLS).not.toContain("oc_vault_manage");
+      expect(SANDBOX_BUILTINS).not.toContain("oc_vault_manage");
+    });
+  });
+
   describe("project toolsets", () => {
     it("gives inspection/navigation to active roles and full administration only to main", () => {
       for (const tool of ["project_list", "project_get", "project_current"]) {

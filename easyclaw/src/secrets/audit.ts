@@ -323,7 +323,7 @@ function collectAuthStoreSecrets(params: {
         severity: "info",
         file: params.authStorePath,
         jsonPath: `profiles.${entry.profileId}`,
-        message: "OAuth credentials are present (out of scope for static SecretRef migration).",
+        message: "OAuth credentials are present and require the dedicated vault OAuth cutover.",
         provider: entry.provider,
         profileId: entry.profileId,
       });

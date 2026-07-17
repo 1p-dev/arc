@@ -141,7 +141,7 @@ function resolveRemoteApiKey(remoteApiKey: unknown): string | undefined {
     return undefined;
   }
   if (trimmed === "GOOGLE_API_KEY" || trimmed === "GEMINI_API_KEY") {
-    return process.env[trimmed]?.trim();
+    return undefined;
   }
   return trimmed;
 }
@@ -290,16 +290,14 @@ export async function resolveGeminiEmbeddingClient(
   const remoteApiKey = resolveRemoteApiKey(remote?.apiKey);
   const remoteBaseUrl = remote?.baseUrl?.trim();
 
-  const apiKey = remoteApiKey
-    ? remoteApiKey
-    : requireApiKey(
-        await resolveApiKeyForProvider({
-          provider: "google",
-          cfg: options.config,
-          agentDir: options.agentDir,
-        }),
-        "google",
-      );
+  const resolvedAuth = remoteApiKey
+    ? undefined
+    : await resolveApiKeyForProvider({
+        provider: "google",
+        cfg: options.config,
+        agentDir: options.agentDir,
+      });
+  const apiKey = remoteApiKey ?? requireApiKey(resolvedAuth!, "google"); // secret-scan-ok
 
   const providerConfig = options.config.models?.providers?.google;
   const rawBaseUrl = remoteBaseUrl || providerConfig?.baseUrl?.trim() || DEFAULT_GEMINI_BASE_URL;
@@ -312,6 +310,8 @@ export async function resolveGeminiEmbeddingClient(
   const apiKeys = collectProviderApiKeysForExecution({
     provider: "google",
     primaryApiKey: apiKey,
+    includeEnvironment:
+      remoteApiKey === undefined && resolvedAuth?.environmentFallbacksDisabled !== true,
   });
   const model = normalizeGeminiModel(options.model);
   const modelPath = buildGeminiModelPath(model);

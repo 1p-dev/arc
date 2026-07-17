@@ -33,6 +33,7 @@ import {
   parseEnvAssignmentValue,
   readJsonObjectIfExists,
 } from "./storage-scan.js";
+import { createVaultResolverForSecretPath } from "./vault-resolution.js";
 
 type FileSnapshot = {
   existed: boolean;
@@ -58,6 +59,7 @@ type ProjectedState = {
   refsChecked: number;
   skippedExecRefs: number;
   resolvabilityComplete: boolean;
+  environmentMigration?: SecretsApplyEnvironmentMigrationResult;
 };
 
 type ResolvedPlanTargetEntry = {
@@ -89,6 +91,19 @@ export type SecretsApplyResult = {
   skippedExecRefs: number;
   warningCount: number;
   warnings: string[];
+  environmentMigration?: SecretsApplyEnvironmentMigrationResult;
+};
+
+export type SecretsApplyEnvironmentMigrationEntry = {
+  source: "process-env" | "config-env";
+  name: string;
+  value: string;
+};
+
+export type SecretsApplyEnvironmentMigrationResult = {
+  configEnvRemoved: number;
+  dotenvRemoved: number;
+  externallyManagedNames: string[];
 };
 
 function planContainsExecReferences(plan: SecretsApplyPlan): boolean {
@@ -108,7 +123,7 @@ function resolveTarget(
   return resolved;
 }
 
-function scrubEnvRaw(
+export function scrubEnvRaw(
   raw: string,
   migratedValues: Set<string>,
   allowedEnvKeys: Set<string>,
@@ -148,6 +163,38 @@ function scrubEnvRaw(
         ? `${joined}${joined.endsWith("\n") ? "" : "\n"}`
         : joined,
     removed,
+  };
+}
+
+function applyOwnedEnvironmentMigration(params: {
+  nextConfig: OpenClawConfig;
+  entries: SecretsApplyEnvironmentMigrationEntry[];
+  scrubbedValues: Set<string>;
+  changedFiles: Set<string>;
+  configPath: string;
+}): Omit<SecretsApplyEnvironmentMigrationResult, "dotenvRemoved"> {
+  let configEnvRemoved = 0;
+  const externallyManagedNames = new Set<string>();
+  for (const entry of params.entries) {
+    const name = entry.name.trim();
+    const value = entry.value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) || !value) continue;
+    params.scrubbedValues.add(value);
+    if (entry.source === "process-env") {
+      externallyManagedNames.add(name);
+      continue;
+    }
+    const pathSegments = ["env", "vars", name];
+    const current = getPath(params.nextConfig, pathSegments);
+    if (typeof current !== "string" || current.trim() !== value) continue;
+    if (deletePathStrict(params.nextConfig, pathSegments)) {
+      configEnvRemoved += 1;
+      params.changedFiles.add(params.configPath);
+    }
+  }
+  return {
+    configEnvRemoved,
+    externallyManagedNames: [...externallyManagedNames].toSorted(),
   };
 }
 
@@ -198,6 +245,7 @@ async function projectPlanState(params: {
   env: NodeJS.ProcessEnv;
   write: boolean;
   allowExecInDryRun: boolean;
+  environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
 }): Promise<ProjectedState> {
   const io = createSecretsConfigIO({ env: params.env });
   const { snapshot, writeOptions } = await io.readConfigFileSnapshotForWrite();
@@ -232,6 +280,16 @@ async function projectPlanState(params: {
     changedFiles.add(configPath);
   }
 
+  const environmentMigrationBase = params.environmentMigration
+    ? applyOwnedEnvironmentMigration({
+        nextConfig,
+        entries: params.environmentMigration,
+        scrubbedValues: targetMutations.scrubbedValues,
+        changedFiles,
+        configPath,
+      })
+    : undefined;
+
   const authStoreByPath = scrubAuthStoresForProviderTargets({
     nextConfig,
     stateDir,
@@ -249,11 +307,12 @@ async function projectPlanState(params: {
     enabled: options.scrubLegacyAuthJson,
   });
 
-  const envRawByPath = scrubEnvFiles({
+  const envScrub = scrubEnvFiles({
     env: params.env,
     scrubbedValues: targetMutations.scrubbedValues,
     changedFiles,
     enabled: options.scrubEnv,
+    allowedEnvKeys: params.environmentMigration?.map((entry) => entry.name),
   });
 
   const validation = await validateProjectedSecretsState({
@@ -271,12 +330,20 @@ async function projectPlanState(params: {
     configWriteOptions: writeOptions,
     authStoreByPath,
     authJsonByPath,
-    envRawByPath,
+    envRawByPath: envScrub.envRawByPath,
     changedFiles,
     warnings,
     refsChecked: validation.refsChecked,
     skippedExecRefs: validation.skippedExecRefs,
     resolvabilityComplete: validation.resolvabilityComplete,
+    ...(environmentMigrationBase
+      ? {
+          environmentMigration: {
+            ...environmentMigrationBase,
+            dotenvRemoved: envScrub.removed,
+          },
+        }
+      : {}),
   };
 }
 
@@ -407,7 +474,7 @@ function scrubAuthStoresForProviderTargets(params: {
       }
       if (profile.kind === "oauth" && (profile.hasAccess || profile.hasRefresh)) {
         params.warnings.push(
-          `Provider "${provider}" has OAuth credentials in ${authStorePath}; those still take precedence and are out of scope for static SecretRef migration.`,
+          `Provider "${provider}" has OAuth credentials in ${authStorePath}; the dedicated vault OAuth cutover handles them, so static SecretRef apply left them unchanged.`,
         );
       }
     }
@@ -631,26 +698,27 @@ function scrubEnvFiles(params: {
   scrubbedValues: Set<string>;
   changedFiles: Set<string>;
   enabled: boolean;
-}): Map<string, string> {
+  allowedEnvKeys?: Iterable<string>;
+}): { envRawByPath: Map<string, string>; removed: number } {
   const envRawByPath = new Map<string, string>();
   if (!params.enabled || params.scrubbedValues.size === 0) {
-    return envRawByPath;
+    return { envRawByPath, removed: 0 };
   }
   const envPath = path.join(resolveConfigDir(params.env, os.homedir), ".env");
   if (!fs.existsSync(envPath)) {
-    return envRawByPath;
+    return { envRawByPath, removed: 0 };
   }
   const current = fs.readFileSync(envPath, "utf8");
   const scrubbed = scrubEnvRaw(
     current,
     params.scrubbedValues,
-    new Set(listKnownSecretEnvVarNames()),
+    new Set([...listKnownSecretEnvVarNames(), ...(params.allowedEnvKeys ?? [])]),
   );
   if (scrubbed.removed > 0 && scrubbed.nextRaw !== current) {
     envRawByPath.set(envPath, scrubbed.nextRaw);
     params.changedFiles.add(envPath);
   }
-  return envRawByPath;
+  return { envRawByPath, removed: scrubbed.removed };
 }
 
 async function validateProjectedSecretsState(params: {
@@ -680,6 +748,14 @@ async function validateProjectedSecretsState(params: {
       config: params.nextConfig,
       env: params.env,
       cache,
+      vaultResolver: createVaultResolverForSecretPath({
+        path: target.path,
+        consumer: target.authProfileProvider
+          ? `provider:${target.authProfileProvider}`
+          : target.providerId
+            ? `provider:${target.providerId}`
+            : undefined,
+      }),
     });
     refsChecked += 1;
     assertExpectedResolvedSecretValue({
@@ -755,6 +831,7 @@ export async function runSecretsApply(params: {
   env?: NodeJS.ProcessEnv;
   write?: boolean;
   allowExec?: boolean;
+  environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
 }): Promise<SecretsApplyResult> {
   const env = params.env ?? process.env;
   const write = params.write === true;
@@ -768,6 +845,7 @@ export async function runSecretsApply(params: {
     env,
     write,
     allowExecInDryRun,
+    environmentMigration: params.environmentMigration,
   });
   const changedFiles = [...projected.changedFiles].toSorted();
   if (!write) {
@@ -783,6 +861,9 @@ export async function runSecretsApply(params: {
       skippedExecRefs: projected.skippedExecRefs,
       warningCount: projected.warnings.length,
       warnings: projected.warnings,
+      ...(projected.environmentMigration
+        ? { environmentMigration: projected.environmentMigration }
+        : {}),
     };
   }
   if (changedFiles.length === 0) {
@@ -798,6 +879,9 @@ export async function runSecretsApply(params: {
       skippedExecRefs: 0,
       warningCount: projected.warnings.length,
       warnings: projected.warnings,
+      ...(projected.environmentMigration
+        ? { environmentMigration: projected.environmentMigration }
+        : {}),
     };
   }
 
@@ -856,5 +940,8 @@ export async function runSecretsApply(params: {
     skippedExecRefs: 0,
     warningCount: projected.warnings.length,
     warnings: projected.warnings,
+    ...(projected.environmentMigration
+      ? { environmentMigration: projected.environmentMigration }
+      : {}),
   };
 }

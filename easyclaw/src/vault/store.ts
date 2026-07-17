@@ -1,0 +1,928 @@
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { resolveStateDir } from "../config/paths.js";
+import { requireNodeSqlite } from "../memory/sqlite.js";
+import {
+  decryptVaultRecord,
+  encryptVaultRecord,
+  rewrapVaultRecordKey,
+  type EncryptedVaultRecord,
+  type VaultRecordContext,
+} from "./crypto.js";
+import type { VaultKeyProvider } from "./key-provider.js";
+import type {
+  VaultAction,
+  VaultAuditRecord,
+  VaultAuthorizationContext,
+  VaultGrant,
+  VaultItemMetadata,
+  VaultPrincipalType,
+  VaultStoredItem,
+  VaultStoreStatus,
+} from "./types.js";
+
+const SCHEMA_VERSION = 1;
+const FINGERPRINT_KEY_NAME = "fingerprint-key";
+const MAX_METADATA_BYTES = 64 * 1024;
+export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
+
+type VaultStoreOptions = {
+  dbPath?: string;
+  keyProvider?: VaultKeyProvider;
+  now?: () => number;
+};
+
+type ItemRow = {
+  id: string;
+  status: string;
+  current_version: number;
+  created_at: number;
+  updated_at: number;
+  expires_at: number | null;
+};
+
+type VersionRow = {
+  item_id: string;
+  version: number;
+  payload_algorithm: string;
+  nonce: Uint8Array;
+  authentication_tag: Uint8Array;
+  ciphertext: Uint8Array;
+  key_provider: string;
+  key_id: string;
+  key_algorithm: string;
+  wrapped_key: Uint8Array;
+  fingerprint: string;
+};
+
+type SystemSecretRow = Omit<VersionRow, "item_id" | "fingerprint"> & { name: string };
+
+type SerializedItem = {
+  metadata: VaultItemMetadata;
+  material: string;
+};
+
+export class VaultLockedError extends Error {
+  constructor(message = "Vault is locked") {
+    super(message);
+    this.name = "VaultLockedError";
+  }
+}
+
+export class VaultIntegrityError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "VaultIntegrityError";
+  }
+}
+
+function defaultDbPath(): string {
+  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+    return ":memory:";
+  }
+  return path.join(resolveStateDir(), "vault.db");
+}
+
+function hardenDatabaseFiles(file: string): void {
+  if (file === ":memory:" || process.platform === "win32") {
+    return;
+  }
+  for (const candidate of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      fs.chmodSync(candidate, 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+}
+
+function migrate(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS vault_metadata (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS vault_items (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        current_version INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        expires_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS vault_versions (
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        payload_algorithm TEXT NOT NULL,
+        nonce BLOB NOT NULL,
+        authentication_tag BLOB NOT NULL,
+        ciphertext BLOB NOT NULL,
+        key_provider TEXT NOT NULL,
+        key_id TEXT NOT NULL,
+        key_algorithm TEXT NOT NULL,
+        wrapped_key BLOB NOT NULL,
+        fingerprint TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (item_id, version)
+      );
+      CREATE TABLE IF NOT EXISTS vault_system_secrets (
+        name TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        payload_algorithm TEXT NOT NULL,
+        nonce BLOB NOT NULL,
+        authentication_tag BLOB NOT NULL,
+        ciphertext BLOB NOT NULL,
+        key_provider TEXT NOT NULL,
+        key_id TEXT NOT NULL,
+        key_algorithm TEXT NOT NULL,
+        wrapped_key BLOB NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS vault_grants (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        principal_type TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        actions_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS vault_audit (
+        id TEXT PRIMARY KEY,
+        timestamp INTEGER NOT NULL,
+        item_id TEXT,
+        action TEXT NOT NULL,
+        principal_type TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        consumer TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        detail_code TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_vault_items_status ON vault_items(status);
+      CREATE INDEX IF NOT EXISTS idx_vault_versions_fingerprint ON vault_versions(fingerprint);
+      CREATE INDEX IF NOT EXISTS idx_vault_grants_item ON vault_grants(item_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
+    `);
+    db.prepare(
+      `INSERT INTO vault_metadata (key, value) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(String(SCHEMA_VERSION));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function encryptedFromRow(row: VersionRow | SystemSecretRow): EncryptedVaultRecord {
+  return {
+    algorithm: row.payload_algorithm,
+    nonce: Buffer.from(row.nonce),
+    authenticationTag: Buffer.from(row.authentication_tag),
+    ciphertext: Buffer.from(row.ciphertext),
+    wrappedKey: {
+      provider: row.key_provider,
+      keyId: row.key_id,
+      algorithm: row.key_algorithm,
+      data: Buffer.from(row.wrapped_key),
+    },
+  };
+}
+
+function normalizeMetadata(metadata: VaultItemMetadata): VaultItemMetadata {
+  const title = metadata.title.trim();
+  if (!title || title.length > 200) {
+    throw new Error("Vault item title must contain 1 to 200 characters");
+  }
+  if (metadata.kind.length > 64) {
+    throw new Error("Vault item kind is too long");
+  }
+  if ((metadata.description?.length ?? 0) > 4000) {
+    throw new Error("Vault item description is too long");
+  }
+  const tags = [...new Set(metadata.tags.map((value) => value.trim()).filter(Boolean))];
+  const aliases = [...new Set(metadata.aliases.map((value) => value.trim()).filter(Boolean))];
+  if (tags.length > 32 || tags.some((value) => value.length > 64)) {
+    throw new Error("Vault item tags exceed the supported limit");
+  }
+  if (aliases.length > 32 || aliases.some((value) => value.length > 128)) {
+    throw new Error("Vault item aliases exceed the supported limit");
+  }
+  const normalized = { ...metadata, title, tags, aliases };
+  if (Buffer.byteLength(JSON.stringify(normalized)) > MAX_METADATA_BYTES) {
+    throw new Error("Vault item metadata exceeds the size limit");
+  }
+  return normalized;
+}
+
+export class VaultStore {
+  readonly #db: DatabaseSync;
+  readonly #dbPath: string;
+  readonly #now: () => number;
+  readonly #vaultId: string;
+  #keyProvider?: VaultKeyProvider;
+  #unlockState: "unknown" | "unlocked" | "locked" = "unknown";
+  #fingerprintKey?: Buffer;
+  #fingerprintKeyPromise?: Promise<Buffer>;
+  #closed = false;
+
+  constructor(options: VaultStoreOptions = {}) {
+    this.#dbPath = options.dbPath ?? defaultDbPath();
+    this.#keyProvider = options.keyProvider;
+    this.#now = options.now ?? Date.now;
+    if (this.#dbPath !== ":memory:") {
+      fs.mkdirSync(path.dirname(this.#dbPath), { recursive: true, mode: 0o700 });
+    }
+    const sqlite = requireNodeSqlite();
+    this.#db = new sqlite.DatabaseSync(this.#dbPath);
+    this.#db.exec(
+      "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
+    );
+    migrate(this.#db);
+    this.#vaultId = this.#loadOrCreateVaultId();
+    hardenDatabaseFiles(this.#dbPath);
+  }
+
+  get vaultId(): string {
+    return this.#vaultId;
+  }
+
+  close(): void {
+    if (this.#closed) {
+      return;
+    }
+    this.#closed = true;
+    this.#fingerprintKey?.fill(0);
+    this.#fingerprintKey = undefined;
+    this.#fingerprintKeyPromise = undefined;
+    this.#keyProvider?.dispose?.();
+    this.#keyProvider = undefined;
+    this.#db.close();
+    hardenDatabaseFiles(this.#dbPath);
+  }
+
+  lock(): void {
+    this.#keyProvider?.dispose?.();
+    this.#keyProvider = undefined;
+    this.#unlockState = "locked";
+    this.#fingerprintKey?.fill(0);
+    this.#fingerprintKey = undefined;
+    this.#fingerprintKeyPromise = undefined;
+  }
+
+  async unlock(keyProvider: VaultKeyProvider): Promise<void> {
+    const previous = this.#keyProvider;
+    this.#keyProvider = keyProvider;
+    this.#unlockState = "unknown";
+    this.#fingerprintKey?.fill(0);
+    this.#fingerprintKey = undefined;
+    this.#fingerprintKeyPromise = undefined;
+    try {
+      await this.#requireUnlocked();
+    } catch (error) {
+      this.#keyProvider = previous;
+      this.#unlockState = previous ? "unknown" : "locked";
+      keyProvider.dispose?.();
+      throw error;
+    }
+    if (previous !== keyProvider) previous?.dispose?.();
+  }
+
+  countItems(): number {
+    return (
+      this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }
+    ).count;
+  }
+
+  async getStatus(): Promise<VaultStoreStatus> {
+    const itemCount = this.countItems();
+    if (!this.#keyProvider) {
+      return { state: "locked", itemCount, reason: "key_provider_unavailable" };
+    }
+    try {
+      await this.#verifyProvider();
+      return {
+        state: "unlocked",
+        itemCount,
+        protection: this.#keyProvider.protection,
+        activeKeyId: await this.#keyProvider.getActiveKeyId(),
+      };
+    } catch (error) {
+      const reason =
+        error instanceof VaultIntegrityError ? "integrity_failure" : "key_unwrap_failed";
+      return { state: "locked", itemCount, reason };
+    }
+  }
+
+  async createItem(input: {
+    metadata: VaultItemMetadata;
+    material: Uint8Array;
+    expiresAt?: number;
+  }): Promise<VaultStoredItem> {
+    const metadata = normalizeMetadata(input.metadata);
+    const material = this.#validateMaterial(input.material);
+    await this.#requireUnlocked();
+    const fingerprint = await this.fingerprintMaterial(material);
+    const id = randomUUID();
+    const now = this.#now();
+    const encrypted = await this.#encryptItem(id, 1, metadata, material);
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO vault_items
+             (id, status, current_version, created_at, updated_at, expires_at)
+           VALUES (?, 'active', 1, ?, ?, ?)`,
+        )
+        .run(id, now, now, input.expiresAt ?? null);
+      this.#insertVersion(id, 1, encrypted, fingerprint, now);
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    hardenDatabaseFiles(this.#dbPath);
+    return {
+      id,
+      status: "active",
+      currentVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: input.expiresAt,
+      metadata,
+    };
+  }
+
+  async replaceItem(
+    id: string,
+    input: { metadata: VaultItemMetadata; material: Uint8Array; expiresAt?: number },
+  ): Promise<VaultStoredItem> {
+    const current = await this.getItem(id);
+    if (!current) {
+      throw new Error("Vault item not found");
+    }
+    const metadata = normalizeMetadata(input.metadata);
+    const material = this.#validateMaterial(input.material);
+    const version = current.currentVersion + 1;
+    const now = this.#now();
+    const encrypted = await this.#encryptItem(id, version, metadata, material);
+    const fingerprint = await this.fingerprintMaterial(material);
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#insertVersion(id, version, encrypted, fingerprint, now);
+      const result = this.#db
+        .prepare(
+          `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
+           WHERE id = ? AND current_version = ?`,
+        )
+        .run(version, now, input.expiresAt ?? null, id, current.currentVersion);
+      if (result.changes !== 1) {
+        throw new Error("Vault item changed during replacement");
+      }
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    return {
+      ...current,
+      currentVersion: version,
+      updatedAt: now,
+      expiresAt: input.expiresAt,
+      metadata,
+    };
+  }
+
+  async setItemStatus(id: string, status: "active" | "disabled"): Promise<VaultStoredItem> {
+    const current = await this.getItem(id);
+    if (!current) {
+      throw new Error("Vault item not found");
+    }
+    const now = this.#now();
+    const result = this.#db
+      .prepare("UPDATE vault_items SET status = ?, updated_at = ? WHERE id = ?")
+      .run(status, now, id);
+    if (result.changes !== 1) {
+      throw new Error("Vault item not found");
+    }
+    return { ...current, status, updatedAt: now };
+  }
+
+  async deleteItem(id: string): Promise<boolean> {
+    const result = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(id);
+    if (result.changes === 0) return false;
+    // Values are encrypted, and secure_delete clears deleted SQLite cells.
+    // Truncate the WAL so an old encrypted row and wrapped DEK do not linger
+    // there after an explicit operator deletion.
+    this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    hardenDatabaseFiles(this.#dbPath);
+    return true;
+  }
+
+  async getItem(id: string): Promise<VaultStoredItem | undefined> {
+    const row = this.#getItemRow(id);
+    if (!row) {
+      return undefined;
+    }
+    await this.#requireUnlocked();
+    const payload = await this.#readPayload(id, row.current_version);
+    return this.#storedItem(row, payload.metadata);
+  }
+
+  async listItems(): Promise<VaultStoredItem[]> {
+    if (this.countItems() === 0) {
+      return [];
+    }
+    await this.#requireUnlocked();
+    const rows = this.#db
+      .prepare(
+        `SELECT id, status, current_version, created_at, updated_at, expires_at
+         FROM vault_items WHERE status != 'deleted' ORDER BY created_at, id`,
+      )
+      .all() as ItemRow[];
+    return Promise.all(
+      rows.map(async (row) =>
+        this.#storedItem(row, (await this.#readPayload(row.id, row.current_version)).metadata),
+      ),
+    );
+  }
+
+  async getMaterial(id: string, version?: number): Promise<Buffer> {
+    const item = this.#getItemRow(id);
+    if (!item) {
+      throw new Error("Vault item not found");
+    }
+    await this.#requireUnlocked();
+    return (await this.#readPayload(id, version ?? item.current_version)).material;
+  }
+
+  async fingerprintMaterial(material: Uint8Array): Promise<string> {
+    await this.#requireUnlocked();
+    const fingerprintKey = await this.#getFingerprintKey();
+    return createHmac("sha256", fingerprintKey).update(material).digest("base64url");
+  }
+
+  findCurrentItemIdsByFingerprint(fingerprint: string): string[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT v.item_id
+         FROM vault_versions v
+         JOIN vault_items i ON i.id = v.item_id AND i.current_version = v.version
+         WHERE v.fingerprint = ? AND i.status != 'deleted'
+         ORDER BY i.created_at, i.id`,
+      )
+      .all(fingerprint) as Array<{ item_id: string }>;
+    return rows.map((row) => row.item_id);
+  }
+
+  async rewrapDataKeys(): Promise<number> {
+    await this.#requireUnlocked();
+    const provider = this.#requiredProvider();
+    const versionRows = this.#db.prepare("SELECT * FROM vault_versions").all() as VersionRow[];
+    const systemRows = this.#db
+      .prepare("SELECT * FROM vault_system_secrets")
+      .all() as SystemSecretRow[];
+    const versionUpdates = await Promise.all(
+      versionRows.map(async (row) => ({
+        row,
+        wrapped: await rewrapVaultRecordKey({
+          context: this.#itemContext(row.item_id, row.version),
+          wrappedKey: encryptedFromRow(row).wrappedKey,
+          keyProvider: provider,
+        }),
+      })),
+    );
+    const systemUpdates = await Promise.all(
+      systemRows.map(async (row) => ({
+        row,
+        wrapped: await rewrapVaultRecordKey({
+          context: this.#systemContext(row.name, row.version),
+          wrappedKey: encryptedFromRow(row).wrappedKey,
+          keyProvider: provider,
+        }),
+      })),
+    );
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const updateVersion = this.#db.prepare(
+        `UPDATE vault_versions SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
+         WHERE item_id = ? AND version = ? AND key_id = ?`,
+      );
+      for (const { row, wrapped } of versionUpdates) {
+        updateVersion.run(
+          wrapped.provider,
+          wrapped.keyId,
+          wrapped.algorithm,
+          wrapped.data,
+          row.item_id,
+          row.version,
+          row.key_id,
+        );
+      }
+      const updateSystem = this.#db.prepare(
+        `UPDATE vault_system_secrets SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
+         WHERE name = ? AND version = ? AND key_id = ?`,
+      );
+      for (const { row, wrapped } of systemUpdates) {
+        updateSystem.run(
+          wrapped.provider,
+          wrapped.keyId,
+          wrapped.algorithm,
+          wrapped.data,
+          row.name,
+          row.version,
+          row.key_id,
+        );
+      }
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    return versionUpdates.length + systemUpdates.length;
+  }
+
+  addGrant(input: {
+    itemId: string;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    actions: VaultAction[];
+    expiresAt?: number;
+  }): VaultGrant {
+    if (!this.#getItemRow(input.itemId)) {
+      throw new Error("Vault item not found");
+    }
+    const actions = [...new Set(input.actions)];
+    if (actions.length === 0) {
+      throw new Error("Vault grant must contain at least one action");
+    }
+    const grant: VaultGrant = {
+      id: randomUUID(),
+      itemId: input.itemId,
+      principalType: input.principalType,
+      principalId: input.principalId?.trim() || undefined,
+      actions,
+      createdAt: this.#now(),
+      expiresAt: input.expiresAt,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_grants
+          (id, item_id, principal_type, principal_id, actions_json, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        grant.id,
+        grant.itemId,
+        grant.principalType,
+        grant.principalId ?? "",
+        JSON.stringify(grant.actions),
+        grant.createdAt,
+        grant.expiresAt ?? null,
+      );
+    return grant;
+  }
+
+  getGrant(id: string): VaultGrant | undefined {
+    const row = this.#db.prepare("SELECT * FROM vault_grants WHERE id = ?").get(id) as
+      | {
+          id: string;
+          item_id: string;
+          principal_type: string;
+          principal_id: string;
+          actions_json: string;
+          created_at: number;
+          expires_at: number | null;
+        }
+      | undefined;
+    return row ? this.#grantFromRow(row) : undefined;
+  }
+
+  listGrants(itemId: string): VaultGrant[] {
+    const rows = this.#db
+      .prepare("SELECT * FROM vault_grants WHERE item_id = ? ORDER BY created_at, id")
+      .all(itemId) as Array<{
+      id: string;
+      item_id: string;
+      principal_type: string;
+      principal_id: string;
+      actions_json: string;
+      created_at: number;
+      expires_at: number | null;
+    }>;
+    return rows.map((row) => this.#grantFromRow(row));
+  }
+
+  removeGrant(id: string): boolean {
+    return this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
+  }
+
+  appendAudit(input: {
+    itemId?: string;
+    action: string;
+    context: VaultAuthorizationContext;
+    outcome: VaultAuditRecord["outcome"];
+    detailCode?: string;
+  }): VaultAuditRecord {
+    const record: VaultAuditRecord = {
+      id: randomUUID(),
+      timestamp: this.#now(),
+      itemId: input.itemId,
+      action: input.action,
+      principalType: input.context.principalType,
+      principalId: input.context.principalId,
+      consumer: input.context.consumer,
+      outcome: input.outcome,
+      detailCode: input.detailCode,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_audit
+          (id, timestamp, item_id, action, principal_type, principal_id, consumer, outcome, detail_code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.id,
+        record.timestamp,
+        record.itemId ?? null,
+        record.action,
+        record.principalType,
+        record.principalId,
+        record.consumer,
+        record.outcome,
+        record.detailCode ?? null,
+      );
+    return record;
+  }
+
+  listAudit(limit = 100): VaultAuditRecord[] {
+    const boundedLimit = Math.max(1, Math.min(Math.trunc(limit), 1000));
+    const rows = this.#db
+      .prepare("SELECT * FROM vault_audit ORDER BY timestamp DESC, id DESC LIMIT ?")
+      .all(boundedLimit) as Array<{
+      id: string;
+      timestamp: number;
+      item_id: string | null;
+      action: string;
+      principal_type: VaultAuthorizationContext["principalType"];
+      principal_id: string;
+      consumer: string;
+      outcome: VaultAuditRecord["outcome"];
+      detail_code: string | null;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      timestamp: row.timestamp,
+      itemId: row.item_id ?? undefined,
+      action: row.action,
+      principalType: row.principal_type,
+      principalId: row.principal_id,
+      consumer: row.consumer,
+      outcome: row.outcome,
+      detailCode: row.detail_code ?? undefined,
+    }));
+  }
+
+  #loadOrCreateVaultId(): string {
+    const row = this.#db.prepare("SELECT value FROM vault_metadata WHERE key = 'vault_id'").get() as
+      | { value: string }
+      | undefined;
+    if (row?.value) {
+      return row.value;
+    }
+    const itemCount = (
+      this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }
+    ).count;
+    if (itemCount > 0) {
+      throw new VaultIntegrityError("Vault identity is missing");
+    }
+    const id = randomUUID();
+    this.#db.prepare("INSERT INTO vault_metadata (key, value) VALUES ('vault_id', ?)").run(id);
+    return id;
+  }
+
+  async #verifyProvider(): Promise<void> {
+    if (this.#unlockState === "unlocked") return;
+    if (!this.#keyProvider) throw new VaultLockedError();
+    const row = this.#getSystemSecret(FINGERPRINT_KEY_NAME);
+    if (!row) {
+      if (this.countItems() > 0) throw new VaultIntegrityError("Vault fingerprint key is missing");
+      this.#unlockState = "unlocked";
+      return;
+    }
+    try {
+      const value = await decryptVaultRecord({
+        context: this.#systemContext(row.name, row.version),
+        encrypted: encryptedFromRow(row),
+        keyProvider: this.#keyProvider,
+      });
+      if (value.length !== 32) throw new VaultIntegrityError("Vault fingerprint key is invalid");
+      this.#fingerprintKey = value;
+      this.#unlockState = "unlocked";
+    } catch (error) {
+      this.#unlockState = "locked";
+      if (error instanceof VaultIntegrityError) throw error;
+      throw new VaultLockedError("Vault key could not authenticate stored data");
+    }
+  }
+
+  async #requireUnlocked(): Promise<void> {
+    if (this.#unlockState === "locked") throw new VaultLockedError();
+    await this.#verifyProvider();
+  }
+
+  #requiredProvider(): VaultKeyProvider {
+    if (!this.#keyProvider) throw new VaultLockedError();
+    return this.#keyProvider;
+  }
+
+  async #getFingerprintKey(): Promise<Buffer> {
+    if (this.#fingerprintKey) return this.#fingerprintKey;
+    const pending = this.#fingerprintKeyPromise ?? this.#loadOrCreateFingerprintKey();
+    this.#fingerprintKeyPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.#fingerprintKeyPromise === pending) {
+        this.#fingerprintKeyPromise = undefined;
+      }
+    }
+  }
+
+  async #loadOrCreateFingerprintKey(): Promise<Buffer> {
+    const existing = this.#getSystemSecret(FINGERPRINT_KEY_NAME);
+    if (existing) {
+      await this.#verifyProvider();
+      if (this.#fingerprintKey) return this.#fingerprintKey;
+      throw new VaultIntegrityError("Vault fingerprint key is unavailable");
+    }
+    const value = randomBytes(32);
+    const context = this.#systemContext(FINGERPRINT_KEY_NAME, 1);
+    const encrypted = await encryptVaultRecord({
+      context,
+      plaintext: value,
+      keyProvider: this.#requiredProvider(),
+    });
+    const now = this.#now();
+    this.#db
+      .prepare(
+        `INSERT INTO vault_system_secrets
+          (name, version, payload_algorithm, nonce, authentication_tag, ciphertext,
+           key_provider, key_id, key_algorithm, wrapped_key, created_at)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        FINGERPRINT_KEY_NAME,
+        encrypted.algorithm,
+        encrypted.nonce,
+        encrypted.authenticationTag,
+        encrypted.ciphertext,
+        encrypted.wrappedKey.provider,
+        encrypted.wrappedKey.keyId,
+        encrypted.wrappedKey.algorithm,
+        encrypted.wrappedKey.data,
+        now,
+      );
+    this.#fingerprintKey = value;
+    return value;
+  }
+
+  #getSystemSecret(name: string): SystemSecretRow | undefined {
+    return this.#db.prepare("SELECT * FROM vault_system_secrets WHERE name = ?").get(name) as
+      | SystemSecretRow
+      | undefined;
+  }
+
+  #getItemRow(id: string): ItemRow | undefined {
+    return this.#db.prepare("SELECT * FROM vault_items WHERE id = ?").get(id) as
+      | ItemRow
+      | undefined;
+  }
+
+  #grantFromRow(row: {
+    id: string;
+    item_id: string;
+    principal_type: string;
+    principal_id: string;
+    actions_json: string;
+    created_at: number;
+    expires_at: number | null;
+  }): VaultGrant {
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      principalType: row.principal_type as VaultPrincipalType,
+      principalId: row.principal_id || undefined,
+      actions: JSON.parse(row.actions_json) as VaultAction[],
+      createdAt: row.created_at,
+      expiresAt: row.expires_at ?? undefined,
+    };
+  }
+
+  async #readPayload(
+    id: string,
+    version: number,
+  ): Promise<{ metadata: VaultItemMetadata; material: Buffer }> {
+    const row = this.#db
+      .prepare("SELECT * FROM vault_versions WHERE item_id = ? AND version = ?")
+      .get(id, version) as VersionRow | undefined;
+    if (!row) throw new VaultIntegrityError("Vault item version is missing");
+    try {
+      const plaintext = await decryptVaultRecord({
+        context: this.#itemContext(id, version),
+        encrypted: encryptedFromRow(row),
+        keyProvider: this.#requiredProvider(),
+      });
+      const parsed = JSON.parse(plaintext.toString("utf8")) as SerializedItem;
+      return {
+        metadata: normalizeMetadata(parsed.metadata),
+        material: Buffer.from(parsed.material, "base64"),
+      };
+    } catch (error) {
+      throw new VaultIntegrityError("Vault item integrity check failed", { cause: error });
+    }
+  }
+
+  async #encryptItem(
+    id: string,
+    version: number,
+    metadata: VaultItemMetadata,
+    material: Buffer,
+  ): Promise<EncryptedVaultRecord> {
+    const plaintext = Buffer.from(
+      JSON.stringify({ metadata, material: material.toString("base64") } satisfies SerializedItem),
+    );
+    try {
+      return await encryptVaultRecord({
+        context: this.#itemContext(id, version),
+        plaintext,
+        keyProvider: this.#requiredProvider(),
+      });
+    } finally {
+      plaintext.fill(0);
+    }
+  }
+
+  #insertVersion(
+    id: string,
+    version: number,
+    encrypted: EncryptedVaultRecord,
+    fingerprint: string,
+    now: number,
+  ): void {
+    this.#db
+      .prepare(
+        `INSERT INTO vault_versions
+          (item_id, version, payload_algorithm, nonce, authentication_tag, ciphertext,
+           key_provider, key_id, key_algorithm, wrapped_key, fingerprint, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        version,
+        encrypted.algorithm,
+        encrypted.nonce,
+        encrypted.authenticationTag,
+        encrypted.ciphertext,
+        encrypted.wrappedKey.provider,
+        encrypted.wrappedKey.keyId,
+        encrypted.wrappedKey.algorithm,
+        encrypted.wrappedKey.data,
+        fingerprint,
+        now,
+      );
+  }
+
+  #storedItem(row: ItemRow, metadata: VaultItemMetadata): VaultStoredItem {
+    return {
+      id: row.id,
+      status: row.status as VaultStoredItem["status"],
+      currentVersion: row.current_version,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      expiresAt: row.expires_at ?? undefined,
+      metadata,
+    };
+  }
+
+  #validateMaterial(value: Uint8Array): Buffer {
+    const material = Buffer.from(value);
+    if (material.length > MAX_VAULT_MATERIAL_BYTES)
+      throw new Error("Vault material exceeds the size limit");
+    return material;
+  }
+
+  #itemContext(id: string, version: number): VaultRecordContext {
+    return { vaultId: this.#vaultId, recordType: "item", recordId: id, version };
+  }
+
+  #systemContext(name: string, version: number): VaultRecordContext {
+    return { vaultId: this.#vaultId, recordType: "system", recordId: name, version };
+  }
+}

@@ -47,6 +47,7 @@ import {
   getFoldClient,
   type FoldSearchResult,
 } from "./fold-client.js";
+import { resolveFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 import { listSharesForAgent, getShare } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
 
@@ -130,24 +131,18 @@ export function indexedRootForSystem(row: MemorySystemRow): string {
 
 // ── Fold client resolution (host-side; creds never enter the jail) ──
 
-const _clientCache = new Map<string, FoldClient>();
-
 /** Client for a system's fold binding: dedicated endpoint when the row names
  *  one (mirrors context-sources getClientForSource), else the global client. */
-function clientForSystem(row: MemorySystemRow): FoldClient | null {
+async function clientForSystem(row: MemorySystemRow): Promise<FoldClient | null> {
   if (row.fold_endpoint_url && row.fold_token_var) {
-    const token = process.env[row.fold_token_var];
-    if (!token) return null;
     const url = row.fold_endpoint_url.replace(/\/+$/, "");
-    const key = `${url}|${row.fold_token_var}`;
-    let client = _clientCache.get(key);
-    if (!client) {
-      client = new FoldClient(url, token);
-      _clientCache.set(key, client);
-    }
-    return client;
+    const credential = await resolveFoldEndpointCredential({
+      url,
+      tokenVar: row.fold_token_var,
+    });
+    return credential ? new FoldClient(url, credential.token) : null;
   }
-  return getFoldClient();
+  return await getFoldClient();
 }
 
 // ── Path resolution: THE jail boundary for KB reads ──────────────────
@@ -427,7 +422,7 @@ async function searchOneSystem(
       note: `system '${row.slug}' is granted to you but has NO search index attached -- searching it is not possible right now. Ask the operator to attach its index (Memories UI), or fetch files directly with sandbox_search_get_file({ memory_system: "${row.slug}" }).`,
     };
   }
-  const client = clientForSystem(row);
+  const client = await clientForSystem(row);
   if (!client) {
     return {
       ...base,

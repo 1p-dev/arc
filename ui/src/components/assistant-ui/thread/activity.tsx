@@ -642,6 +642,7 @@ export const UserPromptCardWrapper = ({ args, toolCallId, result, isRunning, age
       isRunning={isRunning}
       onSubmit={handleSubmit}
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
+      gatewayHttpToken={gateway.token /* secret-scan-ok */}
       agentId={agentId}
     />
   );

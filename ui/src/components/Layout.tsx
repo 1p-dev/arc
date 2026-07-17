@@ -75,6 +75,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
+  "/manage/vault": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },

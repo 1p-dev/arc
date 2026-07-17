@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import * as tar from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEnv } from "../runtime.js";
@@ -194,6 +195,64 @@ describe("backup commands", () => {
     } finally {
       delete process.env.OPENCLAW_CONFIG_PATH;
       await fs.rm(externalWorkspace, { recursive: true, force: true });
+      await fs.rm(backupDir, { recursive: true, force: true });
+    }
+  });
+
+  it("backs up vault.db through SQLite and excludes its KEK and live WAL files", async () => {
+    const stateDir = path.join(tempHome.home, ".openclaw");
+    const backupDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-vault-backup-"));
+    const keyDir = path.join(stateDir, "vault-keys");
+    const keyPath = path.join(keyDir, "keyring.json");
+    const dbPath = path.join(stateDir, "vault.db");
+    await fs.mkdir(keyDir, { recursive: true });
+    await fs.writeFile(keyPath, "must-not-enter-backup", "utf8");
+    process.env.OPENCLAW_VAULT_KEY_FILE = keyPath;
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec(
+        "PRAGMA journal_mode = WAL; CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('safe');",
+      );
+      const runtime = createRuntime();
+      const nowMs = Date.UTC(2026, 2, 10, 0, 0, 0);
+      const result = await backupCreateCommand(runtime, {
+        output: backupDir,
+        includeWorkspace: false,
+        nowMs,
+      });
+      const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-vault-extract-"));
+      try {
+        await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
+        const stateAsset = result.assets.find((asset) => asset.kind === "state");
+        expect(stateAsset).toBeDefined();
+        const archivedState = path.join(
+          extractDir,
+          buildBackupArchiveRoot(nowMs),
+          "payload",
+          encodeAbsolutePathForBackupArchive(stateAsset!.sourcePath),
+        );
+        await expect(fs.stat(path.join(archivedState, "vault.db-wal"))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        await expect(fs.stat(path.join(archivedState, "vault.db-shm"))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        await expect(
+          fs.stat(path.join(archivedState, "vault-keys", "keyring.json")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+        const snapshot = new DatabaseSync(path.join(archivedState, "vault.db"), { readOnly: true });
+        try {
+          expect(snapshot.prepare("SELECT value FROM sample").get()).toEqual({ value: "safe" });
+          expect(snapshot.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
+        } finally {
+          snapshot.close();
+        }
+      } finally {
+        await fs.rm(extractDir, { recursive: true, force: true });
+      }
+    } finally {
+      db.close();
+      delete process.env.OPENCLAW_VAULT_KEY_FILE;
       await fs.rm(backupDir, { recursive: true, force: true });
     }
   });

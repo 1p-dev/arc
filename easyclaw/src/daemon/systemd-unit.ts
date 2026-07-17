@@ -1,3 +1,4 @@
+import { isVaultKeyMaterialEnvironmentVariable } from "../vault/env-security.js";
 import { splitArgsPreservingQuotes } from "./arg-split.js";
 import type { GatewayServiceRenderArgs } from "./service-types.js";
 
@@ -22,7 +23,8 @@ function renderEnvLines(env: Record<string, string | undefined> | undefined): st
     return [];
   }
   const entries = Object.entries(env).filter(
-    ([, value]) => typeof value === "string" && value.trim(),
+    ([key, value]) =>
+      !isVaultKeyMaterialEnvironmentVariable(key) && typeof value === "string" && value.trim(),
   );
   if (entries.length === 0) {
     return [];

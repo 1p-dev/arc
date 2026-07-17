@@ -1,13 +1,18 @@
+import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
-import { ensureAuthProfileStore } from "../auth-profiles.js";
+import {
+  ensureAuthProfileStore,
+  resolveAuthProfileOrder,
+  type AuthProfileStore,
+} from "../auth-profiles.js";
+import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
   discoverOllamaModels,
   discoverOpenAICompatibleLocalModels,
 } from "../models-config.providers.discovery.js";
-import { resolvePiCredentialMapFromStore } from "../pi-auth-credentials.js";
 import { emitCatalogChanged } from "./events.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
@@ -74,17 +79,56 @@ const realDiscover: DiscoverFns = {
  *  single store the credential migration writes to). Keyed by normalised
  *  provider id, matching how a provider record's id maps to its credential.
  *  Fail-open to {} (keyless discovery) on any error. */
-function realResolveApiKeys(): Record<string, string> {
+export async function resolveStoredProviderApiKey(params: {
+  provider: string;
+  cfg: OpenClawConfig;
+  store: AuthProfileStore;
+  agentDir: string;
+}): Promise<string | undefined> {
+  const order = resolveAuthProfileOrder({
+    cfg: params.cfg,
+    store: params.store,
+    provider: params.provider,
+  });
+  let lastError: unknown;
+  for (const profileId of order) {
+    try {
+      const resolved = await resolveApiKeyForProvider({
+        provider: params.provider,
+        cfg: params.cfg,
+        store: params.store,
+        agentDir: params.agentDir,
+        profileId,
+      });
+      if (resolved.apiKey) return resolved.apiKey;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (hasVaultCutoverForProvider(params.store, params.provider)) {
+    throw (
+      lastError ??
+      new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`)
+    );
+  }
+  return undefined;
+}
+
+async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<string, string>> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return {};
   }
   try {
-    const store = ensureAuthProfileStore(resolveOpenClawAgentDir(), { allowKeychainPrompt: false });
-    const creds = resolvePiCredentialMapFromStore(store);
+    const agentDir = resolveOpenClawAgentDir();
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const cfg = loadConfig();
     const keys: Record<string, string> = {};
-    for (const [provider, cred] of Object.entries(creds)) {
-      if (cred.type === "api_key" && cred.key) {
-        keys[provider] = cred.key;
+    for (const provider of new Set(providers.map((entry) => normalizeProviderId(entry.id)))) {
+      try {
+        const key = await resolveStoredProviderApiKey({ provider, cfg, store, agentDir });
+        if (key) keys[provider] = key;
+      } catch (error) {
+        log.warn(`credential resolution failed for ${provider}: ${String(error)}`);
       }
     }
     return keys;
@@ -100,13 +144,21 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
 
 /**
  * Resolve ONE provider's api key from the canonical auth-profiles store, for the
- * synchronous `providers.discover` RPC (the Settings -> Providers confirm step).
- * Same source + fail-open semantics as the background refresh (`realResolveApiKeys`):
- * `undefined` when the provider has no stored api_key, on any error, or under
- * VITEST (where `realResolveApiKeys` short-circuits to `{}`).
+ * `providers.discover` RPC (the Settings -> Providers confirm step). Plaintext,
+ * OAuth and native vault refs all use the normal async profile resolver.
  */
-export function resolveProviderApiKeyFromAuthStore(providerId: string): string | undefined {
-  return realResolveApiKeys()[normalizeProviderId(providerId)];
+export async function resolveProviderApiKeyFromAuthStore(
+  providerId: string,
+): Promise<string | undefined> {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return undefined;
+  const agentDir = resolveOpenClawAgentDir();
+  const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  return await resolveStoredProviderApiKey({
+    provider: normalizeProviderId(providerId),
+    cfg: loadConfig(),
+    store,
+    agentDir,
+  });
 }
 
 /** discovery=true, enabled providers worth discovering (fail-open to []). */
@@ -146,7 +198,7 @@ async function discoverForProvider(
 export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
-  resolveApiKeys?: () => Record<string, string>;
+  resolveApiKeys?: () => Record<string, string> | Promise<Record<string, string>>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -155,9 +207,11 @@ export function refreshProviderDiscovery(opts?: {
   const discover = opts?.discover ?? realDiscover;
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
-  // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
-  const apiKeys = (opts?.resolveApiKeys ?? realResolveApiKeys)();
   refreshInFlight = (async () => {
+    // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
+    const apiKeys = await (opts?.resolveApiKeys
+      ? opts.resolveApiKeys()
+      : realResolveApiKeys(providers));
     let changed = false;
     for (const rec of providers) {
       try {

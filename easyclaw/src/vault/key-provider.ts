@@ -1,0 +1,263 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+const WRAPPING_ALGORITHM = "aes-256-gcm-v1";
+const KEY_BYTES = 32;
+const NONCE_BYTES = 12;
+const TAG_BYTES = 16;
+const MAX_KEY_FILE_BYTES = 64 * 1024;
+
+export type VaultProtectionTier = "external" | "mounted-file" | "environment" | "memory";
+
+export interface VaultWrappedKey {
+  provider: string;
+  keyId: string;
+  algorithm: string;
+  data: Buffer;
+}
+
+/**
+ * Key providers own the boundary between vault ciphertext and the independent
+ * key-encryption key. Remote KMS adapters can implement this interface without
+ * returning their key material to the vault store.
+ */
+export interface VaultKeyProvider {
+  readonly name: string;
+  readonly protection: VaultProtectionTier;
+  getActiveKeyId(): Promise<string>;
+  wrapKey(plaintext: Uint8Array, authenticatedContext: string): Promise<VaultWrappedKey>;
+  unwrapKey(wrapped: VaultWrappedKey, authenticatedContext: string): Promise<Buffer>;
+  dispose?(): void;
+}
+
+type StaticVaultKeyProviderOptions = {
+  activeKeyId: string;
+  keys: Record<string, Uint8Array>;
+  protection: Exclude<VaultProtectionTier, "external">;
+  name?: string;
+  acceptedProviderNames?: string[];
+};
+
+export class StaticVaultKeyProvider implements VaultKeyProvider {
+  readonly name: string;
+  readonly protection: Exclude<VaultProtectionTier, "external">;
+  readonly #activeKeyId: string;
+  readonly #keys: Map<string, Buffer>;
+  readonly #acceptedProviderNames: Set<string>;
+
+  constructor(options: StaticVaultKeyProviderOptions) {
+    const activeKeyId = options.activeKeyId.trim();
+    if (!activeKeyId) {
+      throw new Error("Vault active key ID is required");
+    }
+    this.#keys = new Map(
+      Object.entries(options.keys).map(([keyId, value]) => {
+        const normalizedId = keyId.trim();
+        if (!normalizedId) {
+          throw new Error("Vault key IDs must not be empty");
+        }
+        const key = Buffer.from(value);
+        if (key.length !== KEY_BYTES) {
+          throw new Error(`Vault key ${normalizedId} must be ${KEY_BYTES} bytes`);
+        }
+        return [normalizedId, key] as const;
+      }),
+    );
+    if (!this.#keys.has(activeKeyId)) {
+      throw new Error(`Vault active key ${activeKeyId} is absent from the key ring`);
+    }
+    this.#activeKeyId = activeKeyId;
+    this.protection = options.protection;
+    this.name = options.name ?? "static-key-ring";
+    this.#acceptedProviderNames = new Set([this.name, ...(options.acceptedProviderNames ?? [])]);
+  }
+
+  async getActiveKeyId(): Promise<string> {
+    return this.#activeKeyId;
+  }
+
+  async wrapKey(plaintext: Uint8Array, authenticatedContext: string): Promise<VaultWrappedKey> {
+    const key = this.#keys.get(this.#activeKeyId);
+    if (!key) {
+      throw new Error(`Vault active key ${this.#activeKeyId} is unavailable`);
+    }
+    const nonce = randomBytes(NONCE_BYTES);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce);
+    cipher.setAAD(Buffer.from(authenticatedContext, "utf8"));
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      provider: this.name,
+      keyId: this.#activeKeyId,
+      algorithm: WRAPPING_ALGORITHM,
+      data: Buffer.concat([nonce, tag, ciphertext]),
+    };
+  }
+
+  async unwrapKey(wrapped: VaultWrappedKey, authenticatedContext: string): Promise<Buffer> {
+    if (!this.#acceptedProviderNames.has(wrapped.provider)) {
+      throw new Error(`Vault key provider ${wrapped.provider} is unavailable`);
+    }
+    if (wrapped.algorithm !== WRAPPING_ALGORITHM) {
+      throw new Error(`Unsupported vault wrapping algorithm: ${wrapped.algorithm}`);
+    }
+    const key = this.#keys.get(wrapped.keyId);
+    if (!key) {
+      throw new Error(`Vault wrapping key ${wrapped.keyId} is unavailable`);
+    }
+    if (wrapped.data.length <= NONCE_BYTES + TAG_BYTES) {
+      throw new Error("Invalid wrapped vault key envelope");
+    }
+    const nonce = wrapped.data.subarray(0, NONCE_BYTES);
+    const tag = wrapped.data.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES);
+    const ciphertext = wrapped.data.subarray(NONCE_BYTES + TAG_BYTES);
+    const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+    decipher.setAAD(Buffer.from(authenticatedContext, "utf8"));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  }
+
+  dispose(): void {
+    for (const key of this.#keys.values()) key.fill(0);
+    this.#keys.clear();
+  }
+}
+
+type MountedKeyRing = {
+  version: 1;
+  activeKeyId: string;
+  keys: Record<string, string>;
+};
+
+function decodeBase64UrlKey(value: string, label: string): Buffer {
+  const encoded = value.trim();
+  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(encoded)) {
+    throw new Error(`${label} must be base64url encoded`);
+  }
+  const decoded = Buffer.from(encoded, "base64url");
+  if (decoded.length !== KEY_BYTES) {
+    throw new Error(`${label} must decode to ${KEY_BYTES} bytes`);
+  }
+  return decoded;
+}
+
+function parseMountedKeyRing(filePath: string): MountedKeyRing {
+  const flags =
+    fs.constants.O_RDONLY | (process.platform === "win32" ? 0 : fs.constants.O_NOFOLLOW);
+  const descriptor = fs.openSync(filePath, flags);
+  let content: string;
+  try {
+    const stat = fs.fstatSync(descriptor);
+    if (!stat.isFile() || stat.nlink !== 1) {
+      throw new Error("Vault key path must identify one regular file");
+    }
+    if (process.platform !== "win32") {
+      if ((stat.mode & 0o077) !== 0) {
+        throw new Error("Vault key file permissions must exclude group and other users");
+      }
+      const currentUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+      if (currentUid !== undefined && stat.uid !== currentUid) {
+        throw new Error("Vault key file must be owned by the gateway user");
+      }
+      const parent = fs.statSync(path.dirname(filePath));
+      if ((parent.mode & 0o022) !== 0) {
+        throw new Error("Vault key directory must not be group or world writable");
+      }
+    }
+    if (stat.size > MAX_KEY_FILE_BYTES) {
+      throw new Error("Vault key file is too large");
+    }
+    content = fs.readFileSync(descriptor, "utf8");
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  const parsed = JSON.parse(content) as Partial<MountedKeyRing>;
+  if (parsed.version !== 1 || typeof parsed.activeKeyId !== "string") {
+    throw new Error("Unsupported vault key file format");
+  }
+  if (!parsed.keys || typeof parsed.keys !== "object" || Array.isArray(parsed.keys)) {
+    throw new Error("Vault key file has no key ring");
+  }
+  return parsed as MountedKeyRing;
+}
+
+/** Create an owner-only versioned key ring without ever placing the KEK in an environment value. */
+export function initializeVaultKeyRingFile(filePath: string): boolean {
+  if (fs.existsSync(filePath)) return false;
+  const directory = path.dirname(filePath);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") {
+    const parent = fs.statSync(directory);
+    if ((parent.mode & 0o022) !== 0) {
+      throw new Error("Vault key directory must not be group or world writable");
+    }
+  }
+  const keyId = `local-${Date.now().toString(36)}-${randomBytes(6).toString("hex")}`;
+  const encodedKey = randomBytes(KEY_BYTES).toString("base64url");
+  const content = `${JSON.stringify(
+    {
+      version: 1,
+      activeKeyId: keyId,
+      keys: { [keyId]: encodedKey },
+    } satisfies MountedKeyRing,
+    null,
+    2,
+  )}\n`;
+  const temporaryPath = `${filePath}.init-${process.pid}-${randomBytes(6).toString("hex")}`;
+  const descriptor = fs.openSync(temporaryPath, "wx", 0o600);
+  try {
+    fs.writeFileSync(descriptor, content, "utf8");
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  try {
+    fs.linkSync(temporaryPath, filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  } finally {
+    fs.unlinkSync(temporaryPath);
+  }
+  return true;
+}
+
+/**
+ * Loads only independently supplied key material. Missing configuration leaves
+ * the vault locked instead of generating a key beside its database.
+ */
+export function loadVaultKeyProviderFromEnvironment(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): VaultKeyProvider | undefined {
+  const filePath = env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  if (filePath) {
+    if (!fs.existsSync(filePath) && env.OPENCLAW_VAULT_AUTO_INIT === "1") {
+      initializeVaultKeyRingFile(filePath);
+    }
+    const keyRing = parseMountedKeyRing(filePath);
+    return new StaticVaultKeyProvider({
+      activeKeyId: keyRing.activeKeyId,
+      keys: Object.fromEntries(
+        Object.entries(keyRing.keys).map(([keyId, value]) => [
+          keyId,
+          decodeBase64UrlKey(value, `Vault key ${keyId}`),
+        ]),
+      ),
+      protection: "mounted-file",
+      name: "mounted-key-ring",
+      acceptedProviderNames: ["environment-key-ring"],
+    });
+  }
+
+  const encodedKey = env.OPENCLAW_VAULT_KEY?.trim();
+  if (!encodedKey || env.OPENCLAW_VAULT_ALLOW_ENV_KEY !== "1") {
+    return undefined;
+  }
+  const keyId = env.OPENCLAW_VAULT_KEY_ID?.trim() || "environment-v1";
+  return new StaticVaultKeyProvider({
+    activeKeyId: keyId,
+    keys: { [keyId]: decodeBase64UrlKey(encodedKey, "OPENCLAW_VAULT_KEY") },
+    protection: "environment",
+    name: "environment-key-ring",
+  });
+}

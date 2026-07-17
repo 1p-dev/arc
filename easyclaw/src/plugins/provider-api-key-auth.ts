@@ -1,4 +1,4 @@
-import { upsertAuthProfile } from "../agents/auth-profiles/profiles.js";
+import { upsertAuthProfileVaultBacked } from "../agents/auth-profiles/profiles.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
@@ -171,7 +171,7 @@ export function createProviderApiKeyAuthMethod(
           if (!credential) {
             return null;
           }
-          upsertAuthProfile({
+          await upsertAuthProfileVaultBacked({
             profileId,
             credential,
             agentDir: ctx.agentDir,

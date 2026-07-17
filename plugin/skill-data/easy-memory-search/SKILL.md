@@ -135,7 +135,7 @@ Project-only resources fail closed when no project is resolved. Primary ownershi
 
 ## Fold — semantic search
 
-Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). The access key remains in the referenced environment or credential store, never in `easy.db`. Workspaces and standalone project sources can also bind Fold projects. Agents usually reach Fold through `context_search` rather than directly.
+Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project through its slug, UUID, endpoint URL and opaque vault credential binding, so the relationship survives Fold-side renames and multi-endpoint setups. The encrypted access key never enters `easy.db`; only non-secret binding metadata does. Workspaces and standalone project sources can also bind Fold projects. Agents usually reach Fold through `context_search` rather than directly.
 
 **A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` auto-attaches and verifies Fold for every new system through `fold_indexing`, so only older or hand-registered systems should ever be unbound.
 

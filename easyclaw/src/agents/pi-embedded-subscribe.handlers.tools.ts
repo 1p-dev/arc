@@ -26,6 +26,7 @@ import {
 } from "./pi-embedded-subscribe.tools.js";
 import { inferToolMetaFromArgs } from "./pi-embedded-utils.js";
 import { consumeAdjustedParamsForToolCall } from "./pi-tools.before-tool-call.js";
+import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
 import {
   createToolFailureBreakerState,
   recordToolFailureForAbort,
@@ -474,6 +475,8 @@ export async function handleToolExecutionEnd(
   const result = evt.result;
   const isToolError = isError || isToolResultError(result);
   const sanitizedResult = sanitizeToolResult(result);
+  const observableResult = redactSensitiveToolResult(sanitizedResult);
+  const observableRawResult = redactSensitiveToolResult(result);
   const toolStartKey = buildToolStartKey(runId, toolCallId);
   const startData = toolStartData.get(toolStartKey);
   toolStartData.delete(toolStartKey);
@@ -652,7 +655,7 @@ export async function handleToolExecutionEnd(
       toolCallId,
       meta,
       isError: isToolError,
-      result: sanitizedResult,
+      result: observableResult,
     },
   });
   void ctx.params.onAgentEvent?.({
@@ -670,7 +673,14 @@ export async function handleToolExecutionEnd(
     `embedded run tool end: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`,
   );
 
-  await emitToolResultOutput({ ctx, toolName, meta, isToolError, result, sanitizedResult });
+  await emitToolResultOutput({
+    ctx,
+    toolName,
+    meta,
+    isToolError,
+    result: observableRawResult,
+    sanitizedResult: observableResult,
+  });
 
   // Run after_tool_call plugin hook (fire-and-forget)
   const hookRunnerAfter = ctx.hookRunner ?? getGlobalHookRunner();
@@ -681,8 +691,8 @@ export async function handleToolExecutionEnd(
       params: afterToolCallArgs,
       runId,
       toolCallId,
-      result: sanitizedResult,
-      error: isToolError ? extractToolErrorMessage(sanitizedResult) : undefined,
+      result: observableResult,
+      error: isToolError ? extractToolErrorMessage(observableResult) : undefined,
       durationMs,
     };
     void hookRunnerAfter

@@ -16,6 +16,7 @@ type ProviderLike = {
 
 type SkillEntryLike = {
   apiKey?: unknown;
+  env?: unknown;
   enabled?: unknown;
 };
 
@@ -65,18 +66,35 @@ function collectSkillAssignments(params: {
   context: ResolverContext;
 }): void {
   for (const [skillKey, entry] of Object.entries(params.entries)) {
+    const active = entry.enabled !== false;
     collectSecretInputAssignment({
       value: entry.apiKey,
       path: `skills.entries.${skillKey}.apiKey`,
       expected: "string",
       defaults: params.defaults,
       context: params.context,
-      active: entry.enabled !== false,
+      active,
       inactiveReason: "skill entry is disabled.",
       apply: (value) => {
         entry.apiKey = value;
       },
     });
+    const env = isRecord(entry.env) ? entry.env : undefined;
+    if (!env) continue;
+    for (const [envKey, envValue] of Object.entries(env)) {
+      collectSecretInputAssignment({
+        value: envValue,
+        path: `skills.entries.${skillKey}.env.${envKey}`,
+        expected: "string",
+        defaults: params.defaults,
+        context: params.context,
+        active,
+        inactiveReason: "skill entry is disabled.",
+        apply: (value) => {
+          env[envKey] = value;
+        },
+      });
+    }
   }
 }
 
@@ -397,6 +415,68 @@ function collectSandboxSshAssignments(params: {
   }
 }
 
+function collectVoiceCallPluginAssignments(params: {
+  config: OpenClawConfig;
+  defaults: SecretDefaults | undefined;
+  context: ResolverContext;
+}): void {
+  const plugins = isRecord(params.config.plugins) ? params.config.plugins : undefined;
+  const entries = isRecord(plugins?.entries) ? plugins.entries : undefined;
+  const entry = isRecord(entries?.["voice-call"]) ? entries["voice-call"] : undefined;
+  const config = isRecord(entry?.config) ? entry.config : undefined;
+  if (!entry || !config) return;
+  const pluginActive = entry.enabled !== false;
+  const specs: Array<{
+    parts: string[];
+    active: boolean;
+  }> = [
+    { parts: ["telnyx", "apiKey"], active: config.provider === "telnyx" },
+    { parts: ["twilio", "authToken"], active: config.provider === "twilio" },
+    { parts: ["plivo", "authToken"], active: config.provider === "plivo" },
+    {
+      parts: ["tunnel", "ngrokAuthToken"],
+      active: isRecord(config.tunnel) && config.tunnel.provider === "ngrok",
+    },
+    {
+      parts: ["streaming", "openaiApiKey"],
+      active: isRecord(config.streaming) && config.streaming.enabled === true,
+    },
+    {
+      parts: ["tts", "openai", "apiKey"],
+      active:
+        isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "openai",
+    },
+    {
+      parts: ["tts", "elevenlabs", "apiKey"],
+      active:
+        isRecord(config.tts) &&
+        config.tts.enabled !== false &&
+        config.tts.provider === "elevenlabs",
+    },
+  ];
+  for (const spec of specs) {
+    let parent: Record<string, unknown> | undefined = config;
+    for (const part of spec.parts.slice(0, -1)) {
+      parent = isRecord(parent?.[part]) ? parent[part] : undefined;
+      if (!parent) break;
+    }
+    if (!parent) continue;
+    const field = spec.parts.at(-1)!;
+    collectSecretInputAssignment({
+      value: parent[field],
+      path: `plugins.entries.voice-call.config.${spec.parts.join(".")}`,
+      expected: "string",
+      defaults: params.defaults,
+      context: params.context,
+      active: pluginActive && spec.active,
+      inactiveReason: "voice-call credential is not active for the selected provider.",
+      apply: (value) => {
+        parent![field] = value;
+      },
+    });
+  }
+}
+
 export function collectCoreConfigAssignments(params: {
   config: OpenClawConfig;
   defaults: SecretDefaults | undefined;
@@ -426,4 +506,5 @@ export function collectCoreConfigAssignments(params: {
   collectSandboxSshAssignments(params);
   collectMessagesTtsAssignments(params);
   collectCronAssignments(params);
+  collectVoiceCallPluginAssignments(params);
 }

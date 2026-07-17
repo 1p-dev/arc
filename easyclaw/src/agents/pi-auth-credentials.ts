@@ -1,5 +1,8 @@
+import { coerceSecretRef } from "../config/types.secrets.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./auth-profiles.js";
 import { normalizeProviderId } from "./model-selection.js";
+
+const VAULT_AUTH_MARKER = "easy-vault-auth"; // pragma: allowlist secret
 
 export type PiApiKeyCredential = { type: "api_key"; key: string };
 export type PiOAuthCredential = {
@@ -15,15 +18,15 @@ export type PiCredentialMap = Record<string, PiCredential>;
 export function convertAuthProfileCredentialToPi(cred: AuthProfileCredential): PiCredential | null {
   if (cred.type === "api_key") {
     const key = typeof cred.key === "string" ? cred.key.trim() : "";
-    if (!key) {
+    if (!key && !coerceSecretRef(cred.keyRef)) {
       return null;
     }
-    return { type: "api_key", key };
+    return { type: "api_key", key: key || VAULT_AUTH_MARKER };
   }
 
   if (cred.type === "token") {
     const token = typeof cred.token === "string" ? cred.token.trim() : "";
-    if (!token) {
+    if (!token && !coerceSecretRef(cred.tokenRef)) {
       return null;
     }
     if (
@@ -33,20 +36,24 @@ export function convertAuthProfileCredentialToPi(cred: AuthProfileCredential): P
     ) {
       return null;
     }
-    return { type: "api_key", key: token };
+    return { type: "api_key", key: token || VAULT_AUTH_MARKER };
   }
 
   if (cred.type === "oauth") {
     const access = typeof cred.access === "string" ? cred.access.trim() : "";
     const refresh = typeof cred.refresh === "string" ? cred.refresh.trim() : "";
-    if (!access || !refresh || !Number.isFinite(cred.expires) || cred.expires <= 0) {
+    const hasRef = coerceSecretRef(cred.oauthRef) !== null;
+    if ((!access || !refresh) && !hasRef) {
+      return null;
+    }
+    if (!Number.isFinite(cred.expires) || cred.expires <= 0) {
       return null;
     }
     return {
       type: "oauth",
-      access,
-      refresh,
-      expires: cred.expires,
+      access: access || VAULT_AUTH_MARKER,
+      refresh: refresh || VAULT_AUTH_MARKER,
+      expires: hasRef ? Number.MAX_SAFE_INTEGER : cred.expires,
     };
   }
 

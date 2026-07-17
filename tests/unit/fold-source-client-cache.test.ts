@@ -8,6 +8,11 @@ import {
   createOrPromoteManualFoldSource,
 } from "../../easyclaw/src/context-sources/store.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+import {
+  closeVaultRuntimeForTests,
+  setVaultRuntimeOptionsForTests,
+} from "../../easyclaw/src/vault/runtime.js";
 import {
   clearFoldSourceClientCache,
   getClientForSource,
@@ -15,7 +20,10 @@ import {
   listSources,
 } from "../../plugin/src/context-sources.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { setFoldSourceCredential } from "../../plugin/src/fold-source-credentials.js";
+import {
+  resetFoldSourceCredentialStoreForTests,
+  setFoldSourceCredential,
+} from "../../plugin/src/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
 import { setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { createProject } from "../../plugin/src/projects.js";
@@ -27,10 +35,21 @@ beforeEach(() => {
   setStateDir(directory);
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
+  resetFoldSourceCredentialStoreForTests();
+  setVaultRuntimeOptionsForTests({
+    dbPath: join(directory, "vault.db"),
+    keyProvider: new StaticVaultKeyProvider({
+      activeKeyId: "fold-cache-test",
+      keys: { "fold-cache-test": Buffer.alloc(32, 23) },
+      protection: "memory",
+    }),
+  });
 });
 
 afterEach(() => {
   clearFoldSourceClientCache("manual-fold:cache-test");
+  resetFoldSourceCredentialStoreForTests();
+  closeVaultRuntimeForTests();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);

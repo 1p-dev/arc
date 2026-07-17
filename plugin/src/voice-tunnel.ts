@@ -326,7 +326,7 @@ export class VoiceTunnelClient {
       // Resolve the selected providers before mutating the live-call registry.
       // Otherwise an invalid direct/control start leaves voice mode stuck on
       // even though the voice-bot never received a usable session.
-      const runtime = resolveVoiceCredentials({
+      const runtime = await resolveVoiceCredentials({
         stateDir: this.stateDir,
         sttProvider: body?.sttProvider ?? body?.stt_provider ?? preexistingCall?.sttProvider,
         ttsProvider: body?.ttsProvider ?? body?.tts_provider ?? preexistingCall?.ttsProvider,

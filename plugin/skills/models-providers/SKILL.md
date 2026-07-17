@@ -77,8 +77,12 @@ The recipe:
    NONE, that is an auth or URL problem (wrong key / wrong base URL): fix it and retry.
    It is NOT a reason to fall back to config.
 3. `action: "connect"` with `name`, `baseUrl`, `apiKey` (+ `apiType`): saves the
-   connection (live discovery stays on) and stores the key in auth-profiles (never in
-   config). A `status: ok` **is** success — the provider is connected.
+   connection, stores the key in the encrypted vault, grants `provider:<id>` use-only
+   access and leaves only a native vault reference in auth-profiles. A `status: ok`
+   **is** success: the provider is connected.
+4. Verify with the model catalogue or `providers action: "list"`, then invalidate the
+   temporary token with `vault_resolve action: "invalidate"`. The same token can be
+   used for discovery and connect; resolving it does not consume it.
 
 Verify with the `models` catalogue or the `providers` `action: "list"` (the store) —
 **not** `providers_info`, which reads onboarding status and will not show a freshly

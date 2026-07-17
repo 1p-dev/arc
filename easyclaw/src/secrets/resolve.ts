@@ -43,10 +43,13 @@ export type SecretRefResolveCache = {
   filePayloadByProvider?: Map<string, Promise<unknown>>;
 };
 
+export type VaultSecretRefResolver = (ref: SecretRef) => Promise<unknown>;
+
 type ResolveSecretRefOptions = {
   config: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
   cache?: SecretRefResolveCache;
+  vaultResolver?: VaultSecretRefResolver;
 };
 
 type ResolutionLimits = {
@@ -183,7 +186,20 @@ function toProviderKey(source: SecretRefSource, provider: string): string {
   return `${source}:${provider}`;
 }
 
-function resolveConfiguredProvider(ref: SecretRef, config: OpenClawConfig): SecretProviderConfig {
+function resolveConfiguredProvider(
+  ref: SecretRef,
+  config: OpenClawConfig,
+): SecretProviderConfig | undefined {
+  if (ref.source === "vault") {
+    if (ref.provider !== "easy") {
+      throw providerResolutionError({
+        source: ref.source,
+        provider: ref.provider,
+        message: `Native vault references require provider "easy" (ref: ${ref.source}:${ref.provider}:${ref.id}).`,
+      });
+    }
+    return undefined;
+  }
   const providerConfig = config.secrets?.providers?.[ref.provider];
   if (!providerConfig) {
     if (ref.source === "env" && ref.provider === resolveDefaultSecretProviderAlias(config, "env")) {
@@ -787,11 +803,42 @@ async function resolveProviderRefs(params: {
   refs: SecretRef[];
   source: SecretRefSource;
   providerName: string;
-  providerConfig: SecretProviderConfig;
+  providerConfig?: SecretProviderConfig;
   options: ResolveSecretRefOptions;
   limits: ResolutionLimits;
 }): Promise<ProviderResolutionOutput> {
   try {
+    if (params.source === "vault") {
+      if (!params.options.vaultResolver) {
+        throw providerResolutionError({
+          source: params.source,
+          provider: params.providerName,
+          message: "Native vault resolver is unavailable in this runtime context.",
+        });
+      }
+      const resolved = new Map<string, unknown>();
+      for (const ref of params.refs) {
+        try {
+          resolved.set(ref.id, await params.options.vaultResolver(ref));
+        } catch (error) {
+          throw refResolutionError({
+            source: ref.source,
+            provider: ref.provider,
+            refId: ref.id,
+            message: `Native vault reference "${ref.id}" could not be resolved.`,
+            cause: error,
+          });
+        }
+      }
+      return resolved;
+    }
+    if (!params.providerConfig) {
+      throw providerResolutionError({
+        source: params.source,
+        provider: params.providerName,
+        message: `Secret provider "${params.providerName}" is not configured.`,
+      });
+    }
     if (params.providerConfig.source === "env") {
       return await resolveEnvRefs({
         refs: params.refs,
@@ -921,7 +968,8 @@ export async function resolveSecretRefValue(
 ): Promise<unknown> {
   const cache = options.cache;
   const key = secretRefKey(ref);
-  if (cache?.resolvedByRefKey?.has(key)) {
+  const mayUseSharedCache = ref.source !== "vault";
+  if (mayUseSharedCache && cache?.resolvedByRefKey?.has(key)) {
     return await (cache.resolvedByRefKey.get(key) as Promise<unknown>);
   }
 
@@ -938,7 +986,7 @@ export async function resolveSecretRefValue(
     return resolved.get(key);
   })();
 
-  if (cache) {
+  if (mayUseSharedCache && cache) {
     cache.resolvedByRefKey ??= new Map();
     cache.resolvedByRefKey.set(key, promise);
   }

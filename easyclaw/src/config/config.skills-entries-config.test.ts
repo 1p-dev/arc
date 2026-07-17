@@ -20,6 +20,23 @@ describe("skills entries config schema", () => {
     expect(res.success).toBe(true);
   });
 
+  it("accepts native vault references in named skill environment entries", () => {
+    const res = OpenClawSchema.safeParse({
+      skills: {
+        entries: {
+          notion: {
+            env: {
+              NOTION_API_KEY: { source: "vault", provider: "easy", id: "vault-item-id" },
+              NOTION_REGION: "eu",
+            },
+          },
+        },
+      },
+    });
+
+    expect(res.success).toBe(true);
+  });
+
   it("rejects unknown top-level fields", () => {
     const res = OpenClawSchema.safeParse({
       skills: {

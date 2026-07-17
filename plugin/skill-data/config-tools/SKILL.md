@@ -62,6 +62,8 @@ tools.web.search.provider              -- auto-detected from API keys if omitted
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
+tools.web.search.apiKey               -- native Easy vault SecretRef preferred
+tools.web.search.<provider>.apiKey    -- provider-specific native vault SecretRef
 
 tools.web.fetch.enabled
 tools.web.fetch.maxChars
@@ -72,12 +74,16 @@ tools.web.fetch.maxRedirects (default 3)
 tools.web.fetch.userAgent
 tools.web.fetch.readability            -- Readability HTML extraction
 tools.web.fetch.firecrawl.enabled
-tools.web.fetch.firecrawl.apiKey       -- SecretRef preferred; fallback FIRECRAWL_API_KEY env
+tools.web.fetch.firecrawl.apiKey       -- native Easy vault SecretRef preferred
 tools.web.fetch.firecrawl.baseUrl
 tools.web.fetch.firecrawl.onlyMainContent (default: true)
 tools.web.fetch.firecrawl.maxAgeMs
 tools.web.fetch.firecrawl.timeoutSeconds
 ```
+
+Store web-provider keys in the encrypted vault and bind
+`{source:"vault",provider:"easy",id}` here. Existing ENV values are migration
+inputs only; after cutover the configured native ref is authoritative.
 
 ## `tools.media` -- image/audio/video understanding
 

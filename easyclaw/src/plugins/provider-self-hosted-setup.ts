@@ -1,5 +1,5 @@
+import { upsertAuthProfileVaultBacked } from "../agents/auth-profiles/profiles.js";
 import type { ApiKeyCredential, AuthProfileCredential } from "../agents/auth-profiles/types.js";
-import { upsertAuthProfileWithLock } from "../agents/auth-profiles/upsert-with-lock.js";
 import {
   SELF_HOSTED_DEFAULT_CONTEXT_WINDOW,
   SELF_HOSTED_DEFAULT_COST,
@@ -288,7 +288,7 @@ export async function configureOpenAICompatibleSelfHostedProviderNonInteractive(
     contextWindow: params.contextWindow,
     maxTokens: params.maxTokens,
   });
-  await upsertAuthProfileWithLock({
+  await upsertAuthProfileVaultBacked({
     profileId: configured.profileId,
     credential,
     agentDir: params.ctx.agentDir,

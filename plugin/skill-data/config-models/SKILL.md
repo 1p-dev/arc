@@ -1,6 +1,6 @@
 ---
 name: config-models
-description: "The `models.*` schema-safety + overlay reference -- the `api` adapter enum, strict keys, compat, merge/replace mode, the issue #63 crash-loop lesson. NOTE: adding providers/models and setting API keys has MOVED to the providers store + `providers` tool (provider connection lives in providers.db, keys in auth-profiles), and model selection is the `routing` tool's -- this skill no longer teaches `site_admin` provider writes. Read before touching an inline/custom provider block or debugging the overlay."
+description: "The `models.*` schema-safety + overlay reference -- the `api` adapter enum, strict keys, compat, merge/replace mode, the issue #63 crash-loop lesson. Adding providers and keys has moved to the providers store and `providers` tool: connections live in providers.db, key material in the encrypted vault, and auth profiles contain native references. Model selection belongs to `routing`. Read before touching an inline/custom provider block or debugging the overlay."
 parent: config-safety
 metadata:
   openclaw:
@@ -19,8 +19,9 @@ the gateway-owned **providers store** (`providers.db`), not `openclaw.json`. A
 config overlay re-injects each connected provider into `models.providers` for
 legacy readers -- always with `models: []`, because the model list comes from
 the gateway's baked-in **curated catalogue** (known brands) or **live
-discovery** (custom endpoints), never a hand-written array. Provider API keys
-live in **auth-profiles** (`auth-profiles.json`), never inline in config.
+discovery** (custom endpoints), never a hand-written array. Provider API-key
+material lives in the encrypted Easy vault. Auth profiles retain account and
+failover metadata plus native vault references.
 
 So the everyday jobs are no longer `models.*` config writes:
 
@@ -34,7 +35,8 @@ So the everyday jobs are no longer `models.*` config writes:
 
 The rest of this skill still matters for ONE case: a custom OpenAI-compatible
 provider whose connection block the gateway has briefly inlined in config
-(before the boot migration moves its key to auth-profiles and scrubs it), and
+(before migration stores its key in the vault, writes the profile reference and
+scrubs plaintext), and
 for understanding the overlay. The strict-schema and `api`-enum rules below are
 what keep that inline block (and the overlay) from crash-looping the gateway --
 the #63 lesson stands.
@@ -48,7 +50,7 @@ the #63 lesson stands.
     "providers": {
       "<provider-id>": {       // string id, e.g. "openai", "anthropic", "my-vllm"
         "baseUrl": "https://api.openai.com/v1",      // required, non-empty
-        "apiKey": { "source": "env", "provider": "default", "id": "OPENAI_API_KEY" }, // SecretRef
+        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" }, // legacy inline window only
         "auth": "api-key",     // optional: "api-key" | "aws-sdk" | "oauth" | "token"
         "api": "openai-completions",  // optional, enum -- see below
         "headers": { "X-Tenant": "..." },  // optional, values are SecretRef-compatible
@@ -136,19 +138,18 @@ requiresOpenAiAnthropicToolPayload
 
 If you don't know whether a quirk applies, leave the field unset. The defaults are correct for stock providers.
 
-## `apiKey` -- not here anymore (auth-profiles)
+## `apiKey` -- not here anymore
 
-Provider credentials are NOT written into `models.providers.*.apiKey` now. They
-live in **auth-profiles** (`auth-profiles.json`) and are set by the `providers`
-tool / Settings -> Providers. A raw `apiKey` -- or even a SecretRef -- sitting in
-a provider block is a misconfiguration to flag, not the norm. The only time the
-gateway tolerates one is the brief inline window before the boot migration moves
-a freshly-saved custom-provider key into auth-profiles and scrubs config.
+Provider credentials are not written into `models.providers.*.apiKey`. The
+`providers` tool or Settings -> Providers stores material in the encrypted vault
+and places its native reference in the auth profile. A raw `apiKey`, or even a
+SecretRef, in a provider block is a migration candidate. The gateway tolerates it
+only during the bounded legacy import window before plaintext is scrubbed.
 
 Non-secret custom-provider `headers` can still be set on the connection. The
-SecretRef contract itself (env/file/exec, the `/^[A-Z][A-Z0-9_]{0,127}$/` env-id
-rule) still governs the OTHER config secrets -- channel tokens, the gateway
-token, plugin keys -- see `config-secrets`.
+native `{source:"vault",provider:"easy",id}` SecretRef governs other config
+secrets such as channel tokens and plugin keys. ENV, file and exec remain explicit
+external adapters and legacy migration inputs. See `config-secrets`.
 
 ## `bedrockDiscovery`
 
@@ -158,7 +159,8 @@ Only set when the operator actually uses AWS Bedrock. Fields: `enabled`, `region
 
 Adding a provider, discovering its models, adding a model, and setting an API
 key are all the `providers` tool's job now. It writes the providers store and
-auth-profiles, runs live discovery, and keeps credentials out of config:
+native vault references in auth profiles, runs live discovery, and keeps
+credentials out of config:
 
 - `providers available` -- the connectable catalogue (every installed provider
   type plus a "custom" option).
@@ -167,8 +169,8 @@ auth-profiles, runs live discovery, and keeps credentials out of config:
   saved with discovery on so its model list stays live. `discover` FIRST to show
   the live ids -- never hand-type them or ask the operator for a list.
 - `providers set_order` -- account failover order within a provider.
-- `providers disconnect` -- remove a provider (deletes its store row; the only
-  correct removal -- never hand-edit `auth-profiles.json` / `models.json`).
+- `providers disconnect` -- remove a provider, its auth binding and its managed
+  vault item. Never hand-edit `auth-profiles.json` or `models.json`.
 
 OAuth / subscription sign-in (Claude, ChatGPT, xAI) is browser-only and the
 operator's to do. Full detail: `ui-providers`, `heal-models-providers`.

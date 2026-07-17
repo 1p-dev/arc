@@ -129,11 +129,11 @@ describe("alias target policy (fail-closed)", () => {
 });
 
 describe("previewResolvedRequest (alias)", () => {
-  it("returns the resolved target call, allowlist status, and dropped fields", () => {
+  it("returns the resolved target call, allowlist status, and dropped fields", async () => {
     const def = {
       ...aliasDef({ target: "env_info", pinned: { verbose: false }, map: { days: "lookaheadDays" } }),
     } as unknown as DynamicToolDefinition;
-    const preview = previewResolvedRequest(def, { days: 3, junk: "x" });
+    const preview = await previewResolvedRequest(def, { days: 3, junk: "x" });
     expect(preview).toEqual({
       kind: "alias",
       target: "env_info",

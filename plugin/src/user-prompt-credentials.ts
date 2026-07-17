@@ -1,21 +1,9 @@
 /**
- * Persistent credential store for `user_prompt secret` fields with the
- * `persist` option ticked.
+ * Legacy plaintext storage for durable `user_prompt secret` values.
  *
- * Distinct from the in-memory `vault.ts` (which is a chat-redaction layer
- * with a 2-min TTL). This module provides durable on-disk storage for
- * user-supplied secrets that need to survive restarts -- e.g. SSH server
- * passwords, deploy keys, third-party service credentials that no
- * dedicated provider/extension owns.
- *
- * Mirrors the per-extension credential pattern used by Matrix, Zalo, and
- * the EasyClaw web provider: one file per credential under
- * `~/.openclaw/credentials/user-prompt/<name>`, atomic write + fsync,
- * 0600 file mode, 0700 directory mode. The file contents are the raw
- * plaintext value (no JSON wrapper) so the file path doubles as a
- * `{type:"file", path:"..."}` SecretRef target consumable by any
- * subsystem that already speaks file-based SecretRefs (email channel,
- * etc).
+ * New writes go to the encrypted Easy vault. These helpers remain only so
+ * the migration can discover, verify, and remove credentials created by an
+ * older release. Do not add new runtime callers of saveUserPromptCredential.
  */
 
 import { mkdir, open, readFile, readdir, rename, unlink } from "fs/promises";
@@ -29,7 +17,7 @@ const CREDENTIALS_ROOT = path.join(homedir(), ".openclaw", "credentials", "user-
  * a conservative charset so the value can't escape the credentials dir
  * via traversal or land on a reserved name.
  */
-const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
+export const USER_PROMPT_CREDENTIAL_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 
 export interface SavedCredentialMeta {
   name: string;
@@ -45,12 +33,12 @@ export class InvalidCredentialNameError extends Error {
   }
 }
 
-function assertValidName(name: string): void {
-  if (!NAME_RE.test(name)) throw new InvalidCredentialNameError(name);
+export function assertValidUserPromptCredentialName(name: string): void {
+  if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(name)) throw new InvalidCredentialNameError(name);
 }
 
 function pathFor(name: string): string {
-  assertValidName(name);
+  assertValidUserPromptCredentialName(name);
   return path.join(CREDENTIALS_ROOT, name);
 }
 
@@ -60,7 +48,7 @@ function pathFor(name: string): string {
  * is overwritten.
  */
 export async function saveUserPromptCredential(name: string, value: string): Promise<SavedCredentialMeta> {
-  assertValidName(name);
+  assertValidUserPromptCredentialName(name);
   if (typeof value !== "string" || value.length === 0) {
     throw new Error("Credential value must be a non-empty string.");
   }
@@ -95,7 +83,7 @@ export async function saveUserPromptCredential(name: string, value: string): Pro
  * under that name. Surfaces all other errors (permission, IO).
  */
 export async function readUserPromptCredential(name: string): Promise<string | null> {
-  assertValidName(name);
+  assertValidUserPromptCredentialName(name);
   try {
     return await readFile(pathFor(name), "utf-8");
   } catch (err: any) {
@@ -116,7 +104,7 @@ export async function listUserPromptCredentials(): Promise<SavedCredentialMeta[]
 
   const out: SavedCredentialMeta[] = [];
   for (const entry of entries) {
-    if (!NAME_RE.test(entry)) continue;
+    if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(entry)) continue;
     if (entry.endsWith(".tmp")) continue;
     const full = path.join(CREDENTIALS_ROOT, entry);
     try {
@@ -131,7 +119,7 @@ export async function listUserPromptCredentials(): Promise<SavedCredentialMeta[]
 
 /** Delete a saved credential. Returns true if removed, false if not found. */
 export async function deleteUserPromptCredential(name: string): Promise<boolean> {
-  assertValidName(name);
+  assertValidUserPromptCredentialName(name);
   try {
     await unlink(pathFor(name));
     return true;

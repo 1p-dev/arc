@@ -1,0 +1,142 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const configRuntime = vi.hoisted(() => ({
+  readConfigFileSnapshotForWrite: vi.fn(),
+  writeConfigFile: vi.fn(),
+}));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", () => configRuntime);
+
+import {
+  foldEndpointCredentialId,
+  initialiseFoldEndpointCredentials,
+  resetFoldEndpointCredentialsForTests,
+  resolveDefaultFoldEndpointCredential,
+} from "../../plugin/src/fold-endpoint-credentials.js";
+import {
+  readFoldSourceCredential,
+  resetFoldSourceCredentialStoreForTests,
+} from "../../plugin/src/fold-source-credentials.js";
+import { setStateDir } from "../../plugin/src/openclaw-paths.js";
+import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+import {
+  closeVaultRuntimeForTests,
+  setVaultRuntimeOptionsForTests,
+} from "../../easyclaw/src/vault/runtime.js";
+
+describe("Fold endpoint credential migration", () => {
+  let stateDir: string;
+  let configPath: string;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(async () => {
+    stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-endpoint-vault-"));
+    configPath = path.join(stateDir, "openclaw.json");
+    await mkdir(stateDir, { recursive: true });
+    setStateDir(stateDir);
+    for (const name of ["OPENCLAW_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_ENDPOINTS"]) {
+      savedEnv[name] = process.env[name];
+    }
+    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.FOLD_URL = "https://fold.example.test";
+    process.env.FOLD_TOKEN = "process-fold-token"; // secret-scan-ok
+    delete process.env.FOLD_ENDPOINTS;
+
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(stateDir, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "fold-endpoint-test",
+        keys: { "fold-endpoint-test": Buffer.alloc(32, 41) },
+        protection: "memory",
+      }),
+    });
+    await writeFile(
+      configPath,
+      `${JSON.stringify({
+        fold: {
+          url: "https://fold.example.test",
+          token: "config-fold-token", // secret-scan-ok
+        },
+      }, null, 2)}\n`,
+      "utf8",
+    );
+    await writeFile(
+      path.join(stateDir, ".env"),
+      "FOLD_TOKEN=process-fold-token\nUNRELATED=keep\n", // secret-scan-ok
+      "utf8",
+    );
+
+    configRuntime.readConfigFileSnapshotForWrite.mockImplementation(async () => ({
+      snapshot: {
+        valid: true,
+        config: JSON.parse(await readFile(configPath, "utf8")),
+      },
+      writeOptions: {},
+    }));
+    configRuntime.writeConfigFile.mockImplementation(
+      async (config: Record<string, unknown>, options?: Record<string, unknown>) => {
+        const next = structuredClone(config) as { fold?: Record<string, unknown> };
+        const unsetPaths = options?.unsetPaths as string[][] | undefined;
+        if (unsetPaths?.some((segments) => segments.join(".") === "fold.token")) {
+          delete next.fold?.token;
+        }
+        await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+      },
+    );
+  });
+
+  afterEach(async () => {
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    for (const [name, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    configRuntime.readConfigFileSnapshotForWrite.mockReset();
+    configRuntime.writeConfigFile.mockReset();
+    await rm(stateDir, { recursive: true, force: true });
+  });
+
+  it("preserves colliding ENV and config tokens, then resolves from vault after scrub", async () => {
+    const report = await initialiseFoldEndpointCredentials();
+    expect(report).toEqual({
+      imported: 2,
+      alreadyImported: 0,
+      rotated: 0,
+      configValuesRemoved: 1,
+      dotenvValuesRemoved: 1,
+      externallyManagedNames: ["FOLD_TOKEN"],
+    });
+
+    const processId = foldEndpointCredentialId({
+      url: "https://fold.example.test",
+      source: "process-env",
+      sourceName: "FOLD_TOKEN",
+    });
+    const configId = foldEndpointCredentialId({
+      url: "https://fold.example.test",
+      source: "config",
+      sourceName: "fold.token",
+    });
+    await expect(readFoldSourceCredential(processId)).resolves.toBe("process-fold-token");
+    await expect(readFoldSourceCredential(configId)).resolves.toBe("config-fold-token");
+    expect(JSON.parse(await readFile(configPath, "utf8")).fold.token).toBeUndefined();
+    await expect(readFile(path.join(stateDir, ".env"), "utf8")).resolves.toBe(
+      "UNRELATED=keep\n",
+    );
+
+    delete process.env.FOLD_TOKEN;
+    resetFoldEndpointCredentialsForTests();
+    const resolved = await resolveDefaultFoldEndpointCredential();
+    expect(resolved).toMatchObject({
+      credentialId: processId,
+      token: "process-fold-token", // secret-scan-ok
+    });
+  });
+});

@@ -26,6 +26,7 @@ export {
   refreshOAuthProfileWithLock,
   setAuthProfileOrder,
   upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
   upsertAuthProfileWithLock,
 } from "./auth-profiles/profiles.js";
 export type { OAuthRefreshUpdate, RefreshOAuthProfileResult } from "./auth-profiles/profiles.js";
@@ -50,6 +51,7 @@ export type {
   AuthProfileIdRepairResult,
   AuthProfileStore,
   OAuthCredential,
+  ResolvedOAuthCredential,
   ProfileUsageStats,
   TokenCredential,
 } from "./auth-profiles/types.js";

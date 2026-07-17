@@ -66,7 +66,8 @@ export function evaluateStoredCredentialEligibility(params: {
 
   if (
     normalizeSecretInputString(credential.access) === undefined &&
-    normalizeSecretInputString(credential.refresh) === undefined
+    normalizeSecretInputString(credential.refresh) === undefined &&
+    !hasConfiguredSecretRef(credential.oauthRef)
   ) {
     return { eligible: false, reasonCode: "missing_credential" };
   }

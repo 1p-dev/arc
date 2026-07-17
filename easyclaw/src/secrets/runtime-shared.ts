@@ -26,6 +26,8 @@ export type SecretAssignment = {
   path: string;
   expected: "string" | "string-or-object";
   apply: (value: unknown) => void;
+  /** Explicit server-side vault principal when the path alone cannot identify its consumer. */
+  vaultConsumer?: string;
   /**
    * Optional secrets degrade instead of bricking boot: if the ref cannot be
    * resolved, the surface is cleared (apply(undefined)) and a

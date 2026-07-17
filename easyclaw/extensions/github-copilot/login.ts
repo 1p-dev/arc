@@ -1,5 +1,8 @@
 import { intro, note, outro, spinner } from "@clack/prompts";
-import { ensureAuthProfileStore, upsertAuthProfile } from "openclaw/plugin-sdk/agent-runtime";
+import {
+  ensureAuthProfileStore,
+  upsertAuthProfileVaultBacked,
+} from "openclaw/plugin-sdk/agent-runtime";
 import { stylePromptTitle } from "openclaw/plugin-sdk/cli-runtime";
 import { logConfigUpdated, updateConfig } from "openclaw/plugin-sdk/config-runtime";
 import { applyAuthProfileConfig } from "openclaw/plugin-sdk/provider-auth";
@@ -157,7 +160,7 @@ export async function githubCopilotLoginCommand(
   });
   polling.stop("GitHub access token acquired");
 
-  upsertAuthProfile({
+  await upsertAuthProfileVaultBacked({
     profileId,
     credential: {
       type: "token",

@@ -83,9 +83,10 @@ Concrete, copy-pasteable instructions in plain English.
 
 If a credential is needed, prompt with `user_prompt` `secret` field
 *before* sending the operator into the source admin (so they have it
-to paste). Use `persist: { name }` so the credential survives across
-sessions and lives at `~/.openclaw/credentials/user-prompt/<name>`.
-Reference the saved name in the provider config.
+to paste). Use `persist` with a stable name and searchable metadata so
+the credential survives in the encrypted vault. Bind the returned native
+vault reference in the provider config, verify it, then invalidate the
+temporary token.
 
 For "which mailbox / which channel / which Slack workspace" choices,
 use `user_prompt` `choice` fields with the actual options, not

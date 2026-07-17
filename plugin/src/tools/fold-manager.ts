@@ -27,14 +27,15 @@ function normaliseSubdir(subdir: string | undefined): string | undefined {
 // ---------------------------------------------------------------------------
 
 export function foldStatus(): { configured: boolean; url?: string } {
+  const url = getFoldBaseUrl();
   return {
     configured: isFoldConfigured(),
-    url: process.env.FOLD_URL,
+    ...(url ? { url } : {}),
   };
 }
 
 export async function foldHealth(): Promise<FoldHealthResponse> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
   return client.health();
 }
@@ -87,7 +88,7 @@ export async function foldAttach(params: {
    */
   subdir?: string;
 }): Promise<FoldProject> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const subdir = normaliseSubdir(params.subdir);
@@ -181,7 +182,7 @@ export async function foldAttach(params: {
  */
 export async function attachFoldToMemorySystem(slug: string): Promise<FoldProject | null> {
   if (!isFoldConfigured()) return null;
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return null;
 
   const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
@@ -403,7 +404,7 @@ function foldProjectClaimedBy(projectId: string, projectSlug: string, exceptSlug
  *  `expectedRoot` (fold path space). Used to adopt the 0.2.2 shared-binding
  *  shape instead of creating a duplicate project over the same tree. */
 async function adoptWorkspaceProjectForRoot(
-  client: NonNullable<ReturnType<typeof getFoldClient>>,
+  client: NonNullable<Awaited<ReturnType<typeof getFoldClient>>>,
   expectedRoot: string,
 ): Promise<FoldProject | null> {
   const db = getDb();
@@ -479,7 +480,7 @@ export async function ensureMemorySystemIndexed(
   slug: string,
   opts?: { poll?: boolean; timeoutMs?: number; pollIntervalMs?: number },
 ): Promise<MemorySystemIndexOutcome> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client || !isFoldConfigured()) return { status: "unbound", memory_count: null, source_files: 0 };
 
   const { getMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
@@ -611,7 +612,7 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
     }
   }
 
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return status;
 
   let project: FoldProject | null = null;
@@ -673,7 +674,7 @@ export async function relocateFoldForMemorySystem(params: {
   newWorkspacePath?: string;
   reindex?: boolean;
 }): Promise<{ project: FoldProject; jobId: string | null; rootPath: string }> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
@@ -761,7 +762,7 @@ export async function ensureFoldAttachedForAgentWorkspaces(
 // ---------------------------------------------------------------------------
 
 export async function foldDetach(workspaceId: string): Promise<{ detached: true }> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -786,7 +787,7 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
 // ---------------------------------------------------------------------------
 
 export async function foldGetProject(workspaceId: string): Promise<FoldProject | null> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -806,7 +807,7 @@ export async function foldGetProject(workspaceId: string): Promise<FoldProject |
 // ---------------------------------------------------------------------------
 
 export async function foldGetStats(workspaceId: string): Promise<FoldProjectStats> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -825,7 +826,7 @@ export async function foldReindex(
   workspaceId: string,
   opts?: { force?: boolean },
 ): Promise<FoldReindexResponse> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -845,7 +846,7 @@ export async function foldNotifyChanges(
   workspaceId: string,
   params: { changed?: string[]; removed?: string[] },
 ): Promise<FoldNotifyChangesResponse | null> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return null;
 
   const db = getDb();
@@ -866,7 +867,7 @@ export async function foldNotifyChangesForMemorySystem(
   slug: string,
   params: { changed?: string[]; removed?: string[] },
 ): Promise<FoldNotifyChangesResponse | null> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) return null;
 
   const { getMemorySystem } = await import("../memory-systems.js");
@@ -885,7 +886,7 @@ export async function foldSearch(
   workspaceId: string,
   params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git" },
 ): Promise<{ query: string; results: FoldSearchResult[] }> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -907,7 +908,7 @@ export async function foldListMemories(
   workspaceId: string,
   params?: { limit?: number; offset?: number },
 ): Promise<{ memories: FoldMemory[]; total: number }> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
@@ -923,7 +924,7 @@ export async function foldListMemories(
 // ---------------------------------------------------------------------------
 
 export async function foldListProjects(): Promise<{ projects: FoldProject[]; total: number }> {
-  const client = getFoldClient();
+  const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
   return client.listProjects();
 }

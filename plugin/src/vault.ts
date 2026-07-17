@@ -1,12 +1,13 @@
 /**
- * In-memory secret vault with TTL expiration.
+ * Temporary in-memory secret transport with TTL expiration.
  *
  * Secrets are stored keyed by opaque tokens (`vault:UUID`). Each entry
  * expires after a configurable TTL. The vault is never persisted to
  * disk -- a gateway restart wipes every token regardless of TTL. For
  * credentials that need to survive restarts, callers should use the
- * `persist: { name }` flow on `user_prompt secret` (writes to disk via
- * `saveUserPromptCredential`) and resolve later via `vault_resolve_named`.
+ * `persist: { name }` flow on `user_prompt secret`; it writes to the encrypted
+ * durable vault and returns a native reference. `vault_resolve_named` remains
+ * compatibility-only for migrated callers.
  *
  * Flow:
  *   1. UI POSTs the plaintext to `POST /__jobs__/vault/store`
@@ -119,6 +120,16 @@ export function vaultResolve(token: string): string | null {
     return null;
   }
   return entry.value;
+}
+
+/** Explicitly invalidate a token without resolving or returning its value. */
+export function vaultInvalidate(token: string): boolean {
+  const removed = store.delete(token);
+  if (store.size === 0 && sweepTimer) {
+    clearInterval(sweepTimer);
+    sweepTimer = null;
+  }
+  return removed;
 }
 
 /**

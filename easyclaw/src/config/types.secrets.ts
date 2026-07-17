@@ -1,4 +1,5 @@
-export type SecretRefSource = "env" | "file" | "exec"; // pragma: allowlist secret
+export type SecretRefSource = "env" | "file" | "exec" | "vault"; // pragma: allowlist secret
+type LegacySecretRefSource = Exclude<SecretRefSource, "vault">;
 
 /**
  * Stable identifier for a secret in a configured source.
@@ -39,7 +40,10 @@ export function isSecretRef(value: unknown): value is SecretRef {
     return false;
   }
   return (
-    (value.source === "env" || value.source === "file" || value.source === "exec") &&
+    (value.source === "env" ||
+      value.source === "file" ||
+      value.source === "exec" ||
+      value.source === "vault") &&
     typeof value.provider === "string" &&
     value.provider.trim().length > 0 &&
     typeof value.id === "string" &&
@@ -49,7 +53,7 @@ export function isSecretRef(value: unknown): value is SecretRef {
 
 function isLegacySecretRefWithoutProvider(
   value: unknown,
-): value is { source: SecretRefSource; id: string } {
+): value is { source: LegacySecretRefSource; id: string } {
   if (!isRecord(value)) {
     return false;
   }

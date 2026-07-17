@@ -162,4 +162,25 @@ describe("syncExternalCliCredentials", () => {
     expect(sync(store, codexCliCredential({ access: "new" }))).toBe(true);
     expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({ access: "new" });
   });
+
+  it("never copies external CLI plaintext over a vault-backed profile", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [OPENAI_CODEX_DEFAULT_PROFILE_ID]: {
+          type: "oauth",
+          provider: "openai-codex",
+          expires: Date.now() + 60_000,
+          oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+          accountId: "acct_123",
+        } as OAuthCredential,
+      },
+    };
+
+    expect(sync(store, codexCliCredential({ access: "external-plaintext" }))).toBe(false);
+    expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({
+      oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+    });
+    expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).not.toHaveProperty("access");
+  });
 });

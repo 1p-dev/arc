@@ -76,13 +76,12 @@ export async function listProviderVoices(
 export async function prepareVoiceSession(
   gateway: GatewayClient,
   request: VoiceStartRequest,
-): Promise<VoiceStartResponse & { runtime?: Record<string, unknown>; session?: Record<string, unknown>; gatewayId?: string; voiceBotUrl?: string; voiceToken?: string; voiceExpires?: number }> {
+): Promise<VoiceStartResponse & { session?: Record<string, unknown>; gatewayId?: string; voiceBotUrl?: string; voiceToken?: string; voiceExpires?: number }> {
   const response = await gateway.request("voice.session.start", request as unknown as Record<string, unknown>) as GatewayResponse<{
     session?: Record<string, unknown>;
     sessionKey?: string;
     callId?: string;
     instanceId?: string;
-    runtime?: Record<string, unknown>;
     gatewayId?: string;
     voiceBotUrl?: string;
     voiceToken?: string;
@@ -95,7 +94,6 @@ export async function prepareVoiceSession(
     callId: payload.callId,
     instanceId: payload.instanceId,
     session: payload.session,
-    runtime: payload.runtime,
     gatewayId: payload.gatewayId,
     voiceBotUrl: payload.voiceBotUrl,
     voiceToken: payload.voiceToken,

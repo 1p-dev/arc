@@ -23,6 +23,7 @@ function createStoredCredential(
     expires: now - 10_000,
     email: "fred",
     clientId: "cid_test",
+    clientSecret: "client-secret", // secret-scan-ok
   } as unknown as Parameters<typeof refreshChutesTokens>[0]["credential"];
 }
 
@@ -44,6 +45,7 @@ describe("chutes-oauth", () => {
         expect(
           String(init?.headers && (init.headers as Record<string, string>)["Content-Type"]),
         ).toContain("application/x-www-form-urlencoded");
+        expect(String((init?.body as URLSearchParams).get("client_secret"))).toBe("client-secret");
         return new Response(
           JSON.stringify({
             access_token: "at_123",
@@ -69,6 +71,7 @@ describe("chutes-oauth", () => {
     const creds = await exchangeChutesCodeForTokens({
       app: {
         clientId: "cid_test",
+        clientSecret: "client-secret", // secret-scan-ok
         redirectUri: "http://127.0.0.1:1456/oauth-callback",
         scopes: ["openid"],
       },
@@ -83,6 +86,7 @@ describe("chutes-oauth", () => {
     expect(creds.email).toBe("fred");
     expect((creds as unknown as { accountId?: string }).accountId).toBe("sub_1");
     expect((creds as unknown as { clientId?: string }).clientId).toBe("cid_test");
+    expect((creds as unknown as { clientSecret?: string }).clientSecret).toBe("client-secret");
     expect(creds.expires).toBe(now + 3600 * 1000 - 5 * 60 * 1000);
   });
 
@@ -96,6 +100,7 @@ describe("chutes-oauth", () => {
       const body = init?.body as URLSearchParams;
       expect(String(body.get("grant_type"))).toBe("refresh_token");
       expect(String(body.get("client_id"))).toBe("cid_test");
+      expect(String(body.get("client_secret"))).toBe("client-secret");
       expect(String(body.get("refresh_token"))).toBe("rt_old");
       return new Response(
         JSON.stringify({

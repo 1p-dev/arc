@@ -11,6 +11,12 @@ import {
   refreshProviderOAuthCredentialWithPlugin,
 } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
+import {
+  isVaultBackedOAuthCredential,
+  resolveOAuthCredential,
+  rotateOAuthCredential,
+} from "../../vault/oauth-credentials.js";
+import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { refreshChutesTokens } from "../chutes-oauth.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
@@ -23,7 +29,7 @@ import {
   saveAuthProfileStore,
   withAuthProfileStoreLock,
 } from "./store.js";
-import type { AuthProfileStore, OAuthCredential } from "./types.js";
+import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
 function listOAuthProviderIds(): string[] {
   if (typeof getOAuthProviders !== "function") {
@@ -84,7 +90,10 @@ function isProfileConfigCompatible(params: {
   return true;
 }
 
-async function buildOAuthApiKey(provider: string, credentials: OAuthCredential): Promise<string> {
+async function buildOAuthApiKey(
+  provider: string,
+  credentials: ResolvedOAuthCredential, // secret-scan-ok
+): Promise<string> {
   const formatted = await formatProviderAuthProfileApiKeyWithPlugin({
     provider,
     context: credentials,
@@ -102,7 +111,7 @@ function buildApiKeyProfileResult(params: { apiKey: string; provider: string; em
 
 async function buildOAuthProfileResult(params: {
   provider: string;
-  credentials: OAuthCredential;
+  credentials: ResolvedOAuthCredential; // secret-scan-ok
   email?: string;
 }) {
   return buildApiKeyProfileResult({
@@ -129,8 +138,8 @@ function adoptNewerMainOAuthCredential(params: {
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
-  cred: OAuthCredentials & { type: "oauth"; provider: string; email?: string };
-}): (OAuthCredentials & { type: "oauth"; provider: string; email?: string }) | null {
+  cred: OAuthCredential;
+}): OAuthCredential | null {
   if (!params.agentDir) {
     return null;
   }
@@ -178,10 +187,14 @@ async function refreshOAuthTokenWithLock(params: {
     agentDir: params.agentDir,
     task: async () => {
       const store = ensureAuthProfileStore(params.agentDir);
-      const cred = store.profiles[params.profileId];
-      if (!cred || cred.type !== "oauth") {
+      const storedCred = store.profiles[params.profileId];
+      if (!storedCred || storedCred.type !== "oauth") {
         return null;
       }
+      const cred = await resolveOAuthCredential({
+        profileId: params.profileId,
+        credential: storedCred,
+      });
 
       if (Date.now() < cred.expires) {
         return {
@@ -194,15 +207,8 @@ async function refreshOAuthTokenWithLock(params: {
         provider: cred.provider,
         context: cred,
       });
-      if (pluginRefreshed) {
-        return {
-          apiKey: await buildOAuthApiKey(cred.provider, pluginRefreshed),
-          newCredentials: pluginRefreshed, // secret-scan-ok: provider runtime result
-        };
-      }
-
       const oauthCreds: Record<string, OAuthCredentials> = { [cred.provider]: cred };
-      const refreshTail = cred.refresh ? cred.refresh.slice(-8) : "NONE";
+      const refreshTail = cred.refresh.slice(-8);
       oauthDebugLog("refresh_attempt", {
         provider: cred.provider,
         profileId: params.profileId,
@@ -213,8 +219,15 @@ async function refreshOAuthTokenWithLock(params: {
 
       let result: { apiKey: string; newCredentials: OAuthCredentials } | null; // secret-scan-ok: type only
       try {
-        result =
-          String(cred.provider) === "chutes"
+        result = pluginRefreshed
+          ? {
+              apiKey: await buildOAuthApiKey(cred.provider, {
+                ...cred,
+                ...pluginRefreshed,
+              }),
+              newCredentials: pluginRefreshed, // secret-scan-ok: provider runtime result
+            }
+          : String(cred.provider) === "chutes"
             ? await (async () => {
                 const newCredentials = await refreshChutesTokens({
                   credential: cred,
@@ -262,11 +275,19 @@ async function refreshOAuthTokenWithLock(params: {
           : "NONE",
       });
 
-      store.profiles[params.profileId] = {
+      const refreshedCredential/* secret-scan-ok */ : ResolvedOAuthCredential = {
         ...cred,
         ...result.newCredentials,
         type: "oauth",
+        provider: cred.provider,
       };
+      store.profiles[params.profileId] = isVaultBackedOAuthCredential(storedCred)
+        ? await rotateOAuthCredential({
+            profileId: params.profileId,
+            stored: storedCred,
+            credential: refreshedCredential, // secret-scan-ok
+          })
+        : refreshedCredential;
       saveAuthProfileStore(store, params.agentDir);
       // Invalidate the in-memory cache so subsequent reads pick up fresh
       // credentials from disk instead of returning stale (revoked) tokens.
@@ -282,20 +303,21 @@ async function tryResolveOAuthProfile(
   params: ResolveApiKeyForProfileParams,
 ): Promise<{ apiKey: string; provider: string; email?: string } | null> {
   const { cfg, store, profileId } = params;
-  const cred = store.profiles[profileId];
-  if (!cred || cred.type !== "oauth") {
+  const storedCred = store.profiles[profileId];
+  if (!storedCred || storedCred.type !== "oauth") {
     return null;
   }
   if (
     !isProfileConfigCompatible({
       cfg,
       profileId,
-      provider: cred.provider,
-      mode: cred.type,
+      provider: storedCred.provider,
+      mode: storedCred.type,
     })
   ) {
     return null;
   }
+  const cred = await resolveOAuthCredential({ profileId, credential: storedCred });
 
   if (Date.now() < cred.expires) {
     return await buildOAuthProfileResult({
@@ -330,6 +352,13 @@ async function resolveProfileSecretString(params: {
   inlineFailureMessage: string;
   refFailureMessage: string;
 }): Promise<string | undefined> {
+  const integrationId = `provider:${params.provider.trim().toLowerCase()}`;
+  const vaultResolver = createVaultSecretRefResolver({
+    principalType: "integration",
+    principalId: integrationId,
+    consumer: integrationId,
+    purpose: "provider authentication",
+  });
   let resolvedValue = params.value?.trim();
   if (resolvedValue) {
     const inlineRef = coerceSecretRef(resolvedValue, params.refDefaults);
@@ -339,6 +368,7 @@ async function resolveProfileSecretString(params: {
           config: params.configForRefResolution,
           env: process.env,
           cache: params.cache,
+          vaultResolver,
         });
       } catch (err) {
         log.debug(params.inlineFailureMessage, {
@@ -357,6 +387,7 @@ async function resolveProfileSecretString(params: {
         config: params.configForRefResolution,
         env: process.env,
         cache: params.cache,
+        vaultResolver,
       });
     } catch (err) {
       log.debug(params.refFailureMessage, {
@@ -434,13 +465,17 @@ export async function resolveApiKeyForProfile(
     return buildApiKeyProfileResult({ apiKey: token, provider: cred.provider, email: cred.email });
   }
 
-  const oauthCred =
+  const storedOAuthCred =
     adoptNewerMainOAuthCredential({
       store,
       profileId,
       agentDir: params.agentDir,
       cred,
     }) ?? cred;
+  const oauthCred = await resolveOAuthCredential({
+    profileId,
+    credential: storedOAuthCred, // secret-scan-ok
+  });
 
   if (Date.now() < oauthCred.expires) {
     return await buildOAuthProfileResult({
@@ -467,9 +502,13 @@ export async function resolveApiKeyForProfile(
     const refreshedStore = ensureAuthProfileStore(params.agentDir);
     const refreshed = refreshedStore.profiles[profileId];
     if (refreshed?.type === "oauth" && Date.now() < refreshed.expires) {
+      const resolvedRefreshed = await resolveOAuthCredential({
+        profileId,
+        credential: refreshed,
+      });
       return await buildOAuthProfileResult({
         provider: refreshed.provider,
-        credentials: refreshed,
+        credentials: resolvedRefreshed, // secret-scan-ok
         email: refreshed.email ?? cred.email,
       });
     }
@@ -509,9 +548,13 @@ export async function resolveApiKeyForProfile(
             agentDir: params.agentDir,
             expires: new Date(mainCred.expires).toISOString(),
           });
+          const resolvedMainCred = await resolveOAuthCredential({
+            profileId,
+            credential: mainCred,
+          });
           return await buildOAuthProfileResult({
             provider: mainCred.provider,
-            credentials: mainCred,
+            credentials: resolvedMainCred, // secret-scan-ok
             email: mainCred.email,
           });
         }

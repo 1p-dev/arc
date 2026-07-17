@@ -99,7 +99,7 @@ export function createVoiceCredentialSaveTool() {
               );
             }
             await validateVoiceCredential({ provider, apiKey });
-            const r = upsertVoiceCredential({ provider, apiKey });
+            const r = await upsertVoiceCredential({ provider, apiKey });
             return ok({
               credentialId: r.credentialId,
               provider: r.provider,

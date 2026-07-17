@@ -181,7 +181,12 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
 
       // Surface secret-registration warnings up front so main knows what still needs to be registered.
       const needed = referencedSecretNames(def);
-      const missing = needed.filter((n) => !hasSecret(n));
+      const present = new Set(
+        (await Promise.all(needed.map(async (name) => ({ name, present: await hasSecret(name) }))))
+          .filter((entry) => entry.present)
+          .map((entry) => entry.name),
+      );
+      const missing = needed.filter((name) => !present.has(name));
 
       await writeDefinition(def);
       const hotRegistered = registerOne(api, def);
@@ -401,7 +406,7 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
       };
 
       if (!live) {
-        const preview = previewResolvedRequest(def, input);
+        const preview = await previewResolvedRequest(def, input);
         if (accept_dry_run) {
           const reprovisioned = await markVerified("dry_run");
           return ok({
@@ -497,7 +502,7 @@ export function createToolSecretListTool(callerAgentId: string) {
     async execute(_id: string, _params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
       if (notOwner) return notOwner;
-      return ok({ secrets: listSecretNames() });
+      return ok({ secrets: await listSecretNames() });
     },
   };
 }

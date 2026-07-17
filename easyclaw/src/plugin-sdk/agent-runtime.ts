@@ -37,6 +37,7 @@ export {
   markAuthProfileGood,
   setAuthProfileOrder,
   upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
   upsertAuthProfileWithLock,
   repairOAuthProfileIdMismatch,
   suggestOAuthProfileIdForLegacyDefault,

@@ -4,7 +4,11 @@ export type { OpenClawConfig } from "../config/config.js";
 export type { SecretInput } from "../config/types.secrets.js";
 export type { ProviderAuthResult } from "../plugins/types.js";
 export type { ProviderAuthContext } from "../plugins/types.js";
-export type { AuthProfileStore, OAuthCredential } from "../agents/auth-profiles/types.js";
+export type {
+  AuthProfileStore,
+  OAuthCredential,
+  ResolvedOAuthCredential,
+} from "../agents/auth-profiles/types.js";
 export type { AuthProfileStoreLoadMode } from "../agents/auth-profiles/store.js";
 
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "../agents/auth-profiles/constants.js";
@@ -14,6 +18,7 @@ export {
   OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
   refreshOAuthProfileWithLock,
   upsertAuthProfile,
+  upsertAuthProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export type {
   OAuthRefreshUpdate,
@@ -54,5 +59,6 @@ export {
   listKnownProviderAuthEnvVarNames,
   omitEnvKeysCaseInsensitive,
 } from "../secrets/provider-env-vars.js";
+export { deleteProviderVaultCredentials } from "../vault/provider-credentials.js";
 export { buildOauthProviderAuthResult } from "./provider-auth-result.js";
 export { generatePkceVerifierChallenge, toFormUrlEncoded } from "./oauth-utils.js";

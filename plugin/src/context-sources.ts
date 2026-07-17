@@ -27,7 +27,13 @@ import {
 
 import { getDb, sqlParams } from "./db.js";
 import { emitContextConnectionsUpdated } from "./events/publishers.js";
-import { FoldClient, getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
+import {
+  FoldClient,
+  getFoldBaseUrl,
+  getFoldClient,
+  type FoldProject,
+} from "./tools/fold-client.js";
+import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 import { listMemorySystems } from "./memory-systems.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "./projects.js";
 import {
@@ -125,13 +131,12 @@ export type FoldEndpoint = {
  * 2. Additional endpoints from FOLD_ENDPOINTS env var (JSON array)
  *    Format: [{ "url": "https://fold.example.com", "tokenVar": "FOLD_G1_TOKEN", "label": "g1" }]
  */
-export function resolveFoldEndpoints(): FoldEndpoint[] {
-  const endpoints: FoldEndpoint[] = [];
+export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
+  const descriptors: FoldEndpoint[] = [];
 
-  // Default from env
-  const url = process.env.FOLD_URL?.trim();
-  if (url && process.env.FOLD_TOKEN) {
-    endpoints.push({ url, tokenVar: "FOLD_TOKEN", label: "local" });
+  const url = getFoldBaseUrl();
+  if (url) {
+    descriptors.push({ url, tokenVar: "FOLD_TOKEN", label: "local" });
   }
 
   // Additional from FOLD_ENDPOINTS
@@ -141,8 +146,8 @@ export function resolveFoldEndpoints(): FoldEndpoint[] {
       const parsed = JSON.parse(extra);
       if (Array.isArray(parsed)) {
         for (const ep of parsed) {
-          if (ep.url && ep.tokenVar && process.env[ep.tokenVar]) {
-            endpoints.push({
+          if (ep.url && ep.tokenVar) {
+            descriptors.push({
               url: ep.url,
               tokenVar: ep.tokenVar,
               label: ep.label ?? new URL(ep.url).hostname,
@@ -155,6 +160,10 @@ export function resolveFoldEndpoints(): FoldEndpoint[] {
     }
   }
 
+  const endpoints: FoldEndpoint[] = [];
+  for (const descriptor of descriptors) {
+    if (await resolveFoldEndpointCredential(descriptor)) endpoints.push(descriptor);
+  }
   return endpoints;
 }
 
@@ -166,7 +175,7 @@ const _clientCache = new Map<string, FoldClient>();
 
 /**
  * Get a FoldClient for a specific source.
- * Reads the token from the env var named in config.tokenVar.
+ * Resolves endpoint tokens from the encrypted vault.
  * Falls back to the global client if no url/tokenVar stored.
  */
 export async function getClientForSource(source: ContextSource): Promise<FoldClient | null> {
@@ -197,20 +206,9 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
     return getFoldClient();
   }
 
-  const token = process.env[tokenVar];
-  if (!token) {
-    // Env var not set -- can't authenticate
-    return null;
-  }
-
   const normUrl = url.replace(/\/+$/, "");
-  const cacheKey = `${normUrl}|${tokenVar}`;
-  let client = _clientCache.get(cacheKey);
-  if (!client) {
-    client = new FoldClient(normUrl, token);
-    _clientCache.set(cacheKey, client);
-  }
-  return client;
+  const credential = await resolveFoldEndpointCredential({ url: normUrl, tokenVar });
+  return credential ? new FoldClient(normUrl, credential.token) : null;
 }
 
 export function clearFoldSourceClientCache(sourceId: string): void {
@@ -865,10 +863,10 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
 async function syncFromEndpoint(
   endpoint: FoldEndpoint,
 ): Promise<number> {
-  const token = process.env[endpoint.tokenVar];
-  if (!token) return 0;
+  const credential = await resolveFoldEndpointCredential(endpoint);
+  if (!credential) return 0;
 
-  const client = new FoldClient(endpoint.url, token);
+  const client = new FoldClient(endpoint.url, credential.token);
   let synced = 0;
 
   try {
@@ -922,7 +920,7 @@ export async function syncSources(): Promise<{
   sources: ContextSource[];
 }> {
   const before = listSources();
-  const endpoints = resolveFoldEndpoints();
+  const endpoints = await resolveFoldEndpoints();
   let synced = 0;
 
   // Sync from all endpoints in parallel

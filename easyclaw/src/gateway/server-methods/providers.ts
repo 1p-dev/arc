@@ -25,6 +25,11 @@ import {
 import { loadConfig } from "../../config/config.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
+import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
+import {
+  deleteProviderVaultCredentials,
+  storeProviderVaultCredential,
+} from "../../vault/provider-credentials.js";
 import {
   ErrorCodes,
   errorShape,
@@ -49,8 +54,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 // write-boundary and rejects any credential field; `providers.test` is a pure,
 // side-effect-free connectivity probe. The Settings -> Providers UI drives these.
 //
-// CREDENTIALS NEVER ENTER THE STORE. Validation rejects them on the way in; keys
-// stay in auth-profiles / the credentials-file pattern.
+// CREDENTIALS NEVER ENTER THE PROVIDERS STORE. Validation rejects them on the
+// way in; API keys live in the encrypted vault and auth-profiles contains only
+// a native vault reference.
 
 /**
  * Validate an inbound provider payload through the credential gate then the
@@ -222,8 +228,30 @@ export const providersHandlers: GatewayRequestHandlers = {
         provider: id,
         agentDir: resolveOpenClawAgentDir(),
       });
+      const labels = removedProfiles.map((profileId) => {
+        const separator = profileId.indexOf(":");
+        return separator >= 0 ? profileId.slice(separator + 1) : "default";
+      });
+      let removedVaultItems: string[] = [];
+      let vaultCleanupPending = false;
+      try {
+        removedVaultItems = await deleteProviderVaultCredentials({
+          provider: id,
+          labels,
+          profileIds: removedProfiles,
+        });
+      } catch {
+        // The provider and its runtime binding are already gone. A locked vault
+        // may leave an encrypted, unbound item for later operator cleanup, but
+        // must not make the disconnected credential usable again.
+        vaultCleanupPending = true;
+      }
       emitCatalogChanged("providers.delete");
-      respond(true, { ok: true, removedProfiles }, undefined);
+      respond(
+        true,
+        { ok: true, removedProfiles, removedVaultItems, vaultCleanupPending },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -357,11 +385,11 @@ export const providersHandlers: GatewayRequestHandlers = {
     // A just-entered key (pre-save UI confirm step) wins; otherwise resolve the
     // stored key from auth-profiles. Either way the key is used only for this
     // discovery fetch and is never persisted.
-    const apiKey =
-      typeof p.apiKey === "string" && p.apiKey.trim()
-        ? p.apiKey.trim()
-        : resolveProviderApiKeyFromAuthStore(resolved.providerId);
     try {
+      const apiKey =
+        typeof p.apiKey === "string" && p.apiKey.trim()
+          ? p.apiKey.trim()
+          : await resolveProviderApiKeyFromAuthStore(resolved.providerId);
       respond(
         true,
         { result: await discoverProviderModels(resolved.target, { apiKey }) },
@@ -372,9 +400,10 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // Connect a provider in ONE admin-gated step: store the api key in
-  // auth-profiles (via the fail-safe locked writer -- never inline, never in the
-  // connection) and save the connection. This is what lets an agent (or the UI
+  // Connect a provider in ONE admin-gated step: store the API key in the
+  // encrypted vault, write only its native reference to auth-profiles (via the
+  // fail-safe locked writer -- never inline, never in the connection), and save
+  // the connection. This is what lets an agent (or the UI
   // key-entry card) connect a provider from a key the operator supplied, instead
   // of the operator hand-entering base URL / api / model. The `provider` payload
   // is still credential-gated; the key rides as the separate `apiKey` param.
@@ -428,13 +457,27 @@ export const providersHandlers: GatewayRequestHandlers = {
               .toLowerCase()
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
-      // 1) Key -> auth-profiles (the fail-safe locked writer).
+      // 1) Key -> encrypted vault. The stable provider+label source id means
+      //    reconnecting the same account creates a new immutable version rather
+      //    than another item. The provider integration receives use-only access.
+      const storedCredential = await storeProviderVaultCredential({
+        provider: providerId,
+        label,
+        value: apiKey,
+      });
+      // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
+      //    The cutover marker deliberately suppresses ENV/config fallback for
+      //    this account after a successful connect.
       upsertAuthProfile({
         profileId: `${providerId}:${label}`,
-        credential: buildApiKeyCredential(providerId, apiKey),
+        credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
+          vaultCutover: VAULT_CUTOVER_MARKER,
+          vaultMigrationSource: storedCredential.sourceId,
+          vaultManaged: "provider-connect-v1",
+        }),
         agentDir: resolveOpenClawAgentDir(),
       });
-      // 2) Connection -> providers store. EVERY connected provider gets a store
+      // 3) Connection -> providers store. EVERY connected provider gets a store
       //    entry so it appears in the Settings -> Providers list (the overlay
       //    surfaces it as a config models.providers entry the UI lists). A KNOWN
       //    curated built-in connects discovery:FALSE -- its models come from the

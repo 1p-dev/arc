@@ -1,10 +1,12 @@
 import { BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES } from "../plugins/bundled-provider-auth-env-vars.js";
 
 const CORE_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
+  clawhub: ["OPENCLAW_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
   chutes: ["CHUTES_OAUTH_TOKEN", "CHUTES_API_KEY"],
   voyage: ["VOYAGE_API_KEY"],
   groq: ["GROQ_API_KEY"],
   deepgram: ["DEEPGRAM_API_KEY"],
+  elevenlabs: ["ELEVENLABS_API_KEY", "XI_API_KEY"],
   cerebras: ["CEREBRAS_API_KEY"],
   litellm: ["LITELLM_API_KEY"],
 } as const;
@@ -41,6 +43,27 @@ export const PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
   ...CORE_PROVIDER_SETUP_ENV_VAR_OVERRIDES,
 };
 
+export function getProviderRotationEnvSpec(providerId: string): {
+  liveSingle: string;
+  listVar: string;
+  prefix: string;
+} {
+  const provider = providerId.trim().toLowerCase();
+  const base = provider === "google" ? "GEMINI" : provider.toUpperCase().replace(/-/gu, "_");
+  if (provider === "anthropic") {
+    return {
+      liveSingle: "OPENCLAW_LIVE_ANTHROPIC_KEY",
+      listVar: "OPENCLAW_LIVE_ANTHROPIC_KEYS",
+      prefix: "ANTHROPIC_API_KEY_",
+    };
+  }
+  return {
+    liveSingle: `OPENCLAW_LIVE_${base}_KEY`,
+    listVar: `${base}_API_KEYS`,
+    prefix: `${base}_API_KEY_`,
+  };
+}
+
 export function getProviderEnvVars(providerId: string): string[] {
   const envVars = Object.hasOwn(PROVIDER_ENV_VARS, providerId)
     ? PROVIDER_ENV_VARS[providerId]
@@ -49,6 +72,20 @@ export function getProviderEnvVars(providerId: string): string[] {
 }
 
 const EXTRA_PROVIDER_AUTH_ENV_VARS = ["MINIMAX_CODE_PLAN_KEY"] as const;
+const ROTATION_ENV_SPECS = Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES).map(
+  getProviderRotationEnvSpec,
+);
+const KNOWN_ROTATION_ENV_VARS = [
+  ...new Set(ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.listVar])),
+];
+
+export function isKnownProviderAuthEnvVarName(name: string): boolean {
+  const normalized = name.trim().toUpperCase();
+  return (
+    KNOWN_PROVIDER_AUTH_ENV_VARS.includes(normalized) ||
+    ROTATION_ENV_SPECS.some((spec) => normalized.startsWith(spec.prefix))
+  );
+}
 
 const KNOWN_SECRET_ENV_VARS = [
   ...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys)),
@@ -61,15 +98,27 @@ const KNOWN_PROVIDER_AUTH_ENV_VARS = [
     ...Object.values(PROVIDER_AUTH_ENV_VAR_CANDIDATES).flatMap((keys) => keys),
     ...KNOWN_SECRET_ENV_VARS,
     ...EXTRA_PROVIDER_AUTH_ENV_VARS,
+    ...KNOWN_ROTATION_ENV_VARS,
   ]),
 ];
 
-export function listKnownProviderAuthEnvVarNames(): string[] {
-  return [...KNOWN_PROVIDER_AUTH_ENV_VARS];
+export function listKnownProviderAuthEnvVarNames(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [
+    ...new Set([
+      ...KNOWN_PROVIDER_AUTH_ENV_VARS,
+      ...Object.keys(env).filter(isKnownProviderAuthEnvVarName),
+    ]),
+  ];
 }
 
-export function listKnownSecretEnvVarNames(): string[] {
-  return [...KNOWN_SECRET_ENV_VARS];
+export function listKnownSecretEnvVarNames(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [
+    ...new Set([
+      ...KNOWN_SECRET_ENV_VARS,
+      ...KNOWN_ROTATION_ENV_VARS,
+      ...Object.keys(env).filter(isKnownProviderAuthEnvVarName),
+    ]),
+  ];
 }
 
 export function omitEnvKeysCaseInsensitive(

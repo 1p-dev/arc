@@ -157,6 +157,16 @@ vi.mock("../agents/openclaw-tools.js", () => {
         };
       },
     },
+    {
+      name: "oc_vault",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true }),
+    },
+    {
+      name: "oc_vault_manage",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true }),
+    },
   ];
 
   return {
@@ -588,6 +598,50 @@ describe("POST /tools/invoke", () => {
     });
     expect(emptyDenied.status).toBe(403);
     expect((await emptyDenied.json()).error.type).toBe("sandbox_boundary");
+  });
+
+  it("enforces the vault role boundary even when stale policy explicitly allows it", async () => {
+    cfg = {
+      agents: {
+        list: [
+          {
+            id: "main",
+            default: true,
+            tools: { allow: ["oc_vault", "oc_vault_manage"] },
+          },
+          {
+            id: "worker",
+            tools: { allow: ["oc_vault_manage"] },
+          },
+          {
+            id: "sbx",
+            sandbox: { mode: "all" },
+            tools: { allow: ["oc_vault"] },
+          },
+          {
+            id: "passthrough",
+            tools: { allow: ["oc_vault"] },
+          },
+        ],
+      },
+    };
+
+    for (const request of [
+      { tool: "oc_vault", sessionKey: "agent:sbx:main" },
+      { tool: "oc_vault", sessionKey: "agent:passthrough:main" },
+      { tool: "oc_vault_manage", sessionKey: "agent:worker:main" },
+    ]) {
+      const denied = await invokeToolAuthed({ ...request, args: {} });
+      expect(denied.status).toBe(403);
+      expect((await denied.json()).error.type).toBe("vault_boundary");
+    }
+
+    const main = await invokeToolAuthed({
+      tool: "oc_vault_manage",
+      args: {},
+      sessionKey: "agent:main:main",
+    });
+    expect(main.status).toBe(200);
   });
 
   it("fails closed on a malformed agent session key (would otherwise collapse to main)", async () => {

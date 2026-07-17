@@ -8,6 +8,7 @@ import type {
   ApiKeyCredential,
   AuthProfileCredential,
   OAuthCredential,
+  ResolvedOAuthCredential,
   AuthProfileStore,
 } from "../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -885,7 +886,7 @@ export type ProviderPlugin = {
    * the provider needs custom refresh-failure behavior that should stay out of
    * core auth-profile code.
    */
-  refreshOAuth?: (cred: OAuthCredential) => Promise<OAuthCredential>;
+  refreshOAuth?: (cred: ResolvedOAuthCredential) => Promise<ResolvedOAuthCredential>;
   /**
    * Provider-owned auth-doctor hint.
    *

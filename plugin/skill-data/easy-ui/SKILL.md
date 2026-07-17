@@ -45,6 +45,7 @@ System groups live operations, connections, platform capabilities and infrastruc
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
 | **Webhooks** | `/manage/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Vault** | `/manage/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
 | **Resources** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
@@ -98,7 +99,8 @@ The chat page is the default and the one the user spends most time on.
 
 Settings (`/settings`) is tabbed:
 
-- **Providers** — connect LLM providers (token paste / OAuth / CLI / custom API key). Test credentials via the passthrough agent. See which providers have OAuth refresh available. Reorder provider auth profiles when a provider has multiple.
+- **Providers** — connect LLM providers (secure key entry / OAuth / CLI / custom endpoint). API keys are stored in the encrypted vault and profiles hold native references. See which providers have OAuth refresh available and reorder accounts when a provider has several.
+- **Vault** (`/settings/vault`) — the same vault management surface available primarily from **System → Vault** (`/manage/vault`).
 - **Agent Models** — the Model Router (tab labelled "Agent Models"). "Default" sub-tab (`/settings/models`): the catch-all chain (primary + fallbacks, drag to reorder). "Advanced Routing" (`/settings/models/routing`): ordered first-match rules (conditions on agent / surface / voice / task / job / flow / channel AND together; rows drag to reorder, switch to enable, pencil opens the rule editor modal), per-rule roles with red warnings for weak models, and named lists. "Simulate" (`/settings/models/simulate`): try a context and see which rule matches. Changes apply on the next message — no restart.
 - **Image Models** (`/settings/images`) — the model used for image generation, separate from the Agent Models chain.
 - **Voice** — ElevenLabs health, default voice assignments per agent, voice config.

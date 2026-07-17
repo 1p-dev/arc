@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { isVaultKeyMaterialEnvironmentVariable } from "../vault/env-security.js";
 
 // launchd applies ThrottleInterval to any rapid relaunch, including
 // intentional gateway restarts. Keep it low so CLI restarts and forced
@@ -28,7 +29,8 @@ const renderEnvDict = (env: Record<string, string | undefined> | undefined): str
     return "";
   }
   const entries = Object.entries(env).filter(
-    ([, value]) => typeof value === "string" && value.trim(),
+    ([key, value]) =>
+      !isVaultKeyMaterialEnvironmentVariable(key) && typeof value === "string" && value.trim(),
   );
   if (entries.length === 0) {
     return "";

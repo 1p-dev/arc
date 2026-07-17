@@ -42,6 +42,9 @@ export function resolveDefaultSecretProviderAlias(
   source: SecretRefSource,
   options?: { preferFirstProviderForSource?: boolean },
 ): string {
+  if (source === "vault") {
+    return "easy";
+  }
   const configured =
     source === "env"
       ? config.secrets?.defaults?.env

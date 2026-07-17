@@ -1,6 +1,6 @@
 ---
 name: ui-settings
-description: "Router for the Settings area of the Easy web UI (/settings and its tabs). One hop: it names which ui-* leaf skill (or platform skill) holds the material for the tab the operator is on -- Models, Providers, Voice, Site, Search, Fold. This is dispatch, not content."
+description: "Router for the Settings area of the Easy web UI (/settings and its tabs). One hop: it names which ui-* leaf skill or platform skill holds the material for the tab the operator is on -- Models, Providers, Vault, Voice, Site, Search, Fold. This is dispatch, not content."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -19,6 +19,7 @@ Match the tab in front of the operator to its skill -- one hop, not the family:
 | Agent Models (`/settings/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, rules, simulate -- the tab bar labels it "Agent Models" |
 | Image Models (`/settings/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
 | Providers (`/settings/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
+| Vault (`/settings/vault`) | the `ui-vault` skill; it routes recovery to hidden `vault-migration` | encrypted credentials and secure notes, searchable metadata, access grants, migration, key status and redacted audit history |
 | Voice (`/settings/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
 | Site (`/settings`, `/settings/site`) | the `ui-site` skill | instance name/logo/colour, cache flush, gateway restart, advanced toggles |
 | Search (`/settings/search`) | -- (info) | local search-index diagnostics; the `context_search` tool is how you actually search |

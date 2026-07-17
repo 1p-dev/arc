@@ -163,7 +163,11 @@ function applySkillConfigEnvOverrides(params: {
       if (!envKey || !envValue || hasExternallyManagedValue) {
         continue;
       }
-      pendingOverrides[envKey] = envValue;
+      const resolved = normalizeResolvedSecretInputString({
+        value: envValue,
+        path: `skills.entries.${skillKey}.env.${envKey}`,
+      });
+      if (resolved) pendingOverrides[envKey] = resolved;
     }
   }
 

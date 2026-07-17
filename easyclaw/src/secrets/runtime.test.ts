@@ -184,6 +184,14 @@ describe("secrets runtime snapshot", () => {
           "review-pr": {
             enabled: true,
             apiKey: { source: "env", provider: "default", id: "REVIEW_SKILL_API_KEY" },
+            env: {
+              REVIEW_SERVICE_TOKEN: {
+                source: "env",
+                provider: "default",
+                id: "REVIEW_SERVICE_TOKEN_REF",
+              },
+              REVIEW_REGION: "eu",
+            },
           },
         },
       },
@@ -245,6 +253,7 @@ describe("secrets runtime snapshot", () => {
         OPENAI_PROVIDER_AUTH_HEADER: "Bearer sk-env-header", // pragma: allowlist secret
         GITHUB_TOKEN: "ghp-env-token", // pragma: allowlist secret
         REVIEW_SKILL_API_KEY: "sk-skill-ref", // pragma: allowlist secret
+        REVIEW_SERVICE_TOKEN_REF: "review-service-ref", // pragma: allowlist secret
         MEMORY_REMOTE_API_KEY: "mem-ref-key", // pragma: allowlist secret
         TALK_API_KEY: "talk-ref-key", // pragma: allowlist secret
         TALK_PROVIDER_API_KEY: "talk-provider-ref-key", // pragma: allowlist secret
@@ -286,6 +295,10 @@ describe("secrets runtime snapshot", () => {
       "Bearer sk-env-header",
     );
     expect(snapshot.config.skills?.entries?.["review-pr"]?.apiKey).toBe("sk-skill-ref");
+    expect(snapshot.config.skills?.entries?.["review-pr"]?.env).toEqual({
+      REVIEW_SERVICE_TOKEN: "review-service-ref",
+      REVIEW_REGION: "eu",
+    });
     expect(snapshot.config.agents?.defaults?.memorySearch?.remote?.apiKey).toBe("mem-ref-key");
     expect(snapshot.config.talk?.apiKey).toBe("talk-ref-key");
     expect(snapshot.config.talk?.providers?.elevenlabs?.apiKey).toBe("talk-provider-ref-key");
