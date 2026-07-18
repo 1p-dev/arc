@@ -32,11 +32,13 @@ import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelCont
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 import { ContextUsageGaugeIcon, ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useApiKeyExposureWarning } from "@/hooks/useApiKeyExposureWarning";
 import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
@@ -621,6 +623,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
+  const apiKeyWarning = useApiKeyExposureWarning();
+  const requestApiKeyCheckedSend = apiKeyWarning.requestSend;
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -661,11 +665,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const finishRecordingGenerationRef = useRef(0);
   const queueComposerDraft = useQueueComposerDraft();
   const discardDraftRef = useRef<((discardedText?: string) => void) | null>(null);
-  // Every send from the input funnels through here (form submit / Enter, Enter-
-  // to-queue while running, mobile keyboard-dismiss). On any of them, jump the
-  // thread to the bottom (onSend == the "scroll to end" pill) so the scroll lock
-  // re-engages and follows the reply -- even when the message is only queued.
-  const acceptComposerTurn = useCallback((send: () => void) => {
+  const finishComposerTurn = useCallback((send: () => void) => {
     discardDraftRef.current?.(aui.composer().getState().text);
     onSend?.();
     send();
@@ -678,6 +678,13 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       });
     }
   }, [aui, onSend, isMobile]);
+  // Every typed or pasted text send funnels through here (form submit / Enter,
+  // Enter-to-queue while running, mobile keyboard-dismiss). The warning scan
+  // runs once at this boundary, never while the operator is typing.
+  const acceptComposerTurn = useCallback((send: () => void) => {
+    const text = aui.composer().getState().text;
+    requestApiKeyCheckedSend(text, () => finishComposerTurn(send));
+  }, [requestApiKeyCheckedSend, aui, finishComposerTurn]);
   const handleSend = useCallback(() => {
     acceptComposerTurn(queueComposerDraft);
   }, [acceptComposerTurn, queueComposerDraft]);
@@ -1074,6 +1081,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           )}
         </div>
       )}
+      <ApiKeyExposureWarningDialog
+        warning={apiKeyWarning}
+        onReview={() => {
+          requestAnimationFrame(() => {
+            composerRef.current?.querySelector("textarea")?.focus();
+          });
+        }}
+      />
       <QueuedMessagesPanel compact={compact} />
       {/*
        * Chat composer — indigo halo applied DIRECTLY via box-shadow on
