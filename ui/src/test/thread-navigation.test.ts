@@ -3,12 +3,15 @@
 import { describe, expect, it } from "vitest";
 import {
   attachThreadNavigationGestureForwarding,
+  captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
   findThreadMessageElement,
   forwardThreadNavigationScroll,
+  getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
   getThreadNavigationWheelDelta,
+  updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
 
@@ -118,6 +121,77 @@ describe("thread navigation", () => {
         messageTop: 80,
       }),
     ).toBe(0);
+  });
+
+  it("anchors to visible message geometry rather than total chat height", () => {
+    const viewport = document.createElement("div");
+    const above = document.createElement("article");
+    const visible = document.createElement("article");
+    above.dataset.messageId = "above";
+    visible.dataset.messageId = "visible";
+    viewport.append(above, visible);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    above.getBoundingClientRect = () => ({ top: 0, bottom: 80 } as DOMRect);
+    let visibleTop = 90;
+    visible.getBoundingClientRect = () => ({
+      top: visibleTop,
+      bottom: visibleTop + 120,
+    } as DOMRect);
+
+    const anchor = captureThreadReaderAnchor(viewport);
+    expect(anchor).toEqual({ messageId: "visible", viewportOffset: -10 });
+
+    // A message appended below does not move the captured row.
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(0);
+
+    // Older content prepended above shifts the row and needs compensation.
+    visibleTop += 240;
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(240);
+  });
+
+  it("counts appended messages without counting prepended history", () => {
+    const initial = {
+      historyKey: "thread-a",
+      newestKey: 100,
+      totalMessageCount: 50,
+      count: 0,
+    };
+    const historyLoaded = updateThreadNewMessageCounter(initial, {
+      historyKey: "thread-a",
+      newestKey: 100,
+      totalMessageCount: 100,
+      nearBottom: false,
+    });
+    expect(historyLoaded.count).toBe(0);
+
+    const firstArrival = updateThreadNewMessageCounter(historyLoaded, {
+      historyKey: "thread-a",
+      newestKey: 101,
+      totalMessageCount: 101,
+      nearBottom: false,
+    });
+    expect(firstArrival.count).toBe(1);
+
+    const batchedArrivals = updateThreadNewMessageCounter(firstArrival, {
+      historyKey: "thread-a",
+      newestKey: 103,
+      totalMessageCount: 103,
+      nearBottom: false,
+    });
+    expect(batchedArrivals.count).toBe(3);
+
+    expect(updateThreadNewMessageCounter(batchedArrivals, {
+      historyKey: "thread-a",
+      newestKey: 103,
+      totalMessageCount: 103,
+      nearBottom: true,
+    }).count).toBe(0);
+    expect(updateThreadNewMessageCounter(batchedArrivals, {
+      historyKey: "thread-b",
+      newestKey: 1,
+      totalMessageCount: 40,
+      nearBottom: false,
+    }).count).toBe(0);
   });
 
   it("normalises pixel, line, and page wheel deltas", () => {

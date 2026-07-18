@@ -13,6 +13,18 @@ export interface ThreadNavigationVisibility {
   startOfReplyVisible: boolean;
 }
 
+export interface ThreadReaderAnchor {
+  messageId: string;
+  viewportOffset: number;
+}
+
+export interface ThreadNewMessageCounter {
+  historyKey: string;
+  newestKey: number | null;
+  totalMessageCount: number;
+  count: number;
+}
+
 const START_OF_REPLY_CLEARANCE_PX = 24;
 const START_OF_REPLY_TOP_GAP_PX = 16;
 const WHEEL_LINE_HEIGHT_PX = 16;
@@ -77,6 +89,71 @@ export function findThreadMessageElement(
     if (message.dataset.messageId === messageId) return message;
   }
   return null;
+}
+
+/** Captures the first message crossing the viewport's top edge. Its offset is
+ * stable when content appends below, but moves when rows are inserted or
+ * resized above the reader. */
+export function captureThreadReaderAnchor(
+  viewport: HTMLElement,
+): ThreadReaderAnchor | null {
+  const viewportTop = viewport.getBoundingClientRect().top;
+  const messages = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+  for (const message of messages) {
+    const messageId = message.dataset.messageId;
+    if (!messageId) continue;
+    const rect = message.getBoundingClientRect();
+    if (rect.bottom <= viewportTop + 1) continue;
+    return {
+      messageId,
+      viewportOffset: rect.top - viewportTop,
+    };
+  }
+  return null;
+}
+
+/** Returns the scrollTop correction needed to keep a captured message at the
+ * same visible offset. Appending below the anchor returns zero. */
+export function getThreadReaderAnchorAdjustment(
+  viewport: HTMLElement,
+  anchor: ThreadReaderAnchor,
+): number | null {
+  const message = findThreadMessageElement(viewport, anchor.messageId);
+  if (!message) return null;
+  const viewportTop = viewport.getBoundingClientRect().top;
+  const currentOffset = message.getBoundingClientRect().top - viewportTop;
+  return currentOffset - anchor.viewportOffset;
+}
+
+/** Counts tail arrivals without mistaking older history prepended above for
+ * unread messages. The caller resets the counter by reporting nearBottom. */
+export function updateThreadNewMessageCounter(
+  current: ThreadNewMessageCounter,
+  next: Omit<ThreadNewMessageCounter, "count"> & { nearBottom: boolean },
+): ThreadNewMessageCounter {
+  const historyChanged = next.historyKey !== current.historyKey;
+  const historyShrank = next.totalMessageCount < current.totalMessageCount;
+  let count = current.count;
+  if (next.nearBottom || historyChanged || historyShrank) {
+    count = 0;
+  } else if (next.newestKey !== current.newestKey) {
+    count += Math.max(1, next.totalMessageCount - current.totalMessageCount);
+  }
+
+  if (
+    next.historyKey === current.historyKey &&
+    next.newestKey === current.newestKey &&
+    next.totalMessageCount === current.totalMessageCount &&
+    count === current.count
+  ) {
+    return current;
+  }
+  return {
+    historyKey: next.historyKey,
+    newestKey: next.newestKey,
+    totalMessageCount: next.totalMessageCount,
+    count,
+  };
 }
 
 /** Converts viewport-relative message geometry into the viewport's scrollTop. */

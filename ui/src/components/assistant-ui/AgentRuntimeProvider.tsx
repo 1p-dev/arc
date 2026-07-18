@@ -99,8 +99,13 @@ export function useMessageWindow() { return useContext(MessageWindowContext); }
 interface ChatHistoryState {
   loading: boolean;
   messageCount: number;
+  historyKey: string;
 }
-const ChatHistoryContext = createContext<ChatHistoryState>({ loading: false, messageCount: 0 });
+const ChatHistoryContext = createContext<ChatHistoryState>({
+  loading: false,
+  messageCount: 0,
+  historyKey: "",
+});
 export function useChatHistoryState() { return useContext(ChatHistoryContext); }
 export function useChatLoadingHistory() { return useChatHistoryState().loading; }
 
@@ -1045,7 +1050,8 @@ export function AgentRuntimeProvider({
   const chatHistoryState = useMemo<ChatHistoryState>(() => ({
     loading: isLoadingHistory,
     messageCount: messages.length,
-  }), [isLoadingHistory, messages.length]);
+    historyKey: effectiveKey,
+  }), [effectiveKey, isLoadingHistory, messages.length]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>

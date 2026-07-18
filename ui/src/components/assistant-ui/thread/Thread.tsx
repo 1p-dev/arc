@@ -26,11 +26,16 @@ import { AssistantMessage } from "./AssistantMessage";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import {
   attachThreadNavigationGestureForwarding,
+  captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
   findThreadMessageElement,
   forwardThreadNavigationScroll,
+  getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
+  updateThreadNewMessageCounter,
+  type ThreadNewMessageCounter,
+  type ThreadReaderAnchor,
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
 
@@ -271,6 +276,8 @@ function ThreadNavigationPills({
   viewportRef,
   contentRef,
   latestAssistantMessageId,
+  historyKey,
+  totalMessageCount,
   onJumpToBottom,
   onJumpToReplyStart,
   onScrollGesture,
@@ -278,6 +285,8 @@ function ThreadNavigationPills({
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
   latestAssistantMessageId: string | null;
+  historyKey: string;
+  totalMessageCount: number;
   /** Shared engage-and-hold jump (same as the composer's on-send scroll): a
    *  plain one-shot scrollTo lands short while content is still settling and
    *  strands the operator above the bottom with the latch stuck released. */
@@ -303,7 +312,12 @@ function ThreadNavigationPills({
     nearBottom: true,
     startOfReplyVisible: false,
   });
-  const seenKeyRef = useRef(newestKey);
+  const [newMessageCounter, setNewMessageCounter] = useState<ThreadNewMessageCounter>(() => ({
+    historyKey,
+    newestKey,
+    totalMessageCount,
+    count: 0,
+  }));
   const controlsRef = useRef<HTMLDivElement>(null);
 
   // These controls sit beside, rather than inside, the scroll viewport. Native
@@ -369,17 +383,30 @@ function ThreadNavigationPills({
     };
   }, [viewportRef, contentRef, latestAssistantMessageId]);
 
-  // While at the bottom, the newest message counts as seen.
-  useEffect(() => {
-    if (visibility.nearBottom) seenKeyRef.current = newestKey;
-  }, [visibility.nearBottom, newestKey]);
+  const nextNewMessageCounter = updateThreadNewMessageCounter(newMessageCounter, {
+    historyKey,
+    newestKey,
+    totalMessageCount,
+    nearBottom: visibility.nearBottom,
+  });
+  if (nextNewMessageCounter !== newMessageCounter) {
+    // Derive during render so a batched arrival never paints a stale count for
+    // one frame. Older-history growth updates the baseline but not the count.
+    setNewMessageCounter(nextNewMessageCounter);
+  }
 
   const bottomVisible = !visibility.nearBottom;
   // Reading back through history (newest message unchanged, nothing running) ->
   // "Scroll to end"; a reply appended or streaming below since we left the
-  // bottom -> "New messages". The "seen" key is cleared above on return to the
-  // bottom, so this latches until then.
-  const hasNew = isRunning || newestKey !== seenKeyRef.current;
+  // bottom -> "New messages". The local tail counter resets on return to the
+  // bottom and ignores older rows prepended above.
+  const hasNew = isRunning || nextNewMessageCounter.count > 0;
+  const newMessageLabel =
+    hasNew && nextNewMessageCounter.count >= 2
+      ? `New messages (${nextNewMessageCounter.count})`
+      : hasNew
+        ? "New messages"
+        : "Scroll to end";
 
   return (
     // Always mounted so the controls can animate both in and out; visibility
@@ -419,7 +446,7 @@ function ThreadNavigationPills({
         )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
-        {hasNew ? "New messages" : "Scroll to end"}
+        {newMessageLabel}
       </button>
     </div>
   );
@@ -509,7 +536,11 @@ const Thread = ({
   // handoff race where loading had completed but assistant-ui's store still
   // reported an empty thread, which briefly painted "No messages yet" before
   // the fetched messages appeared.
-  const { loading: isLoadingHistory, messageCount: loadedHistoryMessageCount } = useChatHistoryState();
+  const {
+    loading: isLoadingHistory,
+    messageCount: loadedHistoryMessageCount,
+    historyKey,
+  } = useChatHistoryState();
   const historyPending =
     !!historyLoading ||
     isLoadingHistory ||
@@ -559,14 +590,19 @@ const Thread = ({
   // until they're back at the very bottom (sending or tapping the pill both land
   // there and re-arm it).
   const lockReleasedRef = useRef(false);
+  // When following is off, keep one visible message at the same viewport
+  // offset. This distinguishes a prepend or resize ABOVE the reader from an
+  // append below: total scrollHeight cannot make that distinction.
+  const readerAnchorRef = useRef<ThreadReaderAnchor | null>(null);
   const navigationScrollIntentRef = useRef<(deltaY: number) => void>(() => undefined);
+  const registerNavigationScrollIntent = useCallback((deltaY: number) => {
+    navigationScrollIntentRef.current(deltaY);
+  }, []);
   const forwardNavigationScroll = useCallback((deltaY: number) => {
     const el = viewportRef.current;
     if (!el) return false;
-    return forwardThreadNavigationScroll(el, deltaY, (nextDeltaY) => {
-      navigationScrollIntentRef.current(nextDeltaY);
-    });
-  }, []);
+    return forwardThreadNavigationScroll(el, deltaY, registerNavigationScrollIntent);
+  }, [registerNavigationScrollIntent]);
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -575,6 +611,7 @@ const Thread = ({
     const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
     const recompute = () => {
       stickToBottomRef.current = !lockReleasedRef.current && dist() <= SCROLL_LOCK_PX;
+      if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
     // moves scrollTop up on its own -- scroll anchoring compensating for
@@ -590,12 +627,14 @@ const Thread = ({
     let scrollbarDrag = false;
     const markInput = () => { lastInputAt = Date.now(); };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
+    const releaseFollow = () => {
+      lockReleasedRef.current = true;
+      recompute();
+      readerAnchorRef.current = captureThreadReaderAnchor(el);
+    };
     const registerScrollIntent = (deltaY = 0) => {
       markInput();
-      if (deltaY < 0 && dist() > 2) {
-        lockReleasedRef.current = true;
-        recompute();
-      }
+      if (deltaY < 0) releaseFollow();
     };
     navigationScrollIntentRef.current = registerScrollIntent;
     const onPointerDown = (e: PointerEvent) => {
@@ -605,6 +644,7 @@ const Thread = ({
       if (e.target === el && e.offsetX >= el.clientWidth) {
         scrollbarDrag = true;
         markInput();
+        releaseFollow();
       }
     };
     const onPointerUp = () => {
@@ -624,6 +664,9 @@ const Thread = ({
       lastTop = top;
       lastHeight = height;
       recompute();
+      if (!stickToBottomRef.current) {
+        readerAnchorRef.current = captureThreadReaderAnchor(el);
+      }
     };
     // Wheel up is the operator's intent even before the scroll lands, so release a
     // frame earlier and stop the band re-pinning them mid-gesture.
@@ -668,6 +711,7 @@ const Thread = ({
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
     lockReleasedRef.current = false;
+    readerAnchorRef.current = null;
     let stableFrames = 0;
     let lastH = -1;
     const start = Date.now();
@@ -720,7 +764,21 @@ const Thread = ({
     const content = contentRef.current;
     if (!el || !content) return;
     const ro = new ResizeObserver(() => {
-      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+      if (stickToBottomRef.current) {
+        el.scrollTop = el.scrollHeight;
+        return;
+      }
+      const anchor = readerAnchorRef.current;
+      if (!anchor) {
+        readerAnchorRef.current = captureThreadReaderAnchor(el);
+        return;
+      }
+      const adjustment = getThreadReaderAnchorAdjustment(el, anchor);
+      if (adjustment == null) {
+        readerAnchorRef.current = captureThreadReaderAnchor(el);
+      } else if (Math.abs(adjustment) > 0.5) {
+        el.scrollTop += adjustment;
+      }
     });
     ro.observe(content);
     return () => ro.disconnect();
@@ -825,22 +883,9 @@ const Thread = ({
     tryScroll();
   }, [adjustedScrollIndex]);
 
-  // Keep the reader anchored to the same message when older rows prepend.
-  const anchorPendingRef = useRef(false);
-  const anchorScrollHeightRef = useRef(0);
-  const anchorScrollTopRef = useRef(0);
-  const anchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const anchoredLoadOlder = useCallback(async (): Promise<boolean> => {
-    const el = viewportRef.current;
-    if (el) {
-      anchorScrollHeightRef.current = el.scrollHeight;
-      anchorScrollTopRef.current = el.scrollTop;
-      anchorPendingRef.current = true;
-      if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
-      anchorTimerRef.current = setTimeout(() => { anchorPendingRef.current = false; }, 1500);
-    }
     setLoadingOlder(true);
     try {
       return await loadOlder();
@@ -848,28 +893,6 @@ const Thread = ({
       setLoadingOlder(false);
     }
   }, [loadOlder]);
-
-  useEffect(() => {
-    const content = contentRef.current;
-    const el = viewportRef.current;
-    if (!content || !el) return;
-    const observer = new ResizeObserver(() => {
-      if (!anchorPendingRef.current) return;
-      const grewBy = el.scrollHeight - anchorScrollHeightRef.current;
-      if (grewBy <= 0) return;
-      el.scrollTop = anchorScrollTopRef.current + grewBy;
-      anchorPendingRef.current = false;
-      if (anchorTimerRef.current) {
-        clearTimeout(anchorTimerRef.current);
-        anchorTimerRef.current = null;
-      }
-    });
-    observer.observe(content);
-    return () => {
-      observer.disconnect();
-      if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
-    };
-  }, []);
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
@@ -925,7 +948,12 @@ const Thread = ({
                   : cn("p-4", !isMobile && "[scrollbar-gutter:stable_both-edges]"),
           )}
           style={{ flexGrow: centered ? 0 : 1 }}
-          autoScroll={!suppressAutoScroll}
+          // Our input-aware latch below is the sole owner of live content
+          // following. assistant-ui keeps a separate `isAtBottom` flag which
+          // can be stale after a programmatic pin; leaving its auto-scroll on
+          // lets a new-message resize pull a deliberately scrolled-up reader
+          // back down. Initialization remains enabled independently.
+          autoScroll={false}
           scrollToBottomOnInitialize={!suppressAutoScroll}
           scrollToBottomOnRunStart={false}
         >
@@ -954,7 +982,14 @@ const Thread = ({
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
-        {isMobile && <OverlayScrollbar scrollRef={viewportRef} size="wide" alwaysVisible />}
+        {isMobile && (
+          <OverlayScrollbar
+            scrollRef={viewportRef}
+            size="wide"
+            alwaysVisible
+            onScrollIntent={registerNavigationScrollIntent}
+          />
+        )}
       </div>
 
       <div
@@ -981,6 +1016,8 @@ const Thread = ({
           viewportRef={viewportRef}
           contentRef={contentRef}
           latestAssistantMessageId={latestAssistantMessageId}
+          historyKey={historyKey}
+          totalMessageCount={loadedHistoryMessageCount}
           onJumpToBottom={scrollToBottom}
           onJumpToReplyStart={scrollToLatestReplyStart}
           onScrollGesture={forwardNavigationScroll}

@@ -18,10 +18,12 @@ export function OverlayScrollbar({
   scrollRef,
   alwaysVisible = false,
   size = "thin",
+  onScrollIntent,
 }: {
   scrollRef: RefObject<HTMLElement | null>;
   alwaysVisible?: boolean;
   size?: "thin" | "wide";
+  onScrollIntent?: (deltaY: number) => void;
 }) {
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [visible, setVisible] = useState(false);
@@ -98,7 +100,9 @@ export function OverlayScrollbar({
     const maxTop = clientHeight - TRACK_INSET_PX * 2 - thumb.height;
     if (maxTop <= 0) return;
     const dy = e.clientY - drag.startY;
-    el.scrollTop = drag.startScrollTop + (dy / maxTop) * (scrollHeight - clientHeight);
+    const nextScrollTop = drag.startScrollTop + (dy / maxTop) * (scrollHeight - clientHeight);
+    onScrollIntent?.(nextScrollTop - el.scrollTop);
+    el.scrollTop = nextScrollTop;
   };
   // Shared by pointerup AND pointercancel: a touch drag interrupted by a
   // system gesture fires only pointercancel, and without clearing the drag
