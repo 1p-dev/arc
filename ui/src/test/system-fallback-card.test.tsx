@@ -73,8 +73,8 @@ describe("SystemNoticeCard model fallback", () => {
     expect(screen.getByText("Provider unavailable (HTTP 503)")).toHaveClass("text-muted-foreground");
   });
 
-  it("keeps non-canonical fallback notices and other system notices on the legacy single-line path", () => {
-    const { rerender } = render(
+  it("keeps non-canonical fallback notices visible but hides model-only system entries", () => {
+    const { container, rerender } = render(
       <SystemNoticeCard
         system={{ type: "model-fallback", severity: "warn" }}
         text="Fallback model selected: openai/gpt-b"
@@ -83,11 +83,17 @@ describe("SystemNoticeCard model fallback", () => {
 
     expect(screen.getByText("Fallback model selected: openai/gpt-b")).toHaveClass("text-foreground/80");
 
-    const ordinaryNotice = "Maintenance begins soon (about five minutes).";
     rerender(
-      <SystemNoticeCard system={{ type: "system-notice", severity: "warn" }} text={ordinaryNotice} />,
+      <SystemNoticeCard
+        system={{
+          type: "system-notice",
+          severity: "info",
+          data: { source: "memory-reminder" },
+        }}
+        text="[system-message] Reminder to remember"
+      />,
     );
 
-    expect(screen.getByText(ordinaryNotice)).toHaveClass("text-foreground/80");
+    expect(container).toBeEmptyDOMElement();
   });
 });

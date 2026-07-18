@@ -3,7 +3,7 @@ import { loadConfig } from "./config.js";
 import { withTempHomeConfig } from "./test-helpers.js";
 
 describe("config compaction settings", () => {
-  it("preserves memory flush config values", async () => {
+  it("preserves safeguard compaction values", async () => {
     await withTempHomeConfig(
       {
         agents: {
@@ -16,12 +16,6 @@ describe("config compaction settings", () => {
               qualityGuard: {
                 enabled: true,
                 maxRetries: 2,
-              },
-              memoryFlush: {
-                enabled: false,
-                softThresholdTokens: 1234,
-                prompt: "Write notes.",
-                systemPrompt: "Flush memory now.",
               },
             },
           },
@@ -40,12 +34,6 @@ describe("config compaction settings", () => {
         );
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.enabled).toBe(true);
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.maxRetries).toBe(2);
-        expect(cfg.agents?.defaults?.compaction?.memoryFlush?.enabled).toBe(false);
-        expect(cfg.agents?.defaults?.compaction?.memoryFlush?.softThresholdTokens).toBe(1234);
-        expect(cfg.agents?.defaults?.compaction?.memoryFlush?.prompt).toBe("Write notes.");
-        expect(cfg.agents?.defaults?.compaction?.memoryFlush?.systemPrompt).toBe(
-          "Flush memory now.",
-        );
       },
     );
   });

@@ -110,7 +110,6 @@ describe("runMemoryReminderIfNeeded", () => {
     const stored = loadSessionStore(fixture.storePath)[fixture.sessionKey];
     expect(stored.memoryReminderNextAt).toBe(nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS);
     expect(stored.memoryReminderReplyCount).toBe(0);
-    expect(stored.memoryFlushAt).toBeUndefined();
   });
 
   it("does not write a reminder after an idle interval with one reply", async () => {
@@ -162,53 +161,6 @@ describe("runMemoryReminderIfNeeded", () => {
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
     expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderReplyCount).toBe(
       3,
-    );
-  });
-
-  it("does not use the retired transcript-size or prompt settings", async () => {
-    const nowMs = 4_000_000;
-    const fixture = await createFixture({
-      totalTokens: 240_000,
-      totalTokensFresh: true,
-      contextTokens: 1_000_000,
-      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
-      memoryReminderNextAt: nowMs + 10_000,
-    });
-
-    await runReminder(fixture, {
-      nowMs,
-      cfg: {
-        agents: {
-          defaults: {
-            compaction: {
-              memoryFlush: {
-                forceFlushTranscriptBytes: 1,
-                prompt: "Pre-compaction memory flush.",
-                systemPrompt: "Write MEMORY.md.",
-              },
-            },
-          },
-        },
-      },
-    });
-
-    expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryFlushAt).toBeUndefined();
-  });
-
-  it("honors an existing explicit opt-out", async () => {
-    const fixture = await createFixture({
-      memoryReminderNextAt: 1,
-      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
-    });
-
-    await runReminder(fixture, {
-      cfg: { agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } } },
-    });
-
-    expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderReplyCount).toBe(
-      DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
     );
   });
 });

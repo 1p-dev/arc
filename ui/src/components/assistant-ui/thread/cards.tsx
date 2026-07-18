@@ -624,8 +624,7 @@ export function parseSystemEventCard(text: string): React.ReactNode | null {
 }
 
 /** System-entry types that are provider/run errors -- rendered via the existing
- *  ErrorBubbleCard so persisted entries keep the detailed failure treatment.
- *  Everything else is a plain notice. */
+ *  ErrorBubbleCard so persisted entries keep the detailed failure treatment. */
 const SYSTEM_ERROR_TYPES = new Set([
   "api-error",
   "rate-limit",
@@ -810,10 +809,9 @@ const GuardedNoticeCard = ({
   );
 };
 
-/** Render a structured system entry (gateway `__openclaw.kind:"system"`). Error
- *  families reuse ErrorBubbleCard; aborts reuse AbortNoticeBadge; guard
- *  interventions get the protective GuardedNoticeCard; other notices render a
- *  muted strip. */
+/** Render a structured system entry (gateway `__openclaw.kind:"system"`) only
+ *  when that type has an explicit UI treatment. Model-only and unknown entries
+ *  stay in transcript context without appearing in the chat. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   // Voice interruptions already render beside the caller's next message using
   // the authoritative [[e:voice-interrupt]] marker. Hide old duplicate system
@@ -851,9 +849,14 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (system.type === "model-fallback") {
     const parts = splitModelFallbackNotice(text, system.data);
-    if (parts) {
-      return <SystemNoticeStrip severity={system.severity} text={parts.transition} detail={parts.reason} />;
-    }
+    return parts ? (
+      <SystemNoticeStrip severity={system.severity} text={parts.transition} detail={parts.reason} />
+    ) : (
+      <SystemNoticeStrip severity={system.severity} text={text} />
+    );
   }
-  return <SystemNoticeStrip severity={system.severity} text={text} />;
+  if (system.type === "model-refused") {
+    return <SystemNoticeStrip severity={system.severity} text={text} />;
+  }
+  return null;
 }

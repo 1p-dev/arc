@@ -30,10 +30,8 @@ export type RunEmbeddedPiAgentParams = {
   messageChannel?: string;
   messageProvider?: string;
   agentAccountId?: string;
-  /** What initiated this agent run: "user", "heartbeat", "cron", or "memory". */
+  /** What initiated this agent run, for example "user", "heartbeat", or "cron". */
   trigger?: string;
-  /** Relative workspace path that memory-triggered writes are allowed to append to. */
-  memoryFlushWritePath?: string;
   /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
   messageTo?: string;
   /** Thread/topic identifier for routing replies to the originating thread. */

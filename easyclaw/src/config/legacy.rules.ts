@@ -48,6 +48,11 @@ function isLegacyGatewayBindHostAlias(value: unknown): boolean {
 
 export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
   {
+    path: ["agents", "defaults", "compaction", "memoryFlush"],
+    message:
+      "agents.defaults.compaction.memoryFlush was retired and is removed automatically on load.",
+  },
+  {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",
   },

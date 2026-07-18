@@ -72,8 +72,9 @@ runtime jiti alias, install paths and state-dir conventions key off it.
   `rollupKey` plus `modelContextLimit`. The wire adapter keeps the newest entries
   up to that limit and labels each survivor `[System message]`; the first visible
   entry in a session or after a compaction boundary also explains that the
-  operator interface may omit these messages for convenience. The UI may hide
-  them or render selected types through converters. That omission is a
+  operator interface may omit these messages for convenience. The UI hides
+  them by default and renders only types with an explicit converter or card;
+  never use a catch-all raw system notice as a UI contract. That omission is a
   presentation choice, not an access-control or secrecy boundary. The legacy
   `forwardToModel` field remains readable for transcript and plugin compatibility
   but no longer suppresses an entry. Do not embed this context inside a visible

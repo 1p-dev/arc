@@ -339,8 +339,6 @@ export type AgentCompactionConfig = {
   qualityGuard?: AgentCompactionQualityGuardConfig;
   /** Post-compaction session memory index sync mode. */
   postIndexSync?: AgentCompactionPostIndexSyncMode;
-  /** @deprecated Legacy memory-flush compatibility. Only enabled=false remains active. */
-  memoryFlush?: AgentCompactionMemoryFlushConfig;
   /**
    * H2/H3 section names from AGENTS.md to inject after compaction.
    * Defaults to ["Session Startup", "Red Lines"] when unset.
@@ -359,17 +357,4 @@ export type AgentCompactionConfig = {
    * Default: false (existing behavior preserved).
    */
   truncateAfterCompaction?: boolean;
-};
-
-export type AgentCompactionMemoryFlushConfig = {
-  /** @deprecated Set false to disable the conversation-memory reminder. */
-  enabled?: boolean;
-  /** @deprecated Accepted for compatibility and ignored. */
-  softThresholdTokens?: number;
-  /** @deprecated Accepted for compatibility and ignored. */
-  forceFlushTranscriptBytes?: number | string;
-  /** @deprecated Accepted for compatibility and ignored. */
-  prompt?: string;
-  /** @deprecated Accepted for compatibility and ignored. */
-  systemPrompt?: string;
 };

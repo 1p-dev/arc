@@ -94,7 +94,7 @@ export async function runCliAgent(params: {
   agentId?: string;
   /** Background producer, even when it uses the configured default agent. */
   background?: boolean;
-  /** Run trigger (`user`, `heartbeat`, `cron`, or `memory`). */
+  /** Run trigger, for example `user`, `heartbeat`, or `cron`. */
   trigger?: string;
   sessionFile: string;
   workspaceDir: string;

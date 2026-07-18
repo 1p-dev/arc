@@ -611,14 +611,9 @@ describe("runReplyAgent auto-compaction token update", () => {
       };
     });
 
-    // Disable memory flush so we isolate the auto-compaction path
-    const config = {
-      agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } },
-    };
     const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({
       storePath,
       sessionEntry,
-      config,
     });
 
     await runReplyAgent({
@@ -679,13 +674,9 @@ describe("runReplyAgent auto-compaction token update", () => {
       },
     });
 
-    const config = {
-      agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } },
-    };
     const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({
       storePath,
       sessionEntry,
-      config,
     });
 
     await runReplyAgent({
@@ -768,13 +759,9 @@ describe("runReplyAgent auto-compaction token update", () => {
         },
       });
 
-    const config = {
-      agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } },
-    };
     const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({
       storePath,
       sessionEntry,
-      config,
     });
 
     await runReplyAgent({
@@ -853,13 +840,9 @@ describe("runReplyAgent auto-compaction token update", () => {
         },
       });
 
-    const config = {
-      agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } },
-    };
     const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({
       storePath,
       sessionEntry,
-      config,
     });
 
     await runReplyAgent({
@@ -989,13 +972,9 @@ describe("runReplyAgent auto-compaction token update", () => {
       };
     });
 
-    const config = {
-      agents: { defaults: { compaction: { memoryFlush: { enabled: false } } } },
-    };
     const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({
       storePath,
       sessionEntry,
-      config,
       sessionFile,
       workspaceDir,
     });

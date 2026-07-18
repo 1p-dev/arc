@@ -56,6 +56,28 @@ describe("legacy migrate audio transcription", () => {
   });
 });
 
+describe("legacy migrate retired memory flush", () => {
+  it("removes the old compaction memory-flush configuration before validation", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          compaction: {
+            mode: "safeguard",
+            memoryFlush: {
+              enabled: true,
+              forceFlushTranscriptBytes: "2mb",
+              prompt: "obsolete",
+            },
+          },
+        },
+      },
+    });
+
+    expect(res.changes).toContain("Removed retired agents.defaults.compaction.memoryFlush.");
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+  });
+});
+
 describe("legacy migrate mention routing", () => {
   it("moves routing.groupChat.requireMention into channel group defaults", () => {
     const res = migrateLegacyConfig({

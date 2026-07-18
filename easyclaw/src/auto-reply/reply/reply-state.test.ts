@@ -210,16 +210,6 @@ describe("memory reminder", () => {
     expect(DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD).toBe(6);
   });
 
-  it("keeps the legacy explicit disable switch", () => {
-    expect(
-      resolveMemoryReminderSettings({
-        agents: {
-          defaults: { compaction: { memoryFlush: { enabled: false } } },
-        },
-      }),
-    ).toBeNull();
-  });
-
   it("schedules the first reminder without injecting it immediately", () => {
     expect(
       resolveMemoryReminderDecision({

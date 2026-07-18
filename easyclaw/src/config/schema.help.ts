@@ -1062,18 +1062,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional provider/model override used only for compaction summarization. Set this when you want compaction to run on a different model than the session default, and leave it unset to keep using the primary agent model.",
   "agents.defaults.compaction.truncateAfterCompaction":
     "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
-  "agents.defaults.compaction.memoryFlush":
-    "Legacy compatibility settings for the retired agentic memory flush. The enabled=false opt-out also disables the lightweight conversation-memory reminder; all other fields are accepted but ignored.",
-  "agents.defaults.compaction.memoryFlush.enabled":
-    "Legacy opt-out for conversation-memory reminders. Set false to disable the typed reminder marker; the retired agentic memory-flush turn is never run.",
-  "agents.defaults.compaction.memoryFlush.softThresholdTokens":
-    "Deprecated legacy memory-flush threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
-  "agents.defaults.compaction.memoryFlush.forceFlushTranscriptBytes":
-    "Deprecated legacy transcript-size threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
-  "agents.defaults.compaction.memoryFlush.prompt":
-    "Deprecated legacy memory-flush prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
-  "agents.defaults.compaction.memoryFlush.systemPrompt":
-    "Deprecated legacy memory-flush system prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
   "agents.defaults.embeddedPi":
     "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in OpenClaw sessions.",
   "agents.defaults.embeddedPi.projectSettingsPolicy":

@@ -1,4 +1,3 @@
-import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 
 export const DEFAULT_MEMORY_REMINDER_INTERVAL_MS = 20 * 60 * 1000;
@@ -11,15 +10,7 @@ export type MemoryReminderSettings = {
   replyThreshold: number;
 };
 
-/**
- * The old config switch remains readable so an existing explicit opt-out keeps
- * working. The retired prompt, token-distance, and transcript-size settings no
- * longer affect reminder behavior.
- */
-export function resolveMemoryReminderSettings(cfg?: OpenClawConfig): MemoryReminderSettings | null {
-  if (cfg?.agents?.defaults?.compaction?.memoryFlush?.enabled === false) {
-    return null;
-  }
+export function resolveMemoryReminderSettings(): MemoryReminderSettings {
   return {
     intervalMs: DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
     replyThreshold: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,

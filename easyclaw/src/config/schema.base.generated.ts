@@ -2514,38 +2514,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
                   },
-                  memoryFlush: {
-                    type: "object",
-                    properties: {
-                      enabled: {
-                        type: "boolean",
-                      },
-                      softThresholdTokens: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      forceFlushTranscriptBytes: {
-                        anyOf: [
-                          {
-                            type: "integer",
-                            minimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          {
-                            type: "string",
-                          },
-                        ],
-                      },
-                      prompt: {
-                        type: "string",
-                      },
-                      systemPrompt: {
-                        type: "string",
-                      },
-                    },
-                    additionalProperties: false,
-                  },
                 },
                 additionalProperties: false,
               },
@@ -15228,36 +15196,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.defaults.compaction.truncateAfterCompaction": {
       label: "Truncate After Compaction",
       help: "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.compaction.memoryFlush": {
-      label: "Legacy Memory Reminder Compatibility",
-      help: "Legacy compatibility settings for the retired agentic memory flush. The enabled=false opt-out also disables the lightweight conversation-memory reminder; all other fields are accepted but ignored.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.compaction.memoryFlush.enabled": {
-      label: "Conversation Memory Reminder Enabled",
-      help: "Legacy opt-out for conversation-memory reminders. Set false to disable the typed reminder marker; the retired agentic memory-flush turn is never run.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.compaction.memoryFlush.softThresholdTokens": {
-      label: "Legacy Memory Flush Soft Threshold",
-      help: "Deprecated legacy memory-flush threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
-      tags: ["security", "auth"],
-    },
-    "agents.defaults.compaction.memoryFlush.forceFlushTranscriptBytes": {
-      label: "Legacy Memory Flush Transcript Size Threshold",
-      help: "Deprecated legacy transcript-size threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.compaction.memoryFlush.prompt": {
-      label: "Legacy Memory Flush Prompt",
-      help: "Deprecated legacy memory-flush prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.compaction.memoryFlush.systemPrompt": {
-      label: "Legacy Memory Flush System Prompt",
-      help: "Deprecated legacy memory-flush system prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
       tags: ["advanced"],
     },
     "agents.defaults.embeddedPi": {

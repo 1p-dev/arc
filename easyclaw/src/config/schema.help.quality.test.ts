@@ -391,11 +391,6 @@ const TARGET_KEYS = [
   "agents.defaults.compaction.timeoutSeconds",
   "agents.defaults.compaction.model",
   "agents.defaults.compaction.truncateAfterCompaction",
-  "agents.defaults.compaction.memoryFlush",
-  "agents.defaults.compaction.memoryFlush.enabled",
-  "agents.defaults.compaction.memoryFlush.softThresholdTokens",
-  "agents.defaults.compaction.memoryFlush.prompt",
-  "agents.defaults.compaction.memoryFlush.systemPrompt",
 ] as const;
 
 const ENUM_EXPECTATIONS: Record<string, string[]> = {
@@ -832,9 +827,5 @@ describe("config help copy quality", () => {
 
     const compactionModel = FIELD_HELP["agents.defaults.compaction.model"];
     expect(/provider\/model|different model|primary agent model/i.test(compactionModel)).toBe(true);
-
-    const flush = FIELD_HELP["agents.defaults.compaction.memoryFlush.enabled"];
-    expect(/conversation-memory reminder|typed reminder/i.test(flush)).toBe(true);
-    expect(/retired|never run/i.test(flush)).toBe(true);
   });
 });

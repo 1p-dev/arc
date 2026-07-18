@@ -97,13 +97,8 @@ export async function runMemoryReminderIfNeeded(params: {
   isSentry: boolean;
   nowMs?: number;
 }): Promise<SessionEntry | undefined> {
-  const settings = resolveMemoryReminderSettings(params.cfg);
-  if (
-    !settings ||
-    params.isSentry ||
-    isCliProvider(params.provider, params.cfg) ||
-    !params.sessionKey
-  ) {
+  const settings = resolveMemoryReminderSettings();
+  if (params.isSentry || isCliProvider(params.provider, params.cfg) || !params.sessionKey) {
     return params.sessionEntry;
   }
 
@@ -185,11 +180,7 @@ export function shouldTrackMemoryReminderReplies(params: {
   provider: string;
   isSentry: boolean;
 }): boolean {
-  return Boolean(
-    resolveMemoryReminderSettings(params.cfg) &&
-    !params.isSentry &&
-    !isCliProvider(params.provider, params.cfg),
-  );
+  return !params.isSentry && !isCliProvider(params.provider, params.cfg);
 }
 
 /** Update the current in-memory entry; the usage write persists the same increment. */

@@ -473,14 +473,6 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.timeoutSeconds": "Compaction Timeout (Seconds)",
   "agents.defaults.compaction.model": "Compaction Model Override",
   "agents.defaults.compaction.truncateAfterCompaction": "Truncate After Compaction",
-  "agents.defaults.compaction.memoryFlush": "Legacy Memory Reminder Compatibility",
-  "agents.defaults.compaction.memoryFlush.enabled": "Conversation Memory Reminder Enabled",
-  "agents.defaults.compaction.memoryFlush.softThresholdTokens":
-    "Legacy Memory Flush Soft Threshold",
-  "agents.defaults.compaction.memoryFlush.forceFlushTranscriptBytes":
-    "Legacy Memory Flush Transcript Size Threshold",
-  "agents.defaults.compaction.memoryFlush.prompt": "Legacy Memory Flush Prompt",
-  "agents.defaults.compaction.memoryFlush.systemPrompt": "Legacy Memory Flush System Prompt",
   "agents.defaults.embeddedPi": "Embedded Pi",
   "agents.defaults.embeddedPi.projectSettingsPolicy": "Embedded Pi Project Settings Policy",
   "agents.defaults.sentry.directPolicy": "Sentry Direct Policy",

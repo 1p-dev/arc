@@ -444,4 +444,18 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       delete raw.identity;
     },
   },
+  {
+    id: "remove-retired-memory-flush",
+    describe: "Remove the retired agents.defaults.compaction.memoryFlush configuration",
+    apply: (raw, changes) => {
+      const agents = getRecord(raw.agents);
+      const defaults = getRecord(agents?.defaults);
+      const compaction = getRecord(defaults?.compaction);
+      if (!compaction || compaction.memoryFlush === undefined) {
+        return;
+      }
+      delete compaction.memoryFlush;
+      changes.push("Removed retired agents.defaults.compaction.memoryFlush.");
+    },
+  },
 ];

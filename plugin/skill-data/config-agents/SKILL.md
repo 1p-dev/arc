@@ -132,11 +132,6 @@ compaction.postCompactionSections        -- AGENTS.md H2/H3 names to re-inject
 compaction.timeoutSeconds (default 900)
 compaction.model                         -- optional provider/model for summary
 compaction.truncateAfterCompaction       -- rewrites session JSONL after compaction
-compaction.memoryFlush.enabled
-compaction.memoryFlush.softThresholdTokens
-compaction.memoryFlush.forceFlushTranscriptBytes  -- e.g. "2mb"
-compaction.memoryFlush.prompt
-compaction.memoryFlush.systemPrompt
 ```
 
 ### Human delay
