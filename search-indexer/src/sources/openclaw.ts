@@ -167,18 +167,37 @@ export function readOpenClawSingleSessionDocuments(params: {
   sessionKey: string;
   agentId?: string;
 }): SearchDocument[] {
+  const ref = readOpenClawSingleSessionRef(params);
+  return ref ? buildSessionDocuments(ref) : [];
+}
+
+/** Point-read one session ref so callers can inspect its generation before parsing it. */
+export function readOpenClawSingleSessionRef(params: {
+  configPath: string;
+  stateDir: string;
+  sessionKey: string;
+  agentId?: string;
+}): SessionRef | null {
   const agentId = params.agentId || deriveAgentIdFromSessionKey(params.sessionKey) || "main";
 
   // Primary: SQLite store. The row's `agentId` namespace is the transcript dir.
   if (sessionsDbExists(params.stateDir)) {
     const row = readSingleSessionFromDb(params.stateDir, params.sessionKey, agentId);
-    if (!row?.entry?.sessionId) return [];
-    return sessionEntryToDocs({
+    if (!row?.entry?.sessionId) return null;
+    const sessionsDir = sessionsDirFor(params.stateDir, row.agentId);
+    const transcriptPath = resolveTranscriptPath({
+      sessionsDir,
+      sessionId: row.entry.sessionId,
+      sessionFile: row.entry.sessionFile,
+    });
+    return {
       sessionKey: params.sessionKey,
       entry: row.entry,
-      sessionsDir: sessionsDirFor(params.stateDir, row.agentId),
+      sessionsDir,
       agentId: row.agentId,
-    });
+      transcriptPath,
+      rev: safeFileRev(transcriptPath),
+    };
   }
 
   // Fallback: legacy per-agent `sessions.json` (pre-migration instances).
@@ -195,14 +214,22 @@ export function readOpenClawSingleSessionDocuments(params: {
 
   const store = loadSessionStore(storePath);
   const entry = store[params.sessionKey];
-  if (!entry?.sessionId) return [];
+  if (!entry?.sessionId) return null;
 
-  return sessionEntryToDocs({
+  const sessionsDir = path.dirname(storePath);
+  const transcriptPath = resolveTranscriptPath({
+    sessionsDir,
+    sessionId: entry.sessionId,
+    sessionFile: entry.sessionFile,
+  });
+  return {
     sessionKey: params.sessionKey,
     entry,
-    sessionsDir: path.dirname(storePath),
+    sessionsDir,
     agentId,
-  });
+    transcriptPath,
+    rev: safeFileRev(transcriptPath),
+  };
 }
 
 function readAgentDocuments(params: {

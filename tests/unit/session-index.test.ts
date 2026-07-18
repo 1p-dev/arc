@@ -2,18 +2,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import {
+  getChatCatalogDb,
+  type CaptureChatTrashProofParams,
+  type ChatTrashLineageStatus,
+  type ChatTrashProofSnapshotV1,
+} from "openclaw/plugin-sdk/chat-catalog";
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
 const sessionStoreMocks = vi.hoisted(() => ({
+  get: vi.fn(),
   list: vi.fn(() => []),
   mutate: vi.fn(async () => undefined),
 }));
 
 vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+  loadConfig: () => ({}),
+  resolveStorePath: (_store: string | undefined, options: { agentId: string }) => (
+    `C:/test-state/agents/${options.agentId}/sessions/sessions.json`
+  ),
   SessionStore: {
+    get: sessionStoreMocks.get,
     list: sessionStoreMocks.list,
     mutate: sessionStoreMocks.mutate,
   },
@@ -27,11 +39,9 @@ import {
   trashChatProjectCounts,
   trashChatPurgeTree,
   trashChatRestoreTree,
+  setTrashProofCaptureForTests,
+  type AuthoritativeChatTrashGroupMember,
 } from "../../plugin/src/trash-index.js";
-import {
-  migrateLegacyDeletedChatsToTrash,
-  migrateLegacyTrashChatHierarchy,
-} from "../../plugin/src/chat-trash-migration.js";
 import {
   createProject,
   deleteSessionProjectIds,
@@ -42,12 +52,11 @@ import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js"
 import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {
   sessionIndexCount,
-  sessionIndexDelete,
-  sessionIndexHardDelete,
   sessionIndexList,
   sessionIndexMarkRead,
   sessionIndexOnMessage,
   sessionIndexOnStart,
+  sessionIndexReconcile,
   sessionIndexRepairSessionIds,
   sessionIndexRestore,
   sessionIndexTitlesByKeys,
@@ -60,14 +69,113 @@ import {
 } from "../../plugin/src/surface-presence.js";
 
 let tmpDir: string;
+let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;
+
+function loadTestTrashGroup(rootKey: string) {
+  const members = authoritativeGroupMembers;
+  if (members) return { rootKey, activeKey: rootKey, members };
+  const row = getChatCatalogDb().prepare(
+    "SELECT sessionId, agentId FROM session_index WHERE sessionKey = ?",
+  ).get(rootKey) as { sessionId: string; agentId: string } | undefined;
+  return row
+    ? {
+        rootKey,
+        activeKey: rootKey,
+        members: [{
+          key: rootKey,
+          sessionId: row.sessionId,
+          agentId: row.agentId,
+          childKeys: [],
+        }],
+      }
+    : null;
+}
+
+function moveIndexedChatToTrash(sessionKey: string): boolean {
+  return trashChatMoveTree(
+    sessionKey,
+    [{ key: sessionKey }],
+    loadTestTrashGroup,
+  ).length > 0;
+}
+
+function testTrashProof(
+  params: CaptureChatTrashProofParams,
+  lineageStatus: ChatTrashLineageStatus = "complete",
+): ChatTrashProofSnapshotV1 {
+  const transcriptPath = nodePath.join(tmpDir, `${params.currentSessionId}.jsonl`);
+  return {
+    version: 1,
+    capturedAt: "2026-07-18T00:00:00.000Z",
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+    currentSessionId: params.currentSessionId,
+    parent: params.parentKey && params.parentRelation
+      ? { key: params.parentKey, relation: params.parentRelation }
+      : null,
+    generationIds: [params.currentSessionId],
+    generations: [{
+      sessionId: params.currentSessionId,
+      candidatePaths: [transcriptPath],
+      headerTimestamp: "2026-07-18T00:00:00.000Z",
+      headerTimestampMs: Date.parse("2026-07-18T00:00:00.000Z"),
+      variants: [{
+        path: transcriptPath,
+        kind: "live",
+        archiveTimestampMs: null,
+        size: 1,
+        mtimeMs: Date.parse("2026-07-18T00:00:00.000Z"),
+        header: {
+          id: params.currentSessionId,
+          timestamp: "2026-07-18T00:00:00.000Z",
+          timestampMs: Date.parse("2026-07-18T00:00:00.000Z"),
+          parentSession: null,
+        },
+      }],
+    }],
+    lineageStatus,
+    missing: [],
+    probeErrors: lineageStatus === "probe_error"
+      ? [{ path: "sessions", operation: "readdir", code: "EACCES", message: "denied" }]
+      : [],
+    issues: [],
+  };
+}
 
 beforeEach(() => {
+  sessionStoreMocks.get.mockReset();
   sessionStoreMocks.list.mockReset().mockReturnValue([]);
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-index-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  sessionStoreMocks.get.mockImplementation((_storePath: string, sessionKey: string) => {
+    const row = getChatCatalogDb().prepare(
+      `SELECT chat.sessionId,
+              json_extract(trash.snapshotJson, '$.parent.key') AS parentKey,
+              json_extract(trash.snapshotJson, '$.parent.relation') AS parentRelation
+         FROM session_index AS chat
+    LEFT JOIN trash_index AS trash
+           ON trash.entityType = 'chat' AND trash.entityKey = chat.sessionKey
+        WHERE chat.sessionKey = ?`,
+    ).get(sessionKey) as {
+      sessionId: string;
+      parentKey: string | null;
+      parentRelation: "spawnedBy" | "parentSessionKey" | null;
+    } | undefined;
+    if (!row) return undefined;
+    return {
+      sessionId: row.sessionId,
+      ...(row.parentKey && row.parentRelation === "spawnedBy" ? { spawnedBy: row.parentKey } : {}),
+      ...(row.parentKey && row.parentRelation === "parentSessionKey"
+        ? { parentSessionKey: row.parentKey }
+        : {}),
+    };
+  });
+  setTrashProofCaptureForTests((params) => testTrashProof(params));
+  authoritativeGroupMembers = null;
 });
 
 afterEach(() => {
+  setTrashProofCaptureForTests(null);
   closeDb();
   setDbPathForTests(null);
   try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
@@ -86,13 +194,13 @@ function insertRow(params: {
   unread?: boolean;
   unreadAgentCount?: number;
 }) {
-  getDb().prepare(
+  getChatCatalogDb().prepare(
     `INSERT INTO session_index
        (sessionKey, sessionId, agentId, projectId, title, isPinned, messageCount, unread, unreadAgentCount, createdAt, updatedAt, lastTextAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     params.sessionKey,
-    params.sessionId ?? "",
+    params.sessionId ?? `sid-${params.sessionKey.replace(/[^a-z0-9]+/gi, "-")}`,
     params.agentId ?? "main",
     params.projectId ?? DEFAULT_PROJECT_ID,
     params.title ?? null,
@@ -104,6 +212,9 @@ function insertRow(params: {
     params.updatedAt ?? "2026-05-01T00:00:00.000Z",
     params.lastTextAt ?? "2026-05-01T00:00:00.000Z",
   );
+  if (params.projectId && params.projectId !== DEFAULT_PROJECT_ID) {
+    setSessionProjectIds([params.sessionKey], params.projectId);
+  }
 }
 
 describe("sessionIndexList", () => {
@@ -490,11 +601,11 @@ describe("session_index.titles RPC", () => {
   });
 });
 
-describe("sessionIndexDelete", () => {
-  it("returns true when a row matches and moves it into the small Trash index", () => {
+describe("verified Trash moves", () => {
+  it("moves an exact indexed chat into the typed Trash index", () => {
     insertRow({ sessionKey: "agent:main:aa:real-chat", sessionId: "sid-1" });
 
-    expect(sessionIndexDelete("agent:main:aa:real-chat")).toBe(true);
+    expect(moveIndexedChatToTrash("agent:main:aa:real-chat")).toBe(true);
 
     // The row is now hidden from the default (non-deleted) listing.
     const visible = sessionIndexList({ agentId: "main", includeDeleted: false });
@@ -513,7 +624,7 @@ describe("sessionIndexDelete", () => {
     insertRow({ sessionKey: "agent:main:aa:real-chat", sessionId: "sid-1" });
 
     // A truncated/wrong key matches no row -- the bug was this reading as "ok".
-    expect(sessionIndexDelete("agent:main:aa:real-ch")).toBe(false);
+    expect(moveIndexedChatToTrash("agent:main:aa:real-ch")).toBe(false);
 
     // The real row is untouched.
     const visible = sessionIndexList({ agentId: "main", includeDeleted: false });
@@ -524,7 +635,7 @@ describe("sessionIndexDelete", () => {
     const sessionKey = "agent:main:aa:trash-chat";
     insertRow({ sessionKey, sessionId: "sid-trash" });
 
-    expect(sessionIndexDelete(sessionKey)).toBe(true);
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
     expect(sessionIndexList({ agentId: "main" }).map((row) => row.sessionKey)).not.toContain(sessionKey);
     expect(sessionIndexList({ agentId: "main", onlyDeleted: true }).map((row) => row.sessionKey)).toEqual([sessionKey]);
     expect(sessionIndexCount({ agentId: "main", onlyDeleted: true })).toBe(1);
@@ -534,9 +645,10 @@ describe("sessionIndexDelete", () => {
     expect(sessionIndexList({ agentId: "main" }).map((row) => row.sessionKey)).toContain(sessionKey);
     expect(sessionIndexList({ agentId: "main", onlyDeleted: true })).toEqual([]);
 
-    expect(sessionIndexDelete(sessionKey)).toBe(true);
-    expect(sessionIndexHardDelete(sessionKey)).toBe(true);
-    expect(sessionIndexHardDelete(sessionKey)).toBe(false);
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
+    sessionStoreMocks.get.mockReturnValue(undefined);
+    expect(trashChatPurgeTree(sessionKey)).toEqual([sessionKey]);
+    expect(trashChatPurgeTree(sessionKey)).toEqual([]);
     expect(sessionIndexList({ agentId: "main", includeDeleted: true })).toEqual([]);
   });
 
@@ -548,8 +660,8 @@ describe("sessionIndexDelete", () => {
       title: "Project trash",
       projectId: project.id,
     });
-    sessionIndexDelete("agent:main:aa:default-trash");
-    sessionIndexDelete("agent:main:aa:project-trash");
+    moveIndexedChatToTrash("agent:main:aa:default-trash");
+    moveIndexedChatToTrash("agent:main:aa:project-trash");
 
     expect(trashChatCount()).toBe(2);
     expect(trashChatCount({ projectId: project.id })).toBe(1);
@@ -572,12 +684,42 @@ describe("sessionIndexDelete", () => {
     insertRow({ sessionKey: childKey, sessionId: "sid-child", agentId: "worker", title: "Child", projectId: project.id });
     insertRow({ sessionKey: leafKey, sessionId: "sid-leaf", agentId: "worker", title: "Leaf", projectId: project.id });
     setSessionProjectIds(treeKeys, project.id);
+    authoritativeGroupMembers = [
+      {
+        key: rootKey,
+        sessionId: "sid-root",
+        agentId: "main",
+        childKeys: [childKey],
+        role: "root",
+        depth: 0,
+      },
+      {
+        key: childKey,
+        sessionId: "sid-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+        childKeys: [leafKey],
+        role: "child",
+        depth: 1,
+      },
+      {
+        key: leafKey,
+        sessionId: "sid-leaf",
+        agentId: "worker",
+        parentKey: childKey,
+        parentRelation: "spawnedBy",
+        childKeys: [],
+        role: "child",
+        depth: 2,
+      },
+    ];
 
     const moved = trashChatMoveTree(rootKey, [
       { key: rootKey, sessionId: "sid-root" },
       { key: childKey, sessionId: "sid-child", parentKey: rootKey, parentRelation: "spawnedBy" },
       { key: leafKey, sessionId: "sid-leaf", parentKey: childKey, parentRelation: "spawnedBy" },
-    ]);
+    ], loadTestTrashGroup);
     expect(moved).toEqual(expect.arrayContaining([
       expect.objectContaining({ sessionKey: rootKey, parentKey: null }),
       expect.objectContaining({ sessionKey: childKey, parentKey: rootKey, parentRelation: "spawnedBy" }),
@@ -586,7 +728,13 @@ describe("sessionIndexDelete", () => {
     expect(sessionIndexList()).toEqual([]);
 
     deleteSessionProjectIds(treeKeys);
+    sessionStoreMocks.get.mockClear();
     expect(new Set(trashChatRestoreTree(rootKey))).toEqual(new Set([rootKey, childKey, leafKey]));
+    expect(sessionStoreMocks.get.mock.calls).toEqual(expect.arrayContaining([
+      ["C:/test-state/agents/main/sessions/sessions.json", rootKey],
+      ["C:/test-state/agents/worker/sessions/sessions.json", childKey],
+      ["C:/test-state/agents/worker/sessions/sessions.json", leafKey],
+    ]));
     expect(treeKeys.map((key) => getSessionProjectId(key))).toEqual([
       project.id,
       project.id,
@@ -602,12 +750,13 @@ describe("sessionIndexDelete", () => {
       { key: rootKey },
       { key: childKey, parentKey: rootKey, parentRelation: "spawnedBy" },
       { key: leafKey, parentKey: childKey, parentRelation: "spawnedBy" },
-    ]);
+    ], loadTestTrashGroup);
     const nudge = getDb().prepare(
       "INSERT INTO session_nudge_state (sessionKey, count, lastNudgeAt) VALUES (?, ?, ?)",
     );
     nudge.run(rootKey, 1, "2026-07-18T00:00:00.000Z");
     nudge.run(childKey, 2, "2026-07-18T00:00:00.000Z");
+    sessionStoreMocks.get.mockReturnValue(undefined);
     expect(new Set(trashChatPurgeTree(rootKey))).toEqual(new Set([rootKey, childKey, leafKey]));
     expect(sessionIndexList({ includeDeleted: true })).toEqual([]);
     expect(trashChatCount()).toBe(0);
@@ -621,88 +770,280 @@ describe("sessionIndexDelete", () => {
     ]);
   });
 
-  it("backfills former deletedAt tombstones once when the database opens", () => {
-    const sessionKey = "agent:main:aa:legacy-tombstone";
-    insertRow({ sessionKey, sessionId: "legacy-session", title: "Legacy" });
-    getDb().prepare("UPDATE session_index SET deletedAt = ? WHERE sessionKey = ?")
-      .run("2026-07-01T00:00:00.000Z", sessionKey);
-    getDb().prepare("DELETE FROM trash_index WHERE entityType = 'chat' AND entityKey = ?").run(sessionKey);
-    getDb().prepare("DELETE FROM meta WHERE key = ?").run("trash_index_chat_backfill_v1");
-
-    closeDb();
-    expect(trashChatList()).toEqual([
-      expect.objectContaining({
-        sessionKey,
-        sessionId: "legacy-session",
-        deletedAt: "2026-07-01T00:00:00.000Z",
-      }),
-    ]);
-    expect(getDb().prepare("SELECT value FROM meta WHERE key = ?")
-      .get("trash_index_chat_backfill_v1")).toBeTruthy();
-  });
-
-  it("migrates an interrupted legacy delete when only its deleted archive proves the move", () => {
-    const sessionKey = "agent:main:aa:legacy-archive";
-    const sessionId = "legacy-archive-session";
-    insertRow({ sessionKey, sessionId, title: "Interrupted delete" });
-    const sessionsDir = nodePath.join(tmpDir, "state", "agents", "main", "sessions");
-    nodeFs.mkdirSync(sessionsDir, { recursive: true });
-    nodeFs.writeFileSync(
-      nodePath.join(sessionsDir, `${sessionId}.jsonl.deleted.20260718T120000.000Z`),
-      '{"type":"session"}\n',
-      "utf-8",
-    );
-
-    const first = migrateLegacyDeletedChatsToTrash(nodePath.join(tmpDir, "state"));
-    const second = migrateLegacyDeletedChatsToTrash(nodePath.join(tmpDir, "state"));
-
-    expect(first).toMatchObject({ alreadyCompleted: false, scanned: 1, migrated: 1, total: 1 });
-    expect(second).toMatchObject({ alreadyCompleted: true, scanned: 0, migrated: 0, total: 1 });
-    expect(trashChatList()).toEqual([
-      expect.objectContaining({ sessionKey, sessionId, title: "Interrupted delete" }),
-    ]);
-    expect(sessionIndexList()).toEqual([]);
-  });
-
-  it("migrates linked descendants and records their parent relationship", () => {
-    const stateDir = nodePath.join(tmpDir, "state");
-    nodeFs.mkdirSync(nodePath.join(stateDir, "agents", "main"), { recursive: true });
-    const rootKey = "agent:main:aa:legacy-tree-root";
-    const childKey = "agent:worker:subagent:legacy-tree-child";
-    insertRow({ sessionKey: rootKey, sessionId: "legacy-root" });
-    insertRow({ sessionKey: childKey, sessionId: "legacy-child", agentId: "worker" });
-    sessionIndexDelete(rootKey);
-    sessionStoreMocks.list.mockReturnValue([
+  it("refuses to move a chat tree when an authoritative child is omitted", () => {
+    const rootKey = "agent:main:aa:incomplete-tree-root";
+    const childKey = "agent:worker:subagent:incomplete-tree-child";
+    insertRow({ sessionKey: rootKey, sessionId: "sid-incomplete-root" });
+    insertRow({ sessionKey: childKey, sessionId: "sid-incomplete-child", agentId: "worker" });
+    authoritativeGroupMembers = [
       {
-        sessionKey: rootKey,
-        entry: { sessionId: "legacy-root", childSessionKeys: [childKey] },
+        key: rootKey,
+        sessionId: "sid-incomplete-root",
+        agentId: "main",
+        childKeys: [childKey],
+        role: "root",
+        depth: 0,
       },
       {
-        sessionKey: childKey,
-        entry: { sessionId: "legacy-child", spawnedBy: rootKey },
-      },
-    ]);
-
-    const first = migrateLegacyTrashChatHierarchy(stateDir);
-    const second = migrateLegacyTrashChatHierarchy(stateDir);
-
-    expect(first).toMatchObject({ alreadyCompleted: false, linked: 1 });
-    expect(second).toEqual({ alreadyCompleted: true, linked: 0, sessionKeys: [] });
-    expect(trashChatList()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ sessionKey: rootKey, parentKey: null }),
-      expect.objectContaining({
-        sessionKey: childKey,
+        key: childKey,
+        sessionId: "sid-incomplete-child",
+        agentId: "worker",
         parentKey: rootKey,
         parentRelation: "spawnedBy",
-      }),
-    ]));
-    expect(sessionIndexList()).toEqual([]);
+        childKeys: [],
+        role: "child",
+        depth: 1,
+      },
+    ];
+
+    expect(() => trashChatMoveTree(rootKey, [
+      { key: rootKey, sessionId: "sid-incomplete-root" },
+    ], loadTestTrashGroup)).toThrow(
+      `trash_chat_tree_incomplete:before_prepare:missing=${childKey}:extra=none`,
+    );
+    expect(trashChatCount()).toBe(0);
+  });
+
+  it("revalidates the authoritative child tree inside the trash.move RPC", async () => {
+    const rootKey = "agent:main:aa:rpc-tree-root";
+    const childKey = "agent:worker:subagent:rpc-tree-child";
+    insertRow({ sessionKey: rootKey, sessionId: "sid-rpc-tree-root" });
+    insertRow({ sessionKey: childKey, sessionId: "sid-rpc-tree-child", agentId: "worker" });
+    authoritativeGroupMembers = [
+      {
+        key: rootKey,
+        sessionId: "sid-rpc-tree-root",
+        agentId: "main",
+        childKeys: [childKey],
+      },
+      {
+        key: childKey,
+        sessionId: "sid-rpc-tree-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+        childKeys: [],
+      },
+    ];
+
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      runtime: {
+        subagent: {
+          getSessionGroup: ({ sessionKey }: { sessionKey: string }) => (
+            loadTestTrashGroup(sessionKey)
+          ),
+        },
+      },
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("trash.move")!({
+      params: {
+        type: "chat",
+        key: rootKey,
+        items: [{ key: rootKey, sessionId: "sid-rpc-tree-root" }],
+      },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toMatchObject({
+      ok: false,
+      payload: { error: "trash_chat_tree_incomplete" },
+    });
+    expect(trashChatCount()).toBe(0);
+
+    await methods.get("trash.move")!({
+      params: {
+        type: "chat",
+        key: rootKey,
+        items: [
+          { key: rootKey, sessionId: "sid-rpc-tree-root" },
+          {
+            key: childKey,
+            sessionId: "sid-rpc-tree-child",
+            agentId: "worker",
+            parentKey: rootKey,
+            parentRelation: "spawnedBy",
+          },
+        ],
+      },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        moved: true,
+        sessionKeys: expect.arrayContaining([rootKey, childKey]),
+      },
+    });
+    expect(trashChatCount()).toBe(2);
+  });
+
+  it("refuses the final Trash purge when a child appears after the recorded tree check", async () => {
+    const rootKey = "agent:main:aa:purge-race-root";
+    const childKey = "agent:worker:subagent:purge-race-child";
+    const lateGrandchildKey = "agent:worker:subagent:purge-race-late-grandchild";
+    insertRow({ sessionKey: rootKey, sessionId: "sid-purge-race-root" });
+    insertRow({ sessionKey: childKey, sessionId: "sid-purge-race-child", agentId: "worker" });
+    authoritativeGroupMembers = [
+      {
+        key: rootKey,
+        sessionId: "sid-purge-race-root",
+        agentId: "main",
+        childKeys: [childKey],
+      },
+      {
+        key: childKey,
+        sessionId: "sid-purge-race-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+        childKeys: [],
+      },
+    ];
+    trashChatMoveTree(rootKey, [
+      { key: rootKey, sessionId: "sid-purge-race-root" },
+      {
+        key: childKey,
+        sessionId: "sid-purge-race-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+      },
+    ], loadTestTrashGroup);
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    let childProbeCount = 0;
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      runtime: {
+        subagent: {
+          getSessionGroup: ({ sessionKey }: { sessionKey: string }) => {
+            if (sessionKey !== childKey) return null;
+            childProbeCount += 1;
+            const childKeys = childProbeCount === 1 ? [] : [lateGrandchildKey];
+            return {
+              rootKey: childKey,
+              activeKey: childKey,
+              members: [
+                {
+                  key: childKey,
+                  agentId: "worker",
+                  childKeys,
+                },
+                ...(childKeys.length > 0
+                  ? [{
+                      key: lateGrandchildKey,
+                      sessionId: "sid-purge-race-late-grandchild",
+                      agentId: "worker",
+                      parentKey: childKey,
+                      parentRelation: "spawnedBy" as const,
+                      childKeys: [],
+                    }]
+                  : []),
+              ],
+            };
+          },
+        },
+      },
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("trash.purge")!({
+      params: {
+        type: "chat",
+        key: rootKey,
+        verifiedSessionKeys: [rootKey, childKey],
+      },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(response).toMatchObject({
+      ok: false,
+      payload: { error: "trash_chat_purge_live_children_remaining" },
+    });
+    expect(childProbeCount).toBe(2);
+    expect(trashChatCount()).toBe(2);
+  });
+
+  it("blocks permanent purge until every authoritative runtime row is absent", () => {
+    const sessionKey = "agent:main:aa:runtime-purge-guard";
+    insertRow({ sessionKey, sessionId: "sid-runtime-purge-guard" });
+    trashChatMoveTree(
+      sessionKey,
+      [{ key: sessionKey, sessionId: "sid-runtime-purge-guard" }],
+      loadTestTrashGroup,
+    );
+
+    sessionStoreMocks.get.mockReturnValue({ sessionId: "sid-runtime-purge-guard" });
+    expect(() => trashChatPurgeTree(sessionKey)).toThrow(
+      `trash_chat_purge_runtime_same_generation_remaining:${sessionKey}`,
+    );
+
+    sessionStoreMocks.get.mockReturnValue({ sessionId: "sid-newer-generation" });
+    expect(() => trashChatPurgeTree(sessionKey)).toThrow(
+      `trash_chat_purge_runtime_newer_generation_conflict:${sessionKey}`,
+    );
+
+    sessionStoreMocks.get.mockImplementation(() => {
+      throw new Error("store unavailable");
+    });
+    expect(() => trashChatPurgeTree(sessionKey)).toThrow(
+      `trash_chat_purge_runtime_probe_failed:${sessionKey}`,
+    );
+    expect(trashChatCount()).toBe(1);
+  });
+
+  it("refuses an agent-scoped purge when any Trash descendant belongs to another agent", () => {
+    const rootKey = "agent:passthrough:scoped-root";
+    const childKey = "agent:worker:subagent:scoped-child";
+    insertRow({ sessionKey: rootKey, sessionId: "sid-scoped-root", agentId: "passthrough" });
+    insertRow({ sessionKey: childKey, sessionId: "sid-scoped-child", agentId: "worker" });
+    authoritativeGroupMembers = [
+      {
+        key: rootKey,
+        sessionId: "sid-scoped-root",
+        agentId: "passthrough",
+        childKeys: [childKey],
+        role: "root",
+        depth: 0,
+      },
+      {
+        key: childKey,
+        sessionId: "sid-scoped-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+        childKeys: [],
+        role: "child",
+        depth: 1,
+      },
+    ];
+    trashChatMoveTree(rootKey, [
+      { key: rootKey, sessionId: "sid-scoped-root", agentId: "passthrough" },
+      {
+        key: childKey,
+        sessionId: "sid-scoped-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+      },
+    ], loadTestTrashGroup);
+
+    expect(trashChatPurgeTree(rootKey, "passthrough")).toEqual([]);
+    expect(trashChatCount()).toBe(2);
   });
 
   it("exposes restore but rejects the unsafe legacy index-only purge RPC", async () => {
     const sessionKey = "agent:main:aa:rpc-trash-chat";
     insertRow({ sessionKey, sessionId: "sid-rpc-trash" });
-    expect(sessionIndexDelete(sessionKey)).toBe(true);
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
 
     const methods = new Map<string, (request: any) => Promise<void>>();
     registerSessionIndexRpcs({
@@ -718,7 +1059,7 @@ describe("sessionIndexDelete", () => {
     });
     expect(response).toEqual({ ok: true, payload: { ok: true, restored: true } });
 
-    expect(sessionIndexDelete(sessionKey)).toBe(true);
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
     await methods.get("session_index.purge")!({
       params: { sessionKey },
       respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
@@ -733,10 +1074,17 @@ describe("sessionIndexDelete", () => {
   it("exposes global Trash list and count RPCs", async () => {
     const sessionKey = "agent:main:aa:rpc-trash-list";
     insertRow({ sessionKey, sessionId: "sid-rpc-list", title: "RPC trash" });
-    sessionIndexDelete(sessionKey);
+    moveIndexedChatToTrash(sessionKey);
 
     const methods = new Map<string, (request: any) => Promise<void>>();
     registerSessionIndexRpcs({
+      runtime: {
+        subagent: {
+          getSessionGroup: ({ sessionKey: key }: { sessionKey: string }) => (
+            loadTestTrashGroup(key)
+          ),
+        },
+      },
       registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
         methods.set(name, handler);
       },
@@ -766,17 +1114,27 @@ describe("sessionIndexDelete", () => {
     });
     expect(response).toMatchObject({
       ok: false,
-      payload: { message: "trash_purge_verification_incomplete" },
+      payload: {
+        error: "trash_purge_verification_incomplete",
+        message: "Not every linked chat was verified as deleted, so the Trash entry was kept.",
+      },
     });
     expect(trashChatCount()).toBe(1);
 
+    sessionStoreMocks.get.mockReturnValue(undefined);
     await methods.get("trash.purge")!({
       params: { type: "chat", key: sessionKey, verifiedSessionKeys: [sessionKey] },
       respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
     });
     expect(response).toEqual({
       ok: true,
-      payload: { ok: true, purged: true, sessionKeys: [sessionKey] },
+      payload: {
+        ok: true,
+        purged: true,
+        sessionKeys: [sessionKey],
+        deletedIndexKeys: [sessionKey],
+        preservedIndexKeys: [],
+      },
     });
     expect(trashChatCount()).toBe(0);
   });
@@ -789,8 +1147,8 @@ describe("sessionIndexDelete", () => {
     ];
     for (const [index, sessionKey] of sessionKeys.entries()) {
       insertRow({ sessionKey, sessionId: `sid-rpc-page-${index}` });
-      sessionIndexDelete(sessionKey);
-      getDb().prepare(
+      moveIndexedChatToTrash(sessionKey);
+      getChatCatalogDb().prepare(
         "UPDATE trash_index SET deletedAt = ? WHERE entityType = 'chat' AND entityKey = ?",
       ).run(`2026-07-1${9 - index}T12:00:00.000Z`, sessionKey);
     }
@@ -826,6 +1184,49 @@ describe("sessionIndexDelete", () => {
         items: [expect.objectContaining({ sessionKey: sessionKeys[2] })],
       },
     });
+  });
+});
+
+describe("sessionIndexReconcile", () => {
+  it("removes stale metadata only when the transcript is authoritatively absent", () => {
+    const sessionKey = "agent:main:aa:stale-absent";
+    insertRow({ sessionKey, sessionId: "sid-stale-absent" });
+    setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    expect(sessionIndexReconcile("main", new Set())).toBe(1);
+    expect(sessionIndexList({ includeDeleted: true })).toEqual([]);
+    expect(trashChatCount()).toBe(0);
+  });
+
+  it("keeps catalogue metadata when a runtime row returns during stale cleanup", () => {
+    const sessionKey = "agent:main:aa:stale-race";
+    insertRow({ sessionKey, sessionId: "sid-stale-race" });
+    setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
+    sessionStoreMocks.get
+      .mockReturnValueOnce(undefined)
+      .mockReturnValue({ sessionId: "sid-stale-race" });
+
+    expect(sessionIndexReconcile("main", new Set())).toBe(0);
+    expect(sessionIndexList({ includeDeleted: true })).toEqual([
+      expect.objectContaining({ sessionKey, sessionId: "sid-stale-race" }),
+    ]);
+  });
+
+  it("keeps recoverable transcripts and probe failures out of Trash", () => {
+    const recoverableKey = "agent:main:aa:recoverable-orphan";
+    const uncertainKey = "agent:main:aa:probe-error";
+    insertRow({ sessionKey: recoverableKey, sessionId: "sid-recoverable" });
+    insertRow({ sessionKey: uncertainKey, sessionId: "sid-uncertain" });
+    setTrashProofCaptureForTests((params) => testTrashProof(
+      params,
+      params.sessionKey === uncertainKey ? "probe_error" : "complete",
+    ));
+
+    expect(sessionIndexReconcile("main", new Set())).toBe(0);
+    expect(new Set(sessionIndexList({ includeDeleted: true }).map((row) => row.sessionKey)))
+      .toEqual(new Set([recoverableKey, uncertainKey]));
+    expect(trashChatCount()).toBe(0);
   });
 });
 

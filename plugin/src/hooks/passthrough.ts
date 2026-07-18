@@ -20,7 +20,7 @@ const PASSTHROUGH_MODEL_ALERT_PROMPT =
  *     to the requested provider/model with `disableFailover: true` so
  *     the test sees the real error if the provider's down.
  * Cleanup of stale passthrough sessions is owned by `startPassthroughReaper`
- * (12h retention, hourly sweep) — the old `agent_end` hook approach was
+ * (72h retention, hourly sweep). The old `agent_end` hook approach was
  * unreliable and left thousands of orphan transcripts.
  */
 export function installPassthroughHook(api: OpenClawPluginApi): void {

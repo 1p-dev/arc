@@ -3,14 +3,18 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "./db.js";
-import { readJobTaskDocuments, iterateWorkspaceScopes, readDeletedSessionKeys } from "./sources/plugin-db.js";
+import { readJobTaskDocuments, iterateWorkspaceScopes } from "./sources/plugin-db.js";
 import {
   readOpenClawAgentDocuments,
   readOpenClawSkillDocuments,
-  readOpenClawSingleSessionDocuments,
+  readOpenClawSingleSessionRef,
   listSessionRefs,
   buildSessionDocuments,
 } from "./sources/openclaw.js";
+import {
+  isSessionSearchExcluded,
+  readSessionSearchExclusions,
+} from "./sources/session-exclusions.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
   beginRun,
@@ -310,14 +314,17 @@ export function createServer(params: {
    */
   async function streamSessions(mode: ReindexMode, counters: Counters, live: Set<string>): Promise<void> {
     const force = mode === "full";
-    const deletedSessionKeys = readDeletedSessionKeys(params.config.pluginDbPath);
     const storedMarkers = mode === "delta" ? loadScopeMarkers(params.db, "session") : null;
     const refs = listSessionRefs({
       configPath: params.config.openclawConfigPath,
       stateDir: params.config.openclawStateDir,
     });
+    const exclusions = readSessionSearchExclusions({
+      easyDbPath: params.config.easyDbPath,
+      pluginDbPath: params.config.pluginDbPath,
+    });
     for (const ref of refs) {
-      if (deletedSessionKeys.has(ref.sessionKey)) continue;
+      if (exclusions.excludes(ref.sessionKey, ref.entry.sessionId)) continue;
       const scopeKey = `session:${ref.sessionKey}`;
       live.add(scopeKey);
       if (storedMarkers && ref.rev) {
@@ -558,17 +565,24 @@ export function createServer(params: {
               return;
             }
             scopeKey = `session:${sessionKey}`;
-            // The typed Trash index is authoritative even if a delayed chat
-            // event races this request. Returning an empty scope keeps trashed
-            // chats out of search; restoring removes the marker before the
-            // normal session_index.updated reingest arrives here.
-            if (!readDeletedSessionKeys(params.config.pluginDbPath).has(sessionKey)) {
-              documents = readOpenClawSingleSessionDocuments({
-                configPath: params.config.openclawConfigPath,
-                stateDir: params.config.openclawStateDir,
-                sessionKey,
-                agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
-              });
+            const ref = readOpenClawSingleSessionRef({
+              configPath: params.config.openclawConfigPath,
+              stateDir: params.config.openclawStateDir,
+              sessionKey,
+              agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
+            });
+            // Read the Trash marker after the session ref. This keeps a delayed
+            // event from re-indexing the generation that was just moved to Trash.
+            const excluded = ref
+              ? isSessionSearchExcluded({
+                  easyDbPath: params.config.easyDbPath,
+                  pluginDbPath: params.config.pluginDbPath,
+                  sessionKey,
+                  sessionId: ref.entry.sessionId,
+                })
+              : false;
+            if (ref && !excluded) {
+              documents = buildSessionDocuments(ref);
             }
             break;
           }

@@ -34,10 +34,7 @@ import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { sessionIndexReassignProject } from "./src/session-index.js";
-import {
-  migrateLegacyDeletedChatsToTrash,
-  migrateLegacyTrashChatHierarchy,
-} from "./src/chat-trash-migration.js";
+import { migrateLegacyChatCatalogueToEasyDb } from "./src/chat-trash-migration.js";
 import { emitSessionIndexUpdated } from "./src/events/publishers.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
@@ -110,6 +107,7 @@ import {
   createSessionsReloadTool,
   createSessionsCacheStatusTool,
   createSessionsDeleteTool,
+  createSessionsRestoreFromTrashTool,
   createSessionsAdoptTool,
   createSessionsBatchTool,
   createSessionsRecoverAllTool,
@@ -183,32 +181,45 @@ const teamOrchestration = {
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
 
-    // One process-wide, one-time data migration. The schema backfill moves all
-    // former chat tombstones into the shared Trash index; this scan catches deletes
-    // interrupted between archiving the JSONL and writing that tombstone.
-    if (!(globalThis as any).__chatTrashMigrationStarted) {
-      (globalThis as any).__chatTrashMigrationStarted = true;
-      void bootRun("chat-trash:migrate", async () => migrateLegacyDeletedChatsToTrash(stateDir))
-        .then((result) => {
-          const hierarchy = migrateLegacyTrashChatHierarchy(stateDir);
-          const sessionKeys = [...new Set([...result.sessionKeys, ...hierarchy.sessionKeys])];
-          if (sessionKeys.length > 0) {
-            api.logger?.info?.(
-              `[trash] indexed ${sessionKeys.length} legacy deleted chats (${result.migrated} interrupted deletes recovered, ${hierarchy.linked} linked descendants)`,
-            );
-            emitSessionIndexUpdated("*", {
-              action: "trash_bulk",
-              trashType: "chat",
-              sessionKeys,
-            });
-          }
-        })
-        .catch((error) => {
+    // register() and bootTimeSync() run synchronously on the gateway's single
+    // JavaScript thread. Keep this migration above every hook, RPC and tool
+    // registration, and never move it into bootRun, a Promise or another
+    // deferred path. That ordering is the migration's TOCTOU exclusion: no
+    // SessionStore writer can become observable until the attempt finishes.
+    // The migration reads the legacy database only, revalidates every
+    // authority, then commits catalogue, Trash and its v2 marker in one target
+    // transaction. A blocked migration is safe to retry.
+    if (!(globalThis as any).__chatCatalogueTrashMigrationV2Started) {
+      (globalThis as any).__chatCatalogueTrashMigrationV2Started = true;
+      try {
+        const result = bootTimeSync("chat-catalogue:migrate-v2", () => (
+          migrateLegacyChatCatalogueToEasyDb(stateDir)
+        ));
+        if (!result.completed) {
           api.logger?.warn?.(
-            `[chat-trash] migration failed: ${error instanceof Error ? error.message : String(error)}`,
+            `[chat-catalogue] migration v2 blocked: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error}`,
           );
-        });
+        } else if (!result.alreadyCompleted) {
+          api.logger?.info?.(
+            `[chat-catalogue] migration v2 complete: active=${result.importedActive} trash=${result.importedTrash} stale=${result.classifications.stale_absent} unchanged=${result.unchanged}`,
+          );
+        }
+        if (result.affectedSessionKeys.length > 0) {
+          emitSessionIndexUpdated("*", {
+            action: "trash_bulk",
+            trashType: "chat",
+            sessionKeys: result.trashSessionKeys,
+            searchDeleteSessionKeys: result.trashSessionKeys,
+            searchReindexSessionKeys: result.activeSessionKeys,
+          });
+        }
+      } catch (error) {
+        api.logger?.warn?.(
+          `[chat-catalogue] migration v2 failed without changing legacy data: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
+
     bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 
     // --- /trace hidden command ---
@@ -325,6 +336,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsReloadTool());
     api.registerTool((_ctx: any) => createSessionsCacheStatusTool());
     api.registerTool((_ctx: any) => createSessionsDeleteTool());
+    api.registerTool((_ctx: any) => createSessionsRestoreFromTrashTool());
     api.registerTool((_ctx: any) => createSessionsAdoptTool());
     api.registerTool((_ctx: any) => createSessionsBatchTool());
     api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
@@ -431,7 +443,7 @@ const teamOrchestration = {
     installPassthroughHook(api);
 
     // Passthrough session cleanup is handled by the periodic reaper
-    // (startPassthroughReaper) -- 12h retention, hourly sweep. The previous
+    // (startPassthroughReaper) -- 72h retention, hourly sweep. The previous
     // agent_end hook was unreliable and left thousands of orphan transcripts.
 
     // session_start/end + session_index before_message_write + llm_output token tracking

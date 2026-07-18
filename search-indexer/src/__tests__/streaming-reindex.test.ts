@@ -140,6 +140,50 @@ describe("streaming reindex", () => {
       db.close();
     }
   });
+
+  it("full reindex excludes a current chat generation found only in easy.db Trash", async () => {
+    const env = makeOpenClawFixture({
+      "telegram:active": ["keep me"],
+      "telegram:trashed": ["hide me"],
+    });
+    env.trashSession("telegram:trashed");
+    const { db } = makeDb();
+    try {
+      await createServer({ config: env.config, db }).runFullReindex();
+
+      expect(sessionDocCount(db)).toBe(1);
+      expect(listDistinctScopeKeys(db)).toContain("session:telegram:active");
+      expect(listDistinctScopeKeys(db)).not.toContain("session:telegram:trashed");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("delta removes the trashed generation without hiding a newer live generation", async () => {
+    const env = makeOpenClawFixture({
+      "telegram:trashed": ["remove me"],
+      "telegram:regenerated": ["new generation"],
+    });
+    const { db } = makeDb();
+    try {
+      const server = createServer({ config: env.config, db });
+      await server.runFullReindex();
+      expect(sessionDocCount(db)).toBe(2);
+
+      env.trashSession("telegram:trashed");
+      env.trashSession("telegram:regenerated", "older-generation");
+      env.appendMessage("telegram:regenerated", "still searchable");
+
+      const delta = await server.runDeltaReindex();
+      expect(delta.deleted).toBeGreaterThan(0);
+      expect(sessionDocCount(db)).toBe(1);
+      expect(messageDocCount(db)).toBe(2);
+      expect(listDistinctScopeKeys(db)).not.toContain("session:telegram:trashed");
+      expect(listDistinctScopeKeys(db)).toContain("session:telegram:regenerated");
+    } finally {
+      db.close();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -320,6 +364,7 @@ type Fixture = {
   rev: (sessionKey: string) => string;
   appendMessage: (sessionKey: string, text: string) => void;
   removeSession: (sessionKey: string) => void;
+  trashSession: (sessionKey: string, sessionId?: string) => void;
 };
 
 // ---------------------------------------------------------------------------
@@ -470,6 +515,7 @@ function makeOpenClawFixture(
     dbPath: path.join(root, "unused.db"),
     openclawConfigPath: configPath,
     openclawStateDir: stateDir,
+    easyDbPath: path.join(stateDir, "easy.db"),
     pluginDbPath: path.join(root, "no-plugin.db"),
     workspaceBasePath: path.join(root, "no-workspaces"),
     homeDir: path.join(root, "home"),
@@ -494,6 +540,50 @@ function makeOpenClawFixture(
     removeSession: (sessionKey) => {
       delete store[sessionKey];
       writeStore();
+    },
+    trashSession: (sessionKey, sessionId) => {
+      const generation = sessionId ?? sessionIdFor.get(sessionKey)!;
+      const trashDb = openDatabase(config.easyDbPath);
+      try {
+        trashDb.exec(`
+          CREATE TABLE IF NOT EXISTS easy_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+          );
+          INSERT OR IGNORE INTO easy_meta (key, value)
+          VALUES ('chat_catalogue_trash_from_legacy_v2', '{}');
+          CREATE TABLE IF NOT EXISTS trash_index (
+            entityType TEXT NOT NULL,
+            entityKey TEXT NOT NULL,
+            parentKey TEXT,
+            parentRelation TEXT,
+            projectId TEXT NOT NULL,
+            title TEXT,
+            deletedAt TEXT NOT NULL,
+            snapshotVersion INTEGER NOT NULL,
+            snapshotJson TEXT NOT NULL,
+            PRIMARY KEY (entityType, entityKey)
+          );
+        `);
+        trashDb.prepare(
+          `INSERT OR REPLACE INTO trash_index
+             (entityType, entityKey, parentKey, parentRelation, projectId, title,
+              deletedAt, snapshotVersion, snapshotJson)
+           VALUES ('chat', ?, NULL, NULL, 'test-project', NULL, ?, 1, ?)`,
+        ).run(
+          sessionKey,
+          "2026-07-18T00:00:00.000Z",
+          JSON.stringify({
+            version: 1,
+            sessionKey,
+            agentId: "main",
+            capturedAt: "2026-07-18T00:00:00.000Z",
+            currentSessionId: generation,
+          }),
+        );
+      } finally {
+        trashDb.close();
+      }
     },
   };
 }

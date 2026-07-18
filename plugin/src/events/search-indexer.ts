@@ -295,7 +295,20 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
               .map((key) => key.trim())
               .filter(Boolean))];
             if (action === "trash_bulk") {
-              for (const key of sessionKeys) await removeSessionFromSearch(key);
+              const searchDeleteSessionKeys = Array.isArray(event.payload?.searchDeleteSessionKeys)
+                ? [...new Set(event.payload.searchDeleteSessionKeys
+                  .filter((key): key is string => typeof key === "string")
+                  .map((key) => key.trim())
+                  .filter(Boolean))]
+                : sessionKeys;
+              const searchReindexSessionKeys = Array.isArray(event.payload?.searchReindexSessionKeys)
+                ? [...new Set(event.payload.searchReindexSessionKeys
+                  .filter((key): key is string => typeof key === "string")
+                  .map((key) => key.trim())
+                  .filter(Boolean))]
+                : [];
+              for (const key of searchDeleteSessionKeys) await removeSessionFromSearch(key);
+              for (const key of searchReindexSessionKeys) scheduleSessionReindex(key);
             } else {
               for (const key of sessionKeys) scheduleSessionReindex(key);
             }

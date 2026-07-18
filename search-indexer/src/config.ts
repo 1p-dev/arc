@@ -11,6 +11,7 @@ const ConfigSchema = z.object({
   dbPath: z.string().min(1),
   openclawConfigPath: z.string().min(1),
   openclawStateDir: z.string().min(1),
+  easyDbPath: z.string().min(1),
   pluginDbPath: z.string().min(1),
   workspaceBasePath: z.string().min(1),
   homeDir: z.string().min(1).optional(),
@@ -27,12 +28,16 @@ const ConfigSchema = z.object({
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
+  const openclawStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
     dbPath: path.resolve(env.SEARCH_INDEXER_DB_PATH ?? ""),
     openclawConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
-    openclawStateDir: path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? ""),
+    openclawStateDir,
+    easyDbPath: path.resolve(
+      env.SEARCH_INDEXER_EASY_DB_PATH ?? path.join(openclawStateDir, "easy.db"),
+    ),
     pluginDbPath: path.resolve(env.SEARCH_INDEXER_PLUGIN_DB_PATH ?? ""),
     workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
     homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,

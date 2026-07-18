@@ -1,8 +1,9 @@
-import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
+import { getChatCatalogDb as getDb } from "openclaw/plugin-sdk/chat-catalog";
+
+import { DEFAULT_PROJECT_ID, sqlParams } from "./db.js";
 import {
   CHAT_TRASH_TYPE,
-  trashChatMove,
-  trashChatPurge,
+  reconcileChatMissingFromRuntime,
   trashChatRestore,
 } from "./trash-index.js";
 import {
@@ -68,6 +69,8 @@ const ACTIVE_SESSION_INDEX_WHERE = `session_index.deletedAt IS NULL AND NOT EXIS
   SELECT 1 FROM trash_index
    WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
      AND trash_index.entityKey = session_index.sessionKey
+     AND trash_index.snapshotVersion = 1
+     AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
 )`;
 
 /** Narrow point-read used by context/tool usage surfaces. These fields stay
@@ -737,37 +740,16 @@ export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<st
           SELECT 1 FROM trash_index
            WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
              AND trash_index.entityKey = session_index.sessionKey
+             AND trash_index.snapshotVersion = 1
+             AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
         )`,
   ).all(projectId) as Array<{ sessionKey: string }>;
   return new Set(rows.map((row) => row.sessionKey));
 }
 
-/**
- * Move a session into the durable shared Trash index. Returns `false` when the
- * key does not match an indexed chat, so callers cannot report a phantom move.
- */
-export function sessionIndexDelete(sessionKey: string): boolean {
-  return trashChatMove(sessionKey);
-}
-
 /** Restore a trashed session to the active index. */
 export function sessionIndexRestore(sessionKey: string): boolean {
   return trashChatRestore(sessionKey);
-}
-
-/**
- * Hard-delete a session_index row -- removes it outright instead of leaving a
- * soft `deletedAt` tombstone (the difference from `sessionIndexDelete`). Use for
- * permanent removal where a tombstone would only be a phantom row in the
- * sidebar/search (e.g. reaped passthrough sessions, which have no value once
- * deleted).
- *
- * When `agentId` is supplied the DELETE is additionally scoped with
- * `AND agentId = ?`, so a single-agent caller (the passthrough reaper) can never
- * remove another agent's row even if handed an unexpected key.
- */
-export function sessionIndexHardDelete(sessionKey: string, agentId?: string): boolean {
-  return trashChatPurge(sessionKey, agentId);
 }
 
 /** Update model on a session. */
@@ -1161,6 +1143,8 @@ function appendDeletedStateCondition(
         SELECT 1 FROM trash_index
          WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
            AND trash_index.entityKey = session_index.sessionKey
+           AND trash_index.snapshotVersion = 1
+           AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
       ))`,
     );
   } else if (!opts?.includeDeleted) {
@@ -1169,6 +1153,8 @@ function appendDeletedStateCondition(
         SELECT 1 FROM trash_index
          WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
            AND trash_index.entityKey = session_index.sessionKey
+           AND trash_index.snapshotVersion = 1
+           AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
       )`,
     );
   }
@@ -1660,13 +1646,14 @@ export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepai
 }
 
 // ---------------------------------------------------------------------------
-// Reconciliation -- soft-delete index rows whose sessions no longer exist
+// Reconciliation -- clean proven-absent metadata without hiding recoverable chats
 // ---------------------------------------------------------------------------
 
 /**
- * Soft-delete session_index rows for a specific agent where the sessionKey
- * is not present in the provided set of live keys. Returns the number of
- * rows marked as deleted.
+ * Reconcile session_index rows for one agent against an authoritative runtime
+ * key set. Only metadata whose transcript is also proven absent is removed.
+ * A transcript without a runtime row is recoverable and remains visible to the
+ * repair tooling; probe uncertainty is left untouched. Returns rows removed.
  */
 export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): number {
   const db = getDb();
@@ -1680,50 +1667,19 @@ export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): n
           SELECT 1 FROM trash_index
            WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
              AND trash_index.entityKey = session_index.sessionKey
+             AND trash_index.snapshotVersion = 1
+             AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
         )`,
   ).all(...sqlParams(agentId)) as Array<{ sessionKey: string }>;
 
   let deleted = 0;
   for (const row of rows) {
-    if (!liveKeys.has(row.sessionKey) && trashChatMove(row.sessionKey)) deleted++;
-  }
-  return deleted;
-}
-
-/**
- * Hard-reconcile: permanently DELETE session_index rows for a SINGLE agent whose
- * sessionKey is not in `liveKeys`. Unlike `sessionIndexReconcile` (which sets a
- * soft `deletedAt` tombstone), this removes the rows outright -- including rows
- * already soft-deleted -- so no phantom passthrough rows linger in the
- * sidebar/search. Always scoped to one agent via `WHERE agentId = ?`; a
- * single-agent caller cannot touch another agent's rows.
- *
- * When `olderThanMs` is provided, only orphan rows whose own `updatedAt` predates
- * that cutoff are removed, so a freshly-created session whose row this hourly
- * sweep has not yet observed as live is protected (rows with a missing or
- * unparseable timestamp are kept, fail-safe). Returns the number removed.
- */
-export function sessionIndexReconcileHard(
-  agentId: string,
-  liveKeys: Set<string>,
-  olderThanMs?: number,
-): number {
-  const db = getDb();
-
-  // All rows for this agent, including already-tombstoned ones (so they're purged).
-  const rows = db.prepare(
-    "SELECT sessionKey, updatedAt FROM session_index WHERE agentId = ?",
-  ).all(...sqlParams(agentId)) as Array<{ sessionKey: string; updatedAt: string | null }>;
-
-  let deleted = 0;
-  for (const row of rows) {
-    if (liveKeys.has(row.sessionKey)) continue;
-    if (olderThanMs != null) {
-      const ts = row.updatedAt ? Date.parse(row.updatedAt) : NaN;
-      // Keep anything newer than the cutoff, or with a missing/unparseable ts.
-      if (!(ts > 0 && ts < olderThanMs)) continue;
+    if (
+      !liveKeys.has(row.sessionKey)
+      && reconcileChatMissingFromRuntime(row.sessionKey) === "removed_absent"
+    ) {
+      deleted++;
     }
-    if (trashChatPurge(row.sessionKey, agentId)) deleted++;
   }
   return deleted;
 }
