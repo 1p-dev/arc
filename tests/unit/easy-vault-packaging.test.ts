@@ -25,7 +25,7 @@ describe("easy-vault packaging contract", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
 
-    expect(vaultWorkflow).toContain("go-version: '1.23.12'");
+    expect(vaultWorkflow).toContain("go-version: '1.26.5'");
     expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
     expect(vaultWorkflow).toContain("-trimpath");
     expect(vaultWorkflow).toContain("go test -mod=readonly -race ./...");
