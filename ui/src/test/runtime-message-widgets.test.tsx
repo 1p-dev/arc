@@ -10,6 +10,7 @@ import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import { parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
 import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeCard";
 import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
+import { parseUserPromptResponse } from "@/components/chat/UserPromptResponseCard";
 
 const testState = vi.hoisted(() => ({
   message: null as Record<string, unknown> | null,
@@ -80,6 +81,10 @@ const WORKER_CANCELLED_MESSAGE = `[[oc:worker-cancelled]]
 Cancellation requested by agent:coordinator:subagent:job-job-1-run-1.
 Reason: The operator stopped this task.
 Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for the cancelled task.`;
+
+const USER_PROMPT_RESPONSE = `**Cloud service API token:** ****** _(saved as \`cloud-service-api-token\`)_
+
+<!-- user_prompt_response:prompt-1 {"skipped":false,"answers":{"api_token":{"source":"vault","provider":"easy","id":"item-1"}},"persisted":{"api_token":{"name":"cloud-service-api-token","ref":{"source":"vault","provider":"easy","id":"item-1"}}}} -->`;
 
 describe("internal runtime message widgets", () => {
   beforeEach(() => {
@@ -152,6 +157,62 @@ describe("internal runtime message widgets", () => {
       kind: "cancelled",
       reason: "The operator stopped this task.",
     });
+  });
+
+  it("parses a persisted user-prompt secret without exposing its vault reference", () => {
+    expect(parseUserPromptResponse(USER_PROMPT_RESPONSE)).toEqual({
+      promptId: "prompt-1",
+      skipped: false,
+      entries: [{
+        id: "api_token",
+        label: "Cloud service API token",
+        displayValue: undefined,
+        vaultBacked: true,
+        persistedName: "cloud-service-api-token",
+      }],
+      additionalText: undefined,
+    });
+  });
+
+  it("parses a comment-first response and preserves unrelated operator text", () => {
+    const marker = USER_PROMPT_RESPONSE.slice(USER_PROMPT_RESPONSE.indexOf("<!--"));
+    const response = parseUserPromptResponse(
+      `${marker}\n\nThis note should remain visible.\n\n**Cloud service API token:** ******`,
+    );
+
+    expect(response?.entries[0]).toMatchObject({
+      label: "Cloud service API token",
+      vaultBacked: true,
+    });
+    expect(response?.additionalText).toBe("This note should remain visible.");
+  });
+
+  it("leaves malformed response markers on the normal message path", () => {
+    expect(
+      parseUserPromptResponse("<!-- user_prompt_response:prompt-1 not-json -->"),
+    ).toBeNull();
+  });
+
+  it("renders a user-prompt response as a card instead of raw markdown or metadata", () => {
+    testState.message = {
+      content: USER_PROMPT_RESPONSE,
+      createdAt: new Date("2026-07-18T00:45:00Z"),
+      metadata: { custom: {} },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("group", { name: "Saved to Vault" })).toBeInTheDocument();
+    expect(screen.getByText("Cloud service API token")).toBeInTheDocument();
+    expect(screen.getByText("Stored securely")).toBeInTheDocument();
+    expect(screen.getByText("cloud-service-api-token")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("user_prompt_response");
+    expect(document.body).not.toHaveTextContent("item-1");
+    expect(document.body).not.toHaveTextContent("******");
   });
 
   it.each([

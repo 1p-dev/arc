@@ -859,9 +859,6 @@ export function UserPromptCard({
 
         // Readable message for the chat + hidden payload for the agent to parse
         const readableText = answerLines.join("\n");
-        const displayText =
-          answerLines.map((l) => l.replace(/\*\*/g, "").replace(/`/g, "")).join(" | ") ||
-          "Submitted";
         const messageText = `${readableText}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
 
         setAnswers((previous) => {
@@ -871,7 +868,9 @@ export function UserPromptCard({
           }
           return cleared;
         });
-        onSubmit(messageText, displayText);
+        // Use the structured message for the optimistic display too. UserMessage
+        // turns it into the same response card used after transcript sync.
+        onSubmit(messageText, messageText);
         submittedPrompts.add(stableKey);
         setLocalSubmitted(true);
       } catch (error) {
@@ -914,7 +913,7 @@ export function UserPromptCard({
       // Single field -- skip the whole form
       const payload = JSON.stringify({ skipped: true, answers: {} });
       const messageText = `Skipped.\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
-      onSubmit(messageText, "Skipped");
+      onSubmit(messageText, messageText);
       submittedPrompts.add(stableKey);
       setLocalSkipped(true);
     }

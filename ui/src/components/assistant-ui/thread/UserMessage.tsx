@@ -21,6 +21,10 @@ import {
   InternalTaskCompletionCard,
   parseInternalTaskCompletionMarker,
 } from "@/components/chat/InternalTaskCompletionCard";
+import {
+  UserPromptResponseCard,
+  parseUserPromptResponse,
+} from "@/components/chat/UserPromptResponseCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -94,7 +98,21 @@ export const UserMessage = memo(function UserMessage() {
   const taskEvent = parseTaskEventMarker(rawText);
   const workerInit = parseWorkerTaskInitMarker(rawText);
   const workerNotice = parseWorkerRuntimeNotice(rawText);
+  const userPromptResponse = parseUserPromptResponse(rawText);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
+
+  if (userPromptResponse) {
+    return (
+      <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">
+        <UserPromptResponseCard response={userPromptResponse} />
+        {userPromptResponse.additionalText && (
+          <div className="max-w-[95vw] rounded-lg border border-border bg-card px-3.5 py-2 text-base leading-relaxed sm:max-w-[80%]">
+            <OperatorText text={userPromptResponse.additionalText} />
+          </div>
+        )}
+      </MessagePrimitive.Root>
+    );
+  }
 
   // A worker assignment is delivered as typed team chat, but its body is a
   // model-facing runtime contract. Give that known marker its task widget
