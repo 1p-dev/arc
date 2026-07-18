@@ -924,7 +924,11 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   const rangeHeader = req.headers?.["range"] as string | undefined;
   const forceDownload = url.searchParams.get("download") === "1";
   const requestedFileName = url.searchParams.get("filename");
-  const downloadName = (requestedFileName && basename(requestedFileName)) || basename(abs);
+  let downloadName = (requestedFileName && basename(requestedFileName)) || basename(abs);
+  if (wantsPowerPointPreview && !forceDownload) {
+    // The inline body is the converted PDF, not the deck itself.
+    downloadName = `${downloadName.replace(/\.[^.]+$/, "")}.pdf`;
+  }
   const commonHeaders = {
     ...CORS_HEADERS,
     "Content-Type": mime,
@@ -933,9 +937,12 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     ETag: etag,
     "Last-Modified": lastModified,
     Vary: "Authorization",
-    ...(forceDownload
-      ? { "Content-Disposition": buildContentDisposition(downloadName, "attachment") }
-      : {}),
+    // Browser-native saves (PDF-viewer download, right-click save-as) use this
+    // name; without it they fall back to the URL's last segment, "workspace-file".
+    "Content-Disposition": buildContentDisposition(
+      downloadName,
+      forceDownload ? "attachment" : "inline",
+    ),
   };
 
   if (!rangeHeader) {
@@ -1047,6 +1054,8 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     ...CORS_HEADERS,
     "Content-Type": mime,
     "Content-Length": fileSize,
+    // Names browser-native saves; media URLs otherwise save as "media-file".
+    "Content-Disposition": buildContentDisposition(basename(abs), "inline"),
     "Cache-Control": "private, max-age=86400, immutable",
   });
   createReadStream(abs).pipe(res);
