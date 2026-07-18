@@ -60,6 +60,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
   "/activity": { title: "Messages", subtitle: "Operator inbox and history" },
   "/usage": { title: "Usage" },
+  "/trash": { title: "Trash", subtitle: "Deleted chats" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
   "/cron": { title: "Scheduled Jobs", subtitle: "Scheduled tasks and automations" },

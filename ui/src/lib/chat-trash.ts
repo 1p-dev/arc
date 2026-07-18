@@ -16,9 +16,23 @@ export type TrashedChat = {
   projectId: string;
   title: string | null;
   deletedAt: string;
+  generationIds: string[];
+  lineageStatus: "complete" | "current_absent" | "ambiguous" | "probe_error";
 };
 
 export type TrashProjectCount = { projectId: string; count: number };
+
+export type ListTrashedChatsOptions = {
+  projectId?: string;
+  limit?: number;
+  skip?: number;
+};
+
+export type TrashedChatList = {
+  sessions: TrashedChat[];
+  total: number;
+  projectCounts: TrashProjectCount[];
+};
 
 const CHAT_TRASH_TYPE = "chat" as const;
 const CHAT_TRASH_LIFECYCLE_ACTIONS = new Set([
@@ -61,7 +75,6 @@ type TrashTreeSeed = {
 };
 
 export const CHAT_TRASH_VISIBILITY_PARAMS = {
-  excludeAgentIds: ["passthrough"],
   excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
   allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
 } as const;
@@ -132,7 +145,7 @@ function sessionGroupSubtree(
 async function syncChatTrashTree(
   gateway: GatewayClient,
   chat: { sessionKey: string; sessionId?: string; title?: string | null },
-): Promise<{ rootKey: string; items: TrashedChat[] }> {
+): Promise<{ rootKey: string; items: TrashedChat[]; alreadyAbsentCount: number }> {
   let tree = sessionGroupSubtree({}, chat);
   let previousKeys = new Set(tree.items.map((item) => item.key));
   let stable = false;
@@ -159,13 +172,91 @@ async function syncChatTrashTree(
     items: tree.items,
   });
   requireSuccessfulResponse(moveResponse, "The linked chats could not be moved to Trash.");
+  const movePayload = payloadObject(moveResponse);
+  if (movePayload.alreadyAbsent === true) {
+    const alreadyAbsentKeys = new Set(
+      Array.isArray(movePayload.alreadyAbsentKeys)
+        ? movePayload.alreadyAbsentKeys.filter((key): key is string => typeof key === "string")
+        : [],
+    );
+    if (
+      alreadyAbsentKeys.size !== tree.items.length
+      || tree.items.some((item) => !alreadyAbsentKeys.has(item.key))
+    ) {
+      throw new Error("The missing chat cleanup result did not match the linked chat tree.");
+    }
+    const absentIdentities = new Map(
+      (Array.isArray(movePayload.alreadyAbsentItems) ? movePayload.alreadyAbsentItems : [])
+        .filter((item): item is TrashTreeSeed => (
+          Boolean(item)
+          && typeof item === "object"
+          && typeof (item as TrashTreeSeed).key === "string"
+        ))
+        .map((item) => [item.key, item]),
+    );
+    if (
+      absentIdentities.size !== tree.items.length
+      || tree.items.some((item) => !absentIdentities.has(item.key))
+    ) {
+      throw new Error("The missing chat identities did not match the linked chat tree.");
+    }
+    tree.items = tree.items.map((item) => {
+      const identity = absentIdentities.get(item.key)!;
+      return {
+        ...item,
+        sessionId: identity.sessionId ?? item.sessionId,
+        agentId: identity.agentId ?? item.agentId,
+        title: identity.title ?? item.title,
+      };
+    });
+    const verifiedSessionKeys: string[] = [];
+    for (const item of [...tree.items].reverse()) {
+      if (!item.sessionId) {
+        throw new Error(`The runtime identity for "${item.title?.trim() || item.key}" is missing, so stale chat cleanup could not be verified.`);
+      }
+      const deleteResponse = await gateway.request("sessions.delete", {
+        key: item.key,
+        purgeTranscript: true,
+        sessionId: item.sessionId,
+        internalDeleteKind: "stale_absent",
+        ...(item.parentKey ? { parentKey: item.parentKey } : {}),
+      });
+      requireVerifiedDeleteResponse(deleteResponse, item.title?.trim() || item.key);
+      if (payloadObject(deleteResponse).purgeOutcome !== "already_absent") {
+        throw new Error(`The missing transcript returned for "${item.title?.trim() || item.key}"; cleanup stopped safely.`);
+      }
+      verifiedSessionKeys.push(item.key);
+    }
+    const cleanupResponse = await gateway.request("trash.cleanupAbsent", {
+      type: CHAT_TRASH_TYPE,
+      key: tree.rootKey,
+      items: tree.items,
+      verifiedSessionKeys,
+    });
+    requireSuccessfulResponse(cleanupResponse, "The stale chat metadata could not be cleaned up.");
+    const cleanedKeys = new Set(
+      Array.isArray(payloadObject(cleanupResponse).sessionKeys)
+        ? (payloadObject(cleanupResponse).sessionKeys as unknown[])
+          .filter((key): key is string => typeof key === "string")
+        : [],
+    );
+    if (
+      !payloadFlag(cleanupResponse, "cleaned")
+      || cleanedKeys.size !== verifiedSessionKeys.length
+      || verifiedSessionKeys.some((key) => !cleanedKeys.has(key))
+    ) {
+      throw new Error("The stale chat metadata cleanup could not be verified.");
+    }
+    return { rootKey: tree.rootKey, items: [], alreadyAbsentCount: tree.items.length };
+  }
   if (!payloadFlag(moveResponse, "moved")) {
     throw new Error("The chat no longer exists in the chat index.");
   }
-  const items = payloadObject(moveResponse).items;
+  const items = movePayload.items;
   return {
     rootKey: tree.rootKey,
     items: Array.isArray(items) ? items as TrashedChat[] : [],
+    alreadyAbsentCount: 0,
   };
 }
 
@@ -190,6 +281,20 @@ function orderChatTree(items: TrashedChat[], deepestFirst: boolean): TrashedChat
   return [...items].sort((a, b) => deepestFirst ? depth(b) - depth(a) : depth(a) - depth(b));
 }
 
+function requireVerifiedDeleteResponse(response: ResponseFrame, title: string): void {
+  requireSuccessfulResponse(response, "The chat files could not be permanently deleted.");
+  const payload = payloadObject(response);
+  const purgeOutcome = payload.purgeOutcome;
+  if (
+    payload.storeVerified !== true
+    || payload.purgeVerified !== true
+    || payload.linksVerified !== true
+    || (purgeOutcome !== "deleted" && purgeOutcome !== "already_absent")
+  ) {
+    throw new Error(`Permanent deletion could not be verified for "${title}".`);
+  }
+}
+
 export async function getChatTrashCount(gateway: GatewayClient): Promise<number> {
   const response = await gateway.request("trash.count", {
     type: CHAT_TRASH_TYPE,
@@ -204,14 +309,19 @@ export async function getChatTrashCount(gateway: GatewayClient): Promise<number>
 
 export async function listTrashedChats(
   gateway: GatewayClient,
-  projectId?: string,
-): Promise<{ sessions: TrashedChat[]; total: number; projectCounts: TrashProjectCount[] }> {
+  optionsOrProjectId: ListTrashedChatsOptions | string = {},
+): Promise<TrashedChatList> {
+  const options = typeof optionsOrProjectId === "string"
+    ? { projectId: optionsOrProjectId }
+    : optionsOrProjectId;
+  const limit = Math.min(500, Math.max(1, Math.floor(options.limit ?? 500)));
+  const skip = Math.max(0, Math.floor(options.skip ?? 0));
   const response = await gateway.request("trash.list", {
     type: CHAT_TRASH_TYPE,
     ...CHAT_TRASH_VISIBILITY_PARAMS,
-    ...(projectId ? { projectId } : {}),
-    limit: 500,
-    offset: 0,
+    ...(options.projectId ? { projectId: options.projectId } : {}),
+    limit,
+    skip,
   });
   requireSuccessfulResponse(response, "Trash could not be loaded.");
   const payload = response.payload && typeof response.payload === "object"
@@ -221,13 +331,82 @@ export async function listTrashedChats(
         projectCounts?: unknown;
       }
     : {};
+  const total = Number(payload.total ?? 0);
   return {
     sessions: Array.isArray(payload.items) ? payload.items as TrashedChat[] : [],
-    total: Number(payload.total ?? 0),
+    total: Number.isFinite(total) && total > 0 ? Math.floor(total) : 0,
     projectCounts: Array.isArray(payload.projectCounts)
       ? payload.projectCounts as TrashProjectCount[]
       : [],
   };
+}
+
+const COMPLETE_TRASH_LIST_ATTEMPTS = 3;
+const COMPLETE_TRASH_LIST_MAX_PAGES = 10_000;
+
+/**
+ * Read a complete filtered Trash snapshot without making the visible list load
+ * every row. Bulk actions use this before deriving subtree roots, so children
+ * on later pages cannot be mistaken for independent chats.
+ */
+export async function listAllTrashedChats(
+  gateway: GatewayClient,
+  options: { projectId?: string; pageSize?: number } = {},
+): Promise<TrashedChatList> {
+  const pageSize = Math.min(500, Math.max(1, Math.floor(options.pageSize ?? 500)));
+
+  for (let attempt = 0; attempt < COMPLETE_TRASH_LIST_ATTEMPTS; attempt++) {
+    const sessions = new Map<string, TrashedChat>();
+    let expectedTotal: number | null = null;
+    let projectCounts: TrashProjectCount[] = [];
+    let skip = 0;
+    let stable = true;
+
+    for (let page = 0; page < COMPLETE_TRASH_LIST_MAX_PAGES; page++) {
+      const batch = await listTrashedChats(gateway, {
+        projectId: options.projectId,
+        limit: pageSize,
+        skip,
+      });
+      projectCounts = batch.projectCounts;
+
+      if (expectedTotal === null) {
+        expectedTotal = batch.total;
+      } else if (batch.total !== expectedTotal) {
+        stable = false;
+        break;
+      }
+
+      let added = 0;
+      for (const chat of batch.sessions) {
+        if (!sessions.has(chat.sessionKey)) added++;
+        sessions.set(chat.sessionKey, chat);
+      }
+
+      const nextSkip = skip + batch.sessions.length;
+      if (batch.sessions.length === 0 || nextSkip >= expectedTotal) {
+        stable = sessions.size === expectedTotal;
+        break;
+      }
+      if (added === 0) {
+        stable = false;
+        break;
+      }
+      skip = nextSkip;
+
+      if (page === COMPLETE_TRASH_LIST_MAX_PAGES - 1) stable = false;
+    }
+
+    if (stable && expectedTotal !== null) {
+      return {
+        sessions: [...sessions.values()],
+        total: expectedTotal,
+        projectCounts,
+      };
+    }
+  }
+
+  throw new Error("Trash changed while the complete list was loading. Try again.");
 }
 
 export async function moveChatToTrash(gateway: GatewayClient, sessionKey: string): Promise<void> {
@@ -290,6 +469,7 @@ export async function permanentlyDeleteChat(
   chat: { sessionKey: string; sessionId?: string; title?: string | null },
 ): Promise<number> {
   let tree = await syncChatTrashTree(gateway, chat);
+  if (tree.alreadyAbsentCount > 0) return tree.alreadyAbsentCount;
   const verifiedSessionKeys = new Set<string>();
   let stable = false;
   for (let round = 0; round < 8; round++) {
@@ -305,17 +485,10 @@ export async function permanentlyDeleteChat(
         key: item.sessionKey,
         purgeTranscript: true,
         sessionId: item.sessionId,
+        trashEntityType: CHAT_TRASH_TYPE,
         ...(item.parentKey ? { parentKey: item.parentKey } : {}),
       });
-      requireSuccessfulResponse(deleteResponse, "The chat files could not be permanently deleted.");
-      const deletePayload = payloadObject(deleteResponse);
-      if (
-        deletePayload.storeVerified !== true
-        || deletePayload.purgeVerified !== true
-        || deletePayload.linksVerified !== true
-      ) {
-        throw new Error(`Permanent deletion could not be verified for "${item.title?.trim() || item.sessionKey}".`);
-      }
+      requireVerifiedDeleteResponse(deleteResponse, item.title?.trim() || item.sessionKey);
       verifiedSessionKeys.add(item.sessionKey);
     }
     tree = await syncChatTrashTree(gateway, { sessionKey: tree.rootKey });

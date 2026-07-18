@@ -1,45 +1,61 @@
-import type { ReactNode } from "react";
-import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
+import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
 
 export function TrashIconContextMenu({
   children,
+  collapsed = false,
   onEmpty,
 }: {
   children: ReactNode;
+  collapsed?: boolean;
   onEmpty: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-48 overflow-visible">
-        <ContextMenuItem
-          className="min-h-11 cursor-pointer text-destructive focus:text-destructive"
-          onSelect={onEmpty}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <span
+          className="inline-flex"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+            event.preventDefault();
+            setOpen(true);
+          }}
+        >
+          {children}
+        </span>
+      </PopoverAnchor>
+      <PopoverContent
+        role="menu"
+        side={collapsed ? "right" : "top"}
+        align="center"
+        arrow
+        className="w-48 overflow-visible p-1"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          className="flex min-h-11 w-full cursor-pointer items-center rounded-lg px-2 py-1.5 text-left text-sm text-destructive outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => {
+            setOpen(false);
+            onEmpty();
+          }}
         >
           <Trash2 className="mr-2 h-4 w-4" />
           Empty Trash now
-        </ContextMenuItem>
-        <ContextMenuPrimitive.Arrow asChild width={20} height={10}>
-          <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
-            <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover))" />
-            <polyline
-              points="0,0 10,10 20,0"
-              fill="none"
-              stroke="hsl(var(--border))"
-              strokeWidth="1"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </ContextMenuPrimitive.Arrow>
-      </ContextMenuContent>
-    </ContextMenu>
+        </button>
+      </PopoverContent>
+    </Popover>
   );
 }

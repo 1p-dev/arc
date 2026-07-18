@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "@/gateway/client";
 import {
+  getChatTrashCount,
+  listAllTrashedChats,
+  listTrashedChats,
   moveChatToTrash,
   permanentlyDeleteChat,
   prepareTrashedChatForView,
@@ -28,6 +31,8 @@ function trashedChat(overrides: Partial<{
     projectId: "default",
     title: overrides.title ?? "Chat",
     deletedAt: "2026-07-18T12:00:00.000Z",
+    generationIds: [overrides.sessionId ?? "session-chat"],
+    lineageStatus: "complete" as const,
     parentKey: overrides.parentKey ?? null,
     parentRelation: overrides.parentRelation ?? null,
   };
@@ -69,6 +74,67 @@ describe("chat trash lifecycle", () => {
         }],
       }],
     ]);
+  });
+
+  it("treats an authoritatively missing transcript as verified stale cleanup", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          activeKey: "agent:main:aa:missing",
+          members: [{ key: "agent:main:aa:missing", sessionId: "session-missing", childKeys: [] }],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          moved: false,
+          alreadyAbsent: true,
+          alreadyAbsentKeys: ["agent:main:aa:missing"],
+          alreadyAbsentItems: [{
+            key: "agent:main:aa:missing",
+            sessionId: "session-missing",
+            parentKey: null,
+            parentRelation: null,
+          }],
+          items: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          purgeOutcome: "already_absent",
+          storeVerified: true,
+          purgeVerified: true,
+          linksVerified: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          cleaned: true,
+          sessionKeys: ["agent:main:aa:missing"],
+        },
+      });
+
+    await moveChatToTrash(gatewayWith(request), "agent:main:aa:missing");
+
+    expect(request).toHaveBeenNthCalledWith(4, "sessions.delete", {
+      key: "agent:main:aa:missing",
+      purgeTranscript: true,
+      sessionId: "session-missing",
+      internalDeleteKind: "stale_absent",
+    });
+    expect(request).toHaveBeenLastCalledWith("trash.cleanupAbsent", {
+      type: "chat",
+      key: "agent:main:aa:missing",
+      items: [expect.objectContaining({
+        key: "agent:main:aa:missing",
+        sessionId: "session-missing",
+      })],
+      verifiedSessionKeys: ["agent:main:aa:missing"],
+    });
   });
 
   it("restores a chat from trash", async () => {
@@ -181,7 +247,7 @@ describe("chat trash lifecycle", () => {
       .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
       .mockResolvedValueOnce({ ok: true, payload: { activeKey: "agent:main:aa:chat-3", members: [] } })
       .mockResolvedValueOnce({ ok: true, payload: { moved: true, items: [trashedChat({ sessionKey: "agent:main:aa:chat-3", sessionId: "session-3" })] } })
-      .mockResolvedValueOnce({ ok: true, payload: { deleted: true, purged: [], storeVerified: true, purgeVerified: true, linksVerified: true } })
+      .mockResolvedValueOnce({ ok: true, payload: { deleted: true, purged: [], storeVerified: true, purgeVerified: true, linksVerified: true, purgeOutcome: "deleted" } })
       .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
       .mockResolvedValueOnce({ ok: true, payload: { activeKey: "agent:main:aa:chat-3", members: [] } })
       .mockResolvedValueOnce({ ok: true, payload: { moved: true, items: [trashedChat({ sessionKey: "agent:main:aa:chat-3", sessionId: "session-3" })] } })
@@ -204,6 +270,7 @@ describe("chat trash lifecycle", () => {
         key: "agent:main:aa:chat-3",
         purgeTranscript: true,
         sessionId: "session-3",
+        trashEntityType: "chat",
       }],
       ["chat.abort", { sessionKey: "agent:main:aa:chat-3" }],
       ["session_group.get", { key: "agent:main:aa:chat-3" }],
@@ -251,7 +318,7 @@ describe("chat trash lifecycle", () => {
       }
       if (method === "trash.move") return { ok: true, payload: { moved: true, items: [root, child] } };
       if (method === "sessions.delete") {
-        return { ok: true, payload: { storeVerified: true, purgeVerified: true, linksVerified: true } };
+        return { ok: true, payload: { storeVerified: true, purgeVerified: true, linksVerified: true, purgeOutcome: "deleted" } };
       }
       if (method === "trash.purge") {
         return { ok: true, payload: { purged: true, sessionKeys: [root.sessionKey, child.sessionKey] } };
@@ -266,12 +333,14 @@ describe("chat trash lifecycle", () => {
         key: child.sessionKey,
         purgeTranscript: true,
         sessionId: child.sessionId,
+        trashEntityType: "chat",
         parentKey: root.sessionKey,
       }],
       ["sessions.delete", {
         key: root.sessionKey,
         purgeTranscript: true,
         sessionId: root.sessionId,
+        trashEntityType: "chat",
       }],
       ["trash.purge", {
         type: "chat",
@@ -296,5 +365,141 @@ describe("chat trash lifecycle", () => {
       sessionId: "session-4",
     }))).rejects.toThrow("Transcript could not be removed");
     expect(request).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("chat trash paging", () => {
+  it("includes passthrough chats in Trash queries", async () => {
+    const passthrough = {
+      ...trashedChat({ sessionKey: "agent:passthrough:fold:deleted" }),
+      agentId: "passthrough",
+    };
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { count: 1 } })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          items: [passthrough],
+          total: 1,
+          projectCounts: [{ projectId: "default", count: 1 }],
+        },
+      });
+    const gateway = gatewayWith(request);
+
+    await expect(getChatTrashCount(gateway)).resolves.toBe(1);
+    await expect(listTrashedChats(gateway)).resolves.toMatchObject({ sessions: [passthrough] });
+
+    expect(request.mock.calls.map(([, params]) => params)).toEqual([
+      expect.not.objectContaining({ excludeAgentIds: expect.anything() }),
+      expect.not.objectContaining({ excludeAgentIds: expect.anything() }),
+    ]);
+  });
+
+  it("requests a bounded page with limit and skip", async () => {
+    const chat = trashedChat({ sessionKey: "agent:main:aa:paged" });
+    const request = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        items: [chat],
+        total: 7,
+        projectCounts: [{ projectId: "project-a", count: 7 }],
+      },
+    });
+
+    await expect(listTrashedChats(gatewayWith(request), {
+      projectId: "project-a",
+      limit: 30,
+      skip: 60,
+    })).resolves.toEqual({
+      sessions: [chat],
+      total: 7,
+      projectCounts: [{ projectId: "project-a", count: 7 }],
+    });
+    expect(request).toHaveBeenCalledWith("trash.list", expect.objectContaining({
+      type: "chat",
+      projectId: "project-a",
+      limit: 30,
+      skip: 60,
+    }));
+    expect(request.mock.calls[0]?.[1]).not.toHaveProperty("offset");
+  });
+
+  it("enumerates a complete filtered group across pages", async () => {
+    const chats = [
+      trashedChat({ sessionKey: "agent:main:aa:page-1" }),
+      trashedChat({ sessionKey: "agent:main:aa:page-2" }),
+      trashedChat({ sessionKey: "agent:main:aa:page-3" }),
+    ];
+    const request = vi.fn(async (
+      _method: string,
+      params: { skip: number; projectId?: string },
+    ) => ({
+      ok: true,
+      payload: {
+        items: params.skip === 0 ? chats.slice(0, 2) : chats.slice(2),
+        total: chats.length,
+        projectCounts: [{ projectId: "project-a", count: chats.length }],
+      },
+    }));
+
+    await expect(listAllTrashedChats(gatewayWith(request), {
+      projectId: "project-a",
+      pageSize: 2,
+    })).resolves.toEqual({
+      sessions: chats,
+      total: chats.length,
+      projectCounts: [{ projectId: "project-a", count: chats.length }],
+    });
+    expect(request.mock.calls.map(([, params]) => params.skip)).toEqual([0, 2]);
+    expect(request.mock.calls.every(([, params]) => params.projectId === "project-a")).toBe(true);
+  });
+
+  it("restarts complete enumeration when a page snapshot changes", async () => {
+    const chats = [
+      trashedChat({ sessionKey: "agent:main:aa:retry-1" }),
+      trashedChat({ sessionKey: "agent:main:aa:retry-2" }),
+      trashedChat({ sessionKey: "agent:main:aa:retry-3" }),
+      trashedChat({ sessionKey: "agent:main:aa:retry-4" }),
+    ];
+    const pages = [
+      { items: chats.slice(0, 2), total: 3 },
+      { items: chats.slice(2), total: 4 },
+      { items: chats.slice(0, 2), total: 4 },
+      { items: chats.slice(2), total: 4 },
+    ];
+    const request = vi.fn(async (_method: string, _params: { skip: number }) => ({
+      ok: true,
+      payload: {
+        ...pages.shift(),
+        projectCounts: [{ projectId: "project-a", count: 4 }],
+      },
+    }));
+
+    await expect(listAllTrashedChats(gatewayWith(request), {
+      projectId: "project-a",
+      pageSize: 2,
+    })).resolves.toMatchObject({ sessions: chats, total: 4 });
+    expect(request.mock.calls.map(([, params]) => params.skip)).toEqual([0, 2, 0, 2]);
+  });
+
+  it("stops and retries when paging makes no key progress", async () => {
+    const chats = [
+      trashedChat({ sessionKey: "agent:main:aa:duplicate-1" }),
+      trashedChat({ sessionKey: "agent:main:aa:duplicate-2" }),
+    ];
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: {
+        items: chats,
+        total: 3,
+        projectCounts: [{ projectId: "project-a", count: 3 }],
+      },
+    }));
+
+    await expect(listAllTrashedChats(gatewayWith(request), {
+      projectId: "project-a",
+      pageSize: 2,
+    })).rejects.toThrow("Trash changed while the complete list was loading");
+    expect(request).toHaveBeenCalledTimes(6);
   });
 });

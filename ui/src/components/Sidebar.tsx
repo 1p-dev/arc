@@ -40,7 +40,13 @@ import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/com
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
 import { useProject } from "@/contexts/ProjectContext";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
-import { listTrashedChats, moveChatToTrash, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
+import { listAllTrashedChats, moveChatToTrash, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
+import {
+  describeTrashFailures,
+  errorMessage,
+  showPersistentTrashError,
+  type TrashOperationFailure,
+} from "@/lib/trash-notifications";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -610,7 +616,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onNavigate?.();
       }
     }).catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "The chat could not be moved to Trash.");
+      showPersistentTrashError(
+        errorMessage(error, "The chat could not be moved to Trash."),
+      );
     }).finally(() => {
       setBusyKeys((previous) => {
         const next = new Set(previous);
@@ -637,7 +645,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onNavigate?.();
       }
     }).catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "The chat could not be permanently deleted.");
+      showPersistentTrashError(
+        errorMessage(error, "The chat could not be permanently deleted."),
+      );
     }).finally(() => {
       setBusyKeys((previous) => {
         const next = new Set(previous);
@@ -1279,29 +1289,33 @@ export default function Sidebar() {
   const emptyTrash = useCallback(async () => {
     setEmptyingTrash(true);
     let removed = 0;
-    const failed = new Set<string>();
+    const failed = new Map<string, TrashOperationFailure>();
     try {
-      for (;;) {
-        const batch = await listTrashedChats(gateway);
-        const candidates = trashSubtreeRoots(batch.sessions)
-          .filter((chat) => !failed.has(chat.sessionKey));
-        if (candidates.length === 0) break;
-        for (const chat of candidates) {
-          try {
-            removed += await permanentlyDeleteChat(gateway, chat);
-          } catch {
-            failed.add(chat.sessionKey);
-          }
+      const snapshot = await listAllTrashedChats(gateway);
+      for (const chat of trashSubtreeRoots(snapshot.sessions)) {
+        try {
+          removed += await permanentlyDeleteChat(gateway, chat);
+        } catch (error) {
+          failed.set(chat.sessionKey, {
+            title: chat.title?.trim() || chat.sessionKey,
+            message: errorMessage(error, "The chat could not be permanently deleted."),
+          });
         }
-        if (batch.sessions.length < 500 && failed.size === 0) break;
       }
       if (failed.size > 0) {
-        toast.error(`Removed ${removed} ${removed === 1 ? "chat" : "chats"}; ${failed.size} could not be deleted.`);
+        const failures = [...failed.values()];
+        showPersistentTrashError(
+          `${failed.size} ${failed.size === 1 ? "chat" : "chats"} could not be permanently deleted`,
+          describeTrashFailures(
+            failures,
+            removed > 0 ? `${removed} ${removed === 1 ? "chat was" : "chats were"} permanently deleted.` : undefined,
+          ),
+        );
       } else {
         toast.success(removed === 1 ? "Trash emptied: 1 chat deleted" : `Trash emptied: ${removed} chats deleted`);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Trash could not be emptied.");
+      showPersistentTrashError(errorMessage(error, "Trash could not be emptied."));
     } finally {
       setEmptyingTrash(false);
       setEmptyTrashOpen(false);
@@ -1813,7 +1827,7 @@ export default function Sidebar() {
           {collapsed && (
             <>
             {trashCount > 0 && (
-              <TrashIconContextMenu onEmpty={() => setEmptyTrashOpen(true)}>
+              <TrashIconContextMenu collapsed onEmpty={() => setEmptyTrashOpen(true)}>
                 <button
                   onClick={() => navigateAfterSidebarReveal("/trash")}
                   className={`relative shrink-0 w-9 h-9 rounded-md flex items-center justify-center transition-colors ${location.pathname === "/trash" ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"}`}

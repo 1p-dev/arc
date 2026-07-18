@@ -1,0 +1,530 @@
+/** @vitest-environment jsdom */
+
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  gateway: { request: vi.fn() },
+  continueSession: vi.fn(),
+  listTrashedChats: vi.fn(),
+  listAllTrashedChats: vi.fn(),
+  prepareTrashedChatForView: vi.fn(),
+  restoreChatFromTrash: vi.fn(),
+  permanentlyDeleteChat: vi.fn(),
+  orchestrationHandler: null as null | ((event: Record<string, unknown>) => void),
+  intersectionCallback: null as IntersectionObserverCallback | null,
+  intersectionOptions: undefined as IntersectionObserverInit | undefined,
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+  projects: [
+    { id: "project-a", name: "Alpha project" },
+    { id: "project-b", name: "Beta project" },
+  ],
+  pinnedProjectIds: new Set<string>(),
+  recentProjectUsage: {} as Record<string, number>,
+  animationFrames: new Map<number, FrameRequestCallback>(),
+  nextAnimationFrameId: 1,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+}));
+
+vi.mock("@/gateway/useOrchestrationEvents", () => ({
+  useOrchestrationEvents: (handler: (event: Record<string, unknown>) => void) => {
+    state.orchestrationHandler = handler;
+  },
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    selectedProjectId: "project-a",
+    selectedProject: { id: "project-a", name: "Alpha project" },
+    projects: state.projects,
+    pinnedProjectIds: state.pinnedProjectIds,
+  }),
+}));
+
+vi.mock("@/hooks/useRecentProjects", () => ({
+  useRecentProjects: () => state.recentProjectUsage,
+}));
+
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => ({ continueSession: state.continueSession }),
+}));
+
+vi.mock("@/lib/chat-trash", () => ({
+  isChatTrashLifecycleAction: (action: unknown) => action === "trash" || action === "restore" || action === "purge",
+  listTrashedChats: (...args: unknown[]) => state.listTrashedChats(...args),
+  listAllTrashedChats: (...args: unknown[]) => state.listAllTrashedChats(...args),
+  prepareTrashedChatForView: (...args: unknown[]) => state.prepareTrashedChatForView(...args),
+  restoreChatFromTrash: (...args: unknown[]) => state.restoreChatFromTrash(...args),
+  permanentlyDeleteChat: (...args: unknown[]) => state.permanentlyDeleteChat(...args),
+  trashSubtreeRoots: (items: Array<{ parentKey: string | null }>) => items.filter((item) => !item.parentKey),
+}));
+
+vi.mock("sonner", () => ({ toast: state.toast }));
+
+import Trash from "@/pages/Trash";
+
+function trashedChat(index: number, projectId = "project-a") {
+  const sessionKey = `agent:main:aa:trash-${index}`;
+  return {
+    type: "chat" as const,
+    key: sessionKey,
+    parentKey: null,
+    parentRelation: null,
+    sessionKey,
+    sessionId: `session-${index}`,
+    agentId: "main",
+    projectId,
+    title: `${projectId === "project-a" ? "Alpha" : "Beta"} chat ${index}`,
+    deletedAt: `2026-07-18T12:${String(index).padStart(2, "0")}:00.000Z`,
+    generationIds: [`session-${index}`],
+    lineageStatus: "complete" as const,
+  };
+}
+
+const projectCounts = [
+  { projectId: "project-a", count: 35 },
+  { projectId: "project-b", count: 1 },
+];
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/trash"]}>
+      <Trash />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.orchestrationHandler = null;
+  state.intersectionCallback = null;
+  state.intersectionOptions = undefined;
+  state.projects = [
+    { id: "project-a", name: "Alpha project" },
+    { id: "project-b", name: "Beta project" },
+  ];
+  state.pinnedProjectIds = new Set();
+  state.recentProjectUsage = {};
+  state.animationFrames.clear();
+  state.nextAnimationFrameId = 1;
+  state.prepareTrashedChatForView.mockResolvedValue(undefined);
+  state.restoreChatFromTrash.mockResolvedValue(1);
+  state.permanentlyDeleteChat.mockResolvedValue(1);
+  state.listAllTrashedChats.mockResolvedValue({
+    sessions: [trashedChat(0)],
+    total: 1,
+    projectCounts,
+  });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        state.intersectionCallback = callback;
+        state.intersectionOptions = options;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() { return []; }
+      root = null;
+      rootMargin = "0px";
+      thresholds = [0];
+    },
+  );
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = state.nextAnimationFrameId++;
+    state.animationFrames.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    state.animationFrames.delete(id);
+  });
+});
+
+describe("Trash page", () => {
+  it("defaults to the selected project and widens only when All projects is checked", async () => {
+    const alpha = trashedChat(0);
+    const beta = trashedChat(1, "project-b");
+    state.listTrashedChats.mockImplementation(async (_gateway, options: { projectId?: string }) => (
+      options.projectId
+        ? { sessions: [alpha], total: 1, projectCounts }
+        : { sessions: [alpha, beta], total: 2, projectCounts }
+    ));
+
+    renderPage();
+
+    expect(await screen.findByText("Alpha chat 0")).toBeInTheDocument();
+    expect(screen.queryByText("Beta chat 1")).not.toBeInTheDocument();
+    const allProjects = screen.getByRole("checkbox", { name: "All projects" });
+    expect(allProjects).not.toBeChecked();
+    expect(state.listTrashedChats).toHaveBeenCalledWith(state.gateway, {
+      projectId: "project-a",
+      limit: 30,
+      skip: 0,
+    });
+
+    fireEvent.click(allProjects);
+
+    expect(await screen.findByText("Beta chat 1")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
+      projectId: undefined,
+      limit: 30,
+      skip: 0,
+    });
+    expect(screen.getByRole("heading", { name: "Alpha project" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Beta project" })).toBeInTheDocument();
+  });
+
+  it("coalesces bursts of Trash update events into one bounded refresh", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0)],
+      total: 1,
+      projectCounts,
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("Alpha chat 0")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      for (let index = 0; index < 5; index += 1) {
+        state.orchestrationHandler?.({
+          type: "session_index.updated",
+          payload: { action: "trash" },
+        });
+      }
+    });
+
+    expect(state.listTrashedChats).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(state.listTrashedChats).toHaveBeenCalledTimes(2));
+  });
+
+  it("loads the next server page with skip when the sentinel enters the preload margin", async () => {
+    const firstPage = Array.from({ length: 30 }, (_, index) => trashedChat(index));
+    state.listTrashedChats.mockImplementation(async (_gateway, options: { skip: number }) => (
+      options.skip === 0
+        ? { sessions: firstPage, total: 31, projectCounts }
+        : { sessions: [trashedChat(30)], total: 31, projectCounts }
+    ));
+
+    renderPage();
+
+    expect(await screen.findByText("Alpha chat 29")).toBeInTheDocument();
+    await waitFor(() => expect(state.intersectionCallback).not.toBeNull());
+    expect(state.intersectionOptions?.rootMargin).toBe("500px");
+
+    act(() => {
+      state.intersectionCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    expect(await screen.findByText("Alpha chat 30")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
+      projectId: "project-a",
+      limit: 30,
+      skip: 30,
+    });
+  });
+
+  it("advances the server cursor when a changing page repeats a visible row", async () => {
+    const firstPage = Array.from({ length: 30 }, (_, index) => trashedChat(index));
+    state.listTrashedChats.mockImplementation(async (_gateway, options: { skip: number }) => {
+      if (options.skip === 0) return { sessions: firstPage, total: 32, projectCounts };
+      if (options.skip === 30) return { sessions: [firstPage[29]], total: 32, projectCounts };
+      return { sessions: [trashedChat(31)], total: 32, projectCounts };
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("Alpha chat 29")).toBeInTheDocument();
+    await waitFor(() => expect(state.intersectionCallback).not.toBeNull());
+
+    await act(async () => {
+      state.intersectionCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(state.listTrashedChats).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      state.intersectionCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Alpha chat 31")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
+      projectId: "project-a",
+      limit: 30,
+      skip: 31,
+    });
+  });
+
+  it("keeps loading after layout while the sentinel remains inside the preload margin", async () => {
+    const firstPage = Array.from({ length: 30 }, (_, index) => trashedChat(index));
+    state.listTrashedChats.mockImplementation(async (_gateway, options: { skip: number }) => (
+      options.skip === 0
+        ? { sessions: firstPage, total: 31, projectCounts }
+        : { sessions: [trashedChat(30)], total: 31, projectCounts }
+    ));
+
+    renderPage();
+
+    expect(await screen.findByText("Alpha chat 29")).toBeInTheDocument();
+    await waitFor(() => expect(state.animationFrames.size).toBeGreaterThan(0));
+    const [frameId, frame] = [...state.animationFrames.entries()][0];
+    state.animationFrames.delete(frameId);
+
+    act(() => frame(0));
+
+    expect(await screen.findByText("Alpha chat 30")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
+      projectId: "project-a",
+      limit: 30,
+      skip: 30,
+    });
+  });
+
+  it("orders All-project groups like the Project selector", async () => {
+    const alpha = trashedChat(0);
+    const beta = trashedChat(1, "project-b");
+    const gamma = {
+      ...trashedChat(2, "project-c"),
+      title: "Gamma chat 2",
+    };
+    state.projects = [
+      { id: "project-a", name: "Alpha project" },
+      { id: "project-b", name: "Beta project" },
+      { id: "project-c", name: "Gamma project" },
+    ];
+    state.pinnedProjectIds = new Set(["project-b"]);
+    state.recentProjectUsage = {
+      "project-a": 200,
+      "project-b": 100,
+      "project-c": 300,
+    };
+    state.listTrashedChats.mockImplementation(async (_gateway, options: { projectId?: string }) => (
+      options.projectId
+        ? { sessions: [alpha], total: 1, projectCounts }
+        : {
+            sessions: [alpha, beta, gamma],
+            total: 3,
+            projectCounts: [
+              ...projectCounts,
+              { projectId: "project-c", count: 1 },
+            ],
+          }
+    ));
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "All projects" }));
+    await screen.findByText("Gamma chat 2");
+
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent))
+      .toEqual(["Beta project", "Gamma project", "Alpha project"]);
+  });
+
+  it("drag-selects rows without a select-all control and exposes selection actions", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0), trashedChat(1), trashedChat(2)],
+      total: 3,
+      projectCounts,
+    });
+
+    renderPage();
+
+    const first = await screen.findByRole("checkbox", { name: "Select Alpha chat 0" });
+    const second = screen.getByRole("checkbox", { name: "Select Alpha chat 1" });
+    expect(screen.queryByRole("checkbox", { name: /select all/i })).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(first, { pointerType: "mouse", button: 0, buttons: 1 });
+    fireEvent.pointerEnter(second, { pointerType: "mouse", buttons: 1 });
+    fireEvent.pointerUp(window, { pointerType: "mouse", button: 0, buttons: 0 });
+    // Browsers dispatch a click on the control under the pointer after pointerup.
+    // It must not toggle the final row back off after drag selection handled it.
+    fireEvent.click(second);
+
+    await waitFor(() => expect(first).toHaveAttribute("aria-checked", "true"));
+    expect(second).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Restore selection (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete selection (2)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore all" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete all" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    expect(first).toHaveAttribute("aria-checked", "false");
+    expect(second).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: "Restore all" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete all" })).toBeInTheDocument();
+  });
+
+  it("keeps a row's action footprint mounted while work is pending", async () => {
+    let finishRestore: ((value: number) => void) | undefined;
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0)],
+      total: 1,
+      projectCounts,
+    });
+    state.restoreChatFromTrash.mockImplementation(() => new Promise<number>((resolve) => {
+      finishRestore = resolve;
+    }));
+
+    renderPage();
+
+    const restoreButton = await screen.findByRole("button", { name: "Restore Alpha chat 0" });
+    const actionControls = restoreButton.parentElement;
+    fireEvent.click(restoreButton);
+
+    await waitFor(() => expect(actionControls).toHaveClass("opacity-0"));
+    expect(restoreButton).toBeInTheDocument();
+    expect(actionControls).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByLabelText("Working")).toBeInTheDocument();
+
+    await act(async () => {
+      finishRestore?.(1);
+    });
+  });
+
+  it("supports Shift ranges, Ctrl/Cmd toggles, and additive Ctrl+Shift ranges", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: Array.from({ length: 5 }, (_, index) => trashedChat(index)),
+      total: 5,
+      projectCounts,
+    });
+
+    renderPage();
+
+    const first = await screen.findByRole("checkbox", { name: "Select Alpha chat 0" });
+    const second = screen.getByRole("checkbox", { name: "Select Alpha chat 1" });
+    const third = screen.getByRole("checkbox", { name: "Select Alpha chat 2" });
+    const fourth = screen.getByRole("checkbox", { name: "Select Alpha chat 3" });
+    const fifth = screen.getByRole("checkbox", { name: "Select Alpha chat 4" });
+    fireEvent.click(screen.getByText("Alpha chat 0"));
+    fireEvent.click(fourth, { shiftKey: true });
+
+    expect(first).toHaveAttribute("aria-checked", "true");
+    expect(second).toHaveAttribute("aria-checked", "true");
+    expect(third).toHaveAttribute("aria-checked", "true");
+    expect(fourth).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Restore selection (4)" })).toBeInTheDocument();
+
+    fireEvent.click(second, { ctrlKey: true });
+
+    expect(first).toHaveAttribute("aria-checked", "true");
+    expect(second).toHaveAttribute("aria-checked", "false");
+    expect(third).toHaveAttribute("aria-checked", "true");
+    expect(fourth).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Restore selection (3)" })).toBeInTheDocument();
+
+    fireEvent.click(fifth, { ctrlKey: true });
+    fireEvent.click(third, { ctrlKey: true, shiftKey: true });
+
+    expect(first).toHaveAttribute("aria-checked", "true");
+    expect(second).toHaveAttribute("aria-checked", "false");
+    expect(third).toHaveAttribute("aria-checked", "true");
+    expect(fourth).toHaveAttribute("aria-checked", "true");
+    expect(fifth).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Restore selection (4)" })).toBeInTheDocument();
+
+    fireEvent.click(third, { metaKey: true });
+    expect(third).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("permanently deletes only the selected rows and their linked chat trees", async () => {
+    const first = trashedChat(0);
+    const second = trashedChat(1);
+    const third = trashedChat(2);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [first, second, third],
+      total: 3,
+      projectCounts,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Alpha chat 0" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection (2)" }));
+    expect(screen.getByText(/permanently delete 2 chats and any linked child chats/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(2));
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(1, state.gateway, first);
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(2, state.gateway, third);
+    expect(state.listAllTrashedChats).not.toHaveBeenCalled();
+  });
+
+  it("keeps detailed operation errors open until the operator closes them", async () => {
+    const failed = trashedChat(0);
+    const removed = trashedChat(1);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [failed, removed],
+      total: 2,
+      projectCounts,
+    });
+    state.permanentlyDeleteChat
+      .mockRejectedValueOnce(new Error("Transcript verification still found the session file."))
+      .mockResolvedValueOnce(1);
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Alpha chat 0" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "1 chat could not be permanently deleted",
+      expect.objectContaining({
+        closeButton: true,
+        duration: Infinity,
+        description: expect.stringContaining("“Alpha chat 0”: Transcript verification still found the session file."),
+      }),
+    );
+    expect(state.toast.error.mock.calls[0]?.[1]?.description).toContain("1 chat permanently deleted successfully.");
+  });
+
+  it("permanently deletes the complete project group rather than only visible rows", async () => {
+    const visible = trashedChat(0);
+    const unloaded = trashedChat(34);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [visible],
+      total: 35,
+      projectCounts,
+    });
+    state.listAllTrashedChats.mockResolvedValue({
+      sessions: [visible, unloaded],
+      total: 2,
+      projectCounts,
+    });
+
+    renderPage();
+
+    await screen.findByText("Alpha chat 0");
+    fireEvent.click(screen.getByRole("button", { name: "Delete all" }));
+    expect(screen.getByText(/all 35 chats in Alpha project/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete all permanently" }));
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(2));
+    expect(state.listAllTrashedChats).toHaveBeenCalledWith(state.gateway, { projectId: "project-a" });
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(1, state.gateway, visible);
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(2, state.gateway, unloaded);
+  });
+});
