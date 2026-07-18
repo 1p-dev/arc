@@ -31,6 +31,7 @@ const ARCHIVE_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d{3})?Z$/;
 const MAX_HEADER_BYTES = 64 * 1024;
 const DEFAULT_AGENT_ID = "main";
 const SAFE_AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const KNOWN_NON_SESSION_MIGRATION_MARKERS = new Set([".auth-single-store-migrated-v1"]);
 const gatewayRequire = createRequire(new URL("../easyclaw/package.json", import.meta.url));
 
 const FIELD_ALIASES = {
@@ -1000,6 +1001,12 @@ function discoverSessionStores(
     persistedNamespaces.set(namespace, "unmapped_db_namespace");
   }
   for (const namespace of runtimeInspection.markers.keys()) {
+    if (
+      KNOWN_NON_SESSION_MIGRATION_MARKERS.has(namespace) &&
+      !runtimeInspection.namespaceRows.has(namespace)
+    ) {
+      continue;
+    }
     if (!persistedNamespaces.has(namespace)) {
       persistedNamespaces.set(namespace, "unmapped_migration_marker");
     }

@@ -869,6 +869,26 @@ describe("Trash migration dry-run", () => {
     expect(result.stdout).not.toContain(sharedStore);
   });
 
+  it("ignores the known auth single-store marker when it owns no session rows", () => {
+    const stateDir = temporaryState();
+    writeConfig(stateDir, JSON.stringify({}));
+    createRuntimeDatabase(stateDir, []);
+    seedRawMigrationMarker(
+      stateDir,
+      ".auth-single-store-migrated-v1",
+      JSON.stringify("2026-07-18T10:00:00.000Z"),
+    );
+    const before = snapshotFiles(stateDir);
+
+    const result = runCli(stateDir);
+
+    expect(result.status).toBe(0);
+    expect(snapshotFiles(stateDir)).toEqual(before);
+    const report = JSON.parse(result.stdout) as DryRunReport;
+    expect(report.migrationReady).toBe(true);
+    expect(report.sessionStores).toMatchObject({ complete: true, issues: [] });
+  });
+
   it("fails closed when config discovery cannot be trusted", () => {
     const stateDir = temporaryState();
     writeConfig(stateDir, "{ invalid JSON5");
