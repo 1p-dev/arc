@@ -39,6 +39,18 @@ function resolveNonNegativeNumber(value: number | undefined): number | undefined
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+function applyMemoryReminderReplyIncrement(
+  enabled: boolean | undefined,
+  entry: SessionEntry,
+  patch: Partial<SessionEntry>,
+): void {
+  if (!enabled) {
+    return;
+  }
+  const current = resolveNonNegativeNumber(entry.memoryReminderReplyCount) ?? 0;
+  patch.memoryReminderReplyCount = Math.floor(current) + 1;
+}
+
 function estimateSessionRunCostUsd(params: {
   cfg: OpenClawConfig;
   usage?: NormalizedUsage;
@@ -75,6 +87,8 @@ export async function persistSessionUsageUpdate(params: {
   systemPromptReport?: SessionSystemPromptReport;
   cliSessionId?: string;
   logLabel?: string;
+  /** Coalesce the successful-reply activity counter into this existing point write. */
+  incrementMemoryReminderReply?: boolean;
 }): Promise<void> {
   const { storePath, sessionKey } = params;
   if (!storePath || !sessionKey) {
@@ -141,6 +155,7 @@ export async function persistSessionUsageUpdate(params: {
           // context utilization is stale/unknown.
           patch.totalTokens = totalTokens;
           patch.totalTokensFresh = typeof totalTokens === "number";
+          applyMemoryReminderReplyIncrement(params.incrementMemoryReminderReply, entry, patch);
           return applyCliSessionIdToSessionPatch(params, entry, patch);
         },
       });
@@ -150,7 +165,7 @@ export async function persistSessionUsageUpdate(params: {
     return;
   }
 
-  if (params.modelUsed || params.contextTokensUsed) {
+  if (params.modelUsed || params.contextTokensUsed || params.incrementMemoryReminderReply) {
     try {
       await updateSessionStoreEntry({
         storePath,
@@ -163,6 +178,7 @@ export async function persistSessionUsageUpdate(params: {
             systemPromptReport: params.systemPromptReport ?? entry.systemPromptReport,
             updatedAt: Date.now(),
           };
+          applyMemoryReminderReplyIncrement(params.incrementMemoryReminderReply, entry, patch);
           return applyCliSessionIdToSessionPatch(params, entry, patch);
         },
       });

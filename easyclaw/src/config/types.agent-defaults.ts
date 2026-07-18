@@ -171,7 +171,7 @@ export type AgentDefaultsConfig = {
   cliBackends?: Record<string, CliBackendConfig>;
   /** Opt-in: prune old tool results from the LLM context to reduce token usage. */
   contextPruning?: AgentContextPruningConfig;
-  /** Compaction tuning and pre-compaction memory flush behavior. */
+  /** Compaction tuning and legacy memory-reminder compatibility. */
   compaction?: AgentCompactionConfig;
   /** Embedded Pi runner hardening and compatibility controls. */
   embeddedPi?: {
@@ -186,7 +186,16 @@ export type AgentDefaultsConfig = {
   /** Vector memory search configuration (per-agent overrides supported). */
   memorySearch?: MemorySearchConfig;
   /** Default thinking level when no /think directive is present. */
-  thinkingDefault?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "adaptive";
+  thinkingDefault?:
+    | "off"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra"
+    | "adaptive";
   /** Default verbose level when no /verbose directive is present. */
   verboseDefault?: "off" | "on" | "full";
   /** Default elevated level when no /elevated directive is present. */
@@ -330,7 +339,7 @@ export type AgentCompactionConfig = {
   qualityGuard?: AgentCompactionQualityGuardConfig;
   /** Post-compaction session memory index sync mode. */
   postIndexSync?: AgentCompactionPostIndexSyncMode;
-  /** Pre-compaction memory flush (agentic turn). Default: enabled. */
+  /** @deprecated Legacy memory-flush compatibility. Only enabled=false remains active. */
   memoryFlush?: AgentCompactionMemoryFlushConfig;
   /**
    * H2/H3 section names from AGENTS.md to inject after compaction.
@@ -353,17 +362,14 @@ export type AgentCompactionConfig = {
 };
 
 export type AgentCompactionMemoryFlushConfig = {
-  /** Enable the pre-compaction memory flush (default: true). */
+  /** @deprecated Set false to disable the conversation-memory reminder. */
   enabled?: boolean;
-  /** Run the memory flush when context is within this many tokens of the compaction threshold. */
+  /** @deprecated Accepted for compatibility and ignored. */
   softThresholdTokens?: number;
-  /**
-   * Force a memory flush when transcript size reaches this threshold
-   * (bytes, or byte-size string like "2mb"). Set to 0 to disable.
-   */
+  /** @deprecated Accepted for compatibility and ignored. */
   forceFlushTranscriptBytes?: number | string;
-  /** User prompt used for the memory flush turn (NO_REPLY is enforced if missing). */
+  /** @deprecated Accepted for compatibility and ignored. */
   prompt?: string;
-  /** System prompt appended for the memory flush turn. */
+  /** @deprecated Accepted for compatibility and ignored. */
   systemPrompt?: string;
 };

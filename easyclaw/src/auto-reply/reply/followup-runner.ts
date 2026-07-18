@@ -28,6 +28,11 @@ import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
+import {
+  recordMemoryReminderReply,
+  runMemoryReminderIfNeeded,
+  shouldTrackMemoryReminderReplies,
+} from "./agent-runner-memory.js";
 import { resolveRunAuthProfile } from "./agent-runner-utils.js";
 import {
   resolveOriginAccountId,
@@ -179,8 +184,19 @@ export function createFollowupRunner(params: {
       let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>>;
       let fallbackProvider = queued.run.provider;
       let fallbackModel = queued.run.model;
-      const activeSessionEntry =
+      let activeSessionEntry =
         (sessionKey ? sessionStore?.[sessionKey] : undefined) ?? sessionEntry;
+      activeSessionEntry = await runMemoryReminderIfNeeded({
+        cfg: queued.run.config,
+        provider: queued.run.provider,
+        sessionId: queued.run.sessionId,
+        sessionFile: queued.run.sessionFile,
+        sessionEntry: activeSessionEntry,
+        sessionStore,
+        sessionKey,
+        storePath,
+        isSentry: opts?.isSentry === true,
+      });
       let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
         activeSessionEntry?.systemPromptReport,
       );
@@ -336,13 +352,31 @@ export function createFollowupRunner(params: {
         return;
       }
 
+      const trackMemoryReminderReply =
+        didAgentRunAnswerSuccessfully(runResult) &&
+        shouldTrackMemoryReminderReplies({
+          cfg: queued.run.config,
+          provider: fallbackProvider,
+          isSentry: opts?.isSentry === true,
+        });
+      if (trackMemoryReminderReply) {
+        activeSessionEntry = recordMemoryReminderReply({
+          cfg: queued.run.config,
+          provider: fallbackProvider,
+          sessionEntry: activeSessionEntry,
+          sessionStore,
+          sessionKey,
+          isSentry: opts?.isSentry === true,
+        });
+      }
+
       const usage = runResult.meta?.agentMeta?.usage;
       const promptTokens = runResult.meta?.agentMeta?.promptTokens;
       const modelUsed = runResult.meta?.agentMeta?.model ?? fallbackModel ?? defaultModel;
       const contextTokensUsed =
         agentCfgContextTokens ??
         lookupContextTokens(modelUsed) ??
-        sessionEntry?.contextTokens ??
+        activeSessionEntry?.contextTokens ??
         DEFAULT_CONTEXT_TOKENS;
 
       if (storePath && sessionKey) {
@@ -358,6 +392,7 @@ export function createFollowupRunner(params: {
           contextTokensUsed,
           systemPromptReport: runResult.meta?.systemPromptReport,
           logLabel: "followup",
+          incrementMemoryReminderReply: trackMemoryReminderReply,
         });
       }
 

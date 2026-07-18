@@ -41,7 +41,11 @@ import {
   isAudioPayload,
   signalTypingIfNeeded,
 } from "./agent-runner-helpers.js";
-import { runMemoryFlushIfNeeded } from "./agent-runner-memory.js";
+import {
+  recordMemoryReminderReply,
+  runMemoryReminderIfNeeded,
+  shouldTrackMemoryReminderReplies,
+} from "./agent-runner-memory.js";
 import { buildReplyPayloads } from "./agent-runner-payloads.js";
 import {
   appendUnscheduledReminderNote,
@@ -403,15 +407,11 @@ export async function runReplyAgent(params: {
 
   await typingSignals.signalRunStart();
 
-  activeSessionEntry = await runMemoryFlushIfNeeded({
+  activeSessionEntry = await runMemoryReminderIfNeeded({
     cfg,
-    followupRun,
-    promptForEstimate: followupRun.prompt,
-    sessionCtx,
-    opts,
-    defaultModel,
-    agentCfgContextTokens,
-    resolvedVerboseLevel,
+    provider: followupRun.run.provider,
+    sessionId: followupRun.run.sessionId,
+    sessionFile: followupRun.run.sessionFile,
     sessionEntry: activeSessionEntry,
     sessionStore: activeSessionStore,
     sessionKey,
@@ -621,6 +621,19 @@ export async function runReplyAgent(params: {
     const modelUsed = runResult.meta?.agentMeta?.model ?? fallbackModel ?? defaultModel;
     const providerUsed =
       runResult.meta?.agentMeta?.provider ?? fallbackProvider ?? followupRun.run.provider;
+    const trackMemoryReminderReply =
+      runAnsweredSuccessfully &&
+      shouldTrackMemoryReminderReplies({ cfg, provider: providerUsed, isSentry });
+    if (trackMemoryReminderReply) {
+      activeSessionEntry = recordMemoryReminderReply({
+        cfg,
+        provider: providerUsed,
+        sessionEntry: activeSessionEntry,
+        sessionStore: activeSessionStore,
+        sessionKey,
+        isSentry,
+      });
+    }
     const verboseEnabled = resolvedVerboseLevel !== "off";
     const selectedProvider = followupRun.run.provider;
     const selectedModel = followupRun.run.model;
@@ -727,6 +740,7 @@ export async function runReplyAgent(params: {
       contextTokensUsed,
       systemPromptReport: runResult.meta?.systemPromptReport,
       cliSessionId,
+      incrementMemoryReminderReply: trackMemoryReminderReply,
     });
 
     // Drain any late tool/block deliveries before deciding there's "nothing to send".

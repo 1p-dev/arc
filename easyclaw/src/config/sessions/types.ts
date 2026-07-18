@@ -179,8 +179,15 @@ export type SessionEntry = {
   fallbackNoticeReason?: string;
   contextTokens?: number;
   compactionCount?: number;
+  /** Next turn-boundary time at which a conversation-memory reminder is due. */
+  memoryReminderNextAt?: number;
+  /** Completed agent replies since the previous conversation-memory reminder. */
+  memoryReminderReplyCount?: number;
+  /** @deprecated Retained for compatibility with sessions written by the old agentic flush. */
   memoryFlushAt?: number;
+  /** @deprecated Retained for compatibility with sessions written by the old agentic flush. */
   memoryFlushCompactionCount?: number;
+  /** @deprecated Retained for compatibility with sessions written by the old agentic flush. */
   memoryFlushContextHash?: string;
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;

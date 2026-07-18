@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR } from "../../agents/pi-settings.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore } from "../../config/sessions.js";
 import {
@@ -16,13 +15,12 @@ import {
   recordPendingHistoryEntryIfEnabled,
 } from "./history.js";
 import {
-  DEFAULT_MEMORY_FLUSH_FORCE_TRANSCRIPT_BYTES,
-  DEFAULT_MEMORY_FLUSH_SOFT_TOKENS,
-  hasAlreadyFlushedForCurrentCompaction,
-  resolveMemoryFlushContextWindowTokens,
-  resolveMemoryFlushSettings,
-  shouldRunMemoryFlush,
-} from "./memory-flush.js";
+  DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+  DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+  MEMORY_REMINDER_TEXT,
+  resolveMemoryReminderDecision,
+  resolveMemoryReminderSettings,
+} from "./memory-reminder.js";
 import { CURRENT_MESSAGE_MARKER } from "./mentions.js";
 import { incrementCompactionCount } from "./session-updates.js";
 
@@ -196,23 +194,25 @@ describe("history helpers", () => {
   });
 });
 
-describe("memory flush settings", () => {
-  it("defaults to enabled with fallback prompt and system prompt", () => {
-    const settings = resolveMemoryFlushSettings();
-    expect(settings).not.toBeNull();
-    expect(settings?.enabled).toBe(true);
-    expect(settings?.forceFlushTranscriptBytes).toBe(DEFAULT_MEMORY_FLUSH_FORCE_TRANSCRIPT_BYTES);
-    expect(settings?.prompt.length).toBeGreaterThan(0);
-    expect(settings?.systemPrompt.length).toBeGreaterThan(0);
-    expect(settings?.prompt).toContain("memory/YYYY-MM-DD.md");
-    expect(settings?.prompt).toContain("MEMORY.md");
-    expect(settings?.systemPrompt).toContain("memory/YYYY-MM-DD.md");
-    expect(settings?.systemPrompt).toContain("MEMORY.md");
+describe("memory reminder", () => {
+  const nowMs = 1_000_000;
+
+  it("uses the common reminder marker", () => {
+    expect(MEMORY_REMINDER_TEXT).toBe("[system-message] Reminder to remember");
   });
 
-  it("respects disable flag", () => {
+  it("defaults to six completed replies and a 20-minute minimum interval", () => {
+    expect(resolveMemoryReminderSettings()).toEqual({
+      intervalMs: DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+      replyThreshold: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+    });
+    expect(DEFAULT_MEMORY_REMINDER_INTERVAL_MS).toBe(20 * 60 * 1000);
+    expect(DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD).toBe(6);
+  });
+
+  it("keeps the legacy explicit disable switch", () => {
     expect(
-      resolveMemoryFlushSettings({
+      resolveMemoryReminderSettings({
         agents: {
           defaults: { compaction: { memoryFlush: { enabled: false } } },
         },
@@ -220,185 +220,52 @@ describe("memory flush settings", () => {
     ).toBeNull();
   });
 
-  it("appends NO_REPLY hint when missing", () => {
-    const settings = resolveMemoryFlushSettings({
-      agents: {
-        defaults: {
-          compaction: {
-            memoryFlush: {
-              prompt: "Write memories now.",
-              systemPrompt: "Flush memory.",
-            },
-          },
-        },
-      },
-    });
-    expect(settings?.prompt).toContain("NO_REPLY");
-    expect(settings?.systemPrompt).toContain("NO_REPLY");
-    expect(settings?.prompt).toContain("memory/YYYY-MM-DD.md");
-    expect(settings?.prompt).toContain("MEMORY.md");
-    expect(settings?.systemPrompt).toContain("memory/YYYY-MM-DD.md");
-    expect(settings?.systemPrompt).toContain("MEMORY.md");
-  });
-
-  it("falls back to defaults when numeric values are invalid", () => {
-    const settings = resolveMemoryFlushSettings({
-      agents: {
-        defaults: {
-          compaction: {
-            reserveTokensFloor: Number.NaN,
-            memoryFlush: {
-              softThresholdTokens: -100,
-            },
-          },
-        },
-      },
-    });
-
-    expect(settings?.softThresholdTokens).toBe(DEFAULT_MEMORY_FLUSH_SOFT_TOKENS);
-    expect(settings?.forceFlushTranscriptBytes).toBe(DEFAULT_MEMORY_FLUSH_FORCE_TRANSCRIPT_BYTES);
-    expect(settings?.reserveTokensFloor).toBe(DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR);
-  });
-
-  it("parses forceFlushTranscriptBytes from byte-size strings", () => {
-    const settings = resolveMemoryFlushSettings({
-      agents: {
-        defaults: {
-          compaction: {
-            memoryFlush: {
-              forceFlushTranscriptBytes: "3mb",
-            },
-          },
-        },
-      },
-    });
-
-    expect(settings?.forceFlushTranscriptBytes).toBe(3 * 1024 * 1024);
-  });
-});
-
-describe("shouldRunMemoryFlush", () => {
-  it("requires totalTokens and threshold", () => {
+  it("schedules the first reminder without injecting it immediately", () => {
     expect(
-      shouldRunMemoryFlush({
-        entry: { totalTokens: 0 },
-        contextWindowTokens: 16_000,
-        reserveTokensFloor: 20_000,
-        softThresholdTokens: DEFAULT_MEMORY_FLUSH_SOFT_TOKENS,
+      resolveMemoryReminderDecision({
+        entry: {},
+        nowMs,
       }),
-    ).toBe(false);
+    ).toEqual({ action: "schedule", nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS });
   });
 
-  it("skips when entry is missing", () => {
+  it("does not remind after an idle interval with too few replies", () => {
     expect(
-      shouldRunMemoryFlush({
-        entry: undefined,
-        contextWindowTokens: 16_000,
-        reserveTokensFloor: 1_000,
-        softThresholdTokens: DEFAULT_MEMORY_FLUSH_SOFT_TOKENS,
-      }),
-    ).toBe(false);
-  });
-
-  it("skips when under threshold", () => {
-    expect(
-      shouldRunMemoryFlush({
-        entry: { totalTokens: 10_000 },
-        contextWindowTokens: 100_000,
-        reserveTokensFloor: 20_000,
-        softThresholdTokens: 10_000,
-      }),
-    ).toBe(false);
-  });
-
-  it("triggers at the threshold boundary", () => {
-    expect(
-      shouldRunMemoryFlush({
-        entry: { totalTokens: 85 },
-        contextWindowTokens: 100,
-        reserveTokensFloor: 10,
-        softThresholdTokens: 5,
-      }),
-    ).toBe(true);
-  });
-
-  it("skips when already flushed for current compaction count", () => {
-    expect(
-      shouldRunMemoryFlush({
+      resolveMemoryReminderDecision({
         entry: {
-          totalTokens: 90_000,
-          compactionCount: 2,
-          memoryFlushCompactionCount: 2,
+          memoryReminderNextAt: nowMs,
+          memoryReminderReplyCount: 1,
         },
-        contextWindowTokens: 100_000,
-        reserveTokensFloor: 5_000,
-        softThresholdTokens: 2_000,
+        nowMs,
       }),
-    ).toBe(false);
+    ).toEqual({ action: "none" });
   });
 
-  it("runs when above threshold and not flushed", () => {
+  it("does not remind before the interval even after six replies", () => {
     expect(
-      shouldRunMemoryFlush({
-        entry: { totalTokens: 96_000, compactionCount: 1 },
-        contextWindowTokens: 100_000,
-        reserveTokensFloor: 5_000,
-        softThresholdTokens: 2_000,
+      resolveMemoryReminderDecision({
+        entry: {
+          memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+          memoryReminderNextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+        },
+        nowMs,
       }),
-    ).toBe(true);
+    ).toEqual({ action: "none" });
   });
 
-  it("ignores stale cached totals", () => {
+  it("reminds when both the reply and interval gates are met", () => {
     expect(
-      shouldRunMemoryFlush({
-        entry: { totalTokens: 96_000, totalTokensFresh: false, compactionCount: 1 },
-        contextWindowTokens: 100_000,
-        reserveTokensFloor: 5_000,
-        softThresholdTokens: 2_000,
+      resolveMemoryReminderDecision({
+        entry: {
+          memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+          memoryReminderNextAt: nowMs,
+        },
+        nowMs,
       }),
-    ).toBe(false);
-  });
-});
-
-describe("hasAlreadyFlushedForCurrentCompaction", () => {
-  it("returns true when memoryFlushCompactionCount matches compactionCount", () => {
-    expect(
-      hasAlreadyFlushedForCurrentCompaction({
-        compactionCount: 3,
-        memoryFlushCompactionCount: 3,
-      }),
-    ).toBe(true);
-  });
-
-  it("returns false when memoryFlushCompactionCount differs", () => {
-    expect(
-      hasAlreadyFlushedForCurrentCompaction({
-        compactionCount: 3,
-        memoryFlushCompactionCount: 2,
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when memoryFlushCompactionCount is undefined", () => {
-    expect(
-      hasAlreadyFlushedForCurrentCompaction({
-        compactionCount: 1,
-      }),
-    ).toBe(false);
-  });
-
-  it("treats missing compactionCount as 0", () => {
-    expect(
-      hasAlreadyFlushedForCurrentCompaction({
-        memoryFlushCompactionCount: 0,
-      }),
-    ).toBe(true);
-  });
-});
-
-describe("resolveMemoryFlushContextWindowTokens", () => {
-  it("falls back to agent config or default tokens", () => {
-    expect(resolveMemoryFlushContextWindowTokens({ agentCfgContextTokens: 42_000 })).toBe(42_000);
+    ).toEqual({
+      action: "remind",
+      nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+    });
   });
 });
 

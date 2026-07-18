@@ -1,18 +1,4 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
-import { estimateMessagesTokens } from "../../agents/compaction.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
-import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import { resolveSandboxConfigForAgent, resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
-import {
-  derivePromptTokens,
-  hasNonzeroUsage,
-  normalizeUsage,
-  type UsageLike,
-} from "../../agents/usage.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
@@ -21,108 +7,44 @@ import {
   type SessionEntry,
   updateSessionStoreEntry,
 } from "../../config/sessions.js";
+import { appendSystemEntryToTranscript } from "../../gateway/system-entry.js";
 import { logVerbose } from "../../globals.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
-import type { TemplateContext } from "../templating.js";
-import type { VerboseLevel } from "../thinking.js";
-import type { GetReplyOptions } from "../types.js";
 import {
-  buildEmbeddedRunExecutionParams,
-  resolveModelFallbackOptions,
-} from "./agent-runner-utils.js";
-import {
-  hasAlreadyFlushedForCurrentCompaction,
-  resolveMemoryFlushContextWindowTokens,
-  resolveMemoryFlushRelativePathForRun,
-  resolveMemoryFlushPromptForRun,
-  resolveMemoryFlushSettings,
-  shouldRunMemoryFlush,
-} from "./memory-flush.js";
-import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
-import { incrementCompactionCount } from "./session-updates.js";
+  MEMORY_REMINDER_ROLLUP_KEY,
+  MEMORY_REMINDER_TEXT,
+  resolveMemoryReminderDecision,
+  resolveMemoryReminderSettings,
+} from "./memory-reminder.js";
 
-export function estimatePromptTokensForMemoryFlush(prompt?: string): number | undefined {
-  const trimmed = prompt?.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  const message: AgentMessage = { role: "user", content: trimmed, timestamp: Date.now() };
-  const tokens = estimateMessagesTokens([message]);
-  if (!Number.isFinite(tokens) || tokens <= 0) {
-    return undefined;
-  }
-  return Math.ceil(tokens);
-}
+type MemoryReminderStatePatch = Partial<
+  Pick<SessionEntry, "memoryReminderNextAt" | "memoryReminderReplyCount">
+>;
 
-export function resolveEffectivePromptTokens(
-  basePromptTokens?: number,
-  lastOutputTokens?: number,
-  promptTokenEstimate?: number,
-): number {
-  const base = Math.max(0, basePromptTokens ?? 0);
-  const output = Math.max(0, lastOutputTokens ?? 0);
-  const estimate = Math.max(0, promptTokenEstimate ?? 0);
-  // Flush gating projects the next input context by adding the previous
-  // completion and the current user prompt estimate.
-  return base + output + estimate;
-}
-
-export type SessionTranscriptUsageSnapshot = {
-  promptTokens?: number;
-  outputTokens?: number;
-};
-
-// Keep a generous near-threshold window so large assistant outputs still trigger
-// transcript reads in time to flip memory-flush gating when needed.
-const TRANSCRIPT_OUTPUT_READ_BUFFER_TOKENS = 8192;
-const TRANSCRIPT_TAIL_CHUNK_BYTES = 64 * 1024;
-
-function parseUsageFromTranscriptLine(line: string): ReturnType<typeof normalizeUsage> | undefined {
-  const trimmed = line.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(trimmed) as {
-      message?: { usage?: UsageLike };
-      usage?: UsageLike;
-    };
-    const usageRaw = parsed.message?.usage ?? parsed.usage;
-    const usage = normalizeUsage(usageRaw);
-    if (usage && hasNonzeroUsage(usage)) {
-      return usage;
-    }
-  } catch {
-    // ignore bad lines
-  }
-  return undefined;
-}
-
-function resolveSessionLogPath(
-  sessionId?: string,
-  sessionEntry?: SessionEntry,
-  sessionKey?: string,
-  opts?: { storePath?: string },
-): string | undefined {
-  if (!sessionId) {
+function resolveSessionLogPath(params: {
+  sessionId?: string;
+  sessionFile?: string;
+  sessionEntry?: SessionEntry;
+  sessionKey?: string;
+  storePath?: string;
+}): string | undefined {
+  if (!params.sessionId) {
     return undefined;
   }
 
   try {
     const transcriptPath = (
-      sessionEntry as (SessionEntry & { transcriptPath?: string }) | undefined
+      params.sessionEntry as (SessionEntry & { transcriptPath?: string }) | undefined
     )?.transcriptPath?.trim();
-    const sessionFile = sessionEntry?.sessionFile?.trim() || transcriptPath;
-    const agentId = resolveAgentIdFromSessionKey(sessionKey);
+    const sessionFile =
+      params.sessionFile?.trim() || params.sessionEntry?.sessionFile?.trim() || transcriptPath;
+    const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
     const pathOpts = resolveSessionFilePathOptions({
       agentId,
-      storePath: opts?.storePath,
+      storePath: params.storePath,
     });
-    // Normalize sessionFile through resolveSessionFilePath so relative entries
-    // are resolved against the sessions dir/store layout, not process.cwd().
     return resolveSessionFilePath(
-      sessionId,
-      sessionFile ? { sessionFile } : sessionEntry,
+      params.sessionId,
+      sessionFile ? { sessionFile } : params.sessionEntry,
       pathOpts,
     );
   } catch {
@@ -130,473 +52,168 @@ function resolveSessionLogPath(
   }
 }
 
-function deriveTranscriptUsageSnapshot(
-  usage: ReturnType<typeof normalizeUsage> | undefined,
-): SessionTranscriptUsageSnapshot | undefined {
-  if (!usage) {
-    return undefined;
-  }
-  const promptTokens = derivePromptTokens(usage);
-  const outputRaw = usage.output;
-  const outputTokens =
-    typeof outputRaw === "number" && Number.isFinite(outputRaw) && outputRaw > 0
-      ? outputRaw
-      : undefined;
-  if (!(typeof promptTokens === "number") && !(typeof outputTokens === "number")) {
-    return undefined;
-  }
-  return {
-    promptTokens,
-    outputTokens,
-  };
-}
-
-type SessionLogSnapshot = {
-  byteSize?: number;
-  usage?: SessionTranscriptUsageSnapshot;
-};
-
-async function readSessionLogSnapshot(params: {
-  sessionId?: string;
-  sessionEntry?: SessionEntry;
+async function persistMemoryReminderState(params: {
+  entry: SessionEntry;
+  patch: MemoryReminderStatePatch;
   sessionKey?: string;
-  opts?: { storePath?: string };
-  includeByteSize: boolean;
-  includeUsage: boolean;
-}): Promise<SessionLogSnapshot> {
-  const logPath = resolveSessionLogPath(
-    params.sessionId,
-    params.sessionEntry,
-    params.sessionKey,
-    params.opts,
-  );
-  if (!logPath) {
-    return {};
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+}): Promise<SessionEntry> {
+  let nextEntry = { ...params.entry, ...params.patch };
+  if (params.sessionKey && params.sessionStore) {
+    params.sessionStore[params.sessionKey] = nextEntry;
+  }
+  if (!params.storePath || !params.sessionKey) {
+    return nextEntry;
   }
 
-  const snapshot: SessionLogSnapshot = {};
-
-  if (params.includeByteSize) {
-    try {
-      const stat = await fs.promises.stat(logPath);
-      const size = Math.floor(stat.size);
-      snapshot.byteSize = Number.isFinite(size) && size >= 0 ? size : undefined;
-    } catch {
-      snapshot.byteSize = undefined;
-    }
-  }
-
-  if (params.includeUsage) {
-    try {
-      const lastUsage = await readLastNonzeroUsageFromSessionLog(logPath);
-      snapshot.usage = deriveTranscriptUsageSnapshot(lastUsage);
-    } catch {
-      snapshot.usage = undefined;
-    }
-  }
-
-  return snapshot;
-}
-
-async function readLastNonzeroUsageFromSessionLog(logPath: string) {
-  const handle = await fs.promises.open(logPath, "r");
   try {
-    const stat = await handle.stat();
-    let position = stat.size;
-    let leadingPartial = "";
-    while (position > 0) {
-      const chunkSize = Math.min(TRANSCRIPT_TAIL_CHUNK_BYTES, position);
-      const start = position - chunkSize;
-      const buffer = Buffer.allocUnsafe(chunkSize);
-      const { bytesRead } = await handle.read(buffer, 0, chunkSize, start);
-      if (bytesRead <= 0) {
-        break;
+    const updatedEntry = await updateSessionStoreEntry({
+      storePath: params.storePath,
+      sessionKey: params.sessionKey,
+      update: async () => params.patch,
+    });
+    if (updatedEntry) {
+      nextEntry = updatedEntry;
+      if (params.sessionStore) {
+        params.sessionStore[params.sessionKey] = updatedEntry;
       }
-      const chunk = buffer.toString("utf-8", 0, bytesRead);
-      const combined = `${chunk}${leadingPartial}`;
-      const lines = combined.split(/\n+/);
-      leadingPartial = lines.shift() ?? "";
-      for (let i = lines.length - 1; i >= 0; i -= 1) {
-        const usage = parseUsageFromTranscriptLine(lines[i] ?? "");
-        if (usage) {
-          return usage;
-        }
-      }
-      position = start;
     }
-    return parseUsageFromTranscriptLine(leadingPartial);
-  } finally {
-    await handle.close();
+  } catch (error) {
+    logVerbose(`failed to persist memory reminder metadata: ${String(error)}`);
   }
+  return nextEntry;
 }
 
-export async function readPromptTokensFromSessionLog(
-  sessionId?: string,
-  sessionEntry?: SessionEntry,
-  sessionKey?: string,
-  opts?: { storePath?: string },
-): Promise<SessionTranscriptUsageSnapshot | undefined> {
-  const snapshot = await readSessionLogSnapshot({
-    sessionId,
-    sessionEntry,
-    sessionKey,
-    opts,
-    includeByteSize: false,
-    includeUsage: true,
-  });
-  return snapshot.usage;
-}
-
-export async function runMemoryFlushIfNeeded(params: {
+export async function runMemoryReminderIfNeeded(params: {
   cfg: OpenClawConfig;
-  followupRun: FollowupRun;
-  promptForEstimate?: string;
-  sessionCtx: TemplateContext;
-  opts?: GetReplyOptions;
-  defaultModel: string;
-  agentCfgContextTokens?: number;
-  resolvedVerboseLevel: VerboseLevel;
+  provider: string;
+  sessionId?: string;
+  sessionFile?: string;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
   storePath?: string;
   isSentry: boolean;
+  nowMs?: number;
 }): Promise<SessionEntry | undefined> {
-  const memoryFlushSettings = resolveMemoryFlushSettings(params.cfg);
-  if (!memoryFlushSettings) {
+  const settings = resolveMemoryReminderSettings(params.cfg);
+  if (
+    !settings ||
+    params.isSentry ||
+    isCliProvider(params.provider, params.cfg) ||
+    !params.sessionKey
+  ) {
     return params.sessionEntry;
   }
 
-  const memoryFlushWritable = (() => {
-    if (!params.sessionKey) {
-      return true;
-    }
-    const runtime = resolveSandboxRuntimeStatus({
-      cfg: params.cfg,
-      sessionKey: params.sessionKey,
-    });
-    if (!runtime.sandboxed) {
-      return true;
-    }
-    const sandboxCfg = resolveSandboxConfigForAgent(params.cfg, runtime.agentId);
-    return sandboxCfg.workspaceAccess === "rw";
-  })();
+  const entry = params.sessionStore?.[params.sessionKey] ?? params.sessionEntry;
+  if (!entry) {
+    return params.sessionEntry;
+  }
 
-  const isCli = isCliProvider(params.followupRun.run.provider, params.cfg);
-  const canAttemptFlush = memoryFlushWritable && !params.isSentry && !isCli;
-  let entry =
-    params.sessionEntry ??
-    (params.sessionKey ? params.sessionStore?.[params.sessionKey] : undefined);
-  const contextWindowTokens = resolveMemoryFlushContextWindowTokens({
-    modelId: params.followupRun.run.model ?? params.defaultModel,
-    agentCfgContextTokens: params.agentCfgContextTokens,
+  const nowMs = Number.isFinite(params.nowMs) ? Math.floor(params.nowMs as number) : Date.now();
+  const decision = resolveMemoryReminderDecision({
+    entry,
+    nowMs,
+    settings,
   });
 
-  const promptTokenEstimate = estimatePromptTokensForMemoryFlush(
-    params.promptForEstimate ?? params.followupRun.prompt,
-  );
-  const persistedPromptTokensRaw = entry?.totalTokens;
-  const persistedPromptTokens =
-    typeof persistedPromptTokensRaw === "number" &&
-    Number.isFinite(persistedPromptTokensRaw) &&
-    persistedPromptTokensRaw > 0
-      ? persistedPromptTokensRaw
-      : undefined;
-  const hasFreshPersistedPromptTokens =
-    typeof persistedPromptTokens === "number" && entry?.totalTokensFresh === true;
-
-  const flushThreshold =
-    contextWindowTokens -
-    memoryFlushSettings.reserveTokensFloor -
-    memoryFlushSettings.softThresholdTokens;
-
-  // When totals are stale/unknown, derive prompt + last output from transcript so memory
-  // flush can still be evaluated against projected next-input size.
-  //
-  // When totals are fresh, only read the transcript when we're close enough to the
-  // threshold that missing the last output tokens could flip the decision.
-  const shouldReadTranscriptForOutput =
-    canAttemptFlush &&
-    entry &&
-    hasFreshPersistedPromptTokens &&
-    typeof promptTokenEstimate === "number" &&
-    Number.isFinite(promptTokenEstimate) &&
-    flushThreshold > 0 &&
-    (persistedPromptTokens ?? 0) + promptTokenEstimate >=
-      flushThreshold - TRANSCRIPT_OUTPUT_READ_BUFFER_TOKENS;
-
-  const shouldReadTranscript = Boolean(
-    canAttemptFlush && entry && (!hasFreshPersistedPromptTokens || shouldReadTranscriptForOutput),
-  );
-
-  const forceFlushTranscriptBytes = memoryFlushSettings.forceFlushTranscriptBytes;
-  const shouldCheckTranscriptSizeForForcedFlush = Boolean(
-    canAttemptFlush &&
-    entry &&
-    Number.isFinite(forceFlushTranscriptBytes) &&
-    forceFlushTranscriptBytes > 0,
-  );
-  const shouldReadSessionLog = shouldReadTranscript || shouldCheckTranscriptSizeForForcedFlush;
-  const sessionLogSnapshot = shouldReadSessionLog
-    ? await readSessionLogSnapshot({
-        sessionId: params.followupRun.run.sessionId,
-        sessionEntry: entry,
-        sessionKey: params.sessionKey ?? params.followupRun.run.sessionKey,
-        opts: { storePath: params.storePath },
-        includeByteSize: shouldCheckTranscriptSizeForForcedFlush,
-        includeUsage: shouldReadTranscript,
-      })
-    : undefined;
-  const transcriptByteSize = sessionLogSnapshot?.byteSize;
-  const shouldForceFlushByTranscriptSize =
-    typeof transcriptByteSize === "number" && transcriptByteSize >= forceFlushTranscriptBytes;
-
-  const transcriptUsageSnapshot = sessionLogSnapshot?.usage;
-  const transcriptPromptTokens = transcriptUsageSnapshot?.promptTokens;
-  const transcriptOutputTokens = transcriptUsageSnapshot?.outputTokens;
-  const hasReliableTranscriptPromptTokens =
-    typeof transcriptPromptTokens === "number" &&
-    Number.isFinite(transcriptPromptTokens) &&
-    transcriptPromptTokens > 0;
-  const shouldPersistTranscriptPromptTokens =
-    hasReliableTranscriptPromptTokens &&
-    (!hasFreshPersistedPromptTokens ||
-      (transcriptPromptTokens ?? 0) > (persistedPromptTokens ?? 0));
-
-  if (entry && shouldPersistTranscriptPromptTokens) {
-    const nextEntry = {
-      ...entry,
-      totalTokens: transcriptPromptTokens,
-      totalTokensFresh: true,
-    };
-    entry = nextEntry;
-    if (params.sessionKey && params.sessionStore) {
-      params.sessionStore[params.sessionKey] = nextEntry;
-    }
-    if (params.storePath && params.sessionKey) {
-      try {
-        const updatedEntry = await updateSessionStoreEntry({
-          storePath: params.storePath,
-          sessionKey: params.sessionKey,
-          update: async () => ({ totalTokens: transcriptPromptTokens, totalTokensFresh: true }),
-        });
-        if (updatedEntry) {
-          entry = updatedEntry;
-          if (params.sessionStore) {
-            params.sessionStore[params.sessionKey] = updatedEntry;
-          }
-        }
-      } catch (err) {
-        logVerbose(`failed to persist derived prompt totalTokens: ${String(err)}`);
-      }
-    }
+  if (decision.action === "none") {
+    return entry;
   }
 
-  const promptTokensSnapshot = Math.max(
-    hasFreshPersistedPromptTokens ? (persistedPromptTokens ?? 0) : 0,
-    hasReliableTranscriptPromptTokens ? (transcriptPromptTokens ?? 0) : 0,
-  );
-  const hasFreshPromptTokensSnapshot =
-    promptTokensSnapshot > 0 &&
-    (hasFreshPersistedPromptTokens || hasReliableTranscriptPromptTokens);
-
-  const projectedTokenCount = hasFreshPromptTokensSnapshot
-    ? resolveEffectivePromptTokens(
-        promptTokensSnapshot,
-        transcriptOutputTokens,
-        promptTokenEstimate,
-      )
-    : undefined;
-  const tokenCountForFlush =
-    typeof projectedTokenCount === "number" &&
-    Number.isFinite(projectedTokenCount) &&
-    projectedTokenCount > 0
-      ? projectedTokenCount
-      : undefined;
-
-  // Diagnostic logging to understand why memory flush may not trigger.
-  logVerbose(
-    `memoryFlush check: sessionKey=${params.sessionKey} ` +
-      `tokenCount=${tokenCountForFlush ?? "undefined"} ` +
-      `contextWindow=${contextWindowTokens} threshold=${flushThreshold} ` +
-      `isSentry=${params.isSentry} isCli=${isCli} memoryFlushWritable=${memoryFlushWritable} ` +
-      `compactionCount=${entry?.compactionCount ?? 0} memoryFlushCompactionCount=${entry?.memoryFlushCompactionCount ?? "undefined"} ` +
-      `persistedPromptTokens=${persistedPromptTokens ?? "undefined"} persistedFresh=${entry?.totalTokensFresh === true} ` +
-      `promptTokensEst=${promptTokenEstimate ?? "undefined"} transcriptPromptTokens=${transcriptPromptTokens ?? "undefined"} transcriptOutputTokens=${transcriptOutputTokens ?? "undefined"} ` +
-      `projectedTokenCount=${projectedTokenCount ?? "undefined"} transcriptBytes=${transcriptByteSize ?? "undefined"} ` +
-      `forceFlushTranscriptBytes=${forceFlushTranscriptBytes} forceFlushByTranscriptSize=${shouldForceFlushByTranscriptSize}`,
-  );
-
-  const shouldFlushMemory =
-    (memoryFlushSettings &&
-      memoryFlushWritable &&
-      !params.isSentry &&
-      !isCli &&
-      shouldRunMemoryFlush({
-        entry,
-        tokenCount: tokenCountForFlush,
-        contextWindowTokens,
-        reserveTokensFloor: memoryFlushSettings.reserveTokensFloor,
-        softThresholdTokens: memoryFlushSettings.softThresholdTokens,
-      })) ||
-    (shouldForceFlushByTranscriptSize &&
-      entry != null &&
-      !hasAlreadyFlushedForCurrentCompaction(entry));
-
-  if (!shouldFlushMemory) {
-    return entry ?? params.sessionEntry;
-  }
-
-  logVerbose(
-    `memoryFlush triggered: sessionKey=${params.sessionKey} tokenCount=${tokenCountForFlush ?? "undefined"} threshold=${flushThreshold}`,
-  );
-
-  let activeSessionEntry = entry ?? params.sessionEntry;
-  const activeSessionStore = params.sessionStore;
-  let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
-    activeSessionEntry?.systemPromptReport ??
-      (params.sessionKey ? activeSessionStore?.[params.sessionKey]?.systemPromptReport : undefined),
-  );
-  const flushRunId = crypto.randomUUID();
-  if (params.sessionKey) {
-    registerAgentRunContext(flushRunId, {
+  if (decision.action === "schedule") {
+    return await persistMemoryReminderState({
+      entry,
+      patch: { memoryReminderNextAt: decision.nextAt },
       sessionKey: params.sessionKey,
-      verboseLevel: params.resolvedVerboseLevel,
+      sessionStore: params.sessionStore,
+      storePath: params.storePath,
     });
-  }
-  let memoryCompactionCompleted = false;
-  const memoryFlushNowMs = Date.now();
-  const memoryFlushWritePath = resolveMemoryFlushRelativePathForRun({
-    cfg: params.cfg,
-    nowMs: memoryFlushNowMs,
-  });
-  const flushSystemPrompt = [
-    params.followupRun.run.extraSystemPrompt,
-    memoryFlushSettings.systemPrompt,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  let postCompactionSessionId: string | undefined;
-  try {
-    let fallbackAttemptIndex = 0;
-    let turnPersisted = false;
-    await runWithModelFallback({
-      ...resolveModelFallbackOptions(params.followupRun.run),
-      runId: flushRunId,
-      includeFallbackTransition: true,
-      run: async (provider, model, runOptions) => {
-        const isFallbackRetry =
-          runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
-        fallbackAttemptIndex += 1;
-        const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams({
-          run: params.followupRun.run,
-          sessionCtx: params.sessionCtx,
-          hasRepliedRef: params.opts?.hasRepliedRef,
-          provider,
-          model,
-          runId: flushRunId,
-          allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-        });
-        const result = await runEmbeddedPiAgent({
-          ...embeddedContext,
-          ...senderContext,
-          ...runBaseParams,
-          allowGatewaySubagentBinding: true,
-          trigger: "memory",
-          memoryFlushWritePath,
-          isFallbackRetry,
-          resumeFailedTurn: isFallbackRetry && turnPersisted,
-          onTurnPersisted: () => {
-            turnPersisted = true;
-          },
-          fallbackTransition: runOptions?.fallbackTransition,
-          abortSignal: runOptions?.signal,
-          prompt: resolveMemoryFlushPromptForRun({
-            prompt: memoryFlushSettings.prompt,
-            cfg: params.cfg,
-            nowMs: memoryFlushNowMs,
-          }),
-          extraSystemPrompt: flushSystemPrompt,
-          bootstrapPromptWarningSignaturesSeen,
-          bootstrapPromptWarningSignature:
-            bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
-          onAgentEvent: (evt) => {
-            if (evt.stream === "compaction") {
-              const phase = typeof evt.data.phase === "string" ? evt.data.phase : "";
-              if (phase === "end") {
-                memoryCompactionCompleted = true;
-              }
-            }
-          },
-        });
-        if (result.meta?.agentMeta?.sessionId) {
-          postCompactionSessionId = result.meta.agentMeta.sessionId;
-        }
-        bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
-          result.meta?.systemPromptReport,
-        );
-        return result;
-      },
-    });
-    let memoryFlushCompactionCount =
-      activeSessionEntry?.compactionCount ??
-      (params.sessionKey ? activeSessionStore?.[params.sessionKey]?.compactionCount : 0) ??
-      0;
-    if (memoryCompactionCompleted) {
-      const previousSessionId = activeSessionEntry?.sessionId ?? params.followupRun.run.sessionId;
-      const compactionResult = await incrementCompactionCount({
-        sessionEntry: activeSessionEntry,
-        sessionStore: activeSessionStore,
-        sessionKey: params.sessionKey,
-        storePath: params.storePath,
-        newSessionId: postCompactionSessionId,
-      });
-      // B3: consume the returned entry rather than re-reading the shared map.
-      const updatedEntry = compactionResult?.entry;
-      if (updatedEntry) {
-        activeSessionEntry = updatedEntry;
-        params.followupRun.run.sessionId = updatedEntry.sessionId;
-        if (updatedEntry.sessionFile) {
-          params.followupRun.run.sessionFile = updatedEntry.sessionFile;
-        }
-        const queueKey = params.followupRun.run.sessionKey ?? params.sessionKey;
-        if (queueKey) {
-          refreshQueuedFollowupSession({
-            key: queueKey,
-            previousSessionId,
-            nextSessionId: updatedEntry.sessionId,
-            nextSessionFile: updatedEntry.sessionFile,
-          });
-        }
-      }
-      if (typeof compactionResult?.count === "number") {
-        memoryFlushCompactionCount = compactionResult.count;
-      }
-    }
-    if (params.storePath && params.sessionKey) {
-      try {
-        const updatedEntry = await updateSessionStoreEntry({
-          storePath: params.storePath,
-          sessionKey: params.sessionKey,
-          update: async () => ({
-            memoryFlushAt: Date.now(),
-            memoryFlushCompactionCount,
-          }),
-        });
-        if (updatedEntry) {
-          activeSessionEntry = updatedEntry;
-          params.followupRun.run.sessionId = updatedEntry.sessionId;
-          if (updatedEntry.sessionFile) {
-            params.followupRun.run.sessionFile = updatedEntry.sessionFile;
-          }
-        }
-      } catch (err) {
-        logVerbose(`failed to persist memory flush metadata: ${String(err)}`);
-      }
-    }
-  } catch (err) {
-    logVerbose(`memory flush run failed: ${String(err)}`);
   }
 
-  return activeSessionEntry;
+  const transcriptPath = resolveSessionLogPath({
+    sessionId: params.sessionId ?? entry.sessionId,
+    sessionFile: params.sessionFile,
+    sessionEntry: entry,
+    sessionKey: params.sessionKey,
+    storePath: params.storePath,
+  });
+  if (!transcriptPath) {
+    return entry;
+  }
+
+  const idempotencyKey = `memory-reminder:${entry.memoryReminderNextAt ?? decision.nextAt}`;
+  const appended = appendSystemEntryToTranscript({
+    transcriptPath,
+    type: "system-notice",
+    text: MEMORY_REMINDER_TEXT,
+    severity: "info",
+    rollupKey: MEMORY_REMINDER_ROLLUP_KEY,
+    modelContextLimit: 1,
+    idempotencyKey,
+    now: nowMs,
+    data: {
+      source: "memory-reminder",
+    },
+  });
+  if (!appended.ok) {
+    logVerbose(`memory reminder append failed: ${appended.error ?? "unknown error"}`);
+    return entry;
+  }
+
+  logVerbose(`memory reminder appended: sessionKey=${params.sessionKey}`);
+  return await persistMemoryReminderState({
+    entry,
+    patch: {
+      memoryReminderNextAt: decision.nextAt,
+      memoryReminderReplyCount: 0,
+    },
+    sessionKey: params.sessionKey,
+    sessionStore: params.sessionStore,
+    storePath: params.storePath,
+  });
+}
+
+function normalizeReplyCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+export function shouldTrackMemoryReminderReplies(params: {
+  cfg: OpenClawConfig;
+  provider: string;
+  isSentry: boolean;
+}): boolean {
+  return Boolean(
+    resolveMemoryReminderSettings(params.cfg) &&
+    !params.isSentry &&
+    !isCliProvider(params.provider, params.cfg),
+  );
+}
+
+/** Update the current in-memory entry; the usage write persists the same increment. */
+export function recordMemoryReminderReply(params: {
+  cfg: OpenClawConfig;
+  provider: string;
+  sessionEntry?: SessionEntry;
+  sessionStore?: Record<string, SessionEntry>;
+  sessionKey?: string;
+  isSentry: boolean;
+}): SessionEntry | undefined {
+  const entry = params.sessionKey
+    ? (params.sessionStore?.[params.sessionKey] ?? params.sessionEntry)
+    : params.sessionEntry;
+  if (!entry || !params.sessionKey || !shouldTrackMemoryReminderReplies(params)) {
+    return entry;
+  }
+
+  const nextEntry = {
+    ...entry,
+    memoryReminderReplyCount: normalizeReplyCount(entry.memoryReminderReplyCount) + 1,
+  };
+  if (params.sessionStore) {
+    params.sessionStore[params.sessionKey] = nextEntry;
+  }
+  return nextEntry;
 }

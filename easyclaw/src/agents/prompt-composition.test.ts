@@ -75,11 +75,7 @@ describe("prompt composition invariants", () => {
       (entry) => entry.scenario === "maintenance-prompts",
     );
     expect(maintenanceScenario).toBeDefined();
-    const flush = getTurn(maintenanceScenario!, "t1");
-    const refresh = getTurn(maintenanceScenario!, "t2");
-
-    expect(flush.systemPrompt).not.toBe(refresh.systemPrompt);
-    expect(flush.bodyPrompt).toContain("Pre-compaction memory flush.");
+    const refresh = getTurn(maintenanceScenario!, "t1");
     expect(refresh.bodyPrompt).toContain("[Post-compaction context refresh]");
   });
 });

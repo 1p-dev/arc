@@ -15147,7 +15147,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction": {
       label: "Compaction",
-      help: "Compaction tuning for when context nears token limits, including history share, reserve headroom, and pre-compaction memory flush behavior. Use this when long-running sessions need stable continuity under tight context windows.",
+      help: "Compaction tuning for when context nears token limits, including history share and reserve headroom. Use this when long-running sessions need stable continuity under tight context windows.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.mode": {
@@ -15231,33 +15231,33 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["advanced"],
     },
     "agents.defaults.compaction.memoryFlush": {
-      label: "Compaction Memory Flush",
-      help: "Pre-compaction memory flush settings that run an agentic memory write before heavy compaction. Keep enabled for long sessions so salient context is persisted before aggressive trimming.",
+      label: "Legacy Memory Reminder Compatibility",
+      help: "Legacy compatibility settings for the retired agentic memory flush. The enabled=false opt-out also disables the lightweight conversation-memory reminder; all other fields are accepted but ignored.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.memoryFlush.enabled": {
-      label: "Compaction Memory Flush Enabled",
-      help: "Enables pre-compaction memory flush before the runtime performs stronger history reduction near token limits. Keep enabled unless you intentionally disable memory side effects in constrained environments.",
+      label: "Conversation Memory Reminder Enabled",
+      help: "Legacy opt-out for conversation-memory reminders. Set false to disable the typed reminder marker; the retired agentic memory-flush turn is never run.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.memoryFlush.softThresholdTokens": {
-      label: "Compaction Memory Flush Soft Threshold",
-      help: "Threshold distance to compaction (in tokens) that triggers pre-compaction memory flush execution. Use earlier thresholds for safer persistence, or tighter thresholds for lower flush frequency.",
+      label: "Legacy Memory Flush Soft Threshold",
+      help: "Deprecated legacy memory-flush threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.memoryFlush.forceFlushTranscriptBytes": {
-      label: "Compaction Memory Flush Transcript Size Threshold",
-      help: 'Forces pre-compaction memory flush when transcript file size reaches this threshold (bytes or strings like "2mb"). Use this to prevent long-session hangs even when token counters are stale; set to 0 to disable.',
+      label: "Legacy Memory Flush Transcript Size Threshold",
+      help: "Deprecated legacy transcript-size threshold. Do not use it; it is accepted for configuration compatibility and ignored.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.memoryFlush.prompt": {
-      label: "Compaction Memory Flush Prompt",
-      help: "User-prompt template used for the pre-compaction memory flush turn when generating memory candidates. Use this only when you need custom extraction instructions beyond the default memory flush behavior.",
+      label: "Legacy Memory Flush Prompt",
+      help: "Deprecated legacy memory-flush prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.memoryFlush.systemPrompt": {
-      label: "Compaction Memory Flush System Prompt",
-      help: "System-prompt override for the pre-compaction memory flush turn to control extraction style and safety constraints. Use carefully so custom instructions do not reduce memory quality or leak sensitive context.",
+      label: "Legacy Memory Flush System Prompt",
+      help: "Deprecated legacy memory-flush system prompt. Do not use it; it is accepted for configuration compatibility and ignored.",
       tags: ["advanced"],
     },
     "agents.defaults.embeddedPi": {

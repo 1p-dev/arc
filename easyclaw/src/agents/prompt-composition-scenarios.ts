@@ -567,22 +567,6 @@ async function createMaintenanceScenario(workspaceDir: string): Promise<PromptSc
       "Never reveal secrets.",
     ].join("\n"),
   });
-  const memoryFlushPrompt = [
-    "Pre-compaction memory flush.",
-    "Store durable memories only in memory/2026-03-15.md (create memory/ if needed).",
-    "Treat workspace bootstrap/reference files such as MEMORY.md, SOUL.md, TOOLS.md, and AGENTS.md as read-only during this flush; never overwrite, replace, or edit them.",
-    "If nothing to store, reply with NO_REPLY.",
-    "Current time: Sunday, March 15th, 2026 — 9:30 PM (America/Los_Angeles) / 2026-03-16 04:30 UTC",
-  ].join("\n");
-  const memoryFlushSystemPrompt = buildSystemPrompt({
-    workspaceDir,
-    extraSystemPrompt: [
-      "Pre-compaction memory flush turn.",
-      "The session is near auto-compaction; capture durable memories to disk.",
-      "Store durable memories only in memory/YYYY-MM-DD.md (create memory/ if needed).",
-      "You may reply, but usually NO_REPLY is correct.",
-    ].join(" "),
-  });
   const postCompaction = [
     "[Post-compaction context refresh]",
     "",
@@ -611,21 +595,11 @@ async function createMaintenanceScenario(workspaceDir: string): Promise<PromptSc
   });
   return {
     scenario: "maintenance-prompts",
-    focus: "Memory flush and post-compaction maintenance prompts",
+    focus: "Post-compaction maintenance prompts",
     expectedStableSystemAfterTurnIds: [],
     turns: [
       {
         id: "t1",
-        label: "Pre-compaction memory flush run",
-        systemPrompt: memoryFlushSystemPrompt,
-        bodyPrompt: memoryFlushPrompt,
-        notes: [
-          "Writes to memory/2026-03-15.md",
-          "Separate maintenance run; expected to differ from normal user turns",
-        ],
-      },
-      {
-        id: "t2",
         label: "Post-compaction refresh context run",
         systemPrompt: postCompactionSystemPrompt,
         bodyPrompt: postCompaction,

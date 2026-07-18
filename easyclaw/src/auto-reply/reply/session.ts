@@ -557,6 +557,8 @@ export async function initSessionState(params: {
   sessionEntry = resolvedSessionFile.sessionEntry;
   if (isNewSession) {
     sessionEntry.compactionCount = 0;
+    sessionEntry.memoryReminderNextAt = undefined;
+    sessionEntry.memoryReminderReplyCount = undefined;
     sessionEntry.memoryFlushCompactionCount = undefined;
     sessionEntry.memoryFlushAt = undefined;
     // Clear stale context hash so the first flush in the new session is not
