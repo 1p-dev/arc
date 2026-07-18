@@ -1316,6 +1316,7 @@ export async function runEmbeddedPiAgent(
             isFallbackRetry: params.isFallbackRetry,
             resumeFailedTurn: turnPersisted,
             onTurnPersisted: markTurnPersisted,
+            preDispatchFallbackTransition: params.preDispatchFallbackTransition,
             fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,
             currentThreadTs: params.currentThreadTs,

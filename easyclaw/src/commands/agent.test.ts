@@ -12,7 +12,7 @@ import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import { writeRoutingTable } from "../agents/routing/store.js";
+import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
   noteVoiceRoutingModelSelection,
@@ -1486,6 +1486,14 @@ describe("agentCommand", () => {
       await runAgentWithSessionKey("agent:main:subagent:clear-overrides");
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
+        fromProvider: "anthropic",
+        fromModel: "claude-opus-4-5",
+        toProvider: "openai",
+        toModel: "gpt-4.1-mini",
+        reason: "not allowed for this agent",
+        attempt: 1,
+      });
 
       const saved = loadSessionStore(store) as unknown as Record<
         string,
@@ -1509,6 +1517,40 @@ describe("agentCommand", () => {
       expect(entry?.fallbackNoticeSelectedModel).toBeUndefined();
       expect(entry?.fallbackNoticeActiveModel).toBeUndefined();
       expect(entry?.fallbackNoticeReason).toBeUndefined();
+    });
+  });
+
+  it("records a routing primary dropped before provider dispatch", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      seedRoutingDefaultChain(["anthropic/claude-opus-4-5", "openai/gpt-4.1-mini"]);
+      flagModelUnavailable({
+        modelKey: "anthropic/claude-opus-4-5",
+        reason: "model_not_found",
+        catalogSignature: "",
+      });
+      mockConfig(home, store, {
+        models: {
+          "openai/gpt-4.1-mini": {},
+        },
+      });
+
+      await runAgentWithSessionKey("agent:main:subagent:routing-primary-dropped");
+
+      expectLastRunProviderModel("openai", "gpt-4.1-mini");
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
+        fromProvider: "anthropic",
+        fromModel: "claude-opus-4-5",
+        toProvider: "openai",
+        toModel: "gpt-4.1-mini",
+        reason: "model not found",
+        attempt: 1,
+      });
+      expect(getLastEmbeddedCall()).toMatchObject({
+        isFallbackRetry: false,
+        resumeFailedTurn: false,
+      });
+      expect(vi.mocked(runEmbeddedPiAgent)).toHaveBeenCalledTimes(1);
     });
   });
 

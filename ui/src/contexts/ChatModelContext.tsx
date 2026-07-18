@@ -46,6 +46,13 @@ interface SessionsPatchEntry {
   fastMode?: boolean;
 }
 
+interface ApplyPatchOptions {
+  keyOverride?: string;
+  isSuperseded?: () => boolean;
+  preserveErrorOnSuccess?: boolean;
+  treatSupersededFailureAsApplied?: boolean;
+}
+
 function sameSessionOverrides(
   left: SessionOverridesDraft,
   right: SessionOverridesDraft,
@@ -103,6 +110,8 @@ interface ChatModelContextValue {
   selectEffort: (level: string) => void;
   /** Toggle fast mode. Patches live; defers on a new chat. */
   selectFast: (on: boolean) => void;
+  /** Wait until live settings patches settle before sending. */
+  awaitPendingSessionSettings: () => Promise<boolean>;
   /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
   /** Restore effort/fast from the server (chat.activity) without applying. */
@@ -176,16 +185,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Picker settings chosen before the first message of a new chat. Drained by
   // the runtime when it sends that turn so the session is born in this mode.
   const pendingRef = useRef<SessionOverridesDraft>({});
-  // Latest applied settings, mirrored into a ref so applyPatch can snapshot the
-  // pre-patch value and revert the optimistic UI if the patch is rejected.
-  const activeSettingsRef = useRef<{
+  // Last server-confirmed settings. Live changes are optimistic, so failed
+  // queued patches must revert to this truth rather than another optimistic pick.
+  const confirmedSettingsRef = useRef<{
     model: string | null;
     effort: string | null;
     fast: boolean | null;
   }>({ model: null, effort: null, fast: null });
-  // Mirror the latest applied settings into the ref each render so applyPatch
-  // can snapshot the pre-patch value and revert a rejected optimistic change.
-  activeSettingsRef.current = { model: activeModel, effort: activeEffort, fast: activeFast };
+  // Gateway WebSocket handlers run concurrently. Serialise live picker patches
+  // and expose the tail as a send barrier so a turn cannot overtake its model.
+  const liveSettingsPatchTailRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const agents = useAgentList();
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
@@ -260,15 +269,14 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const applyPatch = useCallback(
     async (
       patch: Record<string, unknown>,
-      keyOverride?: string,
-      isSuperseded?: () => boolean,
+      options: ApplyPatchOptions = {},
     ): Promise<boolean> => {
-      const key = keyOverride ?? sessionKeyRef.current;
+      const key = options.keyOverride ?? sessionKeyRef.current;
       if (!key) return false;
       // Snapshot the pre-patch values so a rejected patch can revert the
       // optimistic UI instead of leaving the chip/effort showing a change the
       // server never accepted.
-      const snapshot = { ...activeSettingsRef.current };
+      const snapshot = { ...confirmedSettingsRef.current };
       const expectedModel = "model" in patch
         ? (patch.model as string | null | undefined) ?? null
         : snapshot.model;
@@ -278,11 +286,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       const expectedFast = "fastMode" in patch
         ? (patch.fastMode as boolean | null | undefined) ?? null
         : snapshot.fast;
-      const res = await gw.request("sessions.patch", { key, ...patch });
-      const stale = isSuperseded?.() ?? false;
-      if (!res.ok) {
-        const message =
-          (res.error as { message?: string } | undefined)?.message ?? "settings change failed";
+      const rejectPatch = (message: string): boolean => {
+        const stale = options.isSuperseded?.() ?? false;
         if (!stale) setApplyError(message);
         // Revert only the fields this patch touched, and only if they still
         // hold the optimistic value (a newer user change must win).
@@ -296,9 +301,22 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           setActiveFast((cur) => (cur === expectedFast ? snapshot.fast : cur));
         }
         if (!stale) toast.error(message);
-        return false;
+        return stale && options.treatSupersededFailureAsApplied === true;
+      };
+      let res: Awaited<ReturnType<typeof gw.request>>;
+      try {
+        res = await gw.request("sessions.patch", { key, ...patch });
+      } catch (error) {
+        return rejectPatch(error instanceof Error ? error.message : "settings change failed");
       }
-      setApplyError(null);
+      const stale = options.isSuperseded?.() ?? false;
+      if (!res.ok) {
+        return rejectPatch(
+          (res.error as { message?: string } | undefined)?.message ?? "settings change failed",
+        );
+      }
+      if (stale) return true;
+      if (!options.preserveErrorOnSuccess) setApplyError(null);
       const payload = res.payload as
         | { entry?: SessionsPatchEntry; modelRefused?: { message?: string } }
         | undefined;
@@ -307,13 +325,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         const resolvedModel = entry.providerOverride && entry.modelOverride
           ? `${entry.providerOverride}/${entry.modelOverride}`
           : null;
+        confirmedSettingsRef.current.model = resolvedModel;
         setActiveModel((cur) => (cur === expectedModel ? resolvedModel : cur));
         if (entry.thinkingLevel !== undefined) {
+          confirmedSettingsRef.current.effort = entry.thinkingLevel ?? null;
           setActiveEffort((cur) =>
             cur === expectedEffort ? (entry.thinkingLevel ?? null) : cur,
           );
         }
         if (entry.fastMode !== undefined) {
+          confirmedSettingsRef.current.fast = entry.fastMode ?? null;
           setActiveFast((cur) => (cur === expectedFast ? (entry.fastMode ?? null) : cur));
         }
       }
@@ -331,6 +352,40 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     [gw],
   );
 
+  const queueLivePatch = useCallback(
+    (patch: Record<string, unknown>) => {
+      const sessionKey = sessionKeyRef.current;
+      if (!sessionKey) return;
+      const pending = liveSettingsPatchTailRef.current
+        .catch(() => false)
+        .then(async (previousApplied) => {
+          const applied = await applyPatch(
+            patch,
+            {
+              keyOverride: sessionKey,
+              isSuperseded: () => sessionKeyRef.current !== sessionKey,
+              preserveErrorOnSuccess: !previousApplied,
+              treatSupersededFailureAsApplied: true,
+            },
+          );
+          return previousApplied && applied;
+        });
+      liveSettingsPatchTailRef.current = pending;
+      void pending;
+    },
+    [applyPatch],
+  );
+
+  const awaitPendingSessionSettings = useCallback(async (): Promise<boolean> => {
+    for (;;) {
+      const pending = liveSettingsPatchTailRef.current;
+      const applied = await pending.catch(() => false);
+      if (pending !== liveSettingsPatchTailRef.current) continue;
+      liveSettingsPatchTailRef.current = Promise.resolve(true);
+      return applied;
+    }
+  }, []);
+
   const selectModel = useCallback(
     (modelId: string | null) => {
       setActiveModel(modelId);
@@ -341,7 +396,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         // Live chat: apply directly (the gateway runs the context-fit guard,
         // reconciles the session effort onto the new model's spec, announces
         // the switch to the agent, and the divider marks it in the timeline).
-        void applyPatch({ model: modelId ?? null });
+        queueLivePatch({ model: modelId ?? null });
       } else if (modelId) {
         // New chat with no session yet: record it; the first message carries it
         // in the agent call's sessionOverrides so no command turn fires up front.
@@ -350,31 +405,31 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         delete pendingRef.current.model;
       }
     },
-    [applyPatch],
+    [queueLivePatch],
   );
 
   const selectEffort = useCallback(
     (level: string) => {
       setActiveEffort(level);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        void applyPatch({ thinkingLevel: level });
+        queueLivePatch({ thinkingLevel: level });
       } else {
         pendingRef.current.thinkingLevel = level;
       }
     },
-    [applyPatch],
+    [queueLivePatch],
   );
 
   const selectFast = useCallback(
     (on: boolean) => {
       setActiveFast(on);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        void applyPatch({ fastMode: on });
+        queueLivePatch({ fastMode: on });
       } else {
         pendingRef.current.fastMode = on;
       }
     },
-    [applyPatch],
+    [queueLivePatch],
   );
 
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
@@ -403,8 +458,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (Object.keys(patch).length > 0) {
           const applied = await applyPatch(
             patch,
-            sessionKey,
-            () => !sameSessionOverrides(pending, pendingRef.current),
+            {
+              keyOverride: sessionKey,
+              isSuperseded: () => !sameSessionOverrides(pending, pendingRef.current),
+            },
           );
           if (!applied) {
             // A superseded choice may fail after the user has already picked
@@ -428,13 +485,20 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   }, []);
 
   const restoreModel = useCallback((modelId: string | null) => {
+    confirmedSettingsRef.current.model = modelId;
     setActiveModel(modelId);
   }, []);
 
   const restoreSettings = useCallback(
     (settings: { thinkingLevel?: string | null; fastMode?: boolean | null }) => {
-      if (settings.thinkingLevel !== undefined) setActiveEffort(settings.thinkingLevel);
-      if (settings.fastMode !== undefined) setActiveFast(settings.fastMode);
+      if (settings.thinkingLevel !== undefined) {
+        confirmedSettingsRef.current.effort = settings.thinkingLevel;
+        setActiveEffort(settings.thinkingLevel);
+      }
+      if (settings.fastMode !== undefined) {
+        confirmedSettingsRef.current.fast = settings.fastMode;
+        setActiveFast(settings.fastMode);
+      }
     },
     [],
   );
@@ -468,6 +532,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
               selectModel,
               selectEffort,
               selectFast,
+              awaitPendingSessionSettings,
               restoreModel,
               restoreSettings,
               restoreFallback,

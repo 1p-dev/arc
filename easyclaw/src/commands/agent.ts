@@ -70,7 +70,7 @@ import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/sessio
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute } from "../agents/routing/router.js";
+import { resolveRoute, type RouteDroppedModel } from "../agents/routing/router.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -458,6 +458,8 @@ function runAgentAttempt(params: {
    */
   resumeFailedTurn: boolean;
   onTurnPersisted?: () => void;
+  /** Requested model replaced before provider dispatch (routing/catalogue validation). */
+  preDispatchFallbackTransition?: ModelFallbackTransition;
   fallbackTransition?: ModelFallbackTransition;
   resolvedThinkLevel: ThinkLevel;
   timeoutMs: number;
@@ -671,6 +673,7 @@ function runAgentAttempt(params: {
     resumeFailedTurn: params.resumeFailedTurn,
     onTurnPersisted: params.onTurnPersisted,
     fallbackTransition: params.fallbackTransition,
+    preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     authProfileId,
     authProfileIdSource: authProfileId ? params.sessionEntry?.authProfileOverrideSource : undefined,
     thinkLevel: params.resolvedThinkLevel,
@@ -694,6 +697,15 @@ function runAgentAttempt(params: {
     bootstrapPromptWarningSignaturesSeen,
     bootstrapPromptWarningSignature,
   });
+}
+
+function formatRouteDropReason(reason: RouteDroppedModel["reason"]): string {
+  const messages: Record<RouteDroppedModel["reason"], string> = {
+    not_in_catalog: "not in the model catalogue",
+    flagged_unavailable: "model not found",
+    unparseable: "invalid model reference",
+  };
+  return messages[reason];
 }
 
 async function prepareAgentCommandExecution(
@@ -1339,6 +1351,7 @@ async function agentCommandInternal(
     );
     let provider = defaultProvider;
     let model = defaultModel;
+    let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
     const hasStoredOverride = Boolean(
       sessionEntry?.modelOverride || sessionEntry?.providerOverride,
@@ -1388,6 +1401,17 @@ async function agentCommandInternal(
           !allowAnyModel &&
           !allowedModelKeys.has(key)
         ) {
+          const remainsInCatalog = modelCatalog?.some(
+            (entry) => modelKey(entry.provider, entry.id) === key,
+          );
+          preDispatchFallbackTransition = {
+            fromProvider: normalizedOverride.provider,
+            fromModel: normalizedOverride.model,
+            toProvider: defaultProvider,
+            toModel: defaultModel,
+            reason: remainsInCatalog ? "not allowed for this agent" : "not in the model catalogue",
+            attempt: 1,
+          };
           const { updated } = applyModelOverrideToSessionEntry({
             entry,
             selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
@@ -1446,6 +1470,29 @@ async function agentCommandInternal(
       }
       provider = explicitRef.provider;
       model = explicitRef.model;
+    }
+    if (
+      !preDispatchFallbackTransition &&
+      !hasExplicitRunOverride &&
+      !shouldApplyStoredOverride &&
+      provider === defaultProvider &&
+      model === defaultModel
+    ) {
+      const droppedPrimary = route.dropped?.find((dropped) => dropped.wasPrimary === true);
+      if (droppedPrimary) {
+        const requested = parseModelRef(droppedPrimary.ref, DEFAULT_PROVIDER) ?? {
+          provider: "",
+          model: droppedPrimary.ref,
+        };
+        preDispatchFallbackTransition = {
+          fromProvider: requested.provider,
+          fromModel: requested.model,
+          toProvider: provider,
+          toModel: model,
+          reason: formatRouteDropReason(droppedPrimary.reason),
+          attempt: 1,
+        };
+      }
     }
     let sessionEntryForRun = sessionEntry;
     if (sessionEntry) {
@@ -1616,6 +1663,7 @@ async function agentCommandInternal(
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
           maybeForceDevRateLimit(providerOverride, modelOverride);
+          const isFirstDispatchedCandidate = fallbackAttemptIndex === 0;
           const isFallbackRetry =
             runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
@@ -1639,6 +1687,9 @@ async function agentCommandInternal(
             onTurnPersisted: () => {
               turnPersisted = true;
             },
+            preDispatchFallbackTransition: isFirstDispatchedCandidate
+              ? preDispatchFallbackTransition
+              : undefined,
             fallbackTransition: runOptions?.fallbackTransition,
             resolvedThinkLevel,
             timeoutMs,

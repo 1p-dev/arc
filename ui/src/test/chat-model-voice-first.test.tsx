@@ -17,12 +17,23 @@ const state = vi.hoisted(() => {
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
 
-import { ChatModelProvider, useChatModel } from "@/contexts/ChatModelContext";
+import {
+  ChatModelProvider,
+  useChatModel,
+  useChatModelChatStartedRef,
+  useChatModelSessionKeyRef,
+} from "@/contexts/ChatModelContext";
 
 let modelContext: ReturnType<typeof useChatModel> | null = null;
 
-function Probe() {
+function Probe({ liveSessionKey }: { liveSessionKey?: string }) {
   modelContext = useChatModel();
+  const chatStartedRef = useChatModelChatStartedRef();
+  const sessionKeyRef = useChatModelSessionKeyRef();
+  if (liveSessionKey) {
+    chatStartedRef.current = true;
+    sessionKeyRef.current = liveSessionKey;
+  }
   return null;
 }
 
@@ -221,5 +232,115 @@ describe("ChatModelProvider voice-first session", () => {
     expect(applied).toEqual({});
     expect(modelContext?.activeModel).toBeNull();
     expect(modelContext?.consumePendingSessionSettings()).toEqual({});
+  });
+
+  it("serialises live model patches and holds the send barrier through the latest choice", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    state.request
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey="agent:main:aa:live-model" />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => context.selectModel("openai/gpt-5.4"));
+    await act(async () => Promise.resolve());
+    act(() => context.selectModel("anthropic/claude-sonnet-4-6"));
+    await act(async () => Promise.resolve());
+
+    expect(state.request).toHaveBeenCalledTimes(1);
+    let barrierSettled = false;
+    const barrier = context.awaitPendingSessionSettings().then((applied) => {
+      barrierSettled = true;
+      return applied;
+    });
+    await Promise.resolve();
+    expect(barrierSettled).toBe(false);
+
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        payload: {
+          entry: { providerOverride: "openai", modelOverride: "gpt-5.4" },
+        },
+      });
+      await Promise.resolve();
+    });
+    expect(state.request).toHaveBeenNthCalledWith(2, "sessions.patch", {
+      key: "agent:main:aa:live-model",
+      model: "anthropic/claude-sonnet-4-6",
+    });
+    expect(barrierSettled).toBe(false);
+
+    let applied = false;
+    await act(async () => {
+      resolveSecond({
+        ok: true,
+        payload: {
+          entry: {
+            providerOverride: "anthropic",
+            modelOverride: "claude-sonnet-4-6",
+          },
+        },
+      });
+      applied = await barrier;
+    });
+
+    expect(applied).toBe(true);
+    expect(modelContext?.activeModel).toBe("anthropic/claude-sonnet-4-6");
+  });
+
+  it("keeps an earlier live patch failure visible through later queued changes", async () => {
+    state.request
+      .mockRejectedValueOnce(new Error("gateway disconnected"))
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          entry: {
+            providerOverride: "anthropic",
+            modelOverride: "claude-opus-4-8",
+            thinkingLevel: "high",
+          },
+        },
+      });
+
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey="agent:main:aa:live-model" />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.restoreModel("anthropic/claude-opus-4-8");
+      context.selectModel("openai/gpt-5.4");
+      context.selectEffort("high");
+    });
+
+    let applied = true;
+    await act(async () => {
+      applied = await context.awaitPendingSessionSettings();
+    });
+
+    expect(applied).toBe(false);
+    expect(state.request).toHaveBeenCalledTimes(2);
+    expect(modelContext?.activeModel).toBe("anthropic/claude-opus-4-8");
+    expect(modelContext?.applyError).toBe("gateway disconnected");
+    await expect(context.awaitPendingSessionSettings()).resolves.toBe(true);
   });
 });

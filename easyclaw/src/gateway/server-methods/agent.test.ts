@@ -557,6 +557,39 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("rejects an unauthorized model inside first-turn sessionOverrides", async () => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test first-turn override",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { model: "openai/gpt-5.2" },
+        idempotencyKey: "test-session-override-unauthorized",
+      },
+      {
+        reqId: "test-session-override-unauthorized",
+        client: {
+          connect: {
+            scopes: ["operator.write"],
+          },
+        } as AgentHandlerArgs["client"],
+        respond,
+      },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        message: "provider/model overrides are not authorized for this caller.",
+      }),
+    );
+  });
+
   it("announces a first-turn model supplied through sessionOverrides", async () => {
     resetSystemEventsForTest();
     mockMainSessionEntry({ sessionId: "existing-session-id" });

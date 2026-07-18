@@ -2397,6 +2397,15 @@ export async function runEmbeddedAttempt(
         throw new Error("Embedded agent session missing");
       }
       const activeSession = session;
+      if (params.preDispatchFallbackTransition) {
+        appendFallbackTransitionSystemEntry({
+          session: activeSession,
+          sessionManager,
+          transition: params.preDispatchFallbackTransition,
+          runId: params.runId,
+          resumeFailedTurn: false,
+        });
+      }
       const fallbackSystemEntry = params.fallbackTransition
         ? appendFallbackTransitionSystemEntry({
             session: activeSession,

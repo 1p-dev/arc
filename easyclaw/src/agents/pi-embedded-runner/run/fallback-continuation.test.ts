@@ -174,6 +174,28 @@ describe("fallback continuation", () => {
     );
   });
 
+  it("records a pre-dispatch replacement without entering failed-turn continuation", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-pre-dispatch",
+      resumeFailedTurn: false,
+      now: 3,
+    });
+
+    expect(entry.openclawSystem).toMatchObject({
+      type: "model-fallback",
+      data: { runId: "run-pre-dispatch" },
+    });
+    expect(harness.appendToTranscript).toHaveBeenCalledWith(entry);
+    expect(harness.appendToAgent).toHaveBeenCalledWith(entry);
+    expect(harness.replaceAgentMessages).not.toHaveBeenCalled();
+    expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+
   it("continues an auth-profile retry without persisting the user turn again", async () => {
     const sessionManager = SessionManager.inMemory("auth-profile-continuation-test");
     type PersistableMessage = Parameters<SessionManager["appendMessage"]>[0];

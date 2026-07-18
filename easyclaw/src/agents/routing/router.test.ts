@@ -536,6 +536,16 @@ describe("routing store", () => {
     expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
   });
 
+  it("marks a dropped configured primary separately from a dropped fallback", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [GPT, SONNET] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable", wasPrimary: true }]);
+  });
+
   it("drops (and flags) a chain entry the catalogue does not know, reporting it as dropped", () => {
     freshStore();
     const BOGUS = "xai-img-test/grok-4.3";
@@ -567,7 +577,27 @@ describe("routing store", () => {
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
     expect(route.source).toBe("default");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
-    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable", wasPrimary: true }]);
+  });
+
+  it("carries a collapsed matching rule's primary into the lower route", () => {
+    freshStore();
+    writeRoutingTable({
+      default: { models: [SONNET] },
+      rules: [
+        {
+          id: "collapsed-main",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [GPT] },
+        },
+      ],
+    });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: { agentId: "main" } });
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable", wasPrimary: true }]);
   });
 
   it("a fully collapsed default chain falls to platform but keeps the dropped report", () => {
@@ -583,7 +613,7 @@ describe("routing store", () => {
     expect(route.source).toBe("platform");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
     expect(route.dropped).toEqual([
-      { ref: GPT, reason: "flagged_unavailable" },
+      { ref: GPT, reason: "flagged_unavailable", wasPrimary: true },
       { ref: HAIKU, reason: "flagged_unavailable" },
     ]);
   });

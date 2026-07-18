@@ -350,10 +350,24 @@ export const agentHandlers: GatewayRequestHandlers = {
     {
       const raw = request.sessionOverrides;
       if (raw && typeof raw === "object") {
+        if (
+          Object.prototype.hasOwnProperty.call(raw, "model") &&
+          raw.model !== undefined &&
+          !allowModelOverride
+        ) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              "provider/model overrides are not authorized for this caller.",
+            ),
+          );
+          return;
+        }
         const patch: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(raw)) {
           if (value === undefined) continue;
-          if (key === "model" && !allowModelOverride) continue;
           patch[key] = value;
         }
         if (Object.keys(patch).length > 0) {

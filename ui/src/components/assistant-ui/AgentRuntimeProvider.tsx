@@ -335,6 +335,7 @@ export function AgentRuntimeProvider({
     activeModel,
     effectiveModel,
     consumePendingSessionSettings,
+    awaitPendingSessionSettings,
   } = useChatModel();
 
   // An explicitly-passed sessionKey means an existing (committed) session, so
@@ -686,7 +687,7 @@ export function AgentRuntimeProvider({
     return cancelRun();
   }, [cancelRun]);
 
-  const runtime = useExternalStoreRuntime({
+  const runtime: ReturnType<typeof useExternalStoreRuntime> = useExternalStoreRuntime({
     // Cast: our ThreadMessageLike carries a custom audio part shape that we
     // render ourselves; see identityConvertMessage above.
     messages: threadMessages as unknown as AuiThreadMessageLike[],
@@ -695,6 +696,17 @@ export function AgentRuntimeProvider({
     adapters: RUNTIME_ADAPTERS,
     onCancel: handleStopRun,
     onNew: async (message) => {
+      if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
+        const text = message.content
+          .filter((part): part is { type: "text"; text: string } => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        runtime.thread.composer.setText(text);
+        for (const attachment of message.attachments ?? []) {
+          await runtime.thread.composer.addAttachment(attachment);
+        }
+        return;
+      }
       const uploadAbort = new AbortController();
       uploadAbortRef.current = uploadAbort;
 
@@ -859,6 +871,9 @@ export function AgentRuntimeProvider({
 
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
+    if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
+      return;
+    }
     // Signal chat started for audio recordings (same as text messages)
     let firstTurnOverrides: Record<string, unknown> | undefined;
     if (!chatActiveFiredRef.current) {
@@ -931,7 +946,18 @@ export function AgentRuntimeProvider({
       uploadAbortRef.current = null;
       setUploadProgress(idleUploadProgress);
     }
-  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive, sessionKey, consumePendingSessionSettings, chatStartedRef, stampNewChatProject]);
+  }, [
+    agentName,
+    effectiveKey,
+    gateway,
+    sendMessage,
+    setChatActive,
+    sessionKey,
+    consumePendingSessionSettings,
+    awaitPendingSessionSettings,
+    chatStartedRef,
+    stampNewChatProject,
+  ]);
 
   // Streaming audio chunk: upload + append to the session transcript without
   // starting a new turn. Skip the global upload-progress UI churn because one

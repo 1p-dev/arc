@@ -83,6 +83,8 @@ export type RouteDroppedModel = {
   /** The configured ref as written (unparseable) or normalised "provider/model". */
   ref: string;
   reason: "unparseable" | "not_in_catalog" | "flagged_unavailable";
+  /** This was the chain's requested primary, so dropping it changed the model used. */
+  wasPrimary?: true;
 };
 
 export type ResolvedRoute = {
@@ -293,7 +295,7 @@ function compileChain(params: {
   const raw: string[] = [];
   const dropped: RouteDroppedModel[] = [];
   const seen = new Set<string>();
-  for (const value of params.models) {
+  for (const [index, value] of params.models.entries()) {
     const resolved = resolveModelRefFromString({
       raw: String(value ?? ""),
       defaultProvider: DEFAULT_PROVIDER,
@@ -301,7 +303,11 @@ function compileChain(params: {
     });
     if (!resolved) {
       announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
-      dropped.push({ ref: String(value ?? ""), reason: "unparseable" });
+      dropped.push({
+        ref: String(value ?? ""),
+        reason: "unparseable",
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
       continue;
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
@@ -322,14 +328,22 @@ function compileChain(params: {
         where: params.where,
         reason: "not_in_catalog",
       });
-      dropped.push({ ref: key, reason: "not_in_catalog" });
+      dropped.push({
+        ref: key,
+        reason: "not_in_catalog",
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
       continue;
     }
     if (params.unavailable.has(key)) {
       // Already flagged (e.g. dispatch said model_not_found); skip quietly --
       // the flag's own event already announced it. Still recorded in `dropped`
       // so the route reports the shrink.
-      dropped.push({ ref: key, reason: "flagged_unavailable" });
+      dropped.push({
+        ref: key,
+        reason: "flagged_unavailable",
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
       continue;
     }
     refs.push(resolved.ref);
@@ -470,9 +484,17 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
       continue;
     }
     const chain = resolveListRef({ use: rule.use, compiled, where: `rule "${rule.id}"` });
-    if (!chain || chain.refs.length === 0) {
+    if (!chain) {
       announceOnce(cacheKey, `rule "${rule.id}" resolves to no usable models; ignoring`, "rules");
       continue;
+    }
+    if (chain.refs.length === 0) {
+      announceOnce(cacheKey, `rule "${rule.id}" resolves to no usable models; ignoring`, "rules");
+      // Keep a collapsed matching rule long enough for resolution to report
+      // that its requested primary was replaced by a lower-precedence route.
+      if (chain.dropped.length === 0) {
+        continue;
+      }
     }
     compiled.rules.push({
       id: rule.id,
@@ -715,7 +737,7 @@ export function resolveRoute(params: {
 
   // Drops carried down from higher-precedence tiers that FULLY collapsed
   // (e.g. a per-chat /model pin whose model got flagged): the fall-through is
-  // silent by design, but the winning route must still report what vanished.
+  // allowed, but the winning route must still report what was replaced.
   const bypassed: RouteDroppedModel[] = [];
   const withBypassed = (chain: CompiledChain): CompiledChain =>
     bypassed.length > 0 ? { ...chain, dropped: [...bypassed, ...chain.dropped] } : chain;
@@ -766,14 +788,17 @@ export function resolveRoute(params: {
       if (voiceSpecific && !liveVoiceRouteHasPriority(ctx)) {
         continue;
       }
-      return toResolved({
-        chain: withBypassed(rule.chain),
-        source: "rule",
-        role: rule.role,
-        matchedRuleId: rule.id,
-        voiceSpecific,
-        sessionId: ctx.sessionId,
-      });
+      if (rule.chain.refs.length > 0) {
+        return toResolved({
+          chain: withBypassed(rule.chain),
+          source: "rule",
+          role: rule.role,
+          matchedRuleId: rule.id,
+          voiceSpecific,
+          sessionId: ctx.sessionId,
+        });
+      }
+      bypassed.push(...rule.chain.dropped);
     }
   }
 
@@ -792,6 +817,9 @@ export function resolveRoute(params: {
         role: ctx.scope,
         sessionId: ctx.sessionId,
       });
+    }
+    if (chain) {
+      bypassed.push(...chain.dropped);
     }
   }
 
