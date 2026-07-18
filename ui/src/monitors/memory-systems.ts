@@ -1,4 +1,5 @@
 import type { GatewayClient } from "../gateway/client";
+import type { ContextSearchHit } from "../gateway/jobsApi";
 import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
 import { ResourceMonitor } from "./resource-monitor";
 
@@ -403,7 +404,7 @@ export async function repairMemorySystemFoldBinding(
 export async function memorySystemsContextSearch(
   gw: GatewayClient,
   args: { query: string; slug?: string; agentId?: string; limit?: number },
-): Promise<string> {
+): Promise<{ text: string; hits: ContextSearchHit[]; indexedRoot: string | null }> {
   const res = await gw.request("memory_systems.context_search", {
     query: args.query,
     slug: args.slug,
@@ -413,5 +414,12 @@ export async function memorySystemsContextSearch(
   if (!res.ok || !res.payload) {
     throw new Error(res.error?.message ?? "memory_systems.context_search failed");
   }
-  return (res.payload as { text: string }).text;
+  const payload = res.payload as {
+    text: string;
+    hits?: ContextSearchHit[];
+    indexed_root?: string | null;
+  };
+  // `hits`/`indexed_root` arrive from gateways with the structured-results
+  // change; older gateways return text only.
+  return { text: payload.text, hits: payload.hits ?? [], indexedRoot: payload.indexed_root ?? null };
 }

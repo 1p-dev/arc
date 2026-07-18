@@ -203,13 +203,21 @@ type UnifiedResult = {
   score?: number;
   path: string;
   snippet: string;
+  /** Raw file path + line span for structured consumers (fold hits only).
+   *  `path` embeds the range as a `:start-end` suffix for the text output;
+   *  these fields carry the same facts without string parsing -- a numeric
+   *  tail on an FTS5 path (`job:1234`) must never be misread as a line. */
+  filePath?: string;
+  lineStart?: number;
+  lineEnd?: number;
   /**
    * Extra sections of the SAME file that also matched, grouped by Fold under
    * this (best) hit (server >= 0.5.24). Carried through so the agent sees a
    * file matched in several places and can read each span directly, rather
-   * than us collapsing them to one line. Each entry is a line range + score.
+   * than us collapsing them to one line. Each entry is a line range + score,
+   * plus a short snippet so the agent can pick the right span before reading.
    */
-  sections?: Array<{ range: string; score?: number }>;
+  sections?: Array<{ range: string; score?: number; snippet?: string }>;
 };
 
 export type ProjectContextSearchScope = ProjectSearchMembership & {
@@ -886,6 +894,44 @@ export type ContextSearchCallerPolicy =
   | { kind: "agent" }
   | { kind: "operator_memory"; sourceId: string };
 
+/** One structured hit from a search -- the same facts the text output carries,
+ *  without consumers having to parse `path:12-40` strings back apart. Used by
+ *  RPC callers (UI deep links); the agent tool keeps returning text only. */
+export type ContextSearchHit = {
+  provider: string;
+  type?: string;
+  path: string;
+  file_path?: string;
+  line_start?: number;
+  line_end?: number;
+  score?: number;
+  snippet: string;
+  sections?: Array<{ range: string; score?: number; snippet?: string }>;
+  /** Bucket index in two-query mode (absent on single-angle searches). */
+  angle?: number;
+};
+
+function collectHits(buckets: Array<{ results: UnifiedResult[] }>): ContextSearchHit[] {
+  const hits: ContextSearchHit[] = [];
+  buckets.forEach((b, angle) => {
+    for (const r of b.results) {
+      hits.push({
+        provider: r.provider,
+        ...(r.type ? { type: r.type } : {}),
+        path: r.path,
+        ...(r.filePath ? { file_path: r.filePath } : {}),
+        ...(r.lineStart != null ? { line_start: r.lineStart } : {}),
+        ...(r.lineEnd != null ? { line_end: r.lineEnd } : {}),
+        ...(r.score != null ? { score: r.score } : {}),
+        snippet: r.snippet,
+        ...(r.sections && r.sections.length > 0 ? { sections: r.sections } : {}),
+        ...(buckets.length > 1 ? { angle } : {}),
+      });
+    }
+  });
+  return hits;
+}
+
 export async function handleSearch(
   agentId: string,
   params: ContextSearchParams,
@@ -893,11 +939,26 @@ export async function handleSearch(
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
 ): Promise<string> {
+  return (await handleSearchWithHits(agentId, params, workspaceDir, projectId, callerPolicy)).text;
+}
+
+/** handleSearch plus the structured hits behind the text -- for RPC consumers
+ *  that build links (Memories SearchTab). Same policy, same output text. */
+export async function handleSearchWithHits(
+  agentId: string,
+  params: ContextSearchParams,
+  workspaceDir?: string,
+  projectId?: string,
+  callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
+): Promise<{ text: string; hits: ContextSearchHit[] }> {
   const startTime = performance.now();
   if (params.sources && params.sources.length > MAX_SEARCH_SOURCES) {
-    return formatError(
-      `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
-    );
+    return {
+      text: formatError(
+        `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+      ),
+      hits: [],
+    };
   }
   const registeredSources = listSources();
   const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
@@ -954,10 +1015,10 @@ export async function handleSearch(
   if (callerPolicy.kind === "operator_memory") {
     const pinned = params.sources ?? [];
     if (pinned.length !== 1 || pinned[0] !== callerPolicy.sourceId) {
-      return formatError("operator memory search must pin its resolved Memory Space source");
+      return { text: formatError("operator memory search must pin its resolved Memory Space source"), hits: [] };
     }
     if (!getSource(callerPolicy.sourceId)) {
-      return formatError(`unknown source: ${callerPolicy.sourceId}`);
+      return { text: formatError(`unknown source: ${callerPolicy.sourceId}`), hits: [] };
     }
     dynamicSourceIds = [callerPolicy.sourceId];
   } else {
@@ -973,7 +1034,7 @@ export async function handleSearch(
     if (params.sources && resolution.rejected.length > 0) {
       // Return before any provider promise is constructed. A deliberate mixed
       // request must never degrade into a misleading partial search.
-      return formatSourceRejections("explicit sources are unavailable", resolution);
+      return { text: formatSourceRejections("explicit sources are unavailable", resolution), hits: [] };
     }
     dynamicSourceIds = resolution.allowedSourceIds;
   }
@@ -1225,7 +1286,7 @@ export async function handleSearch(
 
   const elapsed = Math.round(performance.now() - startTime);
 
-  return formatResults({
+  const text = formatResults({
     buckets,
     skipped,
     elapsed,
@@ -1234,6 +1295,7 @@ export async function handleSearch(
     trimmedSources,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
   });
+  return { text, hits: collectHits(buckets) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1626,7 +1688,13 @@ async function searchFoldSource(
   const { results } = await client.search(foldProject, searchParams, gateOpts);
   const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
     const filePath = (r.metadata?.file_path as string) ?? "";
-    const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ?? "";
+    // Non-file memories fall back to the title but keep any line span Fold
+    // returned, so a ranged hit is never silently flattened.
+    const path = filePath
+      ? `${filePath}${foldLineRange(r)}`
+      : r.title
+        ? `${r.title}${foldLineRange(r)}`
+        : "";
     const snippet = truncate(
       r.snippet || r.content || r.title || "",
       220,
@@ -1637,10 +1705,14 @@ async function searchFoldSource(
     // agent knows the file matched in several places and can read them
     // directly. Field is absent on older servers, so this is a safe no-op.
     const sections = (r.related_sections ?? [])
-      .map((s) => ({
-        range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
-        score: s.combined_score ?? s.score,
-      }))
+      .map((s) => {
+        const sectionSnippet = truncate(s.snippet || s.content || "", 80);
+        return {
+          range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
+          score: s.combined_score ?? s.score,
+          ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
+        };
+      })
       .filter((s) => s.range);
 
     return {
@@ -1648,6 +1720,9 @@ async function searchFoldSource(
       score: r.combined_score ?? r.score,
       path,
       snippet,
+      ...(filePath ? { filePath } : {}),
+      ...(r.line_start != null ? { lineStart: r.line_start } : {}),
+      ...(r.line_end != null ? { lineEnd: r.line_end } : {}),
       ...(sections.length > 0 ? { sections } : {}),
     };
   });
@@ -1927,16 +2002,26 @@ function formatResults(opts: {
       // Same-file sections Fold grouped under this hit: list the extra spans so
       // the agent can read each directly instead of re-searching the file.
       // Most relevant first, trimmed to a few; note the overflow so the agent
-      // knows more exist without us flooding the result line.
+      // knows more exist without us flooding the result line. When sections
+      // carry snippets, one span per line so the agent can pick the right one
+      // before reading; otherwise the compact single-line span list.
       if (r.sections && r.sections.length > 0) {
         const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
         const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
-        const spans = shown
-          .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
-          .join(", ");
         const overflow =
           ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
-        lines.push(`  ↳ also in this file: ${spans}${overflow}`);
+        if (shown.some((s) => s.snippet)) {
+          lines.push(`  ↳ also in this file${overflow}:`);
+          for (const s of shown) {
+            const score = s.score != null ? ` ${s.score.toFixed(2)}` : "";
+            lines.push(`    ${s.range}${score}${s.snippet ? ` — ${s.snippet}` : ""}`);
+          }
+        } else {
+          const spans = shown
+            .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
+            .join(", ");
+          lines.push(`  ↳ also in this file: ${spans}${overflow}`);
+        }
       }
       lines.push("");
     }
@@ -1964,11 +2049,89 @@ function formatError(message: string): string {
 // Deduplication
 // ---------------------------------------------------------------------------
 
+/** Line-range suffix of a result path (`:12-40` / `:12`), or "" when absent. */
+function pathLineRange(path: string): string {
+  const m = /(:\d+(-\d+)?)$/.exec(path);
+  return m ? m[1] : "";
+}
+
+/** Whether a result carries any line information worth preserving through dedup. */
+function hasLineInfo(r: UnifiedResult): boolean {
+  return pathLineRange(r.path) !== "" || (r.sections?.length ?? 0) > 0;
+}
+
+/** Union two section lists by range, keeping the best score and any snippet. */
+function mergeSections(
+  a: UnifiedResult["sections"],
+  b: UnifiedResult["sections"],
+): NonNullable<UnifiedResult["sections"]> {
+  const byRange = new Map<string, { range: string; score?: number; snippet?: string }>();
+  for (const s of [...(a ?? []), ...(b ?? [])]) {
+    const existing = byRange.get(s.range);
+    if (!existing) {
+      byRange.set(s.range, { ...s });
+    } else {
+      if ((s.score ?? -1) > (existing.score ?? -1)) existing.score = s.score;
+      if (!existing.snippet && s.snippet) existing.snippet = s.snippet;
+    }
+  }
+  return [...byRange.values()];
+}
+
+/**
+ * Merge two results that normalise to the same file. The winner's identity
+ * (score, provider order) stands, but no line information is discarded:
+ * sections are unioned, a rangeless winner adopts the loser's ranged path,
+ * and the loser's own distinct top-level span survives as a section -- two
+ * different chunks of one file must never collapse to a single span.
+ */
+function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): UnifiedResult {
+  const winnerRange = pathLineRange(winner.path);
+  const loserRange = pathLineRange(loser.path);
+  const adoptLoserSpan = !winnerRange && !!loserRange;
+  const sections = mergeSections(winner.sections, loser.sections);
+  if (
+    winnerRange &&
+    loserRange &&
+    loserRange !== winnerRange &&
+    !sections.some((s) => s.range === loserRange)
+  ) {
+    sections.push({ range: loserRange, score: loser.score });
+  }
+  return {
+    ...winner,
+    provider:
+      winner.provider !== loser.provider
+        ? `${winner.provider}+${loser.provider}`
+        : winner.provider,
+    // A rangeless winner adopts the loser's ranged path (and its structured
+    // line facts) so the span isn't lost.
+    ...(adoptLoserSpan
+      ? {
+          path: loser.path,
+          ...(loser.filePath ? { filePath: loser.filePath } : {}),
+          ...(loser.lineStart != null ? { lineStart: loser.lineStart } : {}),
+          ...(loser.lineEnd != null ? { lineEnd: loser.lineEnd } : {}),
+        }
+      : { path: winner.path }),
+    snippet:
+      winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
+    ...(sections.length > 0 ? { sections } : {}),
+  };
+}
+
 function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   const seen = new Map<string, UnifiedResult>();
+  const seenKeyByResult = new Map<UnifiedResult, string>();
   const snippetSeen = new Map<string, UnifiedResult>();
+  let nopathCounter = 0;
 
-  for (const r of results) {
+  const store = (key: string, r: UnifiedResult) => {
+    seen.set(key, r);
+    seenKeyByResult.set(r, key);
+  };
+
+  for (let r of results) {
     // Normalise path for dedup (strip line ranges)
     const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
     // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance)
@@ -1976,47 +2139,67 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
       ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
       : "";
 
-    // Snippet-based dedup: catches the "same content embedded in N different docs" case
+    // Snippet-based dedup: catches the "same content embedded in N different
+    // docs" case. Same-file pairs fall through to the path merge below (which
+    // preserves line ranges and sections); across different paths the copy
+    // carrying line info always survives -- providers push FTS5 hits before
+    // Fold hits, so dropping the later one blindly used to deterministically
+    // discard the Fold line ranges.
     if (snippetKey && snippetKey.length >= 30) {
       const dup = snippetSeen.get(snippetKey);
-      if (dup) {
-        // Drop this result -- same content already seen from another path
-        continue;
+      if (!dup) {
+        snippetSeen.set(snippetKey, r);
+      } else {
+        const dupNormPath = dup.path.replace(/:\d+(-\d+)?$/, "").trim();
+        const samePath = normPath !== "" && dupNormPath === normPath;
+        if (!samePath) {
+          if (hasLineInfo(r) && !hasLineInfo(dup)) {
+            // Replace the line-less copy with this one; keep its provider tag.
+            const dupKey = seenKeyByResult.get(dup);
+            if (dupKey !== undefined) {
+              seen.delete(dupKey);
+              seenKeyByResult.delete(dup);
+            }
+            r = {
+              ...r,
+              provider:
+                dup.provider !== r.provider
+                  ? `${r.provider}+${dup.provider}`
+                  : r.provider,
+            };
+            snippetSeen.set(snippetKey, r);
+          } else {
+            // Keep the earlier copy; just record the extra provider.
+            if (dup.provider !== r.provider) {
+              dup.provider = `${dup.provider}+${r.provider}`;
+            }
+            continue;
+          }
+        }
       }
-      snippetSeen.set(snippetKey, r);
     }
 
     if (!normPath) {
       // No path to dedup on -- keep as is
-      seen.set(`__nopath_${seen.size}`, r);
+      store(`__nopath_${nopathCounter++}`, r);
       continue;
     }
 
     const existing = seen.get(normPath);
     if (!existing) {
-      seen.set(normPath, r);
+      store(normPath, r);
     } else {
-      // Keep the result with the higher score, or the one with a score if the other lacks one
+      // Keep the result with the higher score, or the one with a score if the
+      // other lacks one -- but merge so the loser's line ranges and sections
+      // survive on the kept result.
       const existingScore = existing.score ?? -1;
       const newScore = r.score ?? -1;
-      if (newScore > existingScore) {
-        // Tag with both providers
-        const mergedProvider =
-          existing.provider !== r.provider
-            ? `${r.provider}+${existing.provider}`
-            : r.provider;
-        seen.set(normPath, {
-          ...r,
-          provider: mergedProvider,
-          snippet:
-            r.snippet.length >= existing.snippet.length
-              ? r.snippet
-              : existing.snippet,
-        });
-      } else if (existing.provider !== r.provider) {
-        // Existing wins but tag both providers
-        existing.provider = `${existing.provider}+${r.provider}`;
-      }
+      const merged =
+        newScore > existingScore
+          ? mergeSameFileResults(r, existing)
+          : mergeSameFileResults(existing, r);
+      seenKeyByResult.delete(existing);
+      store(normPath, merged);
     }
   }
 

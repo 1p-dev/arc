@@ -325,6 +325,71 @@ export async function readFileWindow(
   };
 }
 
+// ── Line-range resolution (get_file `lines` support) ─────────────────
+
+export type LineByteSpan = {
+  /** Byte offset where line `lineStart` begins (== file size when the line is beyond EOF). */
+  offset: number;
+  /** Byte length through the end of `lineEnd` (terminator included), or null
+   *  when `lineEnd` was not given / lies beyond EOF -- caller reads to EOF or
+   *  falls back to the default window. */
+  length: number | null;
+  /** Lines confirmed while scanning (>= the real count only at full EOF scan). */
+  linesSeen: number;
+  /** True when `lineStart` is beyond the end of the file. */
+  startBeyondEof: boolean;
+};
+
+/**
+ * Byte span of an inclusive 1-indexed line range. Streams the file in chunks
+ * (never loads it whole) and stops as soon as the end line's terminator is
+ * found, so search hits like `lines: "120-160"` from sandbox_memory_search
+ * can be fetched directly without paging byte windows from 0.
+ */
+export async function byteRangeForLines(
+  absPath: string,
+  lineStart: number,
+  lineEnd?: number,
+): Promise<LineByteSpan> {
+  const CHUNK = 64 * 1024;
+  const buf = Buffer.alloc(CHUNK);
+  let handle: fs.FileHandle | null = null;
+  let pos = 0;
+  let line = 1; // number of the line currently being scanned
+  let startOffset = lineStart <= 1 ? 0 : -1;
+  let endOffset = -1; // byte AFTER lineEnd's terminator
+  try {
+    handle = await fs.open(absPath, "r");
+    scan: while (true) {
+      const { bytesRead } = await handle.read(buf, 0, CHUNK, pos);
+      if (bytesRead === 0) break;
+      for (let i = 0; i < bytesRead; i++) {
+        if (buf[i] === 0x0a) {
+          line++;
+          if (startOffset < 0 && line === lineStart) startOffset = pos + i + 1;
+          if (lineEnd != null && line === lineEnd + 1) {
+            endOffset = pos + i + 1;
+            break scan;
+          }
+        }
+      }
+      pos += bytesRead;
+    }
+  } finally {
+    await handle?.close();
+  }
+
+  if (startOffset < 0) {
+    return { offset: pos, length: 0, linesSeen: line, startBeyondEof: true };
+  }
+  return {
+    offset: startOffset,
+    length: endOffset >= 0 ? endOffset - startOffset : lineEnd != null ? Math.max(0, pos - startOffset) : null,
+    linesSeen: line,
+    startBeyondEof: false,
+  };
+}
+
 // ── Bounded listing (get_file without `path`) ────────────────────────
 
 /** Walk a granted root: regular files only, dot-entries and symlinks skipped
@@ -387,7 +452,11 @@ type SystemSearchOutcome = {
     lines?: string;
     score?: number;
     snippet: string;
-    sections?: Array<{ lines: string; score?: number }>;
+    /** Same-file sibling sections Fold grouped under this hit. `lines` stays a
+     *  machine-usable range ("120-160") that can be passed straight to
+     *  sandbox_search_get_file; rangeless sections keep their title instead.
+     *  The short snippet lets the agent pick the right span before reading. */
+    sections?: Array<{ lines?: string; title?: string; score?: number; snippet?: string }>;
   }>;
   indexed_memories?: number;
   note?: string;
@@ -402,6 +471,14 @@ function lineRange(r: { line_start?: number; line_end?: number }): string | unde
 function truncateSnippet(s: string): string {
   const clean = s.replace(/\s+/g, " ").trim();
   return clean.length > SNIPPET_MAX ? `${clean.slice(0, SNIPPET_MAX - 1)}…` : clean;
+}
+
+/** Shorter cap for per-section snippets -- up to 5 ride along on every hit. */
+const SECTION_SNIPPET_MAX = 120;
+
+function truncateSectionSnippet(s: string): string {
+  const clean = s.replace(/\s+/g, " ").trim();
+  return clean.length > SECTION_SNIPPET_MAX ? `${clean.slice(0, SECTION_SNIPPET_MAX - 1)}…` : clean;
 }
 
 async function searchOneSystem(
@@ -465,8 +542,19 @@ async function searchOneSystem(
       const filePath = typeof r.metadata?.file_path === "string" ? (r.metadata.file_path as string) : "";
       const lines = lineRange(r);
       const sections = (r.related_sections ?? [])
-        .map((s) => ({ lines: lineRange(s) ?? "", score: s.combined_score ?? s.score }))
-        .filter((s) => s.lines);
+        .map((s) => {
+          const sectionLines = lineRange(s);
+          const sectionSnippet = truncateSectionSnippet(s.snippet || s.content || "");
+          return {
+            ...(sectionLines ? { lines: sectionLines } : {}),
+            // Rangeless sections (non-file memories) keep their title rather
+            // than being dropped; `lines` stays parseable for get_file.
+            ...(!sectionLines && s.title ? { title: s.title.slice(0, 60) } : {}),
+            score: s.combined_score ?? s.score,
+            ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
+          };
+        })
+        .filter((s) => s.lines || s.title);
       return {
         path: filePath || (r.title ?? ""),
         ...(lines ? { lines } : {}),
@@ -597,7 +685,7 @@ export function createSandboxMemorySearchTool(callerAgentId: string) {
           ...(skippedSystems.length > 0
             ? { skipped_systems: skippedSystems, skipped_note: `more than ${MAX_SYSTEMS_PER_SEARCH} granted systems; pass system: "<slug>" to search a skipped one` }
             : {}),
-          hint: "Fetch a hit's content with sandbox_search_get_file({ memory_system: \"<system>\", path: \"<path>\" }) -- add offset/length (bytes) for big files.",
+          hint: "Fetch a hit's content with sandbox_search_get_file({ memory_system: \"<system>\", path: \"<path>\", lines: \"<lines>\" }) -- pass the hit's `lines` (or a `sections[].lines`) value to jump straight to that span of a big file; use offset/length (bytes) to page instead.",
         });
       } catch (e) {
         return err("search_failed", e instanceof Error ? e.message : String(e));
@@ -614,9 +702,10 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
     label: "Read a granted knowledge file",
     description:
       "Read a file from a memory system or shared workspace you have been granted access to. " +
-      "Pass the path exactly as returned by sandbox_memory_search. Reads a byte window: default 10KB from `offset`; " +
-      "the response always tells you the total size and where the window ended (`next_offset`) so you can continue. " +
-      "Omit `path` to list the readable files of a source.",
+      "Pass the path exactly as returned by sandbox_memory_search. To jump straight to the section a search hit " +
+      "pointed at, pass its `lines` value (e.g. lines: \"120-160\") -- exactly those lines come back. Otherwise reads " +
+      "a byte window: default 10KB from `offset`; the response always tells you the total size and where the window " +
+      "ended (`next_offset`) so you can continue. Omit `path` to list the readable files of a source.",
     parameters: {
       type: "object",
       properties: {
@@ -632,9 +721,22 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           type: "string",
           description: "Relative path within the source (as returned by sandbox_memory_search or the listing). Omit to list files.",
         },
+        lines: {
+          type: "string",
+          description:
+            "1-indexed inclusive line range to read, e.g. \"120-160\" or \"120\" -- pass a search hit's `lines` (or a `sections[].lines`) value verbatim. Not combinable with offset/length.",
+        },
+        line_start: {
+          type: "number",
+          description: "1-indexed first line to read (alternative to `lines`).",
+        },
+        line_end: {
+          type: "number",
+          description: "1-indexed last line to read, inclusive (requires line_start; defaults to reading a window from line_start).",
+        },
         offset: {
           type: "number",
-          description: "Byte offset to start reading from (default 0).",
+          description: "Byte offset to start reading from (default 0). Not combinable with lines/line_start.",
         },
         length: {
           type: "number",
@@ -713,14 +815,74 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         const resolved = await resolveFileUnderRoot(root, relPath);
         if (!resolved.ok) return err(resolved.error, resolved.message);
 
+        // Line-range mode: `lines: "120-160"` (a search hit's value) or
+        // line_start/line_end. Resolved to a byte span, then served through
+        // the same windowed read so the caps/trimming contract is identical.
+        let lineStart: number | undefined;
+        let lineEnd: number | undefined;
+        const linesParam = typeof params.lines === "string" ? params.lines.trim() : "";
+        if (linesParam) {
+          const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(linesParam);
+          if (!m) {
+            return err("bad_lines", `lines must look like "120-160" or "120" (got: ${linesParam})`);
+          }
+          lineStart = Number(m[1]);
+          lineEnd = m[2] != null ? Number(m[2]) : undefined;
+        } else if (typeof params.line_start === "number") {
+          lineStart = Math.floor(params.line_start);
+          lineEnd = typeof params.line_end === "number" ? Math.floor(params.line_end) : undefined;
+        } else if (typeof params.line_end === "number") {
+          return err("bad_lines", "line_end requires line_start (or pass lines: \"start-end\")");
+        }
+
+        let byteOpts: { offset?: number; length?: number };
+        let lineFacts: Record<string, unknown> = {};
+        let requestedSpanBytes: number | null = null;
+        if (lineStart != null) {
+          if (lineStart < 1 || (lineEnd != null && lineEnd < lineStart)) {
+            return err("bad_lines", "line range must be 1-indexed with line_end >= line_start");
+          }
+          if (typeof params.offset === "number" || typeof params.length === "number") {
+            return err("bad_params", "pass either a line range (lines / line_start) or a byte window (offset / length), not both");
+          }
+          const span = await byteRangeForLines(resolved.absPath, lineStart, lineEnd);
+          if (span.startBeyondEof) {
+            return ok({
+              ...sourceLabel,
+              path: relPath,
+              line_start: lineStart,
+              ...(lineEnd != null ? { line_end: lineEnd } : {}),
+              total_size: resolved.size,
+              content: "",
+              note: `line_start ${lineStart} is beyond the end of the file (~${span.linesSeen} lines)`,
+            });
+          }
+          byteOpts = { offset: span.offset, length: span.length ?? undefined };
+          requestedSpanBytes = span.length;
+          lineFacts = {
+            line_start: lineStart,
+            ...(lineEnd != null ? { line_end: lineEnd } : {}),
+          };
+        } else {
+          byteOpts = {
+            offset: typeof params.offset === "number" ? params.offset : undefined,
+            length: typeof params.length === "number" ? params.length : undefined,
+          };
+        }
+
         const window = await readFileWindow(resolved.absPath, resolved.size, {
-          offset: typeof params.offset === "number" ? params.offset : undefined,
-          length: typeof params.length === "number" ? params.length : undefined,
+          ...byteOpts,
           allowLarge: params.allow_large === true,
         });
         if ("error" in window) return err(window.error, window.message);
+        // Line mode: flag when the requested span itself was cut by the byte
+        // caps (trimmed alone only says the FILE continues past the window).
+        if (requestedSpanBytes != null && window.bytes_returned < requestedSpanBytes) {
+          const cut = "line range larger than the returned window; continue from next_offset (bytes) or pass allow_large";
+          window.note = window.note ? `${window.note} -- ${cut}` : cut;
+        }
 
-        return ok({ ...sourceLabel, path: relPath, ...window });
+        return ok({ ...sourceLabel, path: relPath, ...lineFacts, ...window });
       } catch (e) {
         return err("get_file_failed", e instanceof Error ? e.message : String(e));
       }

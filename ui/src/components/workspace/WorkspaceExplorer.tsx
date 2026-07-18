@@ -32,7 +32,10 @@ export interface WorkspaceExplorerHandle {
   triggerUpload: () => void;
   triggerCreateFolder: () => void;
   downloadCurrentDirAsZip: () => void;
-  navigateTo: (path: string) => void;
+  /** Navigate to a directory, or open a file (path with extension). `opts.line`
+   *  scrolls the opened file's preview to that 1-indexed line (range when
+   *  `lineEnd` is set) -- used by search-hit deep links. */
+  navigateTo: (path: string, opts?: { line?: number; lineEnd?: number }) => void;
 }
 
 interface WorkspaceExplorerProps {
@@ -176,23 +179,35 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [downloadingDirPath, setDownloadingDirPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<WorkspaceDirEntry | null>(null);
+  // Line range the preview should scroll to / highlight -- set only by
+  // search-hit deep links (navigateTo with opts.line); any other open clears it.
+  const [previewLine, setPreviewLine] = useState<{ start: number; end?: number } | null>(null);
   // Browser Back/Forward for the fullscreen file modal: opening or navigating to
   // a file pushes a same-URL history entry, so Back walks back through viewed
   // files (incl. relative-link hops) and a final Back closes the modal.
   const modalBack = useBrowserBackStack<WorkspaceDirEntry>({
     key: "aaModalPreview",
-    onRestore: (entry) => setPreviewEntry(entry),
-    onClose: () => setPreviewEntry(null),
+    onRestore: (entry) => {
+      setPreviewEntry(entry);
+      setPreviewLine(null);
+    },
+    onClose: () => {
+      setPreviewEntry(null);
+      setPreviewLine(null);
+    },
   });
-  const openPreviewEntry = useCallback((entry: WorkspaceDirEntry) => {
+  const openPreviewEntry = useCallback((entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => {
     modalBack.push(entry);
     setPreviewEntry(entry);
+    setPreviewLine(line ?? null);
   }, [modalBack]);
   const closePreviewModal = useCallback(() => {
     modalBack.reset();
     setPreviewEntry(null);
+    setPreviewLine(null);
   }, [modalBack]);
   const pendingFileOpenRef = useRef<string | null>(null);
+  const pendingOpenLineRef = useRef<{ start: number; end?: number } | null>(null);
   const [cloudEntry, setCloudEntry] = useState<WorkspaceDirEntry | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -364,7 +379,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     const match = entries.find((e) => e.kind === "file" && e.name === pending);
     if (match) {
       pendingFileOpenRef.current = null;
-      openPreviewEntry(match);
+      const line = pendingOpenLineRef.current;
+      pendingOpenLineRef.current = null;
+      openPreviewEntry(match, line);
     }
   }, [entries, openPreviewEntry]);
 
@@ -955,18 +972,21 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   // If path looks like a file (has extension), navigate to parent dir and
   // queue the file open; otherwise just navigate. Used by the imperative
   // handle (deep links) and by search-result clicks.
-  const navigateToPath = (path: string) => {
+  const navigateToPath = (path: string, opts?: { line?: number; lineEnd?: number }) => {
+    const line = opts?.line != null ? { start: opts.line, end: opts.lineEnd } : null;
     const lastSlash = path.lastIndexOf("/");
     const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
     if (name.includes(".")) {
       const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
       pendingFileOpenRef.current = name;
+      pendingOpenLineRef.current = line;
       if (dir === currentPath) {
         // Already in the target directory -- try to open immediately from loaded entries
         const match = entries.find((e) => e.kind === "file" && e.name === name);
         if (match) {
           pendingFileOpenRef.current = null;
-          openPreviewEntry(match);
+          pendingOpenLineRef.current = null;
+          openPreviewEntry(match, line);
           return;
         }
         // If the explorer is already open, currentPath may be unchanged while
@@ -978,6 +998,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       setCurrentPath(dir);
     } else {
       pendingFileOpenRef.current = null;
+      pendingOpenLineRef.current = null;
       setCurrentPath(path);
     }
   };
@@ -1451,6 +1472,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         jobId={isNamed ? undefined : jobId}
         namedWorkspaceId={namedWorkspaceId}
         entry={previewEntry}
+        line={previewLine}
         workspaceSelector={isNamed ? undefined : workspaceSelector}
         onClose={closePreviewModal}
         siblingFiles={sortedEntries.filter((e) => e.kind === "file")}

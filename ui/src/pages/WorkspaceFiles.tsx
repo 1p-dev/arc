@@ -82,21 +82,33 @@ export default function WorkspaceFiles() {
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
   // sub-directory. `?file=<path>` (full workspace-relative path including
   // filename) additionally auto-opens that file in the preview pane via
-  // the explorer's `navigateTo` imperative method. `?tab=` picks the tab;
-  // file/path deep-links imply the Files tab.
+  // the explorer's `navigateTo` imperative method; `?line=120-160` (or a
+  // single line) scrolls that preview to the range -- the shape search hits
+  // carry. `?tab=` picks the tab; file/path deep-links imply the Files tab.
   const [searchParams, setSearchParams] = useSearchParams();
   const initialPath = searchParams.get("path") ?? undefined;
   const initialFile = searchParams.get("file") ?? undefined;
+  const lineParam = searchParams.get("line") ?? undefined;
+  const initialLine = (() => {
+    if (!lineParam) return undefined;
+    const m = /^(\d+)(?:-(\d+))?$/.exec(lineParam.trim());
+    if (!m) return undefined;
+    return { line: Number(m[1]), lineEnd: m[2] != null ? Number(m[2]) : undefined };
+  })();
   const tabParam = searchParams.get("tab");
   const tab: WorkspaceTab = initialFile ? "files" : isWorkspaceTab(tabParam) ? tabParam : "files";
   const setTab = (key: WorkspaceTab) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("tab", key);
+      // A consumed ?file= deep link would otherwise pin the Files tab forever
+      // (tab derivation prefers it) -- drop it once the operator moves on.
+      next.delete("file");
+      next.delete("line");
       return next;
     }, { replace: true });
   };
-  const initialFileOpenedRef = useRef(false);
+  const openedFileKeyRef = useRef<string | null>(null);
   const api = useJobsApi();
   const { enabled: projectsEnabled } = useProject();
   const { status } = useGatewayStatus();
@@ -146,11 +158,17 @@ export default function WorkspaceFiles() {
   // Auto-open the deep-linked `?file=<path>` once the workspace is loaded
   // and the explorer is mounted. navigateTo handles file paths (detects an
   // extension, navigates to the parent dir, and queues a preview open).
+  // Keyed (not once-only) so a NEW file/line deep link on the same mounted
+  // page opens again, while re-renders of the same link don't re-open it.
   useEffect(() => {
-    if (!initialFile || !detail || initialFileOpenedRef.current) return;
-    initialFileOpenedRef.current = true;
-    explorerRef.current?.navigateTo(initialFile);
-  }, [initialFile, detail]);
+    if (!initialFile || !detail) return;
+    const key = `${initialFile}|${lineParam ?? ""}`;
+    if (openedFileKeyRef.current === key) return;
+    openedFileKeyRef.current = key;
+    explorerRef.current?.navigateTo(initialFile, initialLine);
+    // initialLine derives from lineParam (already in the key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFile, lineParam, detail]);
 
   // Push workspace name into Layout header subtitle
   useEffect(() => {
@@ -427,6 +445,16 @@ export default function WorkspaceFiles() {
               workspaceName={detail.workspace.name}
               workspaceSlug={detail.workspace.slug}
               foldProjectId={detail.workspace.foldProjectId}
+              foldSubdir={detail.workspace.foldSubdir}
+              onOpenFile={(path, line) => {
+                // The explorer stays mounted across tabs, so drive it
+                // imperatively -- no URL round-trip needed for in-page opens.
+                setTab("files");
+                explorerRef.current?.navigateTo(
+                  path,
+                  line ? { line: line.start, lineEnd: line.end } : undefined,
+                );
+              }}
               onAttached={() => void loadDetail()}
               defaultExpanded
             />

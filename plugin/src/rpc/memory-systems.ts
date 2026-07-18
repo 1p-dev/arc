@@ -556,14 +556,25 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         });
         return;
       }
-      const { handleSearch } = await import("../tools/context-search.js");
-      const text = await handleSearch(p.agent_id || "main", {
+      const { handleSearchWithHits } = await import("../tools/context-search.js");
+      const { text, hits } = await handleSearchWithHits(p.agent_id || "main", {
         query: p.query,
         limit: p.limit,
         sources: [sourceId],
         providers: { fold: p.limit ?? 10, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, forge_templates: 0 },
       }, undefined, undefined, { kind: "operator_memory", sourceId });
-      respond(true, { ok: true, text });
+      // `hits` carries the same results structured (file_path, line_start/
+      // line_end, sections) so the UI can build deep links instead of parsing
+      // the markdown; `indexed_root` is the absolute root those file_paths are
+      // relative to. Additive: existing consumers keep reading `text`.
+      let indexedRoot: string | null = null;
+      try {
+        const { indexedRootForSystem } = await import("../tools/sandbox-memory-search.js");
+        indexedRoot = indexedRootForSystem(row);
+      } catch {
+        /* best-effort -- links degrade, text/hits still work */
+      }
+      respond(true, { ok: true, text, hits, indexed_root: indexedRoot });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "context_search failed" });
     }

@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { GatewayContext } from "@/gateway/store";
 import {
   useJobsApi,
+  type ContextSearchHit,
   type FoldProject,
   type NamedWorkspaceDetail,
   type WorkspaceRemote,
@@ -714,9 +715,13 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
 
 function SearchTab({ detail }: { detail: MemorySystemDetail }) {
   const gw = useContext(GatewayContext);
+  const api = useJobsApi();
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [hits, setHits] = useState<ContextSearchHit[]>([]);
+  const [indexedRoot, setIndexedRoot] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -732,16 +737,46 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
     setLoading(true);
     setError(null);
     setResult(null);
+    setHits([]);
     try {
-      const text = await memorySystemsContextSearch(gw, {
+      const res = await memorySystemsContextSearch(gw, {
         query: trimmed,
         slug: detail.slug,
       });
-      setResult(text);
+      setResult(res.text);
+      setHits(res.hits);
+      setIndexedRoot(res.indexedRoot);
     } catch (e) {
       setError(e?.message ?? "Search failed");
     } finally {
       setLoading(false);
+    }
+  }
+
+  // Open a hit's file in its host workspace at the hit's line range. Hit
+  // file_paths are relative to the memory system's indexed root; resolve the
+  // registered workspace containing that root the same way FilesTab does,
+  // then deep-link via /workspaces/:id?file=&line= (handled by WorkspaceFiles).
+  async function openHit(hit: ContextSearchHit, start?: number, end?: number) {
+    if (!hit.file_path || !indexedRoot) return;
+    try {
+      const workspaces = await api.listNamedWorkspaces();
+      const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+      const root = norm(indexedRoot);
+      const ws = workspaces.find(
+        (w) => w.localPath && root.toLowerCase().startsWith(norm(w.localPath).toLowerCase()),
+      );
+      if (!ws) {
+        toast.error("No registered workspace contains this memory system's files.");
+        return;
+      }
+      const rel = root.slice(norm(ws.localPath).length).replace(/^\/+/, "");
+      const filePath = rel ? `${rel}/${hit.file_path}` : hit.file_path;
+      const lineQ =
+        start != null ? `&line=${start}${end != null && end !== start ? `-${end}` : ""}` : "";
+      navigate(`/workspaces/${ws.id}?file=${encodeURIComponent(filePath)}${lineQ}`);
+    } catch (e) {
+      toast.error(e?.message ?? "Failed to open file.");
     }
   }
 
@@ -789,10 +824,81 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
       </div>
 
       {submitted && !loading && !error && result && (
-        <div className="border-t pt-4">
-          <div className="text-xs text-muted-foreground mb-3">
+        <div className="border-t pt-4 space-y-4">
+          <div className="text-xs text-muted-foreground">
             Query: <code className="text-foreground/70">{submitted}</code>
           </div>
+
+          {/* Structured hits — clickable when the file can be resolved into a
+              registered workspace; each opens at the hit's line range. */}
+          {hits.filter((h) => h.file_path).length > 0 && (
+            <div className="space-y-1.5">
+              {hits
+                .filter((h) => h.file_path)
+                .map((h, i) => {
+                  const canOpen = !!indexedRoot;
+                  const sections = (h.sections ?? []).filter((s) => /^:\d+/.test(s.range));
+                  return (
+                    <div
+                      key={`${h.path}-${i}`}
+                      className="border border-border rounded-xl px-3 py-2 hover:bg-muted/40 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        disabled={!canOpen}
+                        onClick={() => void openHit(h, h.line_start, h.line_end)}
+                        title={canOpen ? `Open ${h.file_path}${h.line_start != null ? ` at L${h.line_start}` : ""}` : undefined}
+                        className={cn("block w-full text-left", canOpen && "cursor-pointer")}
+                      >
+                        <div className="flex items-center gap-2 text-xs">
+                          <FileText className="h-3 w-3 text-brand-icon shrink-0" />
+                          <span className="font-mono truncate">{h.file_path}</span>
+                          {h.line_start != null && (
+                            <span className="text-muted-foreground shrink-0">
+                              L{h.line_start}
+                              {h.line_end != null && h.line_end !== h.line_start ? `–${h.line_end}` : ""}
+                            </span>
+                          )}
+                          {h.score != null && (
+                            <span className="ml-auto text-[10px] text-muted-foreground/60 shrink-0">
+                              {h.score.toFixed(2)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{h.snippet}</p>
+                      </button>
+                      {sections.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span className="text-[10px] text-muted-foreground/60">also in this file:</span>
+                          {sections.map((s) => {
+                            const m = /^:(\d+)(?:-(\d+))?$/.exec(s.range);
+                            const sStart = m ? Number(m[1]) : undefined;
+                            const sEnd = m?.[2] != null ? Number(m[2]) : undefined;
+                            return (
+                              <button
+                                key={s.range}
+                                type="button"
+                                disabled={!canOpen || sStart == null}
+                                onClick={() => void openHit(h, sStart, sEnd)}
+                                title={s.snippet || undefined}
+                                className={cn(
+                                  "font-mono text-[10px] px-1 py-0.5 rounded bg-muted text-muted-foreground",
+                                  canOpen && "hover:text-foreground cursor-pointer",
+                                )}
+                              >
+                                L{s.range.slice(1)}
+                                {s.score != null ? ` ${s.score.toFixed(2)}` : ""}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+
           <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none">
             <ReactMarkdown>{result}</ReactMarkdown>
           </div>

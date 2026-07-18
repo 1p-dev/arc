@@ -76,6 +76,34 @@ export type FoldSearchResult = {
   related_sections?: FoldSearchResult[];
 };
 
+export type FoldContextItemMetadata = {
+  file_path?: string;
+  author?: string;
+  tags?: string[];
+  /** Line range of the chunk within file_path (Fold servers with the context
+   *  line-metadata fix; older servers omit them -- treat absence as "whole
+   *  file", not an error). */
+  line_start?: number;
+  line_end?: number;
+};
+
+export type FoldContextItem = {
+  id: string;
+  source?: "file" | "agent" | "git";
+  title?: string;
+  content: string;
+  relevance: number;
+  metadata: FoldContextItemMetadata;
+};
+
+/** POST /projects/:id/context -- Fold's task-driven, LLM-summarised context bundle. */
+export type FoldContextResponse = {
+  task: string;
+  context: FoldContextItem[];
+  summary?: string;
+  suggestions: string[];
+};
+
 export type FoldReindexResponse = {
   job_id: string;
   status: string;
@@ -389,6 +417,27 @@ export class FoldClient {
     );
     return gate.run(opts ?? {}, (signal) =>
       this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params, undefined, signal),
+    );
+  }
+
+  /**
+   * Task-driven context bundle (POST /projects/:id/context): the most relevant
+   * memories for a task plus an LLM summary. Heavier than search() (the server
+   * runs a vector search AND an LLM call), so it shares the same per-endpoint
+   * search gate. Context items carry metadata.line_start/line_end on servers
+   * with the context line-metadata fix; older servers omit them.
+   */
+  async contextBundle(
+    projectIdOrSlug: string,
+    params: { task: string; sources?: Array<"agent" | "file" | "git">; limit?: number; include_similar?: boolean },
+    opts?: FoldSearchGateOptions,
+  ): Promise<FoldContextResponse> {
+    const gate = getGate(
+      `fold-search:${this.baseUrl}`,
+      gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
+    );
+    return gate.run(opts ?? {}, (signal) =>
+      this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/context`, params, undefined, signal),
     );
   }
 

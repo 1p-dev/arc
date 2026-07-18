@@ -26,15 +26,27 @@ interface FoldPanelProps {
   workspaceName: string;
   workspaceSlug: string;
   foldProjectId?: string;
+  /** Subdirectory the Fold project indexes (e.g. "fold"). Search-hit
+   *  file_paths are relative to it, so deep links must re-prefix it. */
+  foldSubdir?: string;
+  /** Open a workspace file (path already workspace-relative) at an optional
+   *  line range -- wired by WorkspaceFiles to the explorer's navigateTo. */
+  onOpenFile?: (path: string, line?: { start: number; end?: number }) => void;
   onAttached: () => void;
   defaultExpanded?: boolean;
 }
+
+/** Click handler shape shared by the result/memory cards: indexed-relative
+ *  file path plus the optional line span to jump to. */
+type OpenHit = (filePath: string, start?: number | null, end?: number | null) => void;
 
 export default function FoldPanel({
   workspaceId,
   workspaceName,
   workspaceSlug,
   foldProjectId,
+  foldSubdir,
+  onOpenFile,
   onAttached,
   defaultExpanded = false,
 }: FoldPanelProps) {
@@ -60,6 +72,17 @@ export default function FoldPanel({
   const [memoriesLoading, setMemoriesLoading] = useState(false);
 
   const isAttached = !!foldProjectId;
+
+  // Search-hit file_paths are relative to the indexed root; re-prefix the
+  // fold subdir so they resolve as workspace paths (agent workspaces index
+  // only `<workspace>/fold`).
+  const openHit: OpenHit | undefined = onOpenFile
+    ? (filePath, start, end) =>
+        onOpenFile(
+          foldSubdir ? `${foldSubdir}/${filePath}` : filePath,
+          start != null ? { start, end: end ?? undefined } : undefined,
+        )
+    : undefined;
 
   const loadProjectData = useCallback(async (silent = false) => {
     if (!foldProjectId) return;
@@ -328,7 +351,7 @@ export default function FoldPanel({
                   ) : (
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
                       {searchResults.map((r) => (
-                        <SearchResultCard key={r.id} result={r} />
+                        <SearchResultCard key={r.id} result={r} onOpen={openHit} />
                       ))}
                     </div>
                   )}
@@ -371,7 +394,7 @@ export default function FoldPanel({
                   ) : (
                     <div className="space-y-1 max-h-64 overflow-y-auto">
                       {memories.map((m) => (
-                        <MemoryCard key={m.id} memory={m} />
+                        <MemoryCard key={m.id} memory={m} onOpen={openHit} />
                       ))}
                     </div>
                   )}
@@ -389,33 +412,72 @@ export default function FoldPanel({
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function SearchResultCard({ result }: { result: FoldSearchResult }) {
+function SearchResultCard({ result, onOpen }: { result: FoldSearchResult; onOpen?: OpenHit }) {
   const filePath = (result.metadata?.file_path as string) || undefined;
+  const clickable = !!filePath && !!onOpen;
+  // Same-file sections the server grouped under this hit -- each with its own
+  // line span, so a big file's other matches are one click away.
+  const sections = (result.related_sections ?? []).filter((s) => s.line_start != null);
+  const body = (
+    <>
+      {result.title && (
+        <div className="text-xs font-medium truncate">{result.title}</div>
+      )}
+      {filePath && (
+        <div className="text-[10px] text-muted-foreground font-mono truncate">{filePath}</div>
+      )}
+      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{result.snippet}</p>
+      <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground/60">
+        <span>score: {result.combined_score.toFixed(2)}</span>
+        {result.line_start != null && <span>L{result.line_start}--{result.line_end}</span>}
+      </div>
+    </>
+  );
   return (
-    <div className="border border-border rounded-xl px-2.5 py-2 hover:bg-muted/30 transition-colors">
+    <div className={`border border-border rounded-xl px-2.5 py-2 transition-colors ${clickable ? "hover:bg-muted/50" : "hover:bg-muted/30"}`}>
       <div className="flex items-start gap-2">
         <FileText className="h-3 w-3 mt-0.5 text-brand-icon shrink-0" />
         <div className="min-w-0 flex-1">
-          {result.title && (
-            <div className="text-xs font-medium truncate">{result.title}</div>
+          {clickable ? (
+            <button
+              type="button"
+              onClick={() => onOpen!(filePath!, result.line_start, result.line_end)}
+              title={`Open ${filePath}${result.line_start != null ? ` at L${result.line_start}` : ""}`}
+              className="block w-full text-left cursor-pointer"
+            >
+              {body}
+            </button>
+          ) : (
+            body
           )}
-          {filePath && (
-            <div className="text-[10px] text-muted-foreground font-mono truncate">{filePath}</div>
+          {sections.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 mt-1">
+              <span className="text-[10px] text-muted-foreground/60">also in this file:</span>
+              {sections.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => onOpen?.(filePath!, s.line_start, s.line_end)}
+                  title={s.snippet || s.title || undefined}
+                  className={`font-mono text-[10px] px-1 py-0.5 rounded bg-muted text-muted-foreground ${clickable ? "hover:text-foreground cursor-pointer" : ""}`}
+                >
+                  L{s.line_start}--{s.line_end}
+                  {s.combined_score != null ? ` ${s.combined_score.toFixed(2)}` : ""}
+                </button>
+              ))}
+            </div>
           )}
-          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{result.snippet}</p>
-          <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground/60">
-            <span>score: {result.combined_score.toFixed(2)}</span>
-            {result.line_start != null && <span>L{result.line_start}--{result.line_end}</span>}
-          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function MemoryCard({ memory }: { memory: FoldMemory }) {
-  return (
-    <div className="border border-border rounded-xl px-2.5 py-1.5 hover:bg-muted/30 transition-colors">
+function MemoryCard({ memory, onOpen }: { memory: FoldMemory; onOpen?: OpenHit }) {
+  const clickable = !!memory.file_path && !!onOpen;
+  const body = (
+    <>
       <div className="flex items-center gap-1.5 text-xs">
         <span className="font-mono text-[10px] px-1 py-0.5 rounded bg-muted text-muted-foreground">
           {memory.source}
@@ -423,9 +485,30 @@ function MemoryCard({ memory }: { memory: FoldMemory }) {
         {memory.title && <span className="font-medium truncate">{memory.title}</span>}
       </div>
       {memory.file_path && (
-        <div className="text-[10px] text-muted-foreground font-mono truncate mt-0.5">{memory.file_path}</div>
+        <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono truncate mt-0.5">
+          <span className="truncate">{memory.file_path}</span>
+          {memory.line_start != null && (
+            <span className="shrink-0">L{memory.line_start}--{memory.line_end}</span>
+          )}
+        </div>
       )}
       <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{memory.content}</p>
+    </>
+  );
+  return (
+    <div className={`border border-border rounded-xl px-2.5 py-1.5 transition-colors ${clickable ? "hover:bg-muted/50" : "hover:bg-muted/30"}`}>
+      {clickable ? (
+        <button
+          type="button"
+          onClick={() => onOpen!(memory.file_path!, memory.line_start, memory.line_end)}
+          title={`Open ${memory.file_path}${memory.line_start != null ? ` at L${memory.line_start}` : ""}`}
+          className="block w-full text-left cursor-pointer"
+        >
+          {body}
+        </button>
+      ) : (
+        body
+      )}
     </div>
   );
 }

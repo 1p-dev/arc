@@ -331,6 +331,14 @@ export type FoldSearchResult = {
   created_at: string;
   line_start?: number;
   line_end?: number;
+  /**
+   * Same-file sibling sections the server grouped under this (best) hit
+   * (Fold >= 0.5.24). Same item shape, one level deep, up to five; each entry
+   * carries its own line_start/line_end. Omitted when empty and absent on
+   * older servers. Do not dedupe results by file_path yourself -- that
+   * discards the sections the server already grouped.
+   */
+  related_sections?: FoldSearchResult[];
 };
 
 export type FoldMemory = {
@@ -353,6 +361,21 @@ export type FoldReindexResponse = {
   job_id: string;
   status: string;
   message: string;
+};
+
+/** One structured hit from memory_systems.context_search -- the facts behind
+ *  the markdown `text`, so the UI can build deep links without parsing it. */
+export type ContextSearchHit = {
+  provider: string;
+  type?: string;
+  path: string;
+  file_path?: string;
+  line_start?: number;
+  line_end?: number;
+  score?: number;
+  snippet: string;
+  sections?: Array<{ range: string; score?: number; snippet?: string }>;
+  angle?: number;
 };
 
 export type WorkspaceMountPoint = {
