@@ -132,6 +132,7 @@ interface PromptField {
   allowCustomKeys?: boolean;
   language?: string;
   placeholder?: string;
+  disablePasswordManager?: boolean;
   persist?: PromptPersistConfig;
 }
 
@@ -420,6 +421,7 @@ function SecretFieldRenderer({
   }
 
   const persist = field.persist;
+  const disablePasswordManager = field.disablePasswordManager !== false;
 
   return (
     <div className="space-y-1.5">
@@ -430,6 +432,13 @@ function SecretFieldRenderer({
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           placeholder={field.placeholder ?? "Enter secret value..."}
+          autoComplete={disablePasswordManager ? "off" : undefined}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore={disablePasswordManager ? "true" : undefined}
+          data-bwignore={disablePasswordManager ? "true" : undefined}
+          data-lpignore={disablePasswordManager ? "true" : undefined}
           className="pr-16"
         />
         <div className="absolute right-1 top-1/2 -translate-y-1/2 flex gap-0.5">

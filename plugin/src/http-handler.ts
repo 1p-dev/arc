@@ -46,6 +46,7 @@ import {
   type VaultCaptureIntent,
   vaultCaptureStore,
 } from "./vault-capture.js";
+import { vaultCorsHeaders, vaultRequestOrigin } from "./vault-cors.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -1387,46 +1388,10 @@ async function handleWorkspaceUpload(
 // Vault (secret storage) endpoints
 // ---------------------------------------------------------------------------
 
-function isLoopbackHostname(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
-}
-
-function vaultRequestOrigin(req: IncomingMessage): string | undefined {
-  const origin = req.headers.origin;
-  if (typeof origin !== "string" || !origin) return "server";
-  try {
-    const parsed = new URL(origin);
-    const host = new URL(`http://${req.headers.host ?? ""}`);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
-    if (
-      parsed.hostname !== host.hostname &&
-      !(isLoopbackHostname(parsed.hostname) && isLoopbackHostname(host.hostname))
-    ) {
-      return undefined;
-    }
-    return parsed.origin;
-  } catch {
-    return undefined;
-  }
-}
-
-function vaultCorsHeaders(req: IncomingMessage): Record<string, string> | undefined {
-  const origin = vaultRequestOrigin(req);
-  if (!origin) return undefined;
-  if (origin === "server") return {};
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, PUT, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type",
-    "Access-Control-Max-Age": "600",
-    Vary: "Origin",
-  };
-}
-
 function vaultCaptureBinding(req: IncomingMessage): VaultCaptureBinding | undefined {
   const authHeader = req.headers.authorization;
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
-  const origin = vaultRequestOrigin(req);
+  const origin = vaultRequestOrigin(req.headers);
   if (!bearer || !origin) return undefined;
   return {
     authFingerprint: createHash("sha256").update(bearer, "utf8").digest("base64url"),
@@ -1554,7 +1519,7 @@ async function ensureCapturedItemDiscoverable(
 }
 
 async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  const corsHeaders = vaultCorsHeaders(req);
+  const corsHeaders = vaultCorsHeaders(req.headers);
   if (!corsHeaders) {
     json(res, 403, { error: "origin_denied", message: "Vault requests require a trusted origin" });
     return;
