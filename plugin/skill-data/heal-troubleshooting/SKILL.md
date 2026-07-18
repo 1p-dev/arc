@@ -73,7 +73,7 @@ Routing: model/provider-side classes (auth, outage, stale/`Unknown model`) -> `h
 
 ## 4. Known faults with a safe repair tool
 
-Before reaching for admin-level action, check whether the symptom matches a known fault that already has a tested in-process repair. These tools are safe by design (dry-run first, no JSONL or sessions.json writes, hard caps), and the cost of running them on a thread that turns out to be fine is zero.
+Before reaching for admin-level action, check whether the symptom matches a known fault that already has a tested in-process repair. These tools are dry-run first, use the gateway-owned stores and have hard caps.
 
 ### Missing / broken chat in the sidebar -- `oc_session_index_repair`
 
@@ -83,7 +83,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
 - "I sent a message in <chat> and the URL still works but the conversation disappeared."
 - "A whole class of recent chats won't open -- the sidebar shows the title but the message area is blank."
 
-**What's actually wrong (the technical layer, for your own understanding -- do not narrate this to the operator):** the platform tracks three views of every chat. The transcript file on disk (the messages themselves), `sessions.json` (the sessionKey → sessionId map the gateway uses to route a URL to a transcript), and `session_index` (the SQLite cache the sidebar reads). They normally agree. The bug we hit periodically is that `session_index` loses the `sessionId` linkage on certain rows -- so the sidebar shows the row (it has the title and date), but clicking it cannot resolve to the actual transcript. The transcript is fine; the link is broken.
+**What is wrong at the technical layer:** transcript JSONLs hold content, `sessions.db` is the runtime routing authority, and `easy.db` holds the chat catalogue the sidebar reads. The legacy `session_index` copy in `jobs/orchestration.db` is rollback evidence, not a repair target. This tool addresses the narrow case where an existing easy.db catalogue row has lost its `sessionId`, while `sessions.db` still names a generation whose JSONL is proven present.
 
 **What to do:**
 
@@ -92,7 +92,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
    ```
    oc_session_index_repair({ apply: false, agentId: "main" })
    ```
-   Read the response. The interesting field is `totals.proposedCount` (rows where we have a sessions.json sessionId + the JSONL is on disk = safe to reconnect) and `totals.skipReasonCounts` (rows we could NOT propose a fix for, with reasons).
+   Read `totals.proposedCount`, `totals.skipReasonCounts` and `totals.probeErrorCount`. A proposal means `sessions.db` supplied the identity and the JSONL was proven to be a regular file.
 3. **If the dry-run errors with `sessions_store_empty` or `agent_sessions_store_empty`**: STOP. The state directory is misconfigured (e.g. resolving to `~/.openclaw` instead of `/data/state` on k8s). Do not proceed; tell the operator plainly that the data directory looks wrong and stop. Escalate to an administrator.
 4. **If `proposedCount` is non-zero and the entries in `proposed[]` look like real conversations the operator would have**: apply.
    ```
@@ -100,13 +100,15 @@ Before reaching for admin-level action, check whether the symptom matches a know
    ```
    Report back in plain language: "I reconnected `<N>` chats that had lost their sidebar link. They should open again now." (Plain English. No "session_index", no "sessionId", no "JSONL".)
 
-**What the tool will NEVER do, so you don't have to worry:**
-- It never writes to `sessions.json` or transcript JSONLs. Read-only on both.
-- It never inserts new sidebar rows. It only updates the `sessionId` field on existing rows that already have the wrong / empty value.
-- It is dry-run by default. `apply: true` is the only way it writes anything.
-- Hard cap of 200 proposed fixes per call. If `totals.capHit` is true, run it again to get the next batch.
+**Tool boundary:**
+- It reads runtime identity through SessionStore and writes only an existing easy.db catalogue row.
+- It does not write `sessions.db`, transcript JSONLs, Trash proofs, history paging offsets or the legacy orchestration DB copy.
+- It is dry-run by default. `apply: true` is the only write path.
+- The default cap is 200 proposals. If `totals.capHit` is true, review and run another bounded batch.
 
-**When the dry-run shows nothing to fix** (`proposedCount: 0` and the skip counts are dominated by `no-sessions.json-entry` or `jsonl-missing-on-disk`): the chats the operator is missing aren't recoverable by this tool -- either the sessions.json entry never existed, or the transcript file is genuinely gone. Tell the operator plainly: "I checked, and the chats you're missing don't have their messages saved anywhere I can recover from. Most of those are usually old scheduled-job runs rather than real conversations, but if you're sure you had a specific chat that's now empty, that one's gone."
+**When the dry-run shows nothing to fix:** `no-runtime-session-entry` means there is no current runtime identity to copy. `transcript-already-absent` means the authoritative file probe completed and that exact generation is gone, so catalogue repair cannot reconnect it. Check reset and deleted archives with `heal-chat-history` before calling the conversation lost.
+
+**When a probe is uncertain:** `transcript-probe-failed`, a permission error, a database error or an unreadable directory is not evidence that a transcript is gone. Apply remains blocked. Tell the operator the storage could not be verified and escalate the underlying access fault.
 
 ## 5. Real platform faults
 

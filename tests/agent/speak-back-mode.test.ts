@@ -10,6 +10,7 @@ import {
   type TestContext,
   TraceCollector,
 } from "openclaw-test";
+import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
 import { testPrompt } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
@@ -22,30 +23,28 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ctx) return;
-  if (activeVoiceSessionKey) {
-    try {
-      await ctx.client.request("voice.session.end", { sessionKey: activeVoiceSessionKey });
-    } catch {}
+  try {
+    if (activeVoiceSessionKey) {
+      try {
+        await ctx.client.request("voice.session.end", { sessionKey: activeVoiceSessionKey });
+      } catch {}
+    }
+    if (createdSessionKey) {
+      try {
+        await ctx.client.request("chat.mode", {
+          action: "set",
+          mode: "speak-back",
+          sessionKey: createdSessionKey,
+          agentId: "main",
+          enabled: false,
+          activationId: "agent-test",
+        });
+      } catch {}
+    }
+    await permanentlyDeleteTestChats(ctx.client, [createdSessionKey]);
+  } finally {
+    await teardownTestContext(ctx);
   }
-  if (createdSessionKey) {
-    try {
-      await ctx.client.request("chat.mode", {
-        action: "set",
-        mode: "speak-back",
-        sessionKey: createdSessionKey,
-        agentId: "main",
-        enabled: false,
-        activationId: "agent-test",
-      });
-    } catch {}
-    try {
-      await ctx.client.request("sessions.delete", { key: createdSessionKey });
-    } catch {}
-    try {
-      await ctx.client.request("session_index.delete", { sessionKey: createdSessionKey });
-    } catch {}
-  }
-  await teardownTestContext(ctx);
 });
 
 describe("Speak back conversation mode", () => {

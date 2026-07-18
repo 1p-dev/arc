@@ -33,6 +33,7 @@
 
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../gateway-loopback.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { getTrashItem } from "openclaw/plugin-sdk/chat-catalog";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { sessionIndexBulkUpsert } from "../session-index.js";
 import {
@@ -68,6 +69,7 @@ interface SessionsRepointPayload {
   key?: string;
   previousSessionId?: string;
   sessionId?: string;
+  linksVerified?: boolean;
   entry?: Record<string, unknown>;
 }
 
@@ -103,10 +105,11 @@ const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Prom
   withLoopbackGateway(fn);
 
 /**
- * Populate the sidebar index immediately after a transcript is adopted into
- * the authoritative session store. The normal session_start/message hooks do
- * not run for an imported transcript, so without this step the chat exists but
- * remains invisible to session_index consumers. sessions.list supplies the
+ * Populate the gateway-owned chat catalogue immediately after a transcript is
+ * adopted into the authoritative runtime store. The normal
+ * session_start/message hooks do not run for an imported transcript, so
+ * without this step the chat exists but remains invisible to catalogue
+ * consumers. sessions.list supplies the
  * gateway's canonical classification/title fields; the transcript read gives
  * us the real message count required by the sidebar's minMessages=1 filter.
  */
@@ -208,7 +211,7 @@ async function adoptSession(
     return { payload, indexed };
   } catch (error) {
     throw new Error(
-      `session was adopted but session_index import failed: ${error instanceof Error ? error.message : String(error)}`,
+      `session was adopted but easy.db chat-catalogue import failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
@@ -322,6 +325,8 @@ interface BatchOpResult {
   created?: boolean;
   /** Delete ops: true when a matching chat was trashed or permanently removed. */
   deleted?: boolean;
+  /** True when authoritative probes proved the exact chat tree was already gone. */
+  alreadyAbsent?: boolean;
 }
 
 type TrashTreeItem = {
@@ -329,9 +334,30 @@ type TrashTreeItem = {
   parentKey: string | null;
   parentRelation: "spawnedBy" | "parentSessionKey" | null;
   sessionId?: string;
+  generationIds?: string[];
+  lineageStatus?: "complete" | "current_absent" | "ambiguous" | "probe_error";
   agentId?: string;
   title?: string | null;
 };
+
+function orderTrashTree(items: TrashTreeItem[], childrenFirst: boolean): TrashTreeItem[] {
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const depthMemo = new Map<string, number>();
+  const depth = (item: TrashTreeItem, visiting = new Set<string>()): number => {
+    const cached = depthMemo.get(item.key);
+    if (cached !== undefined) return cached;
+    if (visiting.has(item.key)) return 0;
+    const nextVisiting = new Set(visiting).add(item.key);
+    const parent = item.parentKey ? byKey.get(item.parentKey) : undefined;
+    const value = parent ? depth(parent, nextVisiting) + 1 : 0;
+    depthMemo.set(item.key, value);
+    return value;
+  };
+  return [...items].sort((left, right) => {
+    const difference = depth(left) - depth(right);
+    return (childrenFirst ? -difference : difference) || left.key.localeCompare(right.key);
+  });
+}
 
 async function resolveTrashTree(
   c: LoopbackGatewayClient,
@@ -385,6 +411,21 @@ async function resolveTrashTree(
         if (typeof childKey === "string" && childKey.trim()) queue.push(childKey.trim());
       }
     }
+    for (const item of items) {
+      if (item.sessionId) continue;
+      const indexed = await c.request<{
+        session?: {
+          sessionId?: string;
+          agentId?: string;
+          title?: string | null;
+        } | null;
+      }>("session_index.get", { sessionKey: item.key });
+      const row = indexed?.session;
+      const sessionId = row?.sessionId?.trim();
+      if (sessionId) item.sessionId = sessionId;
+      if (!item.agentId && row?.agentId?.trim()) item.agentId = row.agentId.trim();
+      if (!item.title && row?.title) item.title = row.title;
+    }
     const currentKeys = new Set(items.map((item) => item.key));
     const stable = previousKeys.size === currentKeys.size
       && [...currentKeys].every((itemKey) => previousKeys.has(itemKey));
@@ -396,16 +437,147 @@ async function resolveTrashTree(
 
 async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
   const resolved = await resolveTrashTree(c, key);
-  const moved = await c.request<{ moved?: boolean; items?: TrashTreeItem[] }>("trash.move", {
+  const moved = await c.request<{
+    moved?: boolean;
+    items?: TrashTreeItem[];
+    alreadyAbsent?: boolean;
+    alreadyAbsentKeys?: string[];
+    alreadyAbsentItems?: TrashTreeItem[];
+  }>("trash.move", {
     type: "chat",
     key: resolved.rootKey,
     items: resolved.items,
   });
+  const alreadyAbsentKeys = Array.isArray(moved?.alreadyAbsentKeys)
+    ? moved.alreadyAbsentKeys
+      .filter((candidate): candidate is string => typeof candidate === "string")
+      .map((candidate) => candidate.trim())
+      .filter(Boolean)
+    : [];
+  if (moved?.alreadyAbsent === true) {
+    const expected = new Set(resolved.items.map((item) => item.key));
+    const actual = new Set(alreadyAbsentKeys);
+    if (
+      expected.size === 0
+      || actual.size !== expected.size
+      || [...expected].some((sessionKey) => !actual.has(sessionKey))
+    ) {
+      throw new Error("trash_already_absent_tree_unverified");
+    }
+    const identities = new Map(
+      (Array.isArray(moved.alreadyAbsentItems) ? moved.alreadyAbsentItems : [])
+        .filter((item) => item && typeof item.key === "string" && item.key.trim())
+        .map((item) => [item.key.trim(), item]),
+    );
+    if (
+      identities.size !== expected.size
+      || [...expected].some((sessionKey) => !identities.has(sessionKey))
+    ) {
+      throw new Error("trash_already_absent_identities_unverified");
+    }
+    resolved.items = resolved.items.map((item) => ({
+      ...item,
+      ...identities.get(item.key),
+      key: item.key,
+    }));
+  }
   return {
     rootKey: resolved.rootKey,
     moved: moved?.moved === true,
-    items: Array.isArray(moved?.items) ? moved.items : [],
+    alreadyAbsent: moved?.alreadyAbsent === true,
+    alreadyAbsentKeys,
+    items: moved?.alreadyAbsent === true
+      ? resolved.items
+      : Array.isArray(moved?.items) ? moved.items : [],
   };
+}
+
+async function verifyAlreadyAbsentTree(
+  c: LoopbackGatewayClient,
+  items: TrashTreeItem[],
+): Promise<void> {
+  for (const item of orderTrashTree(items, true)) {
+    if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
+    const deleted = await c.request<{
+      storeVerified?: boolean;
+      purgeVerified?: boolean;
+      linksVerified?: boolean;
+      purgeOutcome?: "deleted" | "already_absent" | "unverified";
+    }>("sessions.delete", {
+      key: item.key,
+      purgeTranscript: true,
+      sessionId: item.sessionId,
+      internalDeleteKind: "stale_absent",
+      ...(item.parentKey ? { parentKey: item.parentKey } : {}),
+    });
+    if (
+      deleted?.storeVerified !== true
+      || deleted?.purgeVerified !== true
+      || deleted?.linksVerified !== true
+      || deleted?.purgeOutcome !== "already_absent"
+    ) {
+      throw new Error(
+        `already_absent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`,
+      );
+    }
+  }
+}
+
+async function runRestoreFromTrashOp(
+  c: LoopbackGatewayClient,
+  key: string,
+): Promise<{ canonicalKey: string; restoredSessionKeys: string[] }> {
+  if (!getTrashItem("chat", key)) {
+    return { canonicalKey: key, restoredSessionKeys: [] };
+  }
+
+  const tree = await syncTrashTree(c, key);
+  if (tree.items.length === 0) {
+    throw new Error(`trash_snapshot_missing:${key}`);
+  }
+
+  for (const item of orderTrashTree(tree.items, false)) {
+    if (!item.sessionId) throw new Error(`trash_proof_missing_session_id:${item.key}`);
+    if (!item.generationIds?.includes(item.sessionId)) {
+      throw new Error(`trash_proof_missing_current_generation:${item.key}`);
+    }
+    const restored = await c.request<SessionsRepointPayload>("sessions.repoint", {
+      key: item.key,
+      sessionId: item.sessionId,
+      create: true,
+      restoreDeletedArchive: true,
+      ...(item.parentKey && item.parentRelation === "spawnedBy"
+        ? { spawnedBy: item.parentKey }
+        : {}),
+      ...(item.parentKey && item.parentRelation === "parentSessionKey"
+        ? { parentSessionKey: item.parentKey }
+        : {}),
+    });
+    if (restored?.sessionId && restored.sessionId !== item.sessionId) {
+      throw new Error(`trash_restore_generation_conflict:${item.key}`);
+    }
+    if (item.parentKey && restored?.linksVerified !== true) {
+      throw new Error(`trash_restore_parent_link_unverified:${item.key}`);
+    }
+  }
+
+  const restored = await c.request<{ restored?: boolean; sessionKeys?: string[] }>(
+    "trash.restore",
+    { type: "chat", key: tree.rootKey },
+  );
+  const restoredSessionKeys = Array.isArray(restored?.sessionKeys)
+    ? restored.sessionKeys.filter((candidate): candidate is string => typeof candidate === "string")
+    : [];
+  const expected = new Set(tree.items.map((item) => item.key));
+  const actual = new Set(restoredSessionKeys);
+  if (
+    restored?.restored !== true
+    || actual.size !== expected.size
+    || [...expected].some((sessionKey) => !actual.has(sessionKey))
+  ) {
+    throw new Error("trash_restore_tree_unverified");
+  }
+  return { canonicalKey: tree.rootKey, restoredSessionKeys };
 }
 
 /**
@@ -417,52 +589,86 @@ async function runDeleteOp(
   c: LoopbackGatewayClient,
   key: string,
   mode: "trash" | "permanent",
-): Promise<{ canonicalKey: string; storeDeleted: boolean; indexDeleted: boolean }> {
+): Promise<{
+  canonicalKey: string;
+  storeDeleted: boolean;
+  indexDeleted: boolean;
+  alreadyAbsent: boolean;
+}> {
   let tree = await syncTrashTree(c, key);
+  if (tree.alreadyAbsent) {
+    await verifyAlreadyAbsentTree(c, tree.items);
+    const verifiedSessionKeys = tree.items.map((item) => item.key);
+    const cleaned = await c.request<{ cleaned?: boolean; sessionKeys?: string[] }>(
+      "trash.cleanupAbsent",
+      {
+        type: "chat",
+        key: tree.rootKey,
+        items: tree.items,
+        verifiedSessionKeys,
+      },
+    );
+    const cleanedKeys = new Set(
+      Array.isArray(cleaned?.sessionKeys)
+        ? cleaned.sessionKeys.filter((candidate): candidate is string => typeof candidate === "string")
+        : [],
+    );
+    if (
+      cleaned?.cleaned !== true
+      || cleanedKeys.size !== verifiedSessionKeys.length
+      || verifiedSessionKeys.some((sessionKey) => !cleanedKeys.has(sessionKey))
+    ) {
+      throw new Error("trash_absent_cleanup_unverified");
+    }
+    return {
+      canonicalKey: tree.rootKey,
+      storeDeleted: true,
+      indexDeleted: true,
+      alreadyAbsent: true,
+    };
+  }
   if (mode === "trash") {
     return {
       canonicalKey: tree.rootKey,
       storeDeleted: false,
       indexDeleted: tree.moved,
+      alreadyAbsent: false,
     };
   }
 
   const verifiedSessionKeys = new Set<string>();
   let stable = false;
   for (let round = 0; round < 8; round++) {
-    const byKey = new Map(tree.items.map((item) => [item.key, item]));
-    const depthMemo = new Map<string, number>();
-    const depth = (item: TrashTreeItem, visiting = new Set<string>()): number => {
-      const cached = depthMemo.get(item.key);
-      if (cached !== undefined) return cached;
-      if (visiting.has(item.key)) return 0;
-      const nextVisiting = new Set(visiting).add(item.key);
-      const parent = item.parentKey ? byKey.get(item.parentKey) : undefined;
-      const value = parent ? depth(parent, nextVisiting) + 1 : 0;
-      depthMemo.set(item.key, value);
-      return value;
-    };
-    const pending = tree.items
-      .filter((item) => !verifiedSessionKeys.has(item.key))
-      .sort((a, b) => depth(b) - depth(a));
+    const pending = orderTrashTree(
+      tree.items.filter((item) => !verifiedSessionKeys.has(item.key)),
+      true,
+    );
     for (const item of pending) {
       if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
+      if (!item.generationIds?.includes(item.sessionId)) {
+        throw new Error(`trash_proof_missing_current_generation:${item.key}`);
+      }
       const deleted = await c.request<{
         storeVerified?: boolean;
         purgeVerified?: boolean;
         linksVerified?: boolean;
+        purgeOutcome?: "deleted" | "already_absent" | "unverified";
       }>("sessions.delete", {
         key: item.key,
         purgeTranscript: true,
         sessionId: item.sessionId,
+        trashEntityType: "chat",
         ...(item.parentKey ? { parentKey: item.parentKey } : {}),
       });
       if (
         deleted?.storeVerified !== true
         || deleted?.purgeVerified !== true
         || deleted?.linksVerified !== true
+        || (deleted?.purgeOutcome !== "deleted" && deleted?.purgeOutcome !== "already_absent")
       ) {
-        throw new Error(`permanent_delete_unverified:${item.key}`);
+        throw new Error(
+          `permanent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`,
+        );
       }
       verifiedSessionKeys.add(item.key);
     }
@@ -471,15 +677,28 @@ async function runDeleteOp(
     if (stable) break;
   }
   if (!stable) throw new Error("permanent_delete_tree_did_not_quiesce");
-  const purged = await c.request<{ purged?: boolean }>("trash.purge", {
+  const purged = await c.request<{ purged?: boolean; sessionKeys?: string[] }>("trash.purge", {
     type: "chat",
     key: tree.rootKey,
     verifiedSessionKeys: [...verifiedSessionKeys],
   });
+  const purgedKeys = new Set(
+    Array.isArray(purged?.sessionKeys)
+      ? purged.sessionKeys.filter((candidate): candidate is string => typeof candidate === "string")
+      : [],
+  );
+  if (
+    purged?.purged !== true
+    || purgedKeys.size !== verifiedSessionKeys.size
+    || [...verifiedSessionKeys].some((sessionKey) => !purgedKeys.has(sessionKey))
+  ) {
+    throw new Error("trash_purge_tree_unverified");
+  }
   return {
     canonicalKey: tree.rootKey,
     storeDeleted: verifiedSessionKeys.size > 0,
-    indexDeleted: purged?.purged === true,
+    indexDeleted: true,
+    alreadyAbsent: false,
   };
 }
 
@@ -490,7 +709,7 @@ export function createSessionsBatchTool() {
     name: "oc_sessions_batch",
     label: "Session Recovery Batch",
     description:
-      `Run up to ${BATCH_MAX_OPS} session-recovery operations on one gateway connection. This is faster than calling oc_sessions_repoint, adopt, or delete separately when reconnecting many orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs directly. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
+      `Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one gateway connection. Start catalogue-drift work with an oc_session_index_repair dry-run. Use typed Trash restore/delete for removed chats; never derive destructive operations from the retired divergence scanners. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
     parameters: {
       type: "object",
       properties: {
@@ -512,7 +731,7 @@ export function createSessionsBatchTool() {
             },
             required: ["do", "key"],
           },
-          description: `Array of ops, up to ${BATCH_MAX_OPS} per call. Each op needs \`do\` and \`key\`; repoint/adopt also need \`sessionId\`. Pass actions verbatim from the scanner.`,
+          description: `Manually reviewed operations, up to ${BATCH_MAX_OPS} per call. Each op needs \`do\` and \`key\`; repoint/adopt also need \`sessionId\`.`,
         },
       },
       required: ["ops"],
@@ -576,7 +795,7 @@ export function createSessionsBatchTool() {
                   created: r?.created === true,
                 });
               } else if (op.do === "delete") {
-                const { storeDeleted, indexDeleted } = await runDeleteOp(
+                const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                   c,
                   key,
                   op.mode === "permanent" ? "permanent" : "trash",
@@ -587,6 +806,7 @@ export function createSessionsBatchTool() {
                   do: "delete",
                   ok: matched,
                   deleted: matched,
+                  alreadyAbsent,
                   ...(matched
                     ? {}
                     : { error: "not_found: no session matched this key (nothing deleted)" }),
@@ -650,7 +870,7 @@ export function createSessionsRecoverAllTool() {
     name: "oc_sessions_recover_all",
     label: "Recover All Sessions (one call)",
     description:
-      `Take the full \`actions\` array from scan-session-divergence.mjs and recover every reconnectable chat in one call. Internally splits into ${BATCH_MAX_OPS}-op chunks on a single gateway connection (same lock-safe path as oc_sessions_batch) so the operator sees one tool call instead of a long row of batch calls. Filters by \`phase\`: "auto" (default) handles only repoint + adopt ops (the safe reconnect work); "delete" handles only delete ops (use this AFTER asking the operator about truly-gone entries); "all" runs everything. \`restore_from_archive\` ops are always skipped -- use the dedicated tool for those. Returns aggregated totals + per-key results. Prefer this over looping oc_sessions_batch yourself; do not write your own gateway loop in exec.`,
+      `Apply a manually reviewed legacy recovery action list in one call. For current catalogue drift, start with an oc_session_index_repair dry-run; for removed chats, use typed Trash restore/delete. Do not source actions from the retired divergence scanners. This tool splits work into ${BATCH_MAX_OPS}-op chunks on one gateway connection. Filters by \`phase\`: "auto" (default) handles repoint + adopt, "delete" uses reversible Trash deletion unless an action explicitly requests permanent mode, and "all" runs both. \`restore_from_archive\` actions are always skipped; use the dedicated tool for those.`,
     parameters: {
       type: "object",
       properties: {
@@ -676,7 +896,7 @@ export function createSessionsRecoverAllTool() {
             required: ["do", "key"],
           },
           description:
-            "The `actions` array verbatim from the scanner. Each entry has `do`, `key`, and (for repoint/adopt) `sessionId`. Pass the array unfiltered -- this tool selects ops by `phase`.",
+            "A manually reviewed legacy action list. Each entry has `do`, `key`, and (for repoint/adopt) `sessionId`; this tool selects operations by `phase`.",
         },
         phase: {
           type: "string",
@@ -696,12 +916,12 @@ export function createSessionsRecoverAllTool() {
         phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
 
       if (actions.length === 0) {
-        return err("missing_argument", "Pass `actions` (the scanner's actions array).");
+        return err("missing_argument", "Pass a manually reviewed `actions` array.");
       }
       if (actions.length > RECOVER_ALL_HARD_CAP) {
         return err(
           "too_many_actions",
-          `Cap is ${RECOVER_ALL_HARD_CAP} actions per call; scanner produced ${actions.length}. Split by sessionKey prefix and call twice.`,
+          `Cap is ${RECOVER_ALL_HARD_CAP} actions per call; received ${actions.length}. Split by sessionKey prefix and call again.`,
         );
       }
 
@@ -783,7 +1003,7 @@ export function createSessionsRecoverAllTool() {
                     created: r?.created === true,
                   });
                 } else if (op.do === "delete") {
-                  const { storeDeleted, indexDeleted } = await runDeleteOp(
+                  const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                     c,
                     key,
                     op.mode === "permanent" ? "permanent" : "trash",
@@ -794,6 +1014,7 @@ export function createSessionsRecoverAllTool() {
                     do: "delete",
                     ok: matched,
                     deleted: matched,
+                    alreadyAbsent,
                     ...(matched
                       ? {}
                       : { error: "not_found: no session matched this key (nothing deleted)" }),
@@ -904,7 +1125,7 @@ export function createSessionsRestoreFromArchiveTool() {
     name: "oc_sessions_restore_from_archive",
     label: "Restore Session From Archive",
     description:
-      "Restore a chat whose JSONL got archived to .reset.<ts> or .deleted.<ts>. Reads the archive's header to confirm its `id` matches the requested sessionId, refuses if it doesn't. Renames the archive into place at <sessionsDir>/<sessionId>.jsonl, then calls sessions.repoint with create:true so the sessionKey wires up. Refuses if the archive doesn't exist, the derived path already has a file (would clobber), or the header.id doesn't match. Use for Class 2a (the session store points at a missing JSONL but a matching archive exists).",
+      "Restore an untrashed chat whose JSONL was archived to `.reset.<ts>` or `.deleted.<ts>`. It proves the archive is a regular file, verifies the header ID, renames that generation into place and adopts it through `sessions.repoint`. If an immutable Trash proof exists, it refuses and directs the caller to `oc_sessions_restore_from_trash`, which restores the complete child tree. Probe errors, an occupied target and header mismatches fail without being treated as absence.",
     parameters: {
       type: "object",
       properties: {
@@ -933,12 +1154,30 @@ export function createSessionsRestoreFromArchiveTool() {
       if (!archive) return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
       if (!sessionId)
         return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+      if (getTrashItem("chat", key)) {
+        return err(
+          "trash_restore_required",
+          "This chat has an immutable Trash proof. Use `oc_sessions_restore_from_trash` so every linked child and parent relationship is restored before its Trash markers are cleared.",
+        );
+      }
 
       const fs = await import("node:fs");
       const path = await import("node:path");
 
-      if (!fs.existsSync(archive)) {
-        return err("archive_not_found", `archive does not exist: ${archive}`);
+      try {
+        const archiveStat = fs.statSync(archive);
+        if (!archiveStat.isFile()) {
+          return err("archive_probe_failed", `Archive path is not a regular file: ${archive}`);
+        }
+      } catch (e) {
+        const candidate = e as NodeJS.ErrnoException;
+        if (candidate?.code === "ENOENT") {
+          return err("archive_not_found", `archive does not exist: ${archive}`);
+        }
+        return err(
+          "archive_probe_failed",
+          `Could not verify the archive path: ${candidate instanceof Error ? candidate.message : String(e)}`,
+        );
       }
       // Read header and verify the id matches the requested sessionId.
       let headerId = null;
@@ -966,11 +1205,20 @@ export function createSessionsRestoreFromArchiveTool() {
       }
 
       const derivedPath = path.join(path.dirname(archive), `${sessionId}.jsonl`);
-      if (fs.existsSync(derivedPath)) {
+      try {
+        fs.statSync(derivedPath);
         return err(
           "derived_already_exists",
           `${derivedPath} already exists; refusing to clobber. Move it aside first.`,
         );
+      } catch (e) {
+        const candidate = e as NodeJS.ErrnoException;
+        if (candidate?.code !== "ENOENT") {
+          return err(
+            "derived_probe_failed",
+            `Could not verify the restore target: ${candidate instanceof Error ? candidate.message : String(e)}`,
+          );
+        }
       }
 
       try {
@@ -982,7 +1230,7 @@ export function createSessionsRestoreFromArchiveTool() {
       // Now adopt via sessions.repoint with create:true. If that gateway write
       // fails, roll back the rename so the operator can investigate. Once the
       // store write succeeds the file must stay in place, even if the separate
-      // sidebar-index import fails.
+      // chat-catalogue import fails.
       let payload: SessionsRepointPayload & { created?: boolean };
       try {
         payload = await withGateway((c) =>
@@ -1023,8 +1271,8 @@ export function createSessionsRestoreFromArchiveTool() {
         });
       } catch (e) {
         return err(
-          "session_index_error",
-          `Session was restored and adopted, but sidebar indexing failed: ${e instanceof Error ? e.message : String(e)}`,
+          "chat_catalogue_error",
+          `Session was restored and adopted, but the easy.db chat catalogue could not be updated: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
     },
@@ -1040,7 +1288,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Trash or Permanently Delete Chat",
     description:
-      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's session entries, transcript files, typed Trash records, parent links, and session index rows. `mode` defaults to `trash`, which is reversible and preserves the live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. Permanent mode verifies every store, transcript, and parent-link purge before removing Trash records. Never edit the session store, trash_index, or session_index by hand; raw edits race live gateway writes. Returns `not_found` when no chat matches the complete sessionKey.",
+      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and probe uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.",
     parameters: {
       type: "object",
       properties: {
@@ -1067,7 +1315,7 @@ export function createSessionsDeleteTool() {
       try {
         // A Trash move only changes the shared Trash and chat indexes. A
         // permanent delete also removes the gateway store/transcript first.
-        const { canonicalKey, storeDeleted, indexDeleted } = await withGateway((c) =>
+        const { canonicalKey, storeDeleted, indexDeleted, alreadyAbsent } = await withGateway((c) =>
           runDeleteOp(c, key, mode),
         );
         // If neither the store nor the index had a row, the key matched nothing
@@ -1083,10 +1331,52 @@ export function createSessionsDeleteTool() {
         return ok({
           key: canonicalKey,
           mode,
-          trashed: mode === "trash" && indexDeleted,
+          trashed: mode === "trash" && indexDeleted && !alreadyAbsent,
           permanentlyDeleted: mode === "permanent" && (storeDeleted || indexDeleted),
+          alreadyAbsent,
           storeDeleted,
           indexDeleted,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_restore_from_trash
+// ---------------------------------------------------------------------------
+
+export function createSessionsRestoreFromTrashTool() {
+  return {
+    name: "oc_sessions_restore_from_trash",
+    label: "Restore Chat From Trash",
+    description:
+      "Restore a chat and every linked child chat from the global Trash. The tool uses the immutable Trash proof for each chat, restores the captured current transcript generation and parent link through the gateway, then removes the complete Trash subtree only after every member is verified. It refuses generation conflicts and incomplete child restoration.",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The complete sessionKey of any chat in the trashed group.",
+        },
+      },
+      required: ["key"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      if (!key) return err("missing_argument", "Pass `key` (the trashed chat's sessionKey).");
+      try {
+        const result = await withGateway((c) => runRestoreFromTrashOp(c, key));
+        if (result.restoredSessionKeys.length === 0) {
+          return err("not_found", `No Trash item matched key "${key}"; nothing was restored.`);
+        }
+        return ok({
+          key: result.canonicalKey,
+          restored: true,
+          restoredCount: result.restoredSessionKeys.length,
+          sessionKeys: result.restoredSessionKeys,
         });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
@@ -1125,8 +1415,7 @@ export function createSessionsCacheStatusTool() {
 // ---------------------------------------------------------------------------
 // oc_sessions_find_reset_stubs -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
-// Detection for the "reset swap" fault that scan-session-divergence.mjs and
-// oc_session_index_repair are BLIND to.
+// Detection for the "reset swap" fault that oc_session_index_repair does not cover.
 //
 // A directive-only turn (most commonly `/model`, also `/reset`, channel
 // auto-rotation) can trigger a session RESET: the live transcript is renamed
@@ -1134,7 +1423,7 @@ export function createSessionsCacheStatusTool() {
 // same sessionKey -- root entry is a gateway-injected ack ("Model set to ..."
 // / "Model reset to default ..."), `parentId:null`, header `cwd:"/app"` (the
 // gateway process dir, not the agent workspace). The four-surface scan reports
-// GREEN because sessions.json + session_index + the binding cache all AGREE on
+// GREEN because sessions.db + the easy.db catalogue + the binding cache all agree on
 // the stub -- they just agree on the wrong file. The chat opens blank and the
 // real conversation sits untouched in the archive next to it.
 //
@@ -1174,7 +1463,7 @@ export function createSessionsFindResetStubsTool() {
     name: "oc_sessions_find_reset_stubs",
     label: "Find Reset-Swapped Chats",
     description:
-      "Find chats that open BLANK because a reset (usually a `/model` switch) archived the real transcript to `.reset.<ts>` and swapped in an empty stub. These are INVISIBLE to scan-session-divergence / oc_session_index_repair because all four surfaces agree on the stub (the live JSONL exists, sessions.json + index + cache all point at it) -- it's just empty (root = 'Model set to ...', header cwd '/app'). This tool pairs each blank stub with the archive made at the same instant and returns ready-to-apply `oc_sessions_restore_from_archive` proposals {key, archive, sessionId}. Read-only -- it moves no files. Also catches Class 2a (sessions.json points at a missing JSONL that has a matching archive). Run this whenever a chat 'opens but is empty / only shows model-switch lines' or after the index-repair pass still leaves a chat blank.",
+      "Find chats that open blank because a reset, usually a `/model` switch, archived the real transcript to `.reset.<ts>` and replaced it with an empty stub. The runtime store in `sessions.db`, the easy.db catalogue and the binding cache can all agree on that stub, so ordinary divergence checks remain green. This read-only tool pairs each stub with the archive made at the same instant and returns `oc_sessions_restore_from_archive` proposals. It also finds runtime rows whose current JSONL is authoritatively absent but has a matching archive. A directory or file probe error is reported, never treated as absence.",
     parameters: {
       type: "object",
       properties: {
@@ -1235,9 +1524,16 @@ export function createSessionsFindResetStubsTool() {
         const full = path.join(sessionsDir, name);
         let bytes = 0;
         try {
-          bytes = fs.statSync(full).size;
-        } catch {
-          continue;
+          const archiveStat = fs.statSync(full);
+          if (!archiveStat.isFile()) {
+            return err("archive_probe_failed", `Archive path is not a regular file: ${full}`);
+          }
+          bytes = archiveStat.size;
+        } catch (e) {
+          return err(
+            "archive_probe_failed",
+            `Could not verify archive ${full}: ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
         const a: Arch = { path: full, sid: m[1], tsMs: parseArchiveTs(m[3]), bytes };
         archives.push(a);
@@ -1261,8 +1557,24 @@ export function createSessionsFindResetStubsTool() {
         }
         const livePath = path.join(sessionsDir, `${sessionId}.jsonl`);
 
-        // --- Class 2a: live JSONL missing but an archive for THIS sessionId exists ---
-        if (!fs.existsSync(livePath)) {
+        // --- Class 2a: live JSONL absent but an archive for THIS sessionId exists ---
+        let liveBytes: number | null = null;
+        try {
+          const liveStat = fs.statSync(livePath);
+          if (!liveStat.isFile()) {
+            return err("transcript_probe_failed", `Transcript path is not a regular file: ${livePath}`);
+          }
+          liveBytes = liveStat.size;
+        } catch (e) {
+          const candidate = e as NodeJS.ErrnoException;
+          if (candidate?.code !== "ENOENT") {
+            return err(
+              "transcript_probe_failed",
+              `Could not verify transcript ${livePath}: ${candidate instanceof Error ? candidate.message : String(e)}`,
+            );
+          }
+        }
+        if (liveBytes === null) {
           const arch = archiveBySid.get(sessionId);
           if (arch) {
             proposals.push({
@@ -1271,7 +1583,7 @@ export function createSessionsFindResetStubsTool() {
               archive: arch.path,
               sessionId,
               kind: "missing-jsonl",
-              reason: "sessions.json points at a missing JSONL; a matching archive exists on disk",
+              reason: "sessions.db points at an absent current JSONL; a matching archive exists on disk",
               archiveInfo: {
                 bytes: arch.bytes,
                 archivedAt: arch.tsMs ? new Date(arch.tsMs).toISOString() : null,
@@ -1282,12 +1594,7 @@ export function createSessionsFindResetStubsTool() {
         }
 
         // --- Class 5: live JSONL exists but is a content-empty reset stub ---
-        let bytes = 0;
-        try {
-          bytes = fs.statSync(livePath).size;
-        } catch {
-          continue;
-        }
+        const bytes = liveBytes;
         if (bytes > STUB_MAX_BYTES) continue; // real content -- not a stub
 
         // Parse the small file: is it directives-only?
@@ -1328,8 +1635,11 @@ export function createSessionsFindResetStubsTool() {
               if (msg.model && msg.model !== "gateway-injected") realTurns++;
             }
           }
-        } catch {
-          continue;
+        } catch (e) {
+          return err(
+            "transcript_read_failed",
+            `Could not read transcript ${livePath}: ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
         if (!sawHeader || realTurns > 0) continue; // has real conversation -- not a blank stub
         stubsSeen++;
@@ -1380,7 +1690,7 @@ export function createSessionsFindResetStubsTool() {
         note:
           proposals.length > 0
             ? "Apply each proposal with oc_sessions_restore_from_archive({ key, archive, sessionId }). Read the archive header / a few turns first to confirm it's the right conversation."
-            : "No reset-swapped chats found. If a chat still opens blank, check oc_session_index_repair (Class 3) or scan-session-divergence for Class 1/2.",
+            : "No reset-swapped chats found. If a chat still opens blank, start with an oc_session_index_repair dry-run, then use typed Trash restore/delete for any removed chat.",
       });
     },
   };

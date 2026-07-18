@@ -15,6 +15,7 @@ import {
   TraceCollector,
   type TestContext,
 } from "openclaw-test";
+import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
 import { testPrompt } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
@@ -39,15 +40,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ctx) return;
-  for (const sessionKey of createdSessionKeys) {
-    try {
-      await ctx.client.request("sessions.delete", { key: sessionKey });
-    } catch {}
-    try {
-      await ctx.client.request("session_index.delete", { sessionKey });
-    } catch {}
+  try {
+    await permanentlyDeleteTestChats(ctx.client, createdSessionKeys);
+  } finally {
+    await teardownTestContext(ctx);
   }
-  await teardownTestContext(ctx);
 });
 
 beforeEach(async () => {

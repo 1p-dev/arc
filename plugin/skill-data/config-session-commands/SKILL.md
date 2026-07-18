@@ -46,6 +46,8 @@ session.maintenance.highWaterBytes
 session.maintenance.pruneDays                 -- deprecated; use pruneAfter
 ```
 
+Session maintenance thresholds are diagnostic on Easy. `mode: "enforce"` remains accepted for config compatibility, but the gateway refuses generic pruning, entry caps, archive cleanup and disk-budget deletion because those paths cannot preserve the typed Trash record, chat catalogue, search state and linked child chats. Use Trash for persistent chat deletion. The scoped passthrough reaper keeps its separate 72-hour permanent-retention policy.
+
 ### Duration / byte-size parsing (custom refinements)
 
 - `pruneAfter`, `resetArchiveRetention` parse via `parseDurationMs(defaultUnit: "d")`. Bad format = load fail.

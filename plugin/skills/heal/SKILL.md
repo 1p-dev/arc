@@ -15,7 +15,8 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Unclear fault or evidence gathering | `heal-scan-evidence` |
 | Critical disk space or disk safeguard | `heal-diskspace` |
 | Memory pressure or OOM risk | `resource-guard` |
-| Chat history, transcript, sidebar or session | `heal-chat-history` |
+| Chat identity, transcript generations, sidebar or Trash semantics | `heal-chat-history` |
+| Lost chat, missing child, orphaned row, missing transcript or archive recovery | `heal-chat-recovery` |
 | Stuck reply, vanished run or gateway restart | `active-runs` |
 | Model, provider, credential, quota, cache or outage | `heal-models-providers` |
 | Vault migration, legacy ENV/files, or an existing skill/flow losing credentials | `heal-vault-migration` |

@@ -1,5 +1,5 @@
 /**
- * oc_session_index_repair -- in-process repair for session_index sessionId drift.
+ * oc_session_index_repair, in-process repair for chat-catalogue sessionId drift.
  *
  * Why this exists:
  * - On k8s tenants `OPENCLAW_GATEWAY_URL` is the public ingress URL.
@@ -7,23 +7,27 @@
  *   honoured that env var, so they tried to open a WebSocket through
  *   Cloudflare and failed at the 101 upgrade.
  * - The plugin runs in the SAME process as the gateway, so it has no
- *   business going through WebSockets in the first place. Direct DB
- *   primitives + a `loadSessionStore()` read are all that's needed.
+ *   business going through WebSockets in the first place. The gateway-owned
+ *   catalogue primitives and a `loadSessionStore()` read are sufficient.
  *
  * What this tool does (and does NOT do):
- * - Reads the gateway session store (per-agent, via `loadSessionStore()`,
- *   which is now SQLite-backed) and the live `session_index` rows directly.
+ * - Reads the authoritative gateway session store in `sessions.db` via
+ *   `loadSessionStore()` and the gateway-owned `session_index` in `easy.db`.
  * - Compares: rows where `session_index.sessionId` is empty/null BUT
  *   the gateway session store has a non-empty sessionId AND the JSONL exists on
  *   disk -- these are Class 3 drift entries that the lifecycle hook
  *   failed to populate. Sets `sessionId` on those rows.
- * - **Never** writes the gateway session store or the transcript JSONLs.
+ * - **Never** reads or writes the legacy orchestration DB copy. That copy is
+ *   retained only as rollback evidence after catalogue migration.
+ * - **Never** writes the gateway session store or transcript JSONLs.
  * - **Never** creates a row in `session_index`. Only updates the
  *   sessionId of rows that already exist.
  * - **Never** writes anything unless `apply: true`. Dry-run is the
  *   default.
  *
- * Safety: hard cap of 5000 proposed fixes per call; default 200.
+ * A missing transcript is a non-repairable, already-absent candidate. A probe
+ * failure is uncertainty and blocks apply. Safety: hard cap of 5000 proposed
+ * fixes per call; default 200.
  *
  * This tool replaces the WS-based `oc_sessions_recover_all` for the
  * specific case it was originally written to solve (Class 3 + Class 4c
@@ -47,6 +51,7 @@ import {
   sessionIndexRepairSessionIds,
   type SessionIndexSessionIdRepairEntry,
 } from "../session-index.js";
+import { emitSessionIndexUpdated } from "../events/publishers.js";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;
@@ -75,12 +80,56 @@ interface SkipEntry {
   detail?: string;
 }
 
+interface TranscriptProbeError {
+  sessionKey: string;
+  path: string;
+  code: string | null;
+  message: string;
+}
+
+function probeTranscript(pathname: string, expectedSessionId: string):
+  | { state: "present" }
+  | { state: "absent" }
+  | { state: "error"; code: string | null; message: string } {
+  try {
+    const stat = fs.statSync(pathname);
+    if (!stat.isFile()) {
+      return { state: "error", code: null, message: "Transcript path is not a regular file." };
+    }
+    const fd = fs.openSync(pathname, "r");
+    try {
+      const buffer = Buffer.alloc(4096);
+      const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
+      const firstLine = buffer.subarray(0, bytesRead).toString("utf8").split("\n", 1)[0]?.trim();
+      const header = firstLine ? JSON.parse(firstLine) as { type?: unknown; id?: unknown } : null;
+      if (header?.type !== "session" || header.id !== expectedSessionId) {
+        return {
+          state: "error",
+          code: "HEADER_MISMATCH",
+          message: `Transcript header does not identify generation ${expectedSessionId}.`,
+        };
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    return { state: "present" };
+  } catch (error) {
+    const candidate = error as NodeJS.ErrnoException;
+    if (candidate?.code === "ENOENT") return { state: "absent" };
+    return {
+      state: "error",
+      code: candidate?.code ?? null,
+      message: candidate instanceof Error ? candidate.message : String(error),
+    };
+  }
+}
+
 export function createSessionIndexRepairTool() {
   return {
     name: "oc_session_index_repair",
     label: "Repair session_index drift (in-process, dry-run by default)",
     description:
-      "Reconciles `session_index.sessionId` against `sessions.json` (the authoritative map) for chats whose sidebar row exists but whose sessionId is empty -- the visible 'sidebar shows it, clicking gives nothing' failure on k8s tenants. Runs IN-PROCESS (no WebSocket, no auth dance, works on every install). DRY-RUN BY DEFAULT (`apply: false`): returns the proposed fixes so the agent can review before writing. Only proposes a fix when (1) the session_index row has empty/null sessionId, (2) sessions.json has a non-empty sessionId for the same sessionKey, AND (3) the JSONL at that sessionId exists on disk. Never touches sessions.json. Never touches transcript JSONLs. Never inserts new session_index rows. Caps at `maxFixes` (default 200, ceiling 5000). Returns structured totals + the proposed/applied/skipped lists with reasons. Use this instead of `oc_sessions_recover_all` for the 'NULL-sessionId in session_index' failure mode -- the latter goes through a WebSocket that fails on k8s tenants where OPENCLAW_GATEWAY_URL is the public ingress URL.",
+      "Reconciles the gateway-owned chat catalogue in `easy.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. Runs in-process and is dry-run by default. It proposes a repair only when the runtime row has a non-empty sessionId and the matching JSONL is proven present. Authoritative absence is reported as already absent and left alone; a permission or I/O probe failure blocks apply. It never writes `sessions.db`, transcript JSONLs, the history paging index, or the legacy orchestration DB copy, and never inserts a new catalogue row. Caps at `maxFixes` (default 200, ceiling 5000).",
     parameters: {
       type: "object",
       properties: {
@@ -147,16 +196,30 @@ export function createSessionIndexRepairTool() {
         );
       }
 
-      const sweepAgents: string[] =
-        agentId === "all"
-          ? Array.from(new Set(Object.keys(store).map((k) => parseAgentIdFromKey(k)).filter(Boolean) as string[]))
-          : [agentId];
+      let sweepAgents: string[];
+      if (agentId === "all") {
+        let catalogueRows;
+        try {
+          catalogueRows = sessionIndexList({ limit: 1_000_000, includeDeleted: false });
+        } catch (e) {
+          return err(
+            "chat_catalogue_query_failed",
+            `Could not enumerate easy.db catalogue agents: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+        sweepAgents = Array.from(new Set([
+          ...Object.keys(store).map((key) => parseAgentIdFromKey(key)),
+          ...catalogueRows.map((row) => row.agentId || parseAgentIdFromKey(row.sessionKey)),
+        ].filter((candidate): candidate is string => Boolean(candidate))));
+      } else {
+        sweepAgents = [agentId];
+      }
 
       // GUARD #2: per-agent "the session store says zero entries but session_index
       // disagrees" abort. This is the targeted version of #1: even if some
       // other agent has entries, the agent we're being asked to repair has
       // none -- so the only thing the tool could do is propose nothing and
-      // skip every row with `no-sessions.json-entry`. Same smell, same bail.
+      // skip every row with `no-runtime-session-entry`. Same smell, same bail.
       const perAgentStoreCounts: Record<string, number> = {};
       for (const a of sweepAgents) {
         const keyPrefix = `agent:${a}:`;
@@ -193,6 +256,7 @@ export function createSessionIndexRepairTool() {
 
       const proposed: ProposedFix[] = [];
       const skipped: SkipEntry[] = [];
+      const probeErrors: TranscriptProbeError[] = [];
       const perAgentCandidates: Record<string, number> = {};
       let totalCandidatesScanned = 0;
 
@@ -223,13 +287,13 @@ export function createSessionIndexRepairTool() {
 
           const entry = store[row.sessionKey];
           if (!entry) {
-            skipped.push({ sessionKey: row.sessionKey, reason: "no-sessions.json-entry" });
+            skipped.push({ sessionKey: row.sessionKey, reason: "no-runtime-session-entry" });
             continue;
           }
 
           const targetSessionId = typeof entry.sessionId === "string" ? entry.sessionId.trim() : "";
           if (!targetSessionId) {
-            skipped.push({ sessionKey: row.sessionKey, reason: "sessions.json-also-empty" });
+            skipped.push({ sessionKey: row.sessionKey, reason: "runtime-session-id-empty" });
             continue;
           }
 
@@ -246,11 +310,27 @@ export function createSessionIndexRepairTool() {
             "sessions",
             `${targetSessionId}.jsonl`,
           );
-          if (!fs.existsSync(jsonlPath)) {
+          const transcriptProbe = probeTranscript(jsonlPath, targetSessionId);
+          if (transcriptProbe.state === "absent") {
             skipped.push({
               sessionKey: row.sessionKey,
-              reason: "jsonl-missing-on-disk",
+              reason: "transcript-already-absent",
               detail: jsonlPath,
+            });
+            continue;
+          }
+          if (transcriptProbe.state === "error") {
+            const detail = `${transcriptProbe.code ?? "UNKNOWN"}: ${transcriptProbe.message}`;
+            skipped.push({
+              sessionKey: row.sessionKey,
+              reason: "transcript-probe-failed",
+              detail,
+            });
+            probeErrors.push({
+              sessionKey: row.sessionKey,
+              path: jsonlPath,
+              code: transcriptProbe.code,
+              message: transcriptProbe.message,
             });
             continue;
           }
@@ -284,6 +364,7 @@ export function createSessionIndexRepairTool() {
         maxFixes,
         sessionKeyPrefix,
         capHit: totalCandidatesScanned > maxFixes && proposed.length >= maxFixes,
+        probeErrorCount: probeErrors.length,
       };
 
       const SKIP_PREVIEW = 50;
@@ -301,12 +382,28 @@ export function createSessionIndexRepairTool() {
           dryRun: true,
           totals,
           proposed,
+          probeErrors,
           skipped: responseSkipped,
           note:
-            proposed.length === 0
-              ? "No fixable rows. Either no session_index drift, or every candidate failed the JSONL/session-store safety checks."
-              : `Dry run -- nothing written. Review the ${proposed.length} proposed fix(es), then re-call with apply:true to repair. Cap was ${maxFixes}; remainder will need a second call.`,
+            probeErrors.length > 0
+              ? `Dry run only. ${probeErrors.length} transcript probe(s) were uncertain, so apply will remain blocked until those paths can be read safely.`
+              : proposed.length === 0
+                ? "No fixable rows. There is no catalogue drift, or every candidate is already absent from the runtime store or transcript storage."
+                : `Dry run only. Review the ${proposed.length} proposed fix(es), then call again with apply:true. Cap was ${maxFixes}; any remainder needs another call.`,
         });
+      }
+
+      if (probeErrors.length > 0) {
+        return {
+          ...err(
+            "transcript_probe_failed",
+            `Refusing to apply while ${probeErrors.length} transcript path(s) could not be verified.`,
+          ),
+          totals,
+          probeErrors,
+          proposed,
+          skipped: responseSkipped,
+        };
       }
 
       if (proposed.length === 0) {
@@ -335,6 +432,14 @@ export function createSessionIndexRepairTool() {
         );
       }
 
+      if (result.updated > 0) {
+        emitSessionIndexUpdated("*", {
+          action: "reindex",
+          sessionKeys: entries.map((entry) => entry.sessionKey),
+          updated: result.updated,
+        });
+      }
+
       return ok({
         dryRun: false,
         totals: {
@@ -345,7 +450,7 @@ export function createSessionIndexRepairTool() {
         },
         applied: proposed,
         skipped: responseSkipped,
-        note: `Repaired ${result.updated} session_index sessionId field(s) in-process. No session store or JSONL changes were made. UI sidebar entries for these chats will resolve on the next refresh.`,
+        note: `Repaired ${result.updated} gateway chat-catalogue sessionId field(s) in-process. The runtime session store, transcript files, Trash proofs and history paging index were unchanged.`,
       });
     },
   };
