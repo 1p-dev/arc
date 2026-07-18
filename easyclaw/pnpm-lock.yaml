@@ -28,6 +28,9 @@ overrides:
 packageExtensionsChecksum: sha256-n+P/SQo4Pf+dHYpYn1Y6wL4cJEVoVzZ835N0OEp4TM8=
 
 patchedDependencies:
+  '@mariozechner/pi-ai@0.61.1':
+    hash: d7a1e8db1365c75c80c2077be8ebca7cb51f43421347957353136ef1585de733
+    path: patches/@mariozechner__pi-ai@0.61.1.patch
   '@whiskeysockets/baileys@7.0.0-rc13':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
     path: patches/@whiskeysockets__baileys@7.0.0-rc13.patch
@@ -62,7 +65,7 @@ importers:
         version: 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@mariozechner/pi-ai':
         specifier: 0.61.1
-        version: 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+        version: 0.61.1(patch_hash=d7a1e8db1365c75c80c2077be8ebca7cb51f43421347957353136ef1585de733)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@mariozechner/pi-coding-agent':
         specifier: 0.61.1
         version: 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
@@ -8120,7 +8123,7 @@ snapshots:
 
   '@mariozechner/pi-agent-core@0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
     dependencies:
-      '@mariozechner/pi-ai': 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+      '@mariozechner/pi-ai': 0.61.1(patch_hash=d7a1e8db1365c75c80c2077be8ebca7cb51f43421347957353136ef1585de733)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
       - bufferutil
@@ -8129,7 +8132,7 @@ snapshots:
       - ws
       - zod
 
-  '@mariozechner/pi-ai@0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
+  '@mariozechner/pi-ai@0.61.1(patch_hash=d7a1e8db1365c75c80c2077be8ebca7cb51f43421347957353136ef1585de733)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
     dependencies:
       '@anthropic-ai/sdk': 0.73.0(zod@4.4.3)
       '@aws-sdk/client-bedrock-runtime': 3.1066.0
@@ -8156,7 +8159,7 @@ snapshots:
     dependencies:
       '@mariozechner/jiti': 2.6.5
       '@mariozechner/pi-agent-core': 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
-      '@mariozechner/pi-ai': 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+      '@mariozechner/pi-ai': 0.61.1(patch_hash=d7a1e8db1365c75c80c2077be8ebca7cb51f43421347957353136ef1585de733)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@mariozechner/pi-tui': 0.61.1
       '@silvia-odwyer/photon-node': 0.3.4
       chalk: 5.6.2
