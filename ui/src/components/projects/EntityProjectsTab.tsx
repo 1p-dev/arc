@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderKanban, Loader2, Search } from "lucide-react";
+import { FolderKanban, Loader2, Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -30,6 +30,9 @@ import {
 } from "@/gateway/contextConnectionsApi";
 import { useGateway } from "@/gateway/hooks";
 import { projectsMonitor } from "@/monitors/instances";
+import ProjectKnowledgeStickyHeader, {
+  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
+} from "@/pages/projects/ProjectKnowledgeStickyHeader";
 import {
   bulkProjectLinks,
   DEFAULT_PROJECT_ID,
@@ -81,6 +84,7 @@ export function EntityProjectsTab({
   const [sandboxConfirmationProjectId, setSandboxConfirmationProjectId] =
     useState<string | null>(null);
   const fetchIdRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const singleProject = entityType === "job" || entityType === "scheduled_task";
   const contextKind = contextConnectionKind(entityType);
   const contextManaged = contextKind !== null;
@@ -333,7 +337,7 @@ export function EntityProjectsTab({
     return (
       <label
         key={project.id}
-        className={`flex min-h-14 items-center gap-3 px-4 py-3 ${
+        className={`flex min-h-14 items-center gap-3 px-4 py-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:0_56px] ${
           locked
             ? "cursor-not-allowed opacity-75"
             : isSoleDefault
@@ -383,7 +387,7 @@ export function EntityProjectsTab({
         ) : pending ? (
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         ) : checked ? (
-          <span className="text-xs text-muted-foreground">Assigned</span>
+          <Badge variant="secondary">Assigned</Badge>
         ) : null}
       </label>
     );
@@ -407,14 +411,13 @@ export function EntityProjectsTab({
         ? "its agent"
         : "its owner";
     return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-base font-semibold">Projects</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <div>
+        <ProjectKnowledgeStickyHeader className="top-0">
+          <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
             Project membership for this {resourceName} is managed through its owner.
           </p>
-        </div>
-        <div className="rounded-lg border border-dashed p-6 text-center">
+        </ProjectKnowledgeStickyHeader>
+        <div className="py-10 text-center">
           <FolderKanban className="mx-auto h-5 w-5 text-brand-icon" />
           <p className="mt-3 text-sm font-medium">Follows {ownerName}</p>
           <p className="mx-auto mt-1 max-w-xl text-xs text-muted-foreground">
@@ -443,14 +446,13 @@ export function EntityProjectsTab({
 
   if (eligibilityValue === "unavailable") {
     return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-base font-semibold">Projects</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <div>
+        <ProjectKnowledgeStickyHeader className="top-0">
+          <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
             This agent is not available in Project Connections.
           </p>
-        </div>
-        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        </ProjectKnowledgeStickyHeader>
+        <div className="py-10 text-center text-sm text-muted-foreground">
           Refresh the agent list, then try again.
         </div>
       </div>
@@ -458,10 +460,9 @@ export function EntityProjectsTab({
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold">Projects</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+    <div>
+      <ProjectKnowledgeStickyHeader className="top-0">
+        <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
           {entityType === "agent"
             ? "Choose the projects this agent works in. Its primary Memory Space and own Workspace follow automatically."
             : contextManaged
@@ -470,19 +471,51 @@ export function EntityProjectsTab({
                 ? `Choose the project that owns ${entityLabel}. Selecting another project moves it.`
                 : `Choose where ${entityLabel} appears. Removing its final assignment moves it to ${DEFAULT_PROJECT_NAME}.`}
         </p>
-      </div>
-
-      {projects.length > 7 ? (
-        <div className="relative max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search projects..."
-            className="pl-9"
-          />
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {projects.length > 7 ? (
+              <>
+                <div className="relative w-full max-w-md">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    ref={searchInputRef}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search projects..."
+                    className={query ? "pl-9 pr-11" : "pl-9"}
+                  />
+                  {query ? (
+                    <button
+                      type="button"
+                      aria-label="Clear project search"
+                      className="absolute right-0 top-0 flex h-10 w-11 items-center justify-center"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                        <X className="h-3.5 w-3.5" />
+                      </span>
+                    </button>
+                  ) : null}
+                </div>
+                <span className="whitespace-nowrap text-xs text-muted-foreground">
+                  {visibleProjects.length} results
+                </span>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {projects.length} {projects.length === 1 ? "project" : "projects"}
+              </p>
+            )}
+          </div>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {projectIds === null ? "Loading assignments" : `${projectIds.length} assigned`}
+          </span>
         </div>
-      ) : null}
+      </ProjectKnowledgeStickyHeader>
 
       {(projectIds === null || eligibilityValue === "checking") &&
       error === null ? (
@@ -510,7 +543,8 @@ export function EntityProjectsTab({
           <RadioGroup
             value={projectIds[0]}
             onValueChange={(projectId) => void toggleProject(projectId, true)}
-            className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card gap-0"
+            data-testid="entity-projects-list"
+            className="divide-y divide-border gap-0"
           >
             {selectionRows}
             {visibleProjects.length === 0 ? (
@@ -520,7 +554,10 @@ export function EntityProjectsTab({
             ) : null}
           </RadioGroup>
         ) : (
-          <div className="max-h-[min(60vh,32rem)] divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
+          <div
+            data-testid="entity-projects-list"
+            className="divide-y divide-border"
+          >
             {selectionRows}
             {visibleProjects.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">

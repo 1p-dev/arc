@@ -170,6 +170,23 @@ function renderTab(
 }
 
 describe("EntityProjectsTab", () => {
+  it.each([
+    ["agent", "agent-1", "this agent"],
+    ["memory", "memory-1", "this memory"],
+    ["workspace", "workspace-1", "this workspace"],
+  ] as const)(
+    "uses the flat page-scrolling project list for a %s",
+    async (entityType, entityId, entityLabel) => {
+      renderTab({ entityType, entityId, entityLabel });
+
+      const list = await screen.findByTestId("entity-projects-list");
+      expect(list).toHaveClass("divide-y", "divide-border");
+      expect(list).not.toHaveClass("overflow-y-auto");
+      expect(list.className).not.toContain("max-h-");
+      expect(screen.getByTestId("project-knowledge-toolbar")).toBeInTheDocument();
+    },
+  );
+
   it("keeps operational entity memberships editable", async () => {
     renderTab({
       entityType: "contact_list",
