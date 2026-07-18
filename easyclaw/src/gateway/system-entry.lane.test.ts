@@ -38,6 +38,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
 });
 
 let appendSystemEntryInSessionLane: (typeof import("./system-entry.js"))["appendSystemEntryInSessionLane"];
+let appendModelFitRefusalSystemEntry: (typeof import("./system-entry.js"))["appendModelFitRefusalSystemEntry"];
 
 type TranscriptMessageEntry = {
   type?: string;
@@ -47,7 +48,12 @@ type TranscriptMessageEntry = {
     role?: string;
     content?: unknown;
     idempotencyKey?: string;
-    openclawSystem?: { type?: string };
+    openclawSystem?: {
+      type?: string;
+      severity?: string;
+      rollupKey?: string;
+      data?: Record<string, unknown>;
+    };
   };
 };
 
@@ -90,7 +96,8 @@ describe("appendSystemEntryInSessionLane", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ appendSystemEntryInSessionLane } = await import("./system-entry.js"));
+    ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane } =
+      await import("./system-entry.js"));
   });
 
   function createTranscript(sessionKey: string) {
@@ -212,5 +219,41 @@ describe("appendSystemEntryInSessionLane", () => {
       gate.resolve();
       await blockedTask;
     }
+  });
+
+  it("persists a model-fit refusal as a typed warning in transcript order", async () => {
+    const sessionKey = `agent:main:model-refused-${Date.now()}`;
+    const { transcriptPath } = createTranscript(sessionKey);
+
+    const result = await appendModelFitRefusalSystemEntry({
+      sessionKey,
+      refusal: {
+        kind: "MODEL_TOO_SMALL",
+        candidate: "openai/gpt-small",
+        candidateContextWindow: 128_000,
+        required: 180_000,
+      },
+      idempotencyKey: "run-1:model-refused:openai/gpt-small",
+    });
+
+    expect(result).toMatchObject({ ok: true, messageId: expect.any(String) });
+    expect(readMessageEntries(transcriptPath).at(-1)).toMatchObject({
+      message: {
+        role: "user",
+        content:
+          "[system] Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k. Pick a model with a larger context window or compact the conversation first.",
+        idempotencyKey: "run-1:model-refused:openai/gpt-small",
+        openclawSystem: {
+          type: "model-refused",
+          severity: "warn",
+          rollupKey: "model-refused:openai/gpt-small",
+          data: {
+            candidate: "openai/gpt-small",
+            candidateContextWindow: 128_000,
+            required: 180_000,
+          },
+        },
+      },
+    });
   });
 });

@@ -7,6 +7,7 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { handleDirectiveOnly } from "./directive-handling.impl.js";
 import { parseInlineDirectives } from "./directive-handling.js";
@@ -15,6 +16,7 @@ import {
   resolveModelSelectionFromDirective,
 } from "./directive-handling.model.js";
 import { persistInlineDirectives } from "./directive-handling.persist.js";
+import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
 
 // Mock dependencies for directive handling persistence.
 vi.mock("../../agents/agent-scope.js", () => ({
@@ -37,6 +39,10 @@ vi.mock("../../infra/system-events.js", () => ({
   enqueueSystemEvent: vi.fn(),
 }));
 
+vi.mock("../../gateway/system-entry.js", () => ({
+  appendModelFitRefusalSystemEntry: vi.fn(async () => ({ ok: true })),
+}));
+
 const TEST_AGENT_DIR = "/tmp/agent";
 
 function baseAliasIndex(): ModelAliasIndex {
@@ -51,6 +57,9 @@ function baseConfig(): OpenClawConfig {
 }
 
 beforeEach(() => {
+  vi.mocked(appendModelFitRefusalSystemEntry).mockReset();
+  vi.mocked(appendModelFitRefusalSystemEntry).mockResolvedValue({ ok: true });
+  vi.mocked(enqueueSystemEvent).mockClear();
   clearRuntimeAuthProfileStoreSnapshots();
   replaceRuntimeAuthProfileStoreSnapshots([
     {
@@ -61,6 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  MODEL_CONTEXT_TOKEN_CACHE.clear();
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
@@ -628,20 +638,21 @@ describe("persistInlineDirectives /model context-window guard (agency-agent#67)"
     expect(sessionEntry.providerOverride).toBeUndefined();
     expect(sessionEntry.modelOverride).toBeUndefined();
 
-    // A refusal event names the candidate, the window, and the thread size.
-    const refusalCall = vi
-      .mocked(enqueueSystemEvent)
-      .mock.calls.find(([msg]) => typeof msg === "string" && msg.includes("Can't switch"));
-    expect(refusalCall).toBeDefined();
-    if (refusalCall) {
-      const [msg, meta] = refusalCall;
-      expect(msg).toContain("openai-codex/gpt-5.4");
-      expect(msg).toContain("128k");
-      expect(msg).toContain("180k");
-      expect((meta as { contextKey?: string }).contextKey).toBe(
-        "model-refused:openai-codex/gpt-5.4",
-      );
-    }
+    expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:dm:1",
+        refusal: {
+          kind: "MODEL_TOO_SMALL",
+          candidate: "openai-codex/gpt-5.4",
+          candidateContextWindow: 128_000,
+          required: 180_000,
+        },
+      }),
+    );
+    expect(enqueueSystemEvent).not.toHaveBeenCalledWith(
+      expect.stringContaining("Can't switch"),
+      expect.anything(),
+    );
   });
 
   it("allows the switch when the candidate window comfortably holds the thread", async () => {
@@ -814,6 +825,120 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
     expect(result?.text).toContain("Model set to");
     expect(result?.text).toContain("openai/gpt-4o");
     expect(result?.text).not.toContain("failed");
+  });
+
+  it("persists a typed fit refusal before a webchat directive-only reply", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
+    const directives = parseInlineDirectives("/model openai/gpt-small");
+    const sessionEntry = createSessionEntry({
+      inputTokens: 180_000,
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-4-5",
+    });
+
+    const result = await handleDirectiveOnly(
+      createHandleParams({
+        directives,
+        sessionEntry,
+        allowedModelKeys: new Set(["openai/gpt-small"]),
+        allowedModelCatalog: [{ provider: "openai", id: "gpt-small", name: "Small" }],
+        surface: "webchat",
+        modelRefusalRequestId: "request-1",
+      }),
+    );
+
+    expect(result).toBeUndefined();
+    expect(sessionEntry.providerOverride).toBe("anthropic");
+    expect(sessionEntry.modelOverride).toBe("claude-opus-4-5");
+    expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: "request-1:model-refused:openai/gpt-small",
+        refusal: expect.objectContaining({ candidate: "openai/gpt-small" }),
+      }),
+    );
+    expect(enqueueSystemEvent).not.toHaveBeenCalledWith(
+      expect.stringContaining("Switched to openai/gpt-small"),
+      expect.anything(),
+    );
+  });
+
+  it("awaits one typed refusal and keeps the old model for mixed inline text", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
+    const directives = parseInlineDirectives("/model openai/gpt-small Continue here");
+    const sessionEntry = createSessionEntry({
+      inputTokens: 180_000,
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-4-5",
+    });
+    const sessionStore = { [sessionKey]: sessionEntry };
+    let releaseAppend: ((result: { ok: true }) => void) | undefined;
+    vi.mocked(appendModelFitRefusalSystemEntry).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseAppend = resolve;
+        }),
+    );
+
+    let settled = false;
+    const pending = applyInlineDirectiveOverrides({
+      ctx: {
+        Surface: "webchat",
+        ClientMessageId: "request-mixed",
+      },
+      cfg: baseConfig(),
+      agentId: "main",
+      agentDir: TEST_AGENT_DIR,
+      agentCfg: baseConfig().agents?.defaults ?? {},
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath: undefined,
+      sessionScope: undefined,
+      isGroup: false,
+      allowTextCommands: true,
+      command: { isAuthorizedSender: true } as never,
+      directives,
+      messageProviderKey: "webchat",
+      elevatedEnabled: false,
+      elevatedAllowed: false,
+      elevatedFailures: [],
+      defaultProvider: "anthropic",
+      defaultModel: "claude-opus-4-5",
+      aliasIndex: baseAliasIndex(),
+      provider: "anthropic",
+      model: "claude-opus-4-5",
+      modelState: {
+        allowedModelKeys: new Set(["openai/gpt-small"]),
+        allowedModelCatalog: [{ provider: "openai", id: "gpt-small", name: "Small" }],
+        resetModelOverride: false,
+        resolveDefaultThinkingLevel: async () => undefined,
+      } as never,
+      initialModelLabel: "anthropic/claude-opus-4-5",
+      formatModelSwitchEvent: (label) => `Switched to ${label}`,
+      resolvedElevatedLevel: "off",
+      defaultActivation: () => "always",
+      contextTokens: 1_000_000,
+      effectiveModelDirective: directives.rawModelDirective,
+      typing: { cleanup: vi.fn() } as never,
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await vi.waitFor(() => expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledTimes(1));
+    expect(settled).toBe(false);
+    releaseAppend?.({ ok: true });
+    const result = await pending;
+
+    expect(result).toMatchObject({
+      kind: "continue",
+      provider: "anthropic",
+      model: "claude-opus-4-5",
+      directiveAck: undefined,
+    });
+    expect(sessionEntry.providerOverride).toBe("anthropic");
+    expect(sessionEntry.modelOverride).toBe("claude-opus-4-5");
+    expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledTimes(1);
   });
 
   it("shows no model message when no /model directive", async () => {

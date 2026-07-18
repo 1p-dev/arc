@@ -17,20 +17,19 @@ import {
   type SessionEntry,
   updateSessionStore,
 } from "../../config/sessions.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
+import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import {
   resolveAgentDeliveryPlan,
   resolveAgentOutboundTarget,
 } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
-import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
-import { formatModelFitRefusal, type ModelFitRefusal } from "../../sessions/model-fit-check.js";
+import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import {
   announceSessionSettingsChange,
@@ -49,6 +48,7 @@ import {
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
+import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
@@ -74,6 +74,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
@@ -192,8 +193,20 @@ function dispatchAgentRunFromGateway(params: {
   });
   params.ingressOpts.abortSignal = abortController.signal;
 
+  let terminalLifecycleSeen = false;
+  const stopObservingLifecycle = onAgentEvent((event) => {
+    if (event.runId !== params.runId || event.stream !== "lifecycle") {
+      return;
+    }
+    const phase = event.data.phase;
+    if (phase === "end" || (phase === "error" && event.data.fallbackPending !== true)) {
+      terminalLifecycleSeen = true;
+    }
+  });
+
   void agentCommandFromIngress(params.ingressOpts, defaultRuntime, params.context.deps)
     .then((result) => {
+      stopObservingLifecycle();
       params.context.chatAbortControllers.delete(params.runId);
       // Belt-and-braces: lifecycle:start/end already clears the accept marker;
       // this covers a run that resolves without ever emitting a lifecycle event.
@@ -217,7 +230,7 @@ function dispatchAgentRunFromGateway(params: {
       // Swift clients will typically treat the first res as the result and ignore this.
       params.respond(true, payload, undefined, { runId: params.runId });
     })
-    .catch((err) => {
+    .catch(async (err) => {
       params.context.chatAbortControllers.delete(params.runId);
       // Failed before (or without) any lifecycle event -- drop the accept marker
       // now so the indicator does not linger active until the TTL backstop.
@@ -238,6 +251,46 @@ function dispatchAgentRunFromGateway(params: {
           error,
         },
       });
+      const failureSessionKey = params.ingressOpts.sessionKey || "";
+      const failureMessage = err instanceof Error ? err.message : String(err);
+      if (failureSessionKey) {
+        try {
+          const persisted = await persistChatRequestFailureInSessionLane({
+            sessionKey: failureSessionKey,
+            message: params.ingressOpts.message,
+            idempotencyKey: params.idempotencyKey,
+            ...(params.ingressOpts.clientMessageId
+              ? { clientMessageId: params.ingressOpts.clientMessageId }
+              : {}),
+            ...(params.ingressOpts.inputProvenance
+              ? { provenance: params.ingressOpts.inputProvenance }
+              : {}),
+            rawError: failureMessage,
+          });
+          if (!persisted.ok) {
+            params.context.logGateway.warn(
+              `agent pre-lifecycle failure persistence failed: ${persisted.error ?? "unknown error"}`,
+            );
+          }
+        } catch (persistError) {
+          params.context.logGateway.warn(
+            `agent pre-lifecycle failure persistence failed: ${formatForLog(persistError)}`,
+          );
+        }
+      }
+      if (!terminalLifecycleSeen) {
+        emitAgentEvent({
+          runId: params.runId,
+          ...(failureSessionKey ? { sessionKey: failureSessionKey } : {}),
+          stream: "lifecycle",
+          data: {
+            phase: "error",
+            error: failureMessage,
+            endedAt: Date.now(),
+          },
+        });
+      }
+      stopObservingLifecycle();
       params.respond(false, payload, error, {
         runId: params.runId,
         error: formatForLog(err),
@@ -754,9 +807,8 @@ export const agentHandlers: GatewayRequestHandlers = {
             }
             sessionOverridesChanges = applied.changes;
             // A refused model switch is not a hard failure: the applier kept
-            // the current model, so let the turn run and surface a notice
-            // afterwards (parity with the /model directive path) instead of
-            // dropping the send.
+            // the current model, so let the turn run after recording the
+            // refusal in transcript order instead of dropping the send.
             if (applied.modelRefused) {
               sessionOverridesModelRefused = applied.modelRefused;
             }
@@ -778,10 +830,26 @@ export const agentHandlers: GatewayRequestHandlers = {
         });
       }
       if (sessionOverridesModelRefused) {
-        enqueueSystemEvent(formatModelFitRefusal(sessionOverridesModelRefused), {
+        const appended = await appendModelFitRefusalSystemEntry({
           sessionKey: canonicalSessionKey,
-          contextKey: `model-refused:${sessionOverridesModelRefused.candidate}`,
+          refusal: sessionOverridesModelRefused,
+          idempotencyKey: `${idem}:model-refused:${sessionOverridesModelRefused.candidate}`,
+          ...(sessionEntry ? { sessionEntry } : {}),
+          ...(storePath ? { storePath } : {}),
+          agentId,
         });
+        if (!appended.ok) {
+          clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.UNAVAILABLE,
+              `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
+            ),
+          );
+          return;
+        }
       }
       if (canonicalSessionKey === mainSessionKey || canonicalSessionKey === "global") {
         context.addChatRun(idem, {

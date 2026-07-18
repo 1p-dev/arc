@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 
+const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+
 class MockGatewayClient {
   status = "connected";
   error = null;
@@ -168,6 +171,8 @@ class MockGatewayClient {
       case "agent":
         if (this.agentGate) await this.agentGate;
         return { ok: true, payload: { runId: "run-2" } };
+      case "chat.send":
+        return { ok: true, payload: { runId: String(params.idempotencyKey ?? "chat-send-run") } };
       default:
         return { ok: true, payload: params };
     }
@@ -247,6 +252,7 @@ function historyRows(prefix: string, count: number) {
 describe("useChatSync", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    mocks.toastError.mockClear();
   });
 
   it("paints an idle send before the gateway accepts the run", async () => {
@@ -279,6 +285,267 @@ describe("useChatSync", () => {
     await act(async () => {
       await send;
     });
+  });
+
+  it("keeps a browser-side agent failure in the queue and shows a toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") throw new Error("Not connected");
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-agent-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("keep this message");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this message");
+    expect(JSON.stringify(result.current.messages)).not.toContain("**Error:**");
+    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "chat.reportClientFailure",
+      expect.anything(),
+    );
+  });
+
+  it("keeps a failed slash command in the queue and shows a toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.send") throw new Error("Gateway connection closed");
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-command-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("/status");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("/status");
+    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
+  });
+
+  it("keeps a slash command when a successful response has no run id", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.send") return { ok: true, payload: {} };
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-command-missing-run-id";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("/status");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("/status");
+    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
+  });
+
+  it("settles a slash command immediately when the server emits an error", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.send") {
+        return { ok: true, payload: { runId: "failed-command-run" } };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:server-command-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    let send: Promise<void> | undefined;
+    act(() => {
+      send = result.current.sendMessage("/compact");
+    });
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: "/compact" }),
+      ),
+    );
+
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "failed-command-run",
+        state: "error",
+      });
+    });
+    await act(async () => {
+      await send;
+    });
+
+    expect(result.current.isRunning).toBe(false);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed mid-run steer in the queue and shows a toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.send") throw new Error("Request timed out");
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-steer-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("mid-run update");
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("mid-run update");
+    expect(mocks.toastError).toHaveBeenCalledWith("Request timed out. Message kept in queue.");
+  });
+
+  it("keeps a mid-run steer when a successful response has no run id", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.send") return { ok: true, payload: {} };
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-steer-missing-run-id";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("mid-run update");
+    });
+
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
+    expect(result.current.queuedCount).toBe(1);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("mid-run update");
+    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
+  });
+
+  it("keeps a failed Queue Send now message in the queue and shows a toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") throw new Error("Disconnected");
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:browser-send-now-failure";
+    seedPausedQueue(sessionKey, [{ id: "send-now-id", text: "send this now" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("send-now-id");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("send this now");
+    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
+  });
+
+  it("uses a persisted server rejection without a client toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        return {
+          ok: false,
+          error: {
+            message: "gateway persisted failure",
+            details: { chatFailurePersisted: true },
+          },
+        };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:persisted-server-rejection";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("server rejected this");
+    });
+
+    expect(result.current.queuedCount).toBe(0);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(JSON.stringify(result.current.messages)).not.toContain("**Error:**");
+  });
+
+  it("parks an unpersisted server rejection and shows a local toast", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        return {
+          ok: false,
+          error: {
+            message: "request rejected and transcript unavailable",
+            details: { chatFailurePersisted: false },
+          },
+        };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:unpersisted-server-rejection";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("keep this queued");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this queued");
+    expect(mocks.toastError).toHaveBeenCalledWith("Message not sent. Kept in queue.");
   });
 
   it("keeps a routed follow-up delivering until its durable row arrives", async () => {

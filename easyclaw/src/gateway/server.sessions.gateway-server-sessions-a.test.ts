@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
-import { loadSessionStore } from "../config/sessions.js";
+import { createSessionTranscriptHeader, loadSessionStore } from "../config/sessions.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
@@ -637,6 +637,101 @@ describe("gateway server sessions", () => {
     expect(child?.estimatedCostUsd).toBe(0.0042);
 
     ws.close();
+  });
+
+  test("sessions.patch persists a context-fit refusal before returning", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionId = "sess-model-refusal";
+    const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
+    await fs.writeFile(
+      transcriptPath,
+      `${JSON.stringify(createSessionTranscriptHeader({ sessionId, cwd: dir }))}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId,
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+          inputTokens: 180_000,
+        },
+      },
+    });
+    expect(loadSessionStore(storePath)["agent:main:main"]?.inputTokens).toBe(180_000);
+    const respond = vi.fn();
+    const sessionsHandlers = await getSessionsHandlers();
+    await sessionsHandlers["sessions.patch"]({
+      req: {} as never,
+      params: {
+        key: "agent:main:main",
+        model: "openai/gpt-small",
+      },
+      respond,
+      context: {
+        broadcastToConnIds: vi.fn(),
+        getSessionEventSubscriberConnIds: () => new Set(),
+        loadGatewayModelCatalog: async () => [
+          {
+            id: "gpt-small",
+            name: "GPT Small",
+            provider: "openai",
+            contextWindow: 128_000,
+          },
+        ],
+      } as never,
+      client: null,
+      isWebchatConnect: () => false,
+    });
+
+    const patched = respond.mock.calls[0]?.[1] as
+      | {
+          entry?: { providerOverride?: string; modelOverride?: string };
+          modelRefused?: {
+            candidate?: string;
+            required?: number;
+            candidateContextWindow?: number;
+            message?: string;
+          };
+        }
+      | undefined;
+
+    expect(respond).toHaveBeenCalledWith(true, expect.any(Object), undefined);
+    expect(patched?.entry).toMatchObject({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-4-8",
+    });
+    expect(patched?.modelRefused).toMatchObject({
+      candidate: "openai/gpt-small",
+      required: 180_000,
+      candidateContextWindow: 128_000,
+    });
+    expect(loadSessionStore(storePath)["agent:main:main"]).toMatchObject({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-4-8",
+    });
+    const entries = (await fs.readFile(transcriptPath, "utf-8"))
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries.at(-1)).toMatchObject({
+      type: "message",
+      message: {
+        role: "user",
+        content: expect.stringContaining("Can't switch to `openai/gpt-small`"),
+        openclawSystem: {
+          type: "model-refused",
+          severity: "warn",
+          rollupKey: "model-refused:openai/gpt-small",
+          data: {
+            candidate: "openai/gpt-small",
+            required: 180_000,
+            candidateContextWindow: 128_000,
+          },
+        },
+      },
+    });
   });
 
   test("sessions.changed mutation events include live usage metadata", async () => {

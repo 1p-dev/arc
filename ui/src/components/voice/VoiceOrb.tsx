@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient, type VoiceErrorDetails } from "./wsClient";
 import {
@@ -448,7 +446,6 @@ export interface VoiceOrbProps {
 
 export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
-  const navigate = useNavigate();
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -798,14 +795,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         if (code === "voice_llm_no_response") {
           setResponseActivity(false);
           setWaiting(true);
-          toast.error("Voice can't reach the language model.", {
-            description: "Check this chat's model or its Voice calls rule in Agent Models.",
-            duration: 12_000,
-            action: {
-              label: "Agent models",
-              onClick: () => navigate("/settings/models"),
-            },
-          });
           reportEventRef.current?.("no-response", undefined, { code });
           return;
         }
@@ -926,7 +915,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     clientRef.current = client;
     clientGenerationRef.current = generation;
     return client;
-  }, [navigate, setResponseActivity]);
+  }, [setResponseActivity]);
 
   const establishVoiceConnection = useCallback(async (
     generation: number,

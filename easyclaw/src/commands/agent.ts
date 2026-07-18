@@ -38,6 +38,7 @@ import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
+import { lookupCachedContextTokens } from "../agents/context-cache.js";
 import {
   buildAgentRequestTimeContext,
   buildAgentTurnPromptWithTimeContext,
@@ -112,6 +113,7 @@ import {
 } from "../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../config/sessions/merge-load-state.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
+import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
   clearAgentRunContext,
   deferAgentTerminalError,
@@ -125,6 +127,7 @@ import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
+import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
@@ -959,6 +962,14 @@ async function agentCommandInternal(
     isDirectiveOnly,
   } = prepared;
   let sessionEntry = prepared.sessionEntry;
+  const resolvedModelDirective =
+    modelDirective.hasDirective && modelDirective.rawModel
+      ? resolveModelRefFromString({
+          raw: modelDirective.rawModel,
+          defaultProvider: DEFAULT_PROVIDER,
+        })
+      : undefined;
+  let modelDirectiveRefused = false;
 
   try {
     if (opts.deliver === true) {
@@ -976,6 +987,29 @@ async function agentCommandInternal(
 
     if (acpResolution?.kind === "stale") {
       throw acpResolution.error;
+    }
+
+    if (resolvedModelDirective && sessionEntry && sessionKey) {
+      const fitCheck = assertSessionFitsCandidateModel({
+        entry: sessionEntry,
+        candidateProvider: resolvedModelDirective.ref.provider,
+        candidateModel: resolvedModelDirective.ref.model,
+        candidateContextWindow: lookupCachedContextTokens(resolvedModelDirective.ref.model),
+      });
+      if (!fitCheck.ok) {
+        const appended = await appendModelFitRefusalSystemEntry({
+          sessionKey,
+          refusal: fitCheck.refusal,
+          idempotencyKey: `${runId}:model-refused:${fitCheck.refusal.candidate}`,
+          sessionEntry,
+          ...(storePath ? { storePath } : {}),
+          agentId: sessionAgentId,
+        });
+        if (!appended.ok) {
+          throw new Error(`Failed to persist model refusal: ${appended.error}`);
+        }
+        modelDirectiveRefused = true;
+      }
     }
 
     // Directive-only turn (e.g. "/model anthropic/claude-sonnet-4-6" with no
@@ -1002,21 +1036,15 @@ async function agentCommandInternal(
           next.thinkingLevel = thinkOverride;
         }
         applyVerboseOverride(next, verboseOverride);
-        if (modelDirective.hasDirective && modelDirective.rawModel) {
-          const resolved = resolveModelRefFromString({
-            raw: modelDirective.rawModel,
-            defaultProvider: DEFAULT_PROVIDER,
+        if (resolvedModelDirective && !modelDirectiveRefused) {
+          applyModelOverrideToSessionEntry({
+            entry: next,
+            selection: {
+              provider: resolvedModelDirective.ref.provider,
+              model: resolvedModelDirective.ref.model,
+            },
+            profileOverride: modelDirective.rawProfile,
           });
-          if (resolved) {
-            applyModelOverrideToSessionEntry({
-              entry: next,
-              selection: {
-                provider: resolved.ref.provider,
-                model: resolved.ref.model,
-              },
-              profileOverride: modelDirective.rawProfile,
-            });
-          }
         }
         await persistSessionEntry({
           sessionStore,
@@ -1291,21 +1319,15 @@ async function agentCommandInternal(
       applyVerboseOverride(next, verboseOverride);
 
       // Apply /model directive extracted from message text.
-      if (modelDirective.hasDirective && modelDirective.rawModel) {
-        const resolved = resolveModelRefFromString({
-          raw: modelDirective.rawModel,
-          defaultProvider: DEFAULT_PROVIDER,
+      if (resolvedModelDirective && !modelDirectiveRefused) {
+        applyModelOverrideToSessionEntry({
+          entry: next,
+          selection: {
+            provider: resolvedModelDirective.ref.provider,
+            model: resolvedModelDirective.ref.model,
+          },
+          profileOverride: modelDirective.rawProfile,
         });
-        if (resolved) {
-          applyModelOverrideToSessionEntry({
-            entry: next,
-            selection: {
-              provider: resolved.ref.provider,
-              model: resolved.ref.model,
-            },
-            profileOverride: modelDirective.rawProfile,
-          });
-        }
       }
 
       await persistSessionEntry({

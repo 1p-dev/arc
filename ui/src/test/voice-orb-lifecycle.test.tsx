@@ -27,8 +27,11 @@ const state = vi.hoisted(() => ({
   refreshCredentials: vi.fn(),
   reportVoiceEvent: vi.fn(),
   startPreparedVoiceBotSession: vi.fn(),
+  toastError: vi.fn(),
   voiceSend: vi.fn(),
 }));
+
+vi.mock("sonner", () => ({ toast: { error: state.toastError } }));
 
 vi.mock("@/components/voice/wsClient", () => ({
   WebSocketVoiceClient: class WebSocketVoiceClient {
@@ -588,7 +591,7 @@ describe("VoiceOrb call finalisation", () => {
     expect(onResponseActivityChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("ends response activity when the voice model returns no response", async () => {
+  it("records a no-response system entry without a duplicate toast", async () => {
     state.prepareVoiceSession.mockResolvedValue({
       sessionId: "",
       sessionKey: "agent:main:aa:voice-no-response",
@@ -623,6 +626,13 @@ describe("VoiceOrb call finalisation", () => {
       state.callbacks?.onError?.("No model response", "voice_llm_no_response");
     });
     expect(onResponseActivityChange.mock.calls).toEqual([[true], [false]]);
+    expect(state.reportVoiceEvent).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-no-response",
+      event: "no-response",
+      text: undefined,
+      data: { code: "voice_llm_no_response" },
+    });
+    expect(state.toastError).not.toHaveBeenCalled();
   });
 
   it("reuses the prepared session key when a new chat reconnects", async () => {

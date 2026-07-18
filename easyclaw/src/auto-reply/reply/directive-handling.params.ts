@@ -28,6 +28,7 @@ export type HandleDirectiveOnlyCoreParams = {
   model: string;
   initialModelLabel: string;
   formatModelSwitchEvent: (label: string, alias?: string) => string;
+  modelRefusalRequestId?: string;
 };
 
 export type HandleDirectiveOnlyParams = HandleDirectiveOnlyCoreParams & {

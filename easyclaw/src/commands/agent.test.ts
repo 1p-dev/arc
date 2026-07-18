@@ -8,6 +8,7 @@ import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js
 import * as authProfilesModule from "../agents/auth-profiles.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
 import { resolveSession } from "../agents/command/session.js";
+import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
@@ -316,6 +317,7 @@ function createTelegramOutboundPlugin() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  MODEL_CONTEXT_TOKEN_CACHE.clear();
   clearSessionStoreCacheForTest();
   resetAgentEventsForTest();
   resetAgentRunContextForTest();
@@ -333,6 +335,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  MODEL_CONTEXT_TOKEN_CACHE.clear();
   resetModelFallbackFixture();
 });
 
@@ -420,6 +423,113 @@ describe("agentCommand", () => {
       const saved = loadSessionStore(store) as unknown as Record<string, { sessionId: string }>;
       const entry = Object.values(saved)[0];
       expect(entry.sessionId).toBeTruthy();
+    });
+  });
+
+  it("keeps the selected model and persists a typed refusal for directive-only /model", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:model-refusal-directive-only";
+      const sessionId = "session-model-refusal-directive-only";
+      const sessionFile = path.join(home, `${sessionId}.jsonl`);
+      await ensureSessionTranscriptHeader({ sessionFile, sessionId });
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId,
+          sessionFile,
+          updatedAt: Date.now(),
+          inputTokens: 180_000,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-5",
+        },
+      });
+      mockConfig(home, store);
+      MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
+
+      await agentCommand(
+        {
+          message: "/model openai/gpt-small",
+          sessionKey,
+          runId: "directive-only-refusal",
+        },
+        runtime,
+      );
+
+      const saved = readSessionStore<{
+        providerOverride?: string;
+        modelOverride?: string;
+        sessionFile?: string;
+      }>(store)[sessionKey];
+      expect(saved).toMatchObject({
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-4-5",
+      });
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(readSessionMessages(sessionId, store, saved?.sessionFile)).toContainEqual(
+        expect.objectContaining({
+          role: "user",
+          idempotencyKey: "directive-only-refusal:model-refused:openai/gpt-small",
+          openclawSystem: expect.objectContaining({
+            type: "model-refused",
+            data: {
+              candidate: "openai/gpt-small",
+              candidateContextWindow: 128_000,
+              required: 180_000,
+            },
+          }),
+        }),
+      );
+    });
+  });
+
+  it("records a mixed inline /model refusal before dispatching on the selected model", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:model-refusal-inline";
+      const sessionId = "session-model-refusal-inline";
+      const sessionFile = path.join(home, `${sessionId}.jsonl`);
+      await ensureSessionTranscriptHeader({ sessionFile, sessionId });
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId,
+          sessionFile,
+          updatedAt: Date.now(),
+          inputTokens: 180_000,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-5",
+        },
+      });
+      mockConfig(home, store);
+      seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+      MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
+      let dispatchSawRefusal = false;
+      vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+        dispatchSawRefusal = fs
+          .readFileSync(params.sessionFile, "utf8")
+          .includes('"type":"model-refused"');
+        return createDefaultAgentResult();
+      });
+
+      await agentCommand(
+        {
+          message: "/model openai/gpt-small Continue here",
+          sessionKey,
+          runId: "inline-refusal",
+        },
+        runtime,
+      );
+
+      expect(dispatchSawRefusal).toBe(true);
+      expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+      expect(getLastEmbeddedCall()?.prompt).toContain("Continue here");
+      const saved = readSessionStore<{
+        providerOverride?: string;
+        modelOverride?: string;
+      }>(store)[sessionKey];
+      expect(saved).toMatchObject({
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-4-5",
+      });
     });
   });
 

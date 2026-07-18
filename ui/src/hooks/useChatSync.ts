@@ -19,6 +19,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type {
@@ -110,8 +111,6 @@ export interface UseChatSyncOptions {
   pollIntervalMs?: number;
   /** Agent ID for the gateway request. */
   agentId?: string;
-  /** Currently selected/effective model. Snapshotted at send time so error messages can name the model the run was using. */
-  currentModel?: string | null;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
   /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
@@ -966,8 +965,8 @@ function maxTranscriptSeq(message: RawChatMessage): number | null {
   return max;
 }
 
-/** Upsert durable transcript rows by id/seq while retaining optimistic and
- * injected client rows. Incoming rows replace equal ids as well: a structural
+/** Upsert durable transcript rows by id/seq while retaining optimistic client
+ * rows. Incoming rows replace equal ids as well: a structural
  * reset may carry an in-place edit whose id did not change. */
 function upsertTranscriptMessages(
   current: RawChatMessage[],
@@ -1028,7 +1027,7 @@ function upsertTranscriptMessages(
     } else {
       const firstClientRow = next.findIndex((candidate) => {
         const id = candidate.messageId ?? "";
-        return id.startsWith("client:") || id.startsWith("error:");
+        return id.startsWith("client:");
       });
       if (firstClientRow >= 0) {
         next.splice(firstClientRow, 0, message);
@@ -1081,19 +1080,15 @@ function mergeTranscriptDelta(
   if (incoming.length === 0) return current;
   const incomingClientIds = new Set<string>();
   const incomingUserTexts = new Set<string>();
-  const persistedErrorRunIds = new Set<string>();
   for (const message of incoming) {
     if (message.clientId) incomingClientIds.add(message.clientId);
     if (message.role === "user") {
       const text = messageText(message);
       if (text) incomingUserTexts.add(text);
     }
-    const runId = message.system?.data?.runId;
-    if (message.system && typeof runId === "string") persistedErrorRunIds.add(runId);
   }
   const retained = current.filter((message) => {
     const id = message.messageId ?? "";
-    if (id.startsWith("error:")) return !persistedErrorRunIds.has(id.slice("error:".length));
     if (!id.startsWith("client:")) return true;
     if (incomingClientIds.has(id.slice("client:".length))) return false;
     return message.role !== "user" || !incomingUserTexts.has(messageText(message));
@@ -1644,13 +1639,6 @@ function rehomePendingToOrigin(pending: PendingSend): void {
   }
 }
 
-// Append a small italic footer naming the model the failing run was using. The
-// caller has already built the main error body (humanised or inline) so this
-// just glues a consistent footer onto every error bubble.
-function withModelFooter(body: string, model: string | null | undefined): string {
-  return model ? `${body}\n\n_Model: \`${model}\`_` : body;
-}
-
 function stringifyRunError(raw: unknown, fallback = "The agent run failed."): string {
   if (typeof raw === "string" && raw.trim()) return raw;
   if (raw && typeof raw === "object") {
@@ -1664,6 +1652,34 @@ function stringifyRunError(raw: unknown, fallback = "The agent run failed."): st
     }
   }
   return fallback;
+}
+
+function responseHasPersistedChatFailure(response: { error?: unknown }): boolean {
+  if (!response.error || typeof response.error !== "object") return false;
+  const details = (response.error as { details?: unknown }).details;
+  return Boolean(
+    details &&
+    typeof details === "object" &&
+    (details as { chatFailurePersisted?: unknown }).chatFailurePersisted === true,
+  );
+}
+
+function recoverableSendToast(error: unknown): string {
+  const message = stringifyRunError(error, "").toLowerCase();
+  if (
+    message.includes("not connected") ||
+    message.includes("disconnected") ||
+    message.includes("connection closed")
+  ) {
+    return "Not connected. Message kept in queue.";
+  }
+  if (message.includes("timed out") || message.includes("timeout")) {
+    return "Request timed out. Message kept in queue.";
+  }
+  if (message.includes("runid") || message.includes("invalid response")) {
+    return "Invalid response. Message kept in queue.";
+  }
+  return "Message not sent. Kept in queue.";
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,15 +1781,6 @@ export function useChatSync(
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
   const autoContinuationPendingRef = useRef<AutoContinuationPendingState | null>(null);
   const autoContinuationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Track the model selection so error messages can name the model the run was using.
-  // currentModelRef follows the latest option value; runModelRef snapshots it at send time
-  // so a mid-run model switch doesn't misattribute the failure.
-  const currentModelRef = useRef<string | null>(options?.currentModel ?? null);
-  currentModelRef.current = options?.currentModel ?? null;
-  const runModelRef = useRef<string | null>(null);
-  // Injected (client-only) error bubbles. Cleared on the next user send, but only after
-  // they've been visible for at least ERROR_STICKY_MS so a rapid retry still sees the cause.
-  const injectedErrorRef = useRef<Map<string, number>>(new Map());
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastWatchdogActivityProbeAtRef = useRef(0);
   const lastGatewayActiveConfirmationRef = useRef(0);
@@ -1882,6 +1889,24 @@ export function useChatSync(
     isQueuePausedRef.current = next;
     _setIsQueuePaused(next);
   }, []);
+
+  const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
+    const previewId = pending.preview?.messageId;
+    if (previewId) {
+      setServerMessages((previous) => {
+        const next = previous.filter((message) => message.messageId !== previewId);
+        lastMsgCountRef.current = next.length;
+        return next;
+      });
+    }
+    const restored = { ...pending, status: undefined };
+    syncPendingSends([
+      restored,
+      ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
+    ]);
+    setQueuePaused(true);
+    toast.error(recoverableSendToast(error));
+  }, [setQueuePaused, syncPendingSends]);
 
   const setEditingQueuedId = useCallback((next: string | null) => {
     editingQueuedIdRef.current = next;
@@ -2317,23 +2342,11 @@ export function useChatSync(
         // Collect client IDs carried by transcript metadata (with legacy
         // embedded markers still accepted by the converter).
         const serverClientIds = new Set<string>();
-        // Runs for which the gateway has now persisted a system error entry --
-        // the client-injected transient error for the same run is redundant and
-        // should be dropped so we don't render two error cards.
-        const persistedErrorRunIds = new Set<string>();
         for (const m of msgs) {
           if (m.clientId) serverClientIds.add(m.clientId);
-          const runId = m.system?.data?.runId;
-          if (m.system && typeof runId === "string") persistedErrorRunIds.add(runId);
         }
 
         const clientOrphans = prev.filter((m) => {
-          // Preserve synthetic error messages (injected client-side on run
-          // failure) -- unless the gateway has since persisted a system entry
-          // for the same run, in which case drop the transient duplicate.
-          if (m.messageId?.startsWith("error:")) {
-            return !persistedErrorRunIds.has(m.messageId.slice("error:".length));
-          }
           if (!m.messageId?.startsWith("client:")) return false;
           if (serverIdSet.has(m.messageId)) return false;
           // Extract the UUID from client:UUID and check if the server has it
@@ -3920,18 +3933,6 @@ export function useChatSync(
     const attachments = pending.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
-    const fail = (msg: string) => {
-      const errorId = `error:${pending.id}:cmd`;
-      injectedErrorRef.current.set(errorId, Date.now());
-      const errorMsg: RawChatMessage = {
-        role: "assistant",
-        content: [{ type: "text", text: withModelFooter(`**Error:** \`${msg}\``, runModelRef.current) }],
-        createdAt: new Date(),
-        messageId: errorId,
-      };
-      setServerMessages((prev) => [...prev, errorMsg]);
-      lastMsgCountRef.current += 1;
-    };
 
     // Show an explicit in-progress message while the command runs. chat.send
     // acks immediately and runs the command (e.g. compaction) asynchronously
@@ -3955,7 +3956,9 @@ export function useChatSync(
         ...(attachments?.length ? { attachments } : {}),
       });
       if (!res.ok) {
-        fail((res.error as { message?: string })?.message ?? "Request failed");
+        if (!responseHasPersistedChatFailure(res)) {
+          restoreUnpersistedSend(pending, res.error);
+        }
         return;
       }
       // chat.send acks immediately and runs the command (e.g. compaction)
@@ -3964,25 +3967,32 @@ export function useChatSync(
       // runId -- before refreshing, so the result (divider + reply) lands and
       // the optimistic turn reconciles instead of being dropped mid-flight.
       const runId = (res.payload as { runId?: string } | undefined)?.runId;
-      if (runId) {
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const settle = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            unsub();
-            resolve();
-          };
-          const unsub = gateway.on("chat", (raw: unknown) => {
-            const evt = raw as { runId?: string; state?: string } | undefined;
-            if (evt?.runId === runId && evt.state === "final") settle();
-          });
-          const timer = setTimeout(settle, 120_000);
-        });
+      if (!runId) {
+        restoreUnpersistedSend(pending, "invalid response: no runId");
+        return;
       }
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          unsub();
+          resolve();
+        };
+        const unsub = gateway.on("chat", (raw: unknown) => {
+          const evt = raw as { runId?: string; state?: string } | undefined;
+          if (
+            evt?.runId === runId &&
+            (evt.state === "final" || evt.state === "error" || evt.state === "aborted")
+          ) {
+            settle();
+          }
+        });
+        const timer = setTimeout(settle, 120_000);
+      });
     } catch (err) {
-      fail(err instanceof Error ? err.message : String(err));
+      restoreUnpersistedSend(pending, err);
     } finally {
       setStreamingMessage(null);
       resetStreamState();
@@ -3990,7 +4000,13 @@ export function useChatSync(
       setIsRunning(false);
       void syncTranscriptDelta("slash-command-complete");
     }
-  }, [gateway, resetStreamState, setIsRunning, syncTranscriptDelta]);
+  }, [
+    gateway,
+    resetStreamState,
+    restoreUnpersistedSend,
+    setIsRunning,
+    syncTranscriptDelta,
+  ]);
 
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     // Send to the ORIGIN session, never the live one (#119). If the user
@@ -4021,24 +4037,6 @@ export function useChatSync(
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
     );
 
-    // Drop client-injected error bubbles from the previous turn -- but only
-    // those that have been visible long enough to read. Keeps a rapid retry
-    // (e.g. user types again immediately after a failure) from wiping the
-    // error context out from under them.
-    const ERROR_STICKY_MS = 15_000;
-    const now = Date.now();
-    const staleErrorIds: string[] = [];
-    injectedErrorRef.current.forEach((injectedAt, id) => {
-      if (now - injectedAt >= ERROR_STICKY_MS) staleErrorIds.push(id);
-    });
-    if (staleErrorIds.length > 0) {
-      const staleSet = new Set(staleErrorIds);
-      setServerMessages((prev) => prev.filter((m) => !m.messageId || !staleSet.has(m.messageId)));
-      lastMsgCountRef.current = Math.max(0, lastMsgCountRef.current - staleErrorIds.length);
-      for (const id of staleErrorIds) injectedErrorRef.current.delete(id);
-      chatDebug.log("ui", "stale-errors-pruned", { sessionKey: key }, `${staleErrorIds.length}`);
-    }
-
     if (pending.preview) {
       setServerMessages((prev) => [...prev, pending.preview]);
       lastMsgCountRef.current += 1;
@@ -4053,9 +4051,13 @@ export function useChatSync(
     setStreamingMessage(null);
     setIsRunning(true);
 
-    // Snapshot the model so a mid-run switch doesn't misattribute the failure,
-    // and so the error footer names the model the gateway is actually using.
-    runModelRef.current = currentModelRef.current;
+    const settleFailedSend = () => {
+      activeRunIdRef.current = null;
+      setStreamingMessage(null);
+      resetStreamState();
+      queuedSendGraceUntilRef.current = 0;
+      setIsRunning(false);
+    };
 
     try {
       const gatewayAttachments = pending.attachments
@@ -4093,21 +4095,12 @@ export function useChatSync(
       });
 
       if (!res.ok) {
-        const errMsg = (res.error as { message?: string })?.message ?? "Request failed";
-        const errorId = `error:${pending.id}:req`;
-        const errorMsg: RawChatMessage = {
-          role: "assistant",
-          content: [{ type: "text", text: withModelFooter(`**Error:** \`${errMsg}\``, runModelRef.current) }],
-          createdAt: new Date(),
-          messageId: errorId,
-        };
-        injectedErrorRef.current.set(errorId, Date.now());
-        setServerMessages((prev) => [...prev, errorMsg]);
-        lastMsgCountRef.current += 1;
-        setStreamingMessage(null);
-        resetStreamState();
-        queuedSendGraceUntilRef.current = 0;
-        setIsRunning(false);
+        settleFailedSend();
+        if (responseHasPersistedChatFailure(res)) {
+          void syncTranscriptDelta("agent-send-rejected");
+        } else {
+          restoreUnpersistedSend(pending, res.error);
+        }
         return;
       }
 
@@ -4125,39 +4118,22 @@ export function useChatSync(
       );
 
       if (!activeRunIdRef.current) {
-        const errorId = `error:${pending.id}:no-run`;
-        const errorMsg: RawChatMessage = {
-          role: "assistant",
-          content: [{ type: "text", text: withModelFooter("**Error:** `No runId received -- the agent may not have started.`", runModelRef.current) }],
-          createdAt: new Date(),
-          messageId: errorId,
-        };
-        injectedErrorRef.current.set(errorId, Date.now());
-        setServerMessages((prev) => [...prev, errorMsg]);
-        lastMsgCountRef.current += 1;
-        setStreamingMessage(null);
-        resetStreamState();
-        queuedSendGraceUntilRef.current = 0;
-        setIsRunning(false);
+        restoreUnpersistedSend(pending, "invalid response: no runId");
+        settleFailedSend();
       }
     } catch (err) {
-      const errText = err instanceof Error ? err.message : String(err);
-      const errorId = `error:${pending.id}:catch`;
-      const errorMsg: RawChatMessage = {
-        role: "assistant",
-        content: [{ type: "text", text: withModelFooter(`**Error:** \`${errText}\``, runModelRef.current) }],
-        createdAt: new Date(),
-        messageId: errorId,
-      };
-      injectedErrorRef.current.set(errorId, Date.now());
-      setServerMessages((prev) => [...prev, errorMsg]);
-      lastMsgCountRef.current += 1;
-      setStreamingMessage(null);
-      resetStreamState();
-      queuedSendGraceUntilRef.current = 0;
-      setIsRunning(false);
+      restoreUnpersistedSend(pending, err);
+      settleFailedSend();
     }
-  }, [gateway, options?.agentId, resetStreamState, setIsRunning, sendSlashCommand]);
+  }, [
+    gateway,
+    options?.agentId,
+    resetStreamState,
+    restoreUnpersistedSend,
+    setIsRunning,
+    sendSlashCommand,
+    syncTranscriptDelta,
+  ]);
 
   const cancelRunCore = useCallback(async () => {
     const key = sessionKeyRef.current;
@@ -4247,14 +4223,25 @@ export function useChatSync(
         idempotencyKey: head.id,
       });
       if (!res.ok) {
-        throw new Error((res.error as { message?: string })?.message ?? "steer send failed");
+        if (responseHasPersistedChatFailure(res)) {
+          syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== head.id));
+          void syncTranscriptDelta("steer-send-rejected");
+        } else {
+          restoreUnpersistedSend(head, res.error);
+        }
+        return;
+      }
+      const runId = (res.payload as { runId?: string } | undefined)?.runId;
+      if (!runId) {
+        restoreUnpersistedSend(head, "invalid response: no runId");
+        return;
       }
       chatDebug.log(
         "ui",
         "steer-response",
         {
           sessionKey: activeKey ?? "",
-          runId: head.id,
+          runId,
           data: { clientId: head.id, transport: "chat.send", ok: true },
         },
         `id=${head.id}`,
@@ -4268,78 +4255,78 @@ export function useChatSync(
     } catch (err) {
       chatDebug.log("ui", "steer-send-failed", { sessionKey: activeKey ?? "" },
         err instanceof Error ? err.message : String(err));
-      // Revert to queued; the end-of-run pump delivers it normally.
-      syncPendingSends(pendingSendsRef.current.map((p) =>
-        p.id === head.id ? { ...p, status: undefined } : p,
-      ));
+      // The transport outcome is ambiguous. Keep the original idempotency key
+      // and park the message for an explicit retry instead of losing it.
+      restoreUnpersistedSend(head, err);
     } finally {
       steerSendBusyRef.current = false;
     }
-  }, [gateway, syncPendingSends]);
+  }, [gateway, restoreUnpersistedSend, syncPendingSends, syncTranscriptDelta]);
 
   const pumpSendQueue = useCallback(async () => {
     if (sendBusyRef.current || isQueuePausedRef.current) return;
-
-    // A reload can restore an item after its transcript row was already
-    // fetched. Retire that item before considering a resend, even when the
-    // gateway's in-memory idempotency cache did not survive the reconnect.
-    acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
-
-    if (isRunningRef.current || getActiveAutoContinuationPending()) {
-      // Mid-run: deliver into the RUNNING turn via chat.send (queue mode
-      // "steer") instead of holding the message until the run ends. The row
-      // stays visible as "delivering" until the gateway's "steered" chat
-      // event confirms pi drained it at a tool-call seam.
-      //
-      // Steer whenever a run is active and we're NOT in an auto-continuation
-      // window (the client starts the continuation turn itself; steering then
-      // would race it). We deliberately do NOT require activeRunIdRef: a run
-      // adopted from history/activity has isRunning=true but no local runId,
-      // and it is exactly the case we must steer into. The gateway is the
-      // authority on whether a live stream exists -- if not, it enqueues the
-      // message as a followup (graceful fallback).
-      const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
-      if (willSteer) {
-        void steerSendMidRun();
-      }
-      return;
-    }
-
-    // A delivering row is already accepted by the gateway. Do not resend it,
-    // drop it, or overtake it while idle: the durable transcript row (live push
-    // or cursor repair) is the only delivery acknowledgement and then restarts
-    // this pump. This also preserves FIFO when a steer became a follow-up turn.
-    if (pendingSendsRef.current.some((p) => p.status === "delivering")) {
-      void syncTranscriptDelta("idle-delivery-reconcile");
-      return;
-    }
-
-    // Origin guard (#119): the in-memory queue can briefly hold another
-    // session's items after a chat switch (the frozen-runtime-key window keeps
-    // this hook instance mounted while the session key prop changes). Never
-    // flush those here -- re-home each to its origin session's stored queue,
-    // where the restore effect pumps it when the user returns to that chat.
-    const activeKey = sessionKeyRef.current;
-    const foreign = pendingSendsRef.current.filter((p) => p.sessionKey !== activeKey);
-    if (foreign.length > 0) {
-      for (const item of foreign) rehomePendingToOrigin(item);
-      syncPendingSends(pendingSendsRef.current.filter((p) => p.sessionKey === activeKey));
-      chatDebug.log("ui", "queue-rehomed", { sessionKey: activeKey ?? "" }, `${foreign.length} item(s) returned to origin`);
-    }
-
-    const pending = pendingSendsRef.current;
-    if (pending.length === 0) return;
-
-    const [next, ...rest] = pending;
-    if (!next) return;
-
     sendBusyRef.current = true;
-    syncPendingSends(rest);
+    let dequeued = false;
     try {
+      if (gateway.status !== "connected") return;
+      const activeKey = sessionKeyRef.current;
+      if (!activeKey) return;
+
+      // A reload can restore an item after its transcript row was already
+      // fetched. Retire that item before considering a resend, even when the
+      // gateway's in-memory idempotency cache did not survive the reconnect.
+      acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
+
+      if (isRunningRef.current || getActiveAutoContinuationPending()) {
+        // Mid-run: deliver into the RUNNING turn via chat.send (queue mode
+        // "steer") instead of holding the message until the run ends. The row
+        // stays visible as "delivering" until the gateway's "steered" chat
+        // event confirms pi drained it at a tool-call seam.
+        //
+        // Steer whenever a run is active and we're NOT in an auto-continuation
+        // window (the client starts the continuation turn itself; steering then
+        // would race it). We deliberately do NOT require activeRunIdRef: a run
+        // adopted from history/activity has isRunning=true but no local runId,
+        // and it is exactly the case we must steer into. The gateway is the
+        // authority on whether a live stream exists. If not, it enqueues the
+        // message as a follow-up (graceful fallback).
+        const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
+        if (willSteer) {
+          void steerSendMidRun();
+        }
+        return;
+      }
+
+      // A delivering row is already accepted by the gateway. Do not resend it,
+      // drop it, or overtake it while idle: the durable transcript row (live push
+      // or cursor repair) is the only delivery acknowledgement and then restarts
+      // this pump. This also preserves FIFO when a steer became a follow-up turn.
+      if (pendingSendsRef.current.some((p) => p.status === "delivering")) {
+        void syncTranscriptDelta("idle-delivery-reconcile");
+        return;
+      }
+
+      // Origin guard (#119): the in-memory queue can briefly hold another
+      // session's items after a chat switch (the frozen-runtime-key window keeps
+      // this hook instance mounted while the session key prop changes). Never
+      // flush those here. Re-home each to its origin session's stored queue,
+      // where the restore effect pumps it when the user returns to that chat.
+      const foreign = pendingSendsRef.current.filter((p) => p.sessionKey !== activeKey);
+      if (foreign.length > 0) {
+        for (const item of foreign) rehomePendingToOrigin(item);
+        syncPendingSends(pendingSendsRef.current.filter((p) => p.sessionKey === activeKey));
+        chatDebug.log("ui", "queue-rehomed", { sessionKey: activeKey ?? "" }, `${foreign.length} item(s) returned to origin`);
+      }
+
+      const [next, ...rest] = pendingSendsRef.current;
+      if (!next) return;
+
+      syncPendingSends(rest);
+      dequeued = true;
       await performSendMessageNow(next);
     } finally {
       sendBusyRef.current = false;
-      if (isMountedRef.current) {
+      if (dequeued && isMountedRef.current) {
         queueMicrotask(() => {
           void pumpSendQueue();
         });
@@ -4347,6 +4334,7 @@ export function useChatSync(
     }
   }, [
     acknowledgePendingSendsFromMessages,
+    gateway,
     getActiveAutoContinuationPending,
     performSendMessageNow,
     steerSendMidRun,
@@ -4514,16 +4502,37 @@ export function useChatSync(
       await sendSlashCommand(item);
       return;
     }
-    await gateway.request("agent", {
-      message: item.text,
-      agentId: options?.agentId || undefined,
-      sessionKey: key,
-      ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
-      ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
-      ...(item.sessionOverrides ? { sessionOverrides: item.sessionOverrides } : {}),
-      idempotencyKey: item.id,
-    });
-  }, [syncPendingSends, gateway, options?.agentId, sendSlashCommand]);
+    try {
+      const response = await gateway.request("agent", {
+        message: item.text,
+        agentId: options?.agentId || undefined,
+        sessionKey: key,
+        ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
+        ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+        ...(item.sessionOverrides ? { sessionOverrides: item.sessionOverrides } : {}),
+        idempotencyKey: item.id,
+      });
+      if (!response.ok) {
+        if (responseHasPersistedChatFailure(response)) {
+          void syncTranscriptDelta("queued-send-now-rejected");
+        } else {
+          restoreUnpersistedSend(item, response.error);
+        }
+        return;
+      }
+      const runId = (response.payload as { runId?: string } | undefined)?.runId;
+      if (!runId) restoreUnpersistedSend(item, "invalid response: no runId");
+    } catch (error) {
+      restoreUnpersistedSend(item, error);
+    }
+  }, [
+    syncPendingSends,
+    gateway,
+    options?.agentId,
+    restoreUnpersistedSend,
+    sendSlashCommand,
+    syncTranscriptDelta,
+  ]);
 
   // -------------------------------------------------------------------------
   // Combined output

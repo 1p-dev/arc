@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
@@ -13,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   loadGatewaySessionRow: vi.fn(),
   updateSessionStore: vi.fn(),
   agentCommand: vi.fn(),
+  persistChatRequestFailureInSessionLane: vi.fn(),
   registerAgentRunContext: vi.fn(),
+  emitAgentEvent: vi.fn(),
+  onAgentEvent: vi.fn(() => vi.fn()),
   performGatewaySessionReset: vi.fn(),
   getSubagentRunByChildSessionKey: vi.fn(),
   replaceSubagentRunAfterSteer: vi.fn(),
@@ -53,6 +59,14 @@ vi.mock("../../commands/agent.js", () => ({
   agentCommandFromIngress: mocks.agentCommand,
 }));
 
+vi.mock("../chat-request-failure.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../chat-request-failure.js")>();
+  return {
+    ...original,
+    persistChatRequestFailureInSessionLane: mocks.persistChatRequestFailureInSessionLane,
+  };
+});
+
 vi.mock("../../config/config.js", async () => {
   const actual =
     await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
@@ -68,7 +82,8 @@ vi.mock("../../agents/agent-scope.js", () => ({
 
 vi.mock("../../infra/agent-events.js", () => ({
   registerAgentRunContext: mocks.registerAgentRunContext,
-  onAgentEvent: vi.fn(),
+  emitAgentEvent: mocks.emitAgentEvent,
+  onAgentEvent: mocks.onAgentEvent,
 }));
 
 vi.mock("../../agents/subagent-registry.js", () => ({
@@ -103,7 +118,7 @@ const makeContext = (): GatewayRequestContext =>
     // assertion runs.
     chatAbortControllers: new Map(),
     addChatRun: vi.fn(),
-    logGateway: { info: vi.fn(), error: vi.fn() },
+    logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     broadcastToConnIds: vi.fn(),
     getSessionEventSubscriberConnIds: () => new Set(),
   }) as unknown as GatewayRequestContext;
@@ -134,10 +149,22 @@ async function waitForAssertion(assertion: () => void, timeoutMs = 2_000, stepMs
   }
 }
 
-function mockMainSessionEntry(entry: Record<string, unknown>, cfg: Record<string, unknown> = {}) {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function mockMainSessionEntry(
+  entry: Record<string, unknown>,
+  cfg: Record<string, unknown> = {},
+  storePath = "/tmp/sessions.json",
+) {
   mocks.loadSessionEntry.mockReturnValue({
     cfg,
-    storePath: "/tmp/sessions.json",
+    storePath,
     entry: {
       sessionId: "existing-session-id",
       updatedAt: Date.now(),
@@ -307,6 +334,81 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("records a pre-lifecycle dispatch failure before releasing its terminal event", async () => {
+    const runId = "agent-pre-lifecycle-failure";
+    const persistence = deferred<{ ok: true; recorded: true }>();
+    const inputProvenance = {
+      kind: "inter_session" as const,
+      originSessionId: "source-session-id",
+      sourceSessionKey: "agent:researcher:main",
+      sourceTool: "sessions_send",
+    };
+    primeMainAgentRun();
+    mocks.persistChatRequestFailureInSessionLane.mockReset();
+    mocks.persistChatRequestFailureInSessionLane.mockReturnValueOnce(persistence.promise);
+    mocks.emitAgentEvent.mockClear();
+    mocks.onAgentEvent.mockClear();
+    mocks.agentCommand.mockRejectedValueOnce(new Error("dispatch failed before lifecycle"));
+    const respond = vi.fn();
+
+    await invokeAgent(
+      {
+        message: "Review the queued result",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        inputProvenance,
+        idempotencyKey: runId,
+      },
+      { respond, reqId: runId },
+    );
+
+    await waitForAssertion(() =>
+      expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1),
+    );
+    const persistedFailure = mocks.persistChatRequestFailureInSessionLane.mock.calls[0]?.[0] as
+      | Record<string, unknown>
+      | undefined;
+    expect(persistedFailure).toMatchObject({
+      sessionKey: "agent:main:main",
+      message: "Review the queued result",
+      idempotencyKey: runId,
+      provenance: inputProvenance,
+      rawError: "dispatch failed before lifecycle",
+    });
+    expect(persistedFailure).not.toHaveProperty("clientMessageId");
+    expect(respond).toHaveBeenCalledTimes(1);
+    expect(respond).toHaveBeenLastCalledWith(
+      true,
+      expect.objectContaining({ runId, status: "accepted" }),
+      undefined,
+      expect.objectContaining({ runId }),
+    );
+    expect(mocks.emitAgentEvent).not.toHaveBeenCalled();
+
+    persistence.resolve({ ok: true, recorded: true });
+    await waitForAssertion(() => expect(mocks.emitAgentEvent).toHaveBeenCalledTimes(1));
+    await waitForAssertion(() => expect(respond).toHaveBeenCalledTimes(2));
+    expect(mocks.emitAgentEvent).toHaveBeenCalledWith({
+      runId,
+      sessionKey: "agent:main:main",
+      stream: "lifecycle",
+      data: {
+        phase: "error",
+        error: "dispatch failed before lifecycle",
+        endedAt: expect.any(Number),
+      },
+    });
+    expect(respond.mock.calls[1]).toEqual([
+      false,
+      expect.objectContaining({ runId, status: "error" }),
+      expect.objectContaining({ code: "UNAVAILABLE" }),
+      expect.objectContaining({ runId }),
+    ]);
+    expect(mocks.emitAgentEvent.mock.invocationCallOrder[0]).toBeLessThan(
+      respond.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
   it("registers canonical private team-chat reply context for transcript delivery", async () => {
     primeMainAgentRun();
     mocks.registerAgentRunContext.mockClear();
@@ -628,6 +730,170 @@ describe("gateway agent handler", () => {
       expect(peekSystemEvents("agent:main:main")).toContain("Model switched to openai/gpt-5.2.");
     } finally {
       resetSystemEventsForTest();
+    }
+  });
+
+  it("persists a refused first-turn model override before dispatching the kept model", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-agent-model-refused-"));
+    const transcriptPath = path.join(tempDir, "existing-session-id.jsonl");
+    mockMainSessionEntry(
+      {
+        sessionId: "existing-session-id",
+        sessionFile: transcriptPath,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-4-8",
+        inputTokens: 180_000,
+      },
+      {},
+      path.join(tempDir, "sessions.json"),
+    );
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store = {
+        "agent:main:main": buildExistingMainStoreEntry({
+          sessionFile: transcriptPath,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+          inputTokens: 180_000,
+        }),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockClear();
+    let dispatchSawRefusal = false;
+    mocks.agentCommand.mockImplementation(async () => {
+      const entries = fs
+        .readFileSync(transcriptPath, "utf-8")
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => JSON.parse(line) as { message?: Record<string, unknown> });
+      dispatchSawRefusal = entries.some(
+        (entry) =>
+          (entry.message?.openclawSystem as { type?: string } | undefined)?.type ===
+          "model-refused",
+      );
+      return {
+        payloads: [{ text: "ok" }],
+        meta: { durationMs: 100 },
+      };
+    });
+    const respond = vi.fn();
+    const context = {
+      ...makeContext(),
+      loadGatewayModelCatalog: async () => [
+        {
+          provider: "openai",
+          id: "gpt-small",
+          name: "GPT Small",
+          contextWindow: 128_000,
+        },
+      ],
+    } as GatewayRequestContext;
+
+    try {
+      await invokeAgent(
+        {
+          message: "Continue on the selected model",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          sessionOverrides: { model: "openai/gpt-small" },
+          idempotencyKey: "test-session-overrides-model-refused",
+        },
+        {
+          context,
+          respond,
+          client: {
+            connect: { scopes: ["operator.admin"] },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ status: "accepted" }),
+        undefined,
+        expect.any(Object),
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(dispatchSawRefusal).toBe(true);
+      const transcript = fs.readFileSync(transcriptPath, "utf-8");
+      expect(transcript).toContain('"type":"model-refused"');
+      expect(transcript).toContain(
+        '"idempotencyKey":"test-session-overrides-model-refused:model-refused:openai/gpt-small"',
+      );
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not dispatch when a first-turn model refusal cannot be recorded", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-agent-model-refused-error-"));
+    const blockedParent = path.join(tempDir, "not-a-directory");
+    fs.writeFileSync(blockedParent, "blocked", "utf-8");
+    const transcriptPath = path.join(blockedParent, "existing-session-id.jsonl");
+    mockMainSessionEntry(
+      {
+        sessionId: "existing-session-id",
+        sessionFile: transcriptPath,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-4-8",
+        inputTokens: 180_000,
+      },
+      {},
+      path.join(tempDir, "sessions.json"),
+    );
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store = {
+        "agent:main:main": buildExistingMainStoreEntry({
+          sessionFile: transcriptPath,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+          inputTokens: 180_000,
+        }),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockClear();
+    const respond = vi.fn();
+    const context = {
+      ...makeContext(),
+      loadGatewayModelCatalog: async () => [
+        {
+          provider: "openai",
+          id: "gpt-small",
+          name: "GPT Small",
+          contextWindow: 128_000,
+        },
+      ],
+    } as GatewayRequestContext;
+
+    try {
+      await invokeAgent(
+        {
+          message: "Continue on the selected model",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          sessionOverrides: { model: "openai/gpt-small" },
+          idempotencyKey: "test-session-overrides-model-refused-write-error",
+        },
+        {
+          context,
+          respond,
+          client: {
+            connect: { scopes: ["operator.admin"] },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "UNAVAILABLE",
+          message: expect.stringContaining("Model switch refusal could not be recorded"),
+        }),
+      );
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 

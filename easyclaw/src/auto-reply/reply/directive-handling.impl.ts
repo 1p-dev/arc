@@ -3,13 +3,19 @@ import {
   resolveAgentDir,
   resolveSessionAgentId,
 } from "../../agents/agent-scope.js";
+import { lookupCachedContextTokens } from "../../agents/context-cache.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { type SessionEntry, upsertSessionStoreEntry } from "../../config/sessions.js";
+import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
+import {
+  assertSessionFitsCandidateModel,
+  formatModelFitRefusal,
+} from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
@@ -134,6 +140,35 @@ export async function handleDirectiveOnly(
   }
   const modelSelection = modelResolution.modelSelection;
   const profileOverride = modelResolution.profileOverride;
+
+  if (modelSelection) {
+    const fitCheck = assertSessionFitsCandidateModel({
+      entry: sessionEntry,
+      candidateProvider: modelSelection.provider,
+      candidateModel: modelSelection.model,
+      candidateContextWindow: lookupCachedContextTokens(modelSelection.model),
+    });
+    if (!fitCheck.ok) {
+      const appended = await appendModelFitRefusalSystemEntry({
+        sessionKey,
+        refusal: fitCheck.refusal,
+        ...(params.modelRefusalRequestId
+          ? {
+              idempotencyKey: `${params.modelRefusalRequestId}:model-refused:${fitCheck.refusal.candidate}`,
+            }
+          : {}),
+        sessionEntry,
+        ...(storePath ? { storePath } : {}),
+        agentId: activeAgentId,
+      });
+      if (!appended.ok) {
+        throw new Error(`Failed to persist model refusal: ${appended.error}`);
+      }
+      return params.surface === "webchat"
+        ? undefined
+        : { text: formatModelFitRefusal(fitCheck.refusal) };
+    }
+  }
 
   const resolvedProvider = modelSelection?.provider ?? provider;
   const resolvedModel = modelSelection?.model ?? model;

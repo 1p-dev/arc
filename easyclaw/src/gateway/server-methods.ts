@@ -1,4 +1,9 @@
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { isChatUiClient } from "../utils/message-channel.js";
+import {
+  buildChatRequestFailureMessage,
+  persistChatRequestFailureInSessionLane,
+} from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget } from "./control-plane-rate-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
@@ -173,17 +178,126 @@ export async function handleGatewayRequest(
     );
     return;
   }
+  let requestAccepted = false;
+  let deferredInitialFailure: Promise<void> | undefined;
+  const createDurableChatFailureResponse = (
+    payload: unknown,
+    error: Parameters<typeof respond>[2],
+    meta: Parameters<typeof respond>[3],
+  ): Promise<void> | undefined => {
+    if (
+      !error ||
+      (req.method !== "agent" && req.method !== "chat.send") ||
+      !isChatUiClient(client?.connect?.client)
+    ) {
+      return undefined;
+    }
+    const requestParams = (req.params ?? {}) as Record<string, unknown>;
+    const sessionKey = requestParams.sessionKey;
+    const message = requestParams.message;
+    const idempotencyKey = requestParams.idempotencyKey;
+    const rawError = error.message;
+    if (
+      typeof sessionKey !== "string" ||
+      typeof message !== "string" ||
+      typeof idempotencyKey !== "string" ||
+      idempotencyKey.length === 0 ||
+      typeof rawError !== "string" ||
+      rawError.trim().length === 0
+    ) {
+      return undefined;
+    }
+    return (async () => {
+      let persisted = false;
+      try {
+        const result = await persistChatRequestFailureInSessionLane({
+          sessionKey,
+          message: buildChatRequestFailureMessage(message, requestParams.attachments),
+          idempotencyKey,
+          clientMessageId: idempotencyKey,
+          provenance: { kind: "external_user", sourceChannel: "webchat" },
+          rawError,
+        });
+        persisted = result.ok;
+        if (!result.ok) {
+          context.logGateway.warn(
+            `chat request rejection persistence failed: ${result.error ?? "unknown error"}`,
+          );
+        }
+      } catch (persistError) {
+        context.logGateway.warn(
+          `chat request rejection persistence failed: ${
+            persistError instanceof Error ? persistError.message : String(persistError)
+          }`,
+        );
+      }
+      const existingDetails =
+        error.details && typeof error.details === "object" && !Array.isArray(error.details)
+          ? (error.details as Record<string, unknown>)
+          : {};
+      respond(
+        false,
+        payload,
+        {
+          ...error,
+          details: { ...existingDetails, chatFailurePersisted: persisted },
+        },
+        meta,
+      );
+    })();
+  };
+  const respondWithDurableChatFailure: typeof respond = (ok, payload, error, meta) => {
+    if (ok) {
+      requestAccepted = true;
+      respond(ok, payload, error, meta);
+      return;
+    }
+    if (!requestAccepted) {
+      const durableFailure = createDurableChatFailureResponse(payload, error, meta);
+      if (durableFailure) {
+        deferredInitialFailure = durableFailure;
+        return;
+      }
+    }
+    respond(ok, payload, error, meta);
+  };
   const invokeHandler = () =>
     handler({
       req,
       params: (req.params ?? {}) as Record<string, unknown>,
       client,
       isWebchatConnect,
-      respond,
+      respond: respondWithDurableChatFailure,
       context,
     });
   // All handlers run inside a request scope so that plugin runtime
   // subagent methods (e.g. context engine tools spawning sub-agents
   // during tool execution) can dispatch back into the gateway.
-  await withPluginRuntimeGatewayRequestScope({ context, client, isWebchatConnect }, invokeHandler);
+  try {
+    await withPluginRuntimeGatewayRequestScope(
+      { context, client, isWebchatConnect },
+      invokeHandler,
+    );
+  } catch (handlerError) {
+    if (deferredInitialFailure) {
+      await deferredInitialFailure;
+      return;
+    }
+    if (!requestAccepted) {
+      const message = handlerError instanceof Error ? handlerError.message : String(handlerError);
+      const durableFailure = createDurableChatFailureResponse(
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, message),
+        undefined,
+      );
+      if (durableFailure) {
+        await durableFailure;
+        return;
+      }
+    }
+    throw handlerError;
+  }
+  if (deferredInitialFailure) {
+    await deferredInitialFailure;
+  }
 }

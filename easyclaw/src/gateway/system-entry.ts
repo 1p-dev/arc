@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
-import { resolveSessionFilePath } from "../config/sessions.js";
+import {
+  ensureSessionTranscriptHeader,
+  resolveAgentIdFromSessionKey,
+  resolveSessionFilePath,
+  resolveSessionTranscriptFile,
+  type SessionEntry,
+} from "../config/sessions.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
+import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import {
   formatSystemEntryText,
   type SystemEntryMeta,
@@ -104,6 +111,43 @@ export type AppendSystemEntryParams = {
   forwardToModel?: boolean;
 };
 
+export type AppendSystemEntryToTranscriptParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
+  transcriptPath: string;
+};
+
+/** Append through the canonical system-entry shape when the caller already
+ * resolved the transcript and must avoid a second session lookup. */
+export function appendSystemEntryToTranscript(
+  params: AppendSystemEntryToTranscriptParams,
+): AppendSystemEntryResult {
+  if (
+    params.idempotencyKey &&
+    transcriptHasIdempotencyKey(params.transcriptPath, params.idempotencyKey)
+  ) {
+    return { ok: true };
+  }
+
+  const meta: SystemEntryMeta = {
+    type: params.type,
+    severity: params.severity ?? "info",
+    forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
+    ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+    ...(params.modelContextLimit !== undefined
+      ? { modelContextLimit: params.modelContextLimit }
+      : {}),
+    ...(params.data ? { data: params.data } : {}),
+  };
+
+  return appendInjectedUserMessageToTranscript({
+    transcriptPath: params.transcriptPath,
+    message: formatSystemEntryText(params.text),
+    provenance: SYSTEM_ENTRY_PROVENANCE,
+    system: meta,
+    ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+}
+
 /**
  * Append a system entry to a session's transcript: a typed, in-line record of a
  * system event (error, limit, restart, notice). The single, canonical way to
@@ -141,29 +185,16 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
     return { ok: false, error: "transcript file not found" };
   }
 
-  // Idempotency: the same error can surface more than once per run (retries, and
-  // both the lifecycle and exception error paths). Skip if an entry with this key
-  // is already in the transcript so a run yields a single system entry.
-  if (params.idempotencyKey && transcriptHasIdempotencyKey(transcriptPath, params.idempotencyKey)) {
-    return { ok: true };
-  }
-
-  const meta: SystemEntryMeta = {
+  return appendSystemEntryToTranscript({
+    transcriptPath,
     type: params.type,
-    severity: params.severity ?? "info",
-    forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
+    text: params.text,
+    ...(params.severity ? { severity: params.severity } : {}),
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
     ...(params.modelContextLimit !== undefined
       ? { modelContextLimit: params.modelContextLimit }
       : {}),
     ...(params.data ? { data: params.data } : {}),
-  };
-
-  return appendInjectedUserMessageToTranscript({
-    transcriptPath,
-    message: formatSystemEntryText(params.text),
-    provenance: SYSTEM_ENTRY_PROVENANCE,
-    system: meta,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
@@ -182,4 +213,58 @@ export function appendSystemEntryInSessionLane(
   return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () =>
     appendSystemEntry(params),
   );
+}
+
+/** Persist a context-fit refusal in transcript order before the caller allows
+ * the next turn to start. */
+export function appendModelFitRefusalSystemEntry(params: {
+  sessionKey: string;
+  refusal: ModelFitRefusal;
+  idempotencyKey?: string;
+  sessionEntry?: SessionEntry;
+  storePath?: string;
+  agentId?: string;
+}): Promise<AppendSystemEntryResult> {
+  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
+    const loaded = params.sessionEntry ? undefined : loadSessionEntry(params.sessionKey);
+    const storePath = params.storePath ?? loaded?.storePath;
+    const entry = params.sessionEntry ?? loaded?.entry;
+    const sessionId = entry?.sessionId;
+    if (!sessionId) {
+      return { ok: false, error: "session id not resolved" };
+    }
+
+    let transcriptPath: string;
+    try {
+      const resolved = await resolveSessionTranscriptFile({
+        sessionId,
+        sessionKey: params.sessionKey,
+        sessionEntry: entry,
+        storePath,
+        agentId: params.agentId ?? resolveAgentIdFromSessionKey(params.sessionKey),
+      });
+      transcriptPath = resolved.sessionFile;
+      await ensureSessionTranscriptHeader({
+        sessionFile: transcriptPath,
+        sessionId,
+        easySessionVersion: entry.easySessionVersion,
+      });
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    return appendSystemEntryToTranscript({
+      transcriptPath,
+      type: "model-refused",
+      text: formatModelFitRefusal(params.refusal),
+      severity: "warn",
+      rollupKey: `model-refused:${params.refusal.candidate}`,
+      data: {
+        candidate: params.refusal.candidate,
+        required: params.refusal.required,
+        candidateContextWindow: params.refusal.candidateContextWindow,
+      },
+      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+    });
+  });
 }

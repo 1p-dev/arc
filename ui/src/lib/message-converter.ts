@@ -1248,8 +1248,8 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
   // and in the fingerprint below, so an expanded or edited group updates in
   // place without losing any transcript information.
   if (seqs && seqs.length > 0) return `msg-seq-${seqs[0]}`;
-  // Optimistic/client sends and injected error messages have no transcript seq
-  // yet but DO carry a stable, unique messageId (`client:<uuid>`, `error:<runId>`).
+  // Optimistic client sends have no transcript seq yet but do carry a stable,
+  // unique messageId (`client:<uuid>`).
   // Key on it so the message keeps a chat-independent identity instead of a
   // positional `msg-<index>`. A positional id is reused by assistant-ui across
   // chat switches, which leaked the previous chat's last-message createdAt onto a

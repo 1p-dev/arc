@@ -55,4 +55,28 @@ describe("SystemNoticeCard conversation modes", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("renders a model-fit refusal as an in-thread warning notice", () => {
+    const text =
+      "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k.";
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-refused",
+          severity: "warn",
+          data: {
+            candidate: "openai/gpt-small",
+            required: 180_000,
+            candidateContextWindow: 128_000,
+          },
+        }}
+        text={text}
+      />,
+    );
+
+    const notice = screen.getByText(text).closest("div.my-2");
+    expect(notice).toHaveClass("border-l-amber-400");
+    expect(notice?.querySelector("svg")).not.toBeNull();
+    expect(notice?.querySelector("button")).toBeNull();
+  });
 });

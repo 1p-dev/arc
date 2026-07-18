@@ -132,6 +132,8 @@ export async function applyInlineDirectiveOverrides(params: {
   let { directives } = params;
   let { provider, model } = params;
   let { contextTokens } = params;
+  const modelRefusalRequestId =
+    ctx.ClientMessageId?.trim() || ctx.MessageSidFull?.trim() || ctx.MessageSid?.trim();
   const directiveModelState = {
     allowedModelKeys: modelState.allowedModelKeys,
     allowedModelCatalog: modelState.allowedModelCatalog,
@@ -156,6 +158,7 @@ export async function applyInlineDirectiveOverrides(params: {
     model,
     initialModelLabel,
     formatModelSwitchEvent,
+    ...(modelRefusalRequestId ? { modelRefusalRequestId } : {}),
   });
 
   let directiveAck: ReplyPayload | undefined;
@@ -330,6 +333,7 @@ export async function applyInlineDirectiveOverrides(params: {
     agentCfg,
     surface: ctx.Surface,
     gatewayClientScopes: ctx.GatewayClientScopes,
+    modelDirectiveAlreadyHandled: directives.hasModelDirective,
   });
   provider = persisted.provider;
   model = persisted.model;

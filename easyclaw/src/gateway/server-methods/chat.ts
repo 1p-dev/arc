@@ -51,6 +51,10 @@ import {
 } from "../chat-abort.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
 import { readHistoryPage } from "../chat-history-index.js";
+import {
+  buildChatRequestFailureMessage,
+  persistChatRequestFailureInSessionLane,
+} from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
@@ -76,8 +80,6 @@ import {
   resolveSessionModelRef,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
-import { classifyRunErrorToSystemEntry } from "../system-entry-classify.js";
-import { appendSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
@@ -955,29 +957,6 @@ function broadcastChatError(params: {
   };
   params.context.broadcast("chat", payload);
   params.context.nodeSendToSession(params.sessionKey, "chat", payload);
-  // Persist the error as an in-line system entry so it survives reload and the
-  // model can see it next turn. The broadcast above is the transient live frame;
-  // this is the durable record. Best-effort: never let a transcript write break
-  // error delivery. A detail-less failure is persisted as `run-incomplete` (the
-  // UI no longer floats a client-only placeholder for it).
-  if (params.sessionKey) {
-    try {
-      const classified = classifyRunErrorToSystemEntry(params.errorMessage);
-      appendSystemEntry({
-        sessionKey: params.sessionKey,
-        type: classified.type,
-        severity: classified.severity,
-        text: classified.text,
-        rollupKey: classified.rollupKey,
-        // Carry runId so the UI can dedupe its transient client-injected error
-        // bubble against this durable entry (avoids a double error card).
-        data: { ...classified.data, runId: params.runId },
-        idempotencyKey: `${params.runId}:system-error`,
-      });
-    } catch {
-      // already delivered the live error frame; durable record is best-effort
-    }
-  }
   params.context.agentRunSeq.delete(params.runId);
 }
 
@@ -1555,6 +1534,33 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    const persistServerOwnedFailure = async (failure: unknown) => {
+      try {
+        const failureMessage = failure instanceof Error ? failure.message : String(failure);
+        const persisted = await persistChatRequestFailureInSessionLane({
+          sessionKey,
+          message: buildChatRequestFailureMessage(inboundMessage, p.attachments),
+          idempotencyKey: clientRunId,
+          ...(clientMessageId ? { clientMessageId } : {}),
+          ...(systemInputProvenance
+            ? { provenance: systemInputProvenance }
+            : clientMessageId
+              ? { provenance: { kind: "external_user", sourceChannel: "webchat" } }
+              : {}),
+          rawError: failureMessage,
+        });
+        if (!persisted.ok) {
+          context.logGateway.warn(
+            `webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`,
+          );
+        }
+      } catch (persistError) {
+        context.logGateway.warn(
+          `webchat server failure persistence failed: ${formatForLog(persistError)}`,
+        );
+      }
+    };
+
     try {
       const abortController = new AbortController();
       context.chatAbortControllers.set(clientRunId, {
@@ -1933,7 +1939,8 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .catch(async (err) => {
-          const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
+          const failureMessage = err instanceof Error ? err.message : String(err);
+          const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
           setGatewayDedupeEntry({
             dedupe: context.dedupe,
             key: `chat:${clientRunId}`,
@@ -1943,45 +1950,32 @@ export const chatHandlers: GatewayRequestHandlers = {
               payload: {
                 runId: clientRunId,
                 status: "error" as const,
-                summary: String(err),
+                summary: failureMessage,
               },
               error,
             },
           });
-          // A run that throws before its user turn was persisted -- e.g. a
-          // brand-new session whose first message fails at model resolution
-          // (which throws deep in the async run) -- leaves no transcript on
-          // disk, so the typed error entry below would no-op (appendSystemEntry
-          // refuses to write into a non-existent transcript) and the UI would
-          // show only its transient floating fallback bubble. Persist the user
-          // turn first: createIfMissing seeds the transcript, and the write is
-          // deduped by run id so it is a no-op when the embedded runner already
-          // wrote the turn. The error then lands as a durable, in-line system
-          // entry. Best-effort -- a persist failure must never block the error
-          // broadcast (mirrors appendSystemEntry's own best-effort posture).
-          try {
-            await persistInboundUserTurn();
-          } catch (persistErr) {
-            context.logGateway.warn(
-              `webchat failure-turn persist failed: ${formatForLog(persistErr)}`,
-            );
-          }
+          // The run may fail before, after, or without the normal runner
+          // writing its user row. Correlate against ordinary and mid-turn rows,
+          // then persist one typed system error before the terminal live frame.
+          await persistServerOwnedFailure(err);
           broadcastChatError({
             context,
             runId: clientRunId,
             sessionKey: rawSessionKey,
-            errorMessage: String(err),
+            errorMessage: failureMessage,
           });
         })
         .finally(() => {
           context.chatAbortControllers.delete(clientRunId);
         });
     } catch (err) {
-      const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
+      const failureMessage = err instanceof Error ? err.message : String(err);
+      const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
       const payload = {
         runId: clientRunId,
         status: "error" as const,
-        summary: String(err),
+        summary: failureMessage,
       };
       setGatewayDedupeEntry({
         dedupe: context.dedupe,
@@ -1993,20 +1987,16 @@ export const chatHandlers: GatewayRequestHandlers = {
           error,
         },
       });
-      // Safety net for a genuinely SYNCHRONOUS exception during dispatch setup.
-      // (Most run/model-resolution/auth failures throw asynchronously deep in
-      // the run and are handled by the .catch above, which also seeds the user
-      // turn; this path covers the rarer case where setup throws before the
-      // dispatch promise exists.) Record a durable, classified system entry
-      // rather than ending `failed` with nothing. Note: persistInboundUserTurn
-      // is block-scoped to the try and isn't available here, so a pure
-      // first-turn sync failure (no transcript yet) still no-ops gracefully;
-      // such failures are caught by the async path once the run gets that far.
+      // Safety net for a genuinely synchronous exception during dispatch
+      // setup, before the dispatch promise exists. Persist the attempted turn
+      // and typed system error before signalling terminal failure.
+      context.chatAbortControllers.delete(clientRunId);
+      await persistServerOwnedFailure(err);
       broadcastChatError({
         context,
         runId: clientRunId,
         sessionKey: rawSessionKey,
-        errorMessage: String(err),
+        errorMessage: failureMessage,
       });
       respond(false, payload, error, {
         runId: clientRunId,

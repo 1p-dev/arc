@@ -9,12 +9,10 @@ import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
-import {
-  assertSessionFitsCandidateModel,
-  formatModelFitRefusal,
-} from "../../sessions/model-fit-check.js";
+import { assertSessionFitsCandidateModel } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
@@ -46,6 +44,7 @@ export async function persistInlineDirectives(params: {
   agentCfg: NonNullable<OpenClawConfig["agents"]>["defaults"] | undefined;
   surface?: string;
   gatewayClientScopes?: string[];
+  modelDirectiveAlreadyHandled?: boolean;
 }): Promise<{ provider: string; model: string; contextTokens: number }> {
   const {
     directives,
@@ -143,7 +142,9 @@ export async function persistInlineDirectives(params: {
     }
 
     const modelDirective =
-      directives.hasModelDirective && params.effectiveModelDirective
+      !params.modelDirectiveAlreadyHandled &&
+      directives.hasModelDirective &&
+      params.effectiveModelDirective
         ? params.effectiveModelDirective
         : undefined;
     if (modelDirective) {
@@ -179,11 +180,16 @@ export async function persistInlineDirectives(params: {
           candidateContextWindow: lookupCachedContextTokens(candidateModel),
         });
         if (!fitCheck.ok) {
-          const refusedLabel = `${candidateProvider}/${candidateModel}`;
-          enqueueSystemEvent(formatModelFitRefusal(fitCheck.refusal), {
+          const appended = await appendModelFitRefusalSystemEntry({
             sessionKey,
-            contextKey: `model-refused:${refusedLabel}`,
+            refusal: fitCheck.refusal,
+            sessionEntry,
+            ...(storePath ? { storePath } : {}),
+            agentId: activeAgentId,
           });
+          if (!appended.ok) {
+            throw new Error(`Failed to persist model refusal: ${appended.error}`);
+          }
           // Skip the override entirely: session keeps the prior model.
         } else {
           const { updated: modelUpdated } = applyModelOverrideToSessionEntry({

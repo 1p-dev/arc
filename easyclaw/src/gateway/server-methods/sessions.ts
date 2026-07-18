@@ -21,7 +21,6 @@ import {
   SessionStore,
   updateSessionStore,
 } from "../../config/sessions.js";
-import { enqueueSystemEvent } from "../../infra/system-events.js";
 import {
   normalizeAgentId,
   parseAgentSessionKey,
@@ -85,6 +84,7 @@ import {
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
+import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { chatHandlers } from "./chat.js";
 import type {
   GatewayClient,
@@ -1023,6 +1023,26 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           }
         : {}),
     };
+    if (applied.modelRefused) {
+      const appended = await appendModelFitRefusalSystemEntry({
+        sessionKey: target.canonicalKey,
+        refusal: applied.modelRefused,
+        sessionEntry: applied.entry,
+        storePath,
+        agentId,
+      });
+      if (!appended.ok) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
+          ),
+        );
+        return;
+      }
+    }
     respond(true, result, undefined);
     // Parity with the slash-directive path: announce the change to the agent
     // (same system events /model + /think produce), so a picker/RPC change is
@@ -1031,15 +1051,6 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       announceSessionSettingsChange({
         sessionKey: target.canonicalKey,
         delta: applied.changes,
-      });
-    }
-    // A refused model switch keeps the current model; tell the agent (same
-    // notice the /model directive path emits) so the transcript reflects why
-    // the requested switch did not take effect.
-    if (applied.modelRefused) {
-      enqueueSystemEvent(formatModelFitRefusal(applied.modelRefused), {
-        sessionKey: target.canonicalKey,
-        contextKey: `model-refused:${applied.modelRefused.candidate}`,
       });
     }
     emitSessionsChanged(context, {

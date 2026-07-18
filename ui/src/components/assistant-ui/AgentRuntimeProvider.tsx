@@ -322,8 +322,6 @@ export function AgentRuntimeProvider({
     }));
   }, [initialMessages]);
 
-  // Pull the resolved model up-front so useChatSync can label error messages
-  // with the model the run was actually using.
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
@@ -333,7 +331,6 @@ export function AgentRuntimeProvider({
     restoreFallback,
     notifyRunState,
     activeModel,
-    effectiveModel,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
   } = useChatModel();
@@ -390,7 +387,6 @@ export function AgentRuntimeProvider({
   } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
-    currentModel: effectiveModel,
     transformAssistantText,
     stripAssistantText,
     onToolComplete,

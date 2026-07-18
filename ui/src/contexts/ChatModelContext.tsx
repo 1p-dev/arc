@@ -338,12 +338,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           setActiveFast((cur) => (cur === expectedFast ? (entry.fastMode ?? null) : cur));
         }
       }
-      // A model switch the gateway refused (too small for this conversation):
-      // the entry above already reverted the chip to the kept model; tell the
-      // user why so the no-op isn't silent.
-      if (payload?.modelRefused?.message && !stale) {
-        toast.error(payload.modelRefused.message);
-      }
+      // A context-fit refusal is a successful patch response with the kept
+      // model in `entry`; its explanation is a durable in-thread system entry.
       // Run params freeze at turn start: a change landing mid-run (or with
       // turns queued) only takes effect on the NEXT turn.
       if (runActiveRef.current) setPendingApply(true);

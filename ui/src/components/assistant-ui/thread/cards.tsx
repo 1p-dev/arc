@@ -16,7 +16,6 @@ import {
   Square,
   Terminal,
   Volume2,
-  X,
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
@@ -33,7 +32,6 @@ import {
   ABORT_NOTICE_RE,
   ASYNC_COMMAND_RE,
   parseAbortNoticeReason,
-  parseErrorBubble,
   SENTRY_OK_RE,
   SENTRY_POLL_RE,
   SCHEDULED_REMINDER_RE,
@@ -468,16 +466,10 @@ function stripLeadingWarningEmoji(text: string): string {
 const ErrorBubbleCard = ({
   message,
   model,
-  dismissible = false,
 }: {
   message: string;
   model?: string;
-  /** Show a close button. Only the transient client-injected float passes this
-   *  -- a persisted system entry is a durable record and must not be dismissable
-   *  (it would just reappear on reload). */
-  dismissible?: boolean;
 }) => {
-  const [dismissed, setDismissed] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
   const sendRef = useChatModelSendRef();
@@ -508,8 +500,6 @@ const ErrorBubbleCard = ({
     [connectedModels, failedProvider],
   );
 
-  if (dismissed) return null;
-
   const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
@@ -519,31 +509,16 @@ const ErrorBubbleCard = ({
   const startNewChat = () => {
     if (!sendRef.current) return;
     sendRef.current("/reset", "/reset");
-    setDismissed(true);
   };
 
   // Resume a detail-less failure with a normal continuation turn.
   const continueRun = () => {
     if (!sendRef.current) return;
     sendRef.current("continue", "continue");
-    if (dismissible) {
-      setDismissed(true);
-    }
   };
 
   return (
-    <div className={`relative my-3 rounded-xl border border-border bg-card shadow-md border-l-4 border-l-amber-400 dark:border-l-amber-500 py-3 pl-4 ${dismissible ? "pr-9" : "pr-4"}`}>
-      {dismissible && (
-        <button
-          type="button"
-          onClick={() => setDismissed(true)}
-          aria-label="Dismiss"
-          title="Dismiss"
-          className="absolute right-2 top-2 rounded p-0.5 text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-colors"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      )}
+    <div className="relative my-3 rounded-xl border border-border bg-card shadow-md border-l-4 border-l-amber-400 dark:border-l-amber-500 py-3 pl-4 pr-4">
       {/* Provider-side failures lead with the green "Easy is working" header, a
           divider, then the error -- all in this one container. */}
       {providerSide && (
@@ -609,7 +584,6 @@ const ErrorBubbleCard = ({
                   type="button"
                   onClick={() => {
                     chatModel?.selectModel(`${m.provider}/${m.id}`);
-                    setDismissed(true);
                   }}
                   className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
                   title={`Switch to ${m.name}`}
@@ -636,10 +610,6 @@ const ErrorBubbleCard = ({
 
 /** Detect system-injected sentry / cron / exec / job-completion / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
-  const errorBubble = parseErrorBubble(text);
-  // This path renders the transient, client-injected error float -- dismissable.
-  // Persisted system entries go through SystemNoticeCard (not dismissable).
-  if (errorBubble) return <ErrorBubbleCard message={errorBubble.message} model={errorBubble.model} dismissible />;
   if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
   if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
   const job = parseJobCompletion(text);
@@ -654,8 +624,8 @@ export function parseSystemEventCard(text: string): React.ReactNode | null {
 }
 
 /** System-entry types that are provider/run errors -- rendered via the existing
- *  ErrorBubbleCard so persisted entries look identical to the live error bubble
- *  (headline, details, switch-model chips). Everything else is a plain notice. */
+ *  ErrorBubbleCard so persisted entries keep the detailed failure treatment.
+ *  Everything else is a plain notice. */
 const SYSTEM_ERROR_TYPES = new Set([
   "api-error",
   "rate-limit",

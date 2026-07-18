@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
+  const toastError = vi.fn();
   return {
     gateway: {
       status: "disconnected",
@@ -11,11 +12,13 @@ const state = vi.hoisted(() => {
       onStatus: vi.fn(() => vi.fn()),
     },
     request,
+    toastError,
   };
 });
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
+vi.mock("sonner", () => ({ toast: { error: state.toastError } }));
 
 import {
   ChatModelProvider,
@@ -304,6 +307,40 @@ describe("ChatModelProvider voice-first session", () => {
     expect(modelContext?.activeModel).toBe("anthropic/claude-sonnet-4-6");
   });
 
+  it("leaves model-fit refusal feedback to the durable transcript entry", async () => {
+    const refusalMessage =
+      "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k.";
+    state.request.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        entry: {
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+        },
+        modelRefused: { message: refusalMessage },
+      },
+    });
+
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey="agent:main:aa:live-model" />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.restoreModel("anthropic/claude-opus-4-8");
+      context.selectModel("openai/gpt-small");
+    });
+    await act(async () => {
+      await context.awaitPendingSessionSettings();
+    });
+
+    expect(modelContext?.activeModel).toBe("anthropic/claude-opus-4-8");
+    expect(state.toastError).not.toHaveBeenCalled();
+  });
+
   it("keeps an earlier live patch failure visible through later queued changes", async () => {
     state.request
       .mockRejectedValueOnce(new Error("gateway disconnected"))
@@ -341,6 +378,7 @@ describe("ChatModelProvider voice-first session", () => {
     expect(state.request).toHaveBeenCalledTimes(2);
     expect(modelContext?.activeModel).toBe("anthropic/claude-opus-4-8");
     expect(modelContext?.applyError).toBe("gateway disconnected");
+    expect(state.toastError).toHaveBeenCalledWith("gateway disconnected");
     await expect(context.awaitPendingSessionSettings()).resolves.toBe(true);
   });
 });
