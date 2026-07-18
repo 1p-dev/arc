@@ -20,8 +20,10 @@ export const selectorTriggerOpen =
 
 const SELECTOR_DURATION = "duration-150";
 // Springy overshoot (ease-out-back) for the panel's position bounce.
-// Arbitrary-property form (not `ease-[...]`) so Tailwind doesn't flag it as
-// ambiguous between transition- and animation-timing-function.
+// Arbitrary-property form, NOT the ease- arbitrary-value shorthand: Tailwind
+// flags that one as ambiguous between transition- and animation-timing-function
+// (and its content scanner even flags this comment when it spells the class
+// out literally, so it is only described here).
 const PANEL_EASE = "[transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]";
 // Clean ease-out for the chevron flip -- no overshoot wobble on the glyph.
 const CHEVRON_EASE = "[transition-timing-function:cubic-bezier(0.22,1,0.36,1)]";

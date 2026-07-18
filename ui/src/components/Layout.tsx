@@ -1736,7 +1736,7 @@ export default function Layout() {
         // the content fills in behind it. A back-out easing gives a small
         // overshoot "bounce" when Chat reveals it again (invisible on the way
         // out). The bottom tab bar slides down at the same time.
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
         style={{ background: topbarBackground }}
       >
         {offlineReadingMode ? null : (
