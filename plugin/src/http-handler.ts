@@ -29,6 +29,10 @@ import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "./site-settings.js";
 import { readBrandingIndex } from "./branding/materialise.js";
+import {
+  buildWorkspaceFileEtag,
+  WORKSPACE_FILE_CACHE_CONTROL,
+} from "./workspace-file-cache.js";
 import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
 import {
   getVaultService,
@@ -56,7 +60,6 @@ const VAULT_BASE_PATH = "/__jobs__/vault";
 const DEVICE_BOOTSTRAP_BASE_PATH = "/__jobs__/device-bootstrap";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
-const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
 const UPLOAD_TMP_DIR = resolve(tmpdir(), "agency-agent-workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
@@ -237,7 +240,8 @@ function bearerIsValidDeviceToken(bearer: string): boolean {
  *   1. Authorization: Bearer <rawToken>  (existing behaviour, kept for server-side callers)
  *   2. ?expires=<unix>&sig=<hmac> where
  *      hmac = HMAC-SHA256(rawToken, "<expires>:<workspaceId>:<path>")
- *      The URL remains stable within a multi-day bucket for browser caching.
+ *      The URL remains stable within a multi-day bucket. Mutable workspace
+ *      responses require ETag revalidation before browser reuse.
  *
  * Legacy `?token=` URLs are still accepted during rollout.
  */
@@ -298,10 +302,6 @@ function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): b
   }
 
   return false;
-}
-
-function buildWorkspaceEtag(fileSize: number, modifiedMs: number): string {
-  return `"${fileSize.toString(16)}-${Math.trunc(modifiedMs).toString(16)}"`;
 }
 
 function buildContentDisposition(fileName: string, kind: "inline" | "attachment"): string {
@@ -919,7 +919,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
       return;
     }
   }
-  const etag = buildWorkspaceEtag(fileSize, fileStat.mtimeMs);
+  const etag = buildWorkspaceFileEtag(fileSize, fileStat.mtimeMs);
   const lastModified = fileStat.mtime.toUTCString();
   const rangeHeader = req.headers?.["range"] as string | undefined;
   const forceDownload = url.searchParams.get("download") === "1";
@@ -933,7 +933,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     ...CORS_HEADERS,
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
-    "Cache-Control": WORKSPACE_CACHE_CONTROL,
+    "Cache-Control": WORKSPACE_FILE_CACHE_CONTROL,
     ETag: etag,
     "Last-Modified": lastModified,
     Vary: "Authorization",
