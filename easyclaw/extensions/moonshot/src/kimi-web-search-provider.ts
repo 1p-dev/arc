@@ -26,7 +26,10 @@ import {
 } from "openclaw/plugin-sdk/provider-web-search";
 
 const DEFAULT_KIMI_BASE_URL = "https://api.moonshot.ai/v1";
-const DEFAULT_KIMI_MODEL = "moonshot-v1-128k";
+// moonshot-v1-128k (the old default) is closed to new users and sunsets
+// 2026-08-31. K2.6 is the cheapest current curated tier that serves the
+// $web_search builtin.
+const DEFAULT_KIMI_MODEL = "kimi-k2.6";
 const KIMI_WEB_SEARCH_TOOL = {
   type: "builtin_function",
   function: { name: "$web_search" },

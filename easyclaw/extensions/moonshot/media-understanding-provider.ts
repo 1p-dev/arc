@@ -10,7 +10,9 @@ import {
 } from "openclaw/plugin-sdk/media-understanding";
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
-const DEFAULT_MOONSHOT_VIDEO_MODEL = "kimi-k2.5";
+// kimi-k2.5 (the old default) is closed to new users and sunsets 2026-08-31.
+// K2.6 is the cheapest current curated tier with vision + video input.
+const DEFAULT_MOONSHOT_VIDEO_MODEL = "kimi-k2.6";
 const DEFAULT_MOONSHOT_VIDEO_PROMPT = "Describe the video.";
 
 type MoonshotVideoPayload = {

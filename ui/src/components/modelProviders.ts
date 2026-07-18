@@ -37,6 +37,11 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
+  // Kimi is deliberately TWO families, mirroring the OpenAI split: the Kimi Code
+  // subscription (`kimi`, plan-billed) and the Moonshot open platform
+  // (`moonshot`, per-token) are different provider types.
+  { id: "kimi", label: "Kimi", providers: ["kimi", "kimi-code", "kimi-coding"] },
+  { id: "moonshot", label: "Moonshot", providers: ["moonshot"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -116,11 +121,12 @@ export function groupModelsByFamily<T extends { provider: string }>(
 // connected credential, not of the model row itself:
 //   - openai-codex only works against a ChatGPT subscription;
 //   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
+//   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
 // answer costs real dollars on an API key and nothing extra on a plan.
-const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set(["openai-codex", "cloud-ollama"]);
+const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set(["openai-codex", "cloud-ollama", "kimi"]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 
 export function isSubscriptionServed(provider: string, credentialType?: string): boolean {

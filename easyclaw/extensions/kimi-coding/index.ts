@@ -23,7 +23,7 @@ export default definePluginEntry({
           providerId: PROVIDER_ID,
           methodId: "api-key",
           label: "Kimi API key (subscription)",
-          hint: "Kimi K2.5 + Kimi",
+          hint: "Kimi K3 + K2.7 Code",
           optionKey: "kimiCodeApiKey",
           flagName: "--kimi-code-api-key",
           envVar: "KIMI_API_KEY",
@@ -33,15 +33,15 @@ export default definePluginEntry({
           applyConfig: (cfg) => applyKimiCodeConfig(cfg),
           noteMessage: [
             "Kimi uses a dedicated coding endpoint and API key.",
-            "Get your API key at: https://www.kimi.com/code/en",
+            "Create your API key at: https://www.kimi.com/code/console",
           ].join("\n"),
           noteTitle: "Kimi",
           wizard: {
             choiceId: "kimi-code-api-key",
             choiceLabel: "Kimi API key (subscription)",
             groupId: "moonshot",
-            groupLabel: "Moonshot AI (Kimi K2.5)",
-            groupHint: "Kimi K2.5 + Kimi",
+            groupLabel: "Moonshot AI (Kimi)",
+            groupHint: "Kimi K3 + K2.7 Code",
           },
         }),
       ],
@@ -52,7 +52,14 @@ export default definePluginEntry({
           if (!apiKey) {
             return null;
           }
-          const explicitProvider = ctx.config.models?.providers?.[PROVIDER_ID];
+          // Honor explicit config under the canonical id OR the legacy alias
+          // keys this plugin advertises -- an operator override written as
+          // "kimi-code" / "kimi-coding" must not be silently ignored.
+          const configProviders = ctx.config.models?.providers;
+          const explicitProvider =
+            configProviders?.[PROVIDER_ID] ??
+            configProviders?.["kimi-code"] ??
+            configProviders?.["kimi-coding"];
           const builtInProvider = buildKimiCodingProvider();
           const explicitBaseUrl =
             typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";

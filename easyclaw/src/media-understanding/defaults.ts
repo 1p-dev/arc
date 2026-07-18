@@ -48,6 +48,7 @@ export const AUTO_IMAGE_KEY_PROVIDERS = [
   "minimax",
   "minimax-portal",
   "zai",
+  "moonshot",
 ] as const;
 export const AUTO_VIDEO_KEY_PROVIDERS = ["google", "moonshot"] as const;
 export const DEFAULT_IMAGE_MODELS: Record<string, string> = {
@@ -57,6 +58,9 @@ export const DEFAULT_IMAGE_MODELS: Record<string, string> = {
   minimax: "MiniMax-VL-01",
   "minimax-portal": "MiniMax-VL-01",
   zai: "glm-4.6v",
+  // Cheapest current curated Kimi vision tier (K3 always thinks at max effort
+  // -- wasteful for a short description task).
+  moonshot: "kimi-k2.6",
 };
 export const CLI_OUTPUT_MAX_BUFFER = 5 * MB;
 export const DEFAULT_MEDIA_CONCURRENCY = 2;

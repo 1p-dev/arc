@@ -14,7 +14,7 @@ import {
 import { MINIMAX_DEFAULT_MODEL_ID, MINIMAX_TEXT_MODEL_CATALOG } from "./provider-model-minimax.js";
 
 const KIMI_CODING_BASE_URL = "https://api.kimi.com/coding/";
-const KIMI_CODING_MODEL_ID = "kimi-code";
+const KIMI_CODING_MODEL_ID = recommendedModelForProvider("kimi") ?? "kimi-for-coding";
 const KIMI_CODING_MODEL_REF = `kimi/${KIMI_CODING_MODEL_ID}`;
 
 const DEFAULT_MINIMAX_BASE_URL = "https://api.minimax.io/v1";
@@ -101,11 +101,19 @@ const MODELSTUDIO_MODEL_CATALOG = {
 
 const MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1";
 const MOONSHOT_CN_BASE_URL = "https://api.moonshot.cn/v1";
-const MOONSHOT_DEFAULT_MODEL_ID = "kimi-k2.5";
+const MOONSHOT_DEFAULT_MODEL_ID = recommendedModelForProvider("moonshot") ?? "kimi-k3";
 const MOONSHOT_DEFAULT_MODEL_REF = `moonshot/${MOONSHOT_DEFAULT_MODEL_ID}`;
-const MOONSHOT_DEFAULT_CONTEXT_WINDOW = 256000;
-const MOONSHOT_DEFAULT_MAX_TOKENS = 8192;
-const MOONSHOT_DEFAULT_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const MOONSHOT_DEFAULT_ROW = CURATED.moonshot.find(
+  (model) => model.id === MOONSHOT_DEFAULT_MODEL_ID,
+);
+const MOONSHOT_DEFAULT_CONTEXT_WINDOW = MOONSHOT_DEFAULT_ROW?.contextWindow ?? 262144;
+const MOONSHOT_DEFAULT_MAX_TOKENS = MOONSHOT_DEFAULT_ROW?.maxTokens ?? 32768; // secret-scan-ok: output-token limit
+const MOONSHOT_DEFAULT_COST = MOONSHOT_DEFAULT_ROW?.cost ?? {
+  input: 3,
+  output: 15,
+  cacheRead: 0.3,
+  cacheWrite: 0,
+};
 
 const QIANFAN_BASE_URL = "https://qianfan.baidubce.com/v2";
 const QIANFAN_DEFAULT_MODEL_ID = "deepseek-v3.2";
@@ -206,14 +214,18 @@ function buildModelStudioDefaultModelDefinition(): ModelDefinitionConfig {
 }
 
 function createMoonshotModelDefinition(): ModelDefinitionConfig {
+  const projected = MOONSHOT_DEFAULT_ROW ? projectCuratedModel(MOONSHOT_DEFAULT_ROW) : undefined;
   return {
     id: MOONSHOT_DEFAULT_MODEL_ID,
-    name: "Kimi K2.5",
-    reasoning: false,
-    input: ["text", "image"],
+    name: MOONSHOT_DEFAULT_ROW?.name ?? "Kimi K3",
+    reasoning: MOONSHOT_DEFAULT_ROW?.reasoning ?? true,
+    input: MOONSHOT_DEFAULT_ROW?.input.filter(
+      (value): value is "text" | "image" => value !== "document",
+    ) ?? ["text", "image"],
     cost: MOONSHOT_DEFAULT_COST,
     contextWindow: MOONSHOT_DEFAULT_CONTEXT_WINDOW,
     maxTokens: MOONSHOT_DEFAULT_MAX_TOKENS,
+    capabilities: projected?.capabilities,
   };
 }
 

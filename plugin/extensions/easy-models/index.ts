@@ -35,6 +35,8 @@ const CURATED_XAI: readonly string[] = CURATED.xai.map((m) => m.id);
 const CURATED_GOOGLE: readonly string[] = CURATED_GOOGLE_IDS;
 const CURATED_CLOUD_OLLAMA: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
 const CURATED_ZAI: readonly string[] = CURATED.zai.map((m) => m.id);
+const CURATED_MOONSHOT: readonly string[] = CURATED.moonshot.map((m) => m.id);
+const CURATED_KIMI: readonly string[] = CURATED.kimi.map((m) => m.id);
 
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
@@ -76,6 +78,18 @@ function xaiAuth(): AuthState {
 // "z-ai" alias is also accepted) or ZAI_API_KEY / Z_AI_API_KEY env.
 function zaiAuth(): AuthState {
   return providerAuthState(["zai", "z-ai"], ["ZAI_API_KEY", "Z_AI_API_KEY"]);
+}
+// Moonshot (Kimi open platform): api-key profile or MOONSHOT_API_KEY env.
+function moonshotAuth(): AuthState {
+  return providerAuthState(["moonshot"], ["MOONSHOT_API_KEY"]);
+}
+// Kimi Code subscription: the bundled kimi-coding extension writes kimi:default
+// (kimi-code / kimi-coding aliases accepted) or KIMI_API_KEY / KIMICODE_API_KEY env.
+function kimiAuth(): AuthState {
+  return providerAuthState(
+    ["kimi", "kimi-code", "kimi-coding"],
+    ["KIMI_API_KEY", "KIMICODE_API_KEY"],
+  );
 }
 
 // ── Matching helpers ─────────────────────────────────────────────────────────
@@ -198,6 +212,43 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[easy-models] all 7 curated suppression hooks registered");
+    // Moonshot (Kimi open platform) — curated like zai. The bundled moonshot
+    // provider extension owns dispatch (CN endpoint selection, thinking payload
+    // wrapper, auth) and the gateway's per-run registry registers the
+    // CURATED.moonshot rows (gated on a moonshot credential, see
+    // register-curated-providers.ts). The onboard preset writes the curated
+    // catalogue into config; suppression drops anything outside CURATED_MOONSHOT
+    // (stale preset rows like kimi-k2.5 / kimi-k2-thinking) so the built-in
+    // moonshot shows exactly the curated list. Gated on the moonshot credential.
+    (api as any).registerProvider({
+      id: "easy-curated-moonshot",
+      label: "Moonshot (curated)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "moonshot") return undefined;
+        if (moonshotAuth() === "absent") return { suppress: true };
+        if (CURATED_MOONSHOT.includes(ctx.modelId.trim())) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    // Kimi Code subscription — curated like moonshot. The bundled kimi-coding
+    // extension owns dispatch (api.kimi.com/coding, Anthropic Messages); the
+    // legacy kimi-code / k2p5 aliases stay dispatchable for existing pins but
+    // are hidden from the picker (outside CURATED_KIMI). Gated on the kimi
+    // credential so a box without a Kimi Code key never advertises the rows.
+    (api as any).registerProvider({
+      id: "easy-curated-kimi",
+      label: "Kimi Code (curated)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "kimi" && ctx.provider !== "kimi-code" && ctx.provider !== "kimi-coding") {
+          return undefined;
+        }
+        if (kimiAuth() === "absent") return { suppress: true };
+        if (CURATED_KIMI.includes(ctx.modelId.trim())) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    api.logger.info("[easy-models] all 9 curated suppression hooks registered");
   },
 });

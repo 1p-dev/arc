@@ -123,6 +123,27 @@ const XAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   api: "openai-completions",
   rows: CURATED.xai,
 };
+// Moonshot (Kimi open platform). Like zai: the bundled moonshot extension owns
+// real dispatch (CN endpoint selection, thinking payload wrapper, auth via the
+// moonshot:default profile); this registration mirrors its default connection
+// (api.moonshot.ai/v1, openai-completions) so registry.find() resolves curated
+// Kimi ids with no config row. Gated on a moonshot credential.
+const MOONSHOT_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "moonshot",
+  baseUrl: "https://api.moonshot.ai/v1",
+  api: "openai-completions",
+  rows: CURATED.moonshot,
+};
+// Kimi (Kimi Code subscription). Dispatch flows through the bundled
+// kimi-coding extension (api.kimi.com/coding, Anthropic Messages, auth via the
+// kimi:default profile); these connection facts mirror it so the SAME registry
+// drives display and registry.find dispatch. Gated on a kimi credential.
+const KIMI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "kimi",
+  baseUrl: "https://api.kimi.com/coding/",
+  api: "anthropic-messages",
+  rows: CURATED.kimi,
+};
 
 export interface CuratedProviderRegistrationOptions {
   /** Register the curated google models. Gate on a real google credential. */
@@ -131,6 +152,10 @@ export interface CuratedProviderRegistrationOptions {
   registerXai?: boolean;
   /** Register the curated Z.AI GLM models. Gate on a real zai credential. */
   registerZai?: boolean;
+  /** Register the curated Moonshot (Kimi platform) models. Gate on a real moonshot credential. */
+  registerMoonshot?: boolean;
+  /** Register the curated Kimi Code subscription models. Gate on a real kimi credential. */
+  registerKimi?: boolean;
   /**
    * The operator's cloud-ollama API key. When non-empty, the curated
    * cloud-ollama models are registered with this real key so the authStorage
@@ -183,6 +208,12 @@ export function registerCuratedProviders(
   }
   if (options?.registerZai) {
     providers.push(ZAI_REGISTRY_PROVIDER);
+  }
+  if (options?.registerMoonshot) {
+    providers.push(MOONSHOT_REGISTRY_PROVIDER);
+  }
+  if (options?.registerKimi) {
+    providers.push(KIMI_REGISTRY_PROVIDER);
   }
   const cloudOllamaApiKey = options?.cloudOllamaApiKey?.trim();
   if (cloudOllamaApiKey) {

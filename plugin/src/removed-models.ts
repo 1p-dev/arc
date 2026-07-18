@@ -37,6 +37,13 @@ export const REMOVED_MODEL_PATTERNS: readonly RegExp[] = [
   // three ids retire on 2026-07-15. Provider qualification is essential: the
   // same ids can still be valid on a user's local Ollama server.
   /^cloud-ollama\/(?:qwen3-next:80b|qwen3-vl:235b|qwen3-coder:480b|devstral-2:123b|gemini-3-flash-preview)$/i,
+  // Moonshot discontinued the kimi-k2-* preview series on 2026-05-25 and
+  // kimi-latest / kimi-thinking-preview earlier; none resolve on the platform
+  // any more (replacement: kimi-k3). Provider-qualified so Kimi-named models on
+  // other surfaces (Ollama Cloud, Venice, ModelStudio, volc) are untouched.
+  // NOTE: kimi-k2.5 and the moonshot-v1 series still resolve for existing users
+  // until the 2026-08-31 sunset -- add them here after that date.
+  /^moonshot\/(?:kimi-k2-0711-preview|kimi-k2-0905-preview|kimi-k2-turbo-preview|kimi-k2-turbo|kimi-k2-thinking|kimi-k2-thinking-turbo|kimi-latest|kimi-thinking-preview)$/i,
 ];
 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a withdrawn model. */

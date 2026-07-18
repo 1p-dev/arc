@@ -99,6 +99,29 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["ZAI_API_KEY", "Z_AI_API_KEY"],
   },
+  moonshot: {
+    id: "moonshot",
+    displayName: "Moonshot AI (Kimi)",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.moonshot.ai/v1",
+    curated: true,
+    envVars: ["MOONSHOT_API_KEY"],
+  },
+  // Kimi Code subscription -- Anthropic-Messages endpoint (an OpenAI-compatible
+  // /coding/v1 twin exists upstream, but the bundled kimi-coding extension and
+  // the curated rows dispatch via anthropic-messages). curated:true keeps
+  // discovery off: the coding endpoint enforces a coding-agent client
+  // whitelist, so a /models scan is neither needed nor reliable.
+  kimi: {
+    id: "kimi",
+    displayName: "Kimi Code",
+    type: "anthropic_compat",
+    api: "anthropic-messages",
+    baseUrl: "https://api.kimi.com/coding/",
+    curated: true,
+    envVars: ["KIMI_API_KEY", "KIMICODE_API_KEY"],
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

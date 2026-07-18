@@ -24,6 +24,13 @@ runtime jiti alias, install paths and state-dir conventions key off it.
 - Install: `pnpm install` (Node 22+; pnpm version pinned via `packageManager`).
 - Build: `pnpm build`. Type-check: `pnpm tsgo`. Lint/format: `pnpm check`,
   `pnpm format:fix`.
+- **General rule: prefer the lightest mechanism that answers the question.**
+  Heavy operations (`pnpm build`, whole test suites, anything that runs for
+  minutes) are the exception, not the routine: verify with `pnpm tsgo` plus the
+  specific test files a change touches (batched into one vitest invocation)
+  and reach for a build only when something genuinely consumes `dist/` --
+  plugin-loader paths picking up bundled-extension edits (they execute
+  `dist/extensions/*`, see dev-skills/router-testing) and release/deploy flows.
 - Tests: `pnpm test` (vitest). Targeted: `pnpm test -- <path> [-t "name"]` —
   use the wrapper, not raw vitest (it routes config/profile/pools). Memory
   pressure: `OPENCLAW_TEST_PROFILE=low OPENCLAW_TEST_SERIAL_GATEWAY=1 pnpm test`.

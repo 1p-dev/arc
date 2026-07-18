@@ -197,6 +197,48 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     },
   },
   {
+    // Built-in Kimi Code provider -- Moonshot's CODING SUBSCRIPTION (plan-billed,
+    // like ChatGPT Codex). Connects through the centralised providers store
+    // (providers.connect); the gateway fills the Anthropic-compatible coding
+    // endpoint + curated catalogue from KNOWN_PROVIDERS.kimi (discovery off --
+    // the endpoint enforces a coding-agent client whitelist, so a /models scan
+    // is not reliable). Which models a key serves depends on the membership
+    // tier (kimi-for-coding on every plan; K3 needs Moderato+; K3-1M and
+    // HighSpeed need Allegretto+).
+    id: "kimi",
+    name: "Kimi Code (subscription)",
+    description: "Kimi coding subscription — plan-billed Kimi K3 + K2.7 Code",
+    color: "bg-teal-500/10 text-teal-600",
+    auth: "api-key",
+    placeholder: "Kimi Code API key",
+    connect: { type: "anthropic_compat" },
+    apiKeyWarning:
+      "Model availability depends on your Kimi membership tier: every plan serves Kimi for Coding; Kimi K3 needs Moderato or higher; K3 1M and HighSpeed need Allegretto or higher.",
+    apiKeyHelp: {
+      url: "https://www.kimi.com/code/console",
+      linkText: "Create a Kimi Code API key",
+      hint: "requires a Kimi membership; the key is shown once — copy it immediately.",
+    },
+  },
+  {
+    // Built-in Moonshot provider -- the per-token Kimi open platform
+    // (api.moonshot.ai). Connects through the centralised providers store so the
+    // gateway registers the CURATED Kimi catalogue (K3, K2.7 Code, K2.6) rather
+    // than the operator hand-typing a base URL.
+    id: "moonshot",
+    name: "Moonshot AI (Kimi API)",
+    description: "Built-in Moonshot — curated Kimi models (K3, K2.7 Code, K2.6)",
+    color: "bg-teal-500/10 text-teal-600",
+    auth: "api-key",
+    placeholder: "sk-...",
+    connect: { type: "openai_compat" },
+    apiKeyHelp: {
+      url: "https://platform.kimi.ai",
+      linkText: "Create a Moonshot AI account",
+      hint: "then create an API key under API Keys in the platform console.",
+    },
+  },
+  {
     // Built-in fal provider -- IMAGE GENERATION only (FLUX). Connects through the
     // centralised providers store (providers.connect) so the key lands in
     // auth-profiles; that is what lights fal up in the Settings -> Images

@@ -5,9 +5,10 @@
 // the connected credential, not of the model row:
 //   - openai-codex only works against a ChatGPT subscription;
 //   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
+//   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
-//   - everything else (openai, google, openrouter, ...) is per-token.
+//   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
 // Mirrors ui/src/components/modelProviders.ts isSubscriptionServed -- keep the
 // two tables in step.
 
@@ -15,7 +16,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 
-const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama"]);
+const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama", "kimi"]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
 function readProfileType(provider: string): string | undefined {

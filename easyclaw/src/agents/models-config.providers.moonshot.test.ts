@@ -80,12 +80,14 @@ describe("moonshot implicit provider (#33637)", () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(providers?.moonshot).toBeDefined();
       expect(providers?.moonshot?.baseUrl).toBe(MOONSHOT_AI_BASE_URL);
+      // The curated lineup (curated-models.ts CURATED.moonshot) -- the retired
+      // kimi-k2-* preview ids and the sunsetting kimi-k2.5 are gone.
       expect(providers?.moonshot?.models).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: "kimi-k2.5", input: ["text", "image"] }),
-          expect.objectContaining({ id: "kimi-k2-thinking", reasoning: true }),
-          expect.objectContaining({ id: "kimi-k2-thinking-turbo", reasoning: true }),
-          expect.objectContaining({ id: "kimi-k2-turbo", reasoning: false }),
+          expect.objectContaining({ id: "kimi-k3", reasoning: true, input: ["text", "image"] }),
+          expect.objectContaining({ id: "kimi-k2.7-code", reasoning: true }),
+          expect.objectContaining({ id: "kimi-k2.7-code-highspeed", reasoning: true }),
+          expect.objectContaining({ id: "kimi-k2.6", reasoning: true }),
         ]),
       );
       expect(providers?.moonshot?.models?.[0]?.compat?.supportsUsageInStreaming).toBeUndefined();

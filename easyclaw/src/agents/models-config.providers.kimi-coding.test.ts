@@ -29,8 +29,12 @@ describe("Kimi implicit provider (#22409)", () => {
     expect(provider.headers).toEqual({ "User-Agent": "claude-code/0.1.0" });
     expect(provider.models).toBeDefined();
     expect(provider.models.length).toBeGreaterThan(0);
-    expect(provider.models[0].id).toBe("kimi-code");
-    expect(provider.models.some((model) => model.id === "k2p5")).toBe(true);
+    // Curated rows lead (recommended flagship first); the legacy aliases stay
+    // dispatchable at the tail for existing pins.
+    expect(provider.models[0].id).toBe("kimi-for-coding");
+    const ids = provider.models.map((model) => model.id);
+    expect(ids).toEqual(expect.arrayContaining(["k3", "k3[1m]", "kimi-for-coding-highspeed"]));
+    expect(ids).toEqual(expect.arrayContaining(["kimi-code", "k2p5"]));
   });
 
   it("should not include Kimi when no API key is configured", async () => {

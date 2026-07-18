@@ -1776,6 +1776,243 @@ const ZAI: CuratedModel[] = [
   ),
 ];
 
+// ── Moonshot (Kimi open platform) ───────────────────────────────────────────
+// Per-token Kimi API at api.moonshot.ai (the platform is rebranding to
+// platform.kimi.ai but the api.moonshot.ai host is unchanged; api.moonshot.cn
+// serves China with separate RMB pricing). Pricing is flat pay-as-you-go with
+// AUTOMATIC context caching: there is no cache-write or storage fee, and a
+// cache hit bills input at the discounted cacheRead rate (verified
+// platform.kimi.ai/docs/pricing, 2026-07-18). Sampling params are fixed
+// upstream (temperature 1.0, top_p 0.95); passing other values errors.
+// kimi-k2.5 and the moonshot-v1 series are closed to new users and sunset
+// 2026-08-31, so they are deliberately NOT curated. The retired kimi-k2-*
+// preview ids are in plugin/src/removed-models.ts.
+const MOONSHOT_K27_COST = { input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0 } as const;
+// Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-
+// wrappers.ts). K2.6 is a plain on/off pair — it thinks on every turn while
+// enabled, so the pair is off/high, not off/adaptive.
+const MOONSHOT_BINARY_EFFORT: EffortSpec = {
+  levels: ["off", "high"],
+  binary: true,
+  native: "high",
+  default: "high",
+  note: "Thinks on every turn while enabled.",
+};
+// K2.7 Code and K3: thinking is always on; sending disabled errors upstream.
+const MOONSHOT_ALWAYS_ON_EFFORT: EffortSpec = {
+  levels: ["adaptive"],
+  native: "adaptive",
+  default: "adaptive",
+  adaptive: true,
+  note: "Always thinks — cannot be disabled.",
+};
+const moonshotRow = (
+  id: string,
+  name: string,
+  contextWindow: number,
+  maxTokens: number,
+  meta: CuratedModelMeta,
+  capabilities?: CuratedModel["capabilities"],
+  cost: CuratedModel["cost"] = { ...MOONSHOT_K27_COST },
+  recommended?: boolean,
+  effort: EffortSpec = { ...MOONSHOT_ALWAYS_ON_EFFORT },
+): CuratedModel => ({
+  id,
+  name,
+  provider: "moonshot",
+  api: "openai-completions",
+  reasoning: true,
+  effort,
+  input: ["text", "image"],
+  cost,
+  contextWindow,
+  maxTokens,
+  capabilities,
+  ...(recommended ? { recommended: true } : {}),
+  ...meta,
+});
+
+const MOONSHOT: CuratedModel[] = [
+  moonshotRow(
+    "kimi-k3",
+    "Kimi K3",
+    1_048_576,
+    131_072,
+    {
+      releasedAt: "2026-07-16",
+      tokenUsage: "high",
+      tagline: "Moonshot's 2.8T flagship: 1M context, always thinking",
+      description:
+        "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
+    },
+    { coding: "native" },
+    { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
+    true,
+    // Always-on thinking; the open platform's reasoning_effort currently
+    // accepts only "max" ("more levels coming soon" per the K3 FAQ).
+    {
+      levels: ["max"],
+      native: "max",
+      default: "max",
+      note: "Always thinks — the open platform currently runs max effort only.",
+    },
+  ),
+  moonshotRow(
+    "kimi-k2.7-code",
+    "Kimi K2.7 Code",
+    262_144,
+    32_768,
+    {
+      releasedAt: "2026-06-12",
+      tokenUsage: "average",
+      tagline: "Moonshot's token-efficient 1T coding agent",
+      description:
+        "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
+    },
+    // Coding-focused agentic driver (always-on thinking -- info, not warning).
+    { coding: "native" },
+  ),
+  moonshotRow(
+    "kimi-k2.7-code-highspeed",
+    "Kimi K2.7 Code HighSpeed",
+    262_144,
+    32_768,
+    {
+      releasedAt: "2026-07-09",
+      tokenUsage: "high",
+      tagline: "K2.7 Code served ~2x faster at 2x the price",
+      description:
+        "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost.",
+    },
+    // Same model as kimi-k2.7-code; left out of the coding route so the
+    // 2x-priced duplicate never becomes a silent fallback.
+    undefined,
+    { input: 1.9, output: 8, cacheRead: 0.38, cacheWrite: 0 },
+  ),
+  moonshotRow(
+    "kimi-k2.6",
+    "Kimi K2.6",
+    262_144,
+    32_768,
+    {
+      releasedAt: "2026-04-20",
+      tokenUsage: "average",
+      tagline: "Moonshot's 1T agentic multimodal model",
+      description:
+        "Kimi K2.6 (20 Apr 2026): Moonshot AI's 1T-class open agentic model with a 256k-token context, vision and switchable thinking. Built for long-horizon coding, generating UIs from images, and orchestrating multi-agent workflows. Superseded by K3 as the flagship.",
+    },
+    undefined,
+    { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 },
+    undefined,
+    { ...MOONSHOT_BINARY_EFFORT },
+  ),
+];
+
+// ── Kimi (Kimi Code subscription) ───────────────────────────────────────────
+// Kimi's coding-subscription surface at api.kimi.com/coding (Anthropic
+// Messages; an OpenAI-compatible /coding/v1 twin exists). Plan-billed like
+// ChatGPT Codex, so cost is zero: quota refreshes every 7 days with a rolling
+// 5-hour request window shared across all keys and devices, plus an optional
+// pay-per-use "Extra Usage" overflow. Which rows a key can dispatch depends on
+// the membership tier: kimi-for-coding serves on every plan, k3 needs
+// Moderato+, k3[1m] and the HighSpeed tier need Allegretto+ (a dispatch on a
+// lower plan fails with a plan error, mirroring how other gated surfaces
+// behave). Keys come from https://www.kimi.com/code/console.
+// Thinking on this surface maps effort to Kimi Code's low/high/max tiers;
+// "off" is deliberately not offered because upstream serves a thinking-off
+// request from Kimi K2.6 — a silent model swap, not a genuine disable.
+const KIMI_SUBSCRIPTION_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
+const KIMI_CODE_EFFORT: EffortSpec = {
+  levels: ["low", "high", "max"],
+  native: "max",
+  default: "max",
+  note: "Always thinks; effort maps to Kimi Code's low/high/max tiers.",
+};
+const kimiRow = (
+  id: string,
+  name: string,
+  contextWindow: number,
+  maxTokens: number,
+  meta: CuratedModelMeta,
+  capabilities?: CuratedModel["capabilities"],
+  recommended?: boolean,
+): CuratedModel => ({
+  id,
+  name,
+  provider: "kimi",
+  api: "anthropic-messages",
+  reasoning: true,
+  effort: { ...KIMI_CODE_EFFORT },
+  input: ["text", "image"],
+  cost: { ...KIMI_SUBSCRIPTION_COST },
+  contextWindow,
+  maxTokens,
+  capabilities,
+  ...(recommended ? { recommended: true } : {}),
+  ...meta,
+});
+
+const KIMI: CuratedModel[] = [
+  kimiRow(
+    "kimi-for-coding",
+    "Kimi for Coding",
+    262_144,
+    32_768,
+    {
+      releasedAt: "2026-06-12",
+      tokenUsage: "low",
+      tagline: "Kimi K2.7 Code on the coding subscription",
+      description:
+        "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. Available on every membership tier.",
+    },
+    { coding: "native" },
+    true,
+  ),
+  kimiRow(
+    "k3",
+    "Kimi K3 (subscription)",
+    262_144,
+    131_072,
+    {
+      releasedAt: "2026-07-16",
+      tokenUsage: "average",
+      tagline: "Kimi K3 flagship on the coding subscription",
+      description:
+        "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with a 256k-token window on this surface, vision and always-on thinking. Requires the Moderato tier or higher.",
+    },
+    { coding: "native" },
+  ),
+  kimiRow(
+    "k3[1m]",
+    "Kimi K3 1M (subscription)",
+    1_048_576,
+    131_072,
+    {
+      releasedAt: "2026-07-16",
+      tokenUsage: "high",
+      tagline: "Kimi K3 with the full 1M-token context",
+      description:
+        "Kimi K3 with the full 1M-token context window on the Kimi Code subscription. Requires the Allegretto tier or higher; long-context turns draw quota faster.",
+    },
+    { coding: "native" },
+  ),
+  kimiRow(
+    "kimi-for-coding-highspeed",
+    "Kimi for Coding HighSpeed",
+    262_144,
+    32_768,
+    {
+      releasedAt: "2026-07-09",
+      tokenUsage: "high",
+      tagline: "K2.7 Code ~6x faster at 3x the quota burn",
+      description:
+        "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier — roughly 6x the speed at 3x the quota consumption. Requires the Allegretto tier or higher.",
+    },
+    // Same model as kimi-for-coding; kept out of the coding route so the
+    // 3x-quota duplicate never becomes a silent fallback.
+  ),
+];
+
 // ── fal (image generation only) ─────────────────────────────────────────────
 // fal is an IMAGE-ONLY provider (no chat models), connected via FAL_KEY. Its
 // rows are display-only specialists (no chat `api`/`cost`): they reach the
@@ -1809,6 +2046,8 @@ export const CURATED = {
   google: GOOGLE,
   cloudOllama: CLOUD_OLLAMA,
   zai: ZAI,
+  moonshot: MOONSHOT,
+  kimi: KIMI,
   fal: FAL,
 } as const;
 
@@ -2005,6 +2244,8 @@ export const CURATED_OPENAI_MODELS: readonly string[] = CURATED.openai.map((m) =
 export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => m.id);
 export const CURATED_CLOUD_OLLAMA_MODELS: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
 export const CURATED_ZAI_MODELS: readonly string[] = CURATED.zai.map((m) => m.id);
+export const CURATED_MOONSHOT_MODELS: readonly string[] = CURATED.moonshot.map((m) => m.id);
+export const CURATED_KIMI_MODELS: readonly string[] = CURATED.kimi.map((m) => m.id);
 
 /**
  * A provider's ROUTING flagship: the id of its `recommended: true` row (the

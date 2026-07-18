@@ -67,6 +67,8 @@ describe("describeMoonshotVideo", () => {
     });
 
     expect(result.text).toBe("reasoned answer");
-    expect(result.model).toBe("kimi-k2.5");
+    // Default model when none is passed -- the cheapest current curated Kimi
+    // vision tier (kimi-k2.5 sunsets 2026-08-31).
+    expect(result.model).toBe("kimi-k2.6");
   });
 });

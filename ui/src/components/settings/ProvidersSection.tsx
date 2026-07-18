@@ -109,6 +109,10 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   xai: { name: "xAI Subscription", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
+  kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
+  "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
+  "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
+  moonshot: { name: "Moonshot AI", color: "bg-teal-500/10 text-teal-600" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
@@ -121,6 +125,10 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   google: "google-api",
   xai: "xai-api",
   fal: "fal",
+  kimi: "kimi",
+  "kimi-code": "kimi",
+  "kimi-coding": "kimi",
+  moonshot: "moonshot",
 };
 
 /** Subsidised subscriptions surfaced as one-tap chips in the empty state --

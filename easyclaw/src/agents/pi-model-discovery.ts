@@ -170,6 +170,8 @@ function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
   registerXai: boolean;
   registerZai: boolean;
+  registerMoonshot: boolean;
+  registerKimi: boolean;
   cloudOllamaApiKey?: string;
 } {
   let registerGoogle = false;
@@ -194,6 +196,20 @@ function resolveCuratedProviderGates(agentDir: string): {
       break;
     }
   }
+  // moonshot gate (open platform, .ai + .cn endpoints share the moonshot:default
+  // profile): env key or a moonshot auth-profile. Same fail-open shape as zai --
+  // with no credential, Kimi platform ids fall through to the dynamic path.
+  let registerMoonshot = (process.env.MOONSHOT_API_KEY ?? "").trim().length > 0;
+  // kimi gate (Kimi Code subscription): env key or the kimi:default auth-profile
+  // (the bundled kimi-coding extension writes kimi:default; the kimi-code /
+  // kimi-coding aliases are also accepted).
+  let registerKimi = false;
+  for (const envVar of ["KIMI_API_KEY", "KIMICODE_API_KEY"]) {
+    if ((process.env[envVar] ?? "").trim().length > 0) {
+      registerKimi = true;
+      break;
+    }
+  }
   try {
     const credentials = resolvePiCredentials(agentDir);
     if (!registerGoogle && credentials.google) {
@@ -205,6 +221,15 @@ function resolveCuratedProviderGates(agentDir: string): {
     if (!registerZai && (credentials.zai || credentials["z-ai"])) {
       registerZai = true;
     }
+    if (!registerMoonshot && credentials.moonshot) {
+      registerMoonshot = true;
+    }
+    if (
+      !registerKimi &&
+      (credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"])
+    ) {
+      registerKimi = true;
+    }
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey =
       cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
@@ -212,6 +237,8 @@ function resolveCuratedProviderGates(agentDir: string): {
       registerGoogle,
       registerXai,
       registerZai,
+      registerMoonshot,
+      registerKimi,
       cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey(), // secret-scan-ok: value is read from auth storage
     };
   } catch {
@@ -221,6 +248,8 @@ function resolveCuratedProviderGates(agentDir: string): {
     registerGoogle,
     registerXai,
     registerZai,
+    registerMoonshot,
+    registerKimi,
     cloudOllamaApiKey: readCloudOllamaApiKey(),
   };
 }
