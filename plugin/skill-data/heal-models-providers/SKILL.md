@@ -20,7 +20,8 @@ A model the operator can pick or an agent can run is the product of three on-dis
 ## The sources of truth
 
 1. **The curated catalogue — baked into the deployed gateway.** The curated models
-   (anthropic / openai / openai-codex / google / xai / cloud-ollama / **zai**) are
+   (anthropic / openai / openai-codex / google / xai / cloud-ollama / **zai** /
+   **moonshot** / **kimi**) are
    defined inside the gateway build, NOT in any file on this instance. A curated id
    resolves with NO config row, and the picker (`models` tool / `models.list`) shows
    it with its grades + metadata. **You cannot add, remove, or re-grade a curated
@@ -46,8 +47,8 @@ A model the operator can pick or an agent can run is the product of three on-dis
 what dispatch will run (display == dispatch). The gateway prunes each provider's
 bundled/live list down to the curated ids (xai's full Grok list, Google's live /models,
 z.ai's onboard-preset flash/-v rows), so a provider's noisy raw model list — full of
-dated snapshots and retired aliases — is never what you see. xai and zai are pruned only
-when that provider has a credential.
+dated snapshots and retired aliases — is never what you see. xai, zai, moonshot and kimi
+are pruned only when that provider has a credential.
 
 **Custom (operator-pointed) providers are a live source.** A provider in the gateway
 providers store with `discovery: true` (ollama / openai_compat / vllm / sglang -- any
