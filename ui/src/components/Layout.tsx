@@ -1045,13 +1045,21 @@ function HeaderStatusIndicator() {
                   : "Provider status"
             }
           >
-            <Activity
-              className={`h-5 w-5 group-data-[state=open]:text-black ${
-                hasProviderAlert
-                  ? `text-destructive-foreground ${shouldAnimateProviderAlert ? "alert-bell-icon-flash" : ""}`
-                  : ""
+            {/* The shake animates a wrapper span, not the svg: Chrome cannot
+                run transform animations on SVG elements on the compositor, so
+                animating the icon directly ticked style + commit on the main
+                thread for as long as the alert stayed unacknowledged. */}
+            <span
+              className={`inline-flex ${
+                hasProviderAlert && shouldAnimateProviderAlert ? "alert-bell-icon-flash" : ""
               }`}
-            />
+            >
+              <Activity
+                className={`h-5 w-5 group-data-[state=open]:text-black ${
+                  hasProviderAlert ? "text-destructive-foreground" : ""
+                }`}
+              />
+            </span>
             <span
               aria-hidden
               className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"

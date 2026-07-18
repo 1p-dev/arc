@@ -626,18 +626,24 @@
   pointer-events: none;
 }
 
-@keyframes alert-bell-flash {
-  0%, 100% {
-    box-shadow: 0 0 0 0 hsl(var(--destructive) / 0);
+/* Compositor-only alert ripple. The previous version animated box-shadow
+   spread directly on the button — box-shadow is a paint property, so the
+   infinite animation forced style recalc + repaint + a full compositor
+   commit every frame while a provider/resource alert was unacknowledged.
+   On a day-long chat DOM that cost ~19ms of main thread per frame, forever.
+   A static ring on ::after animated via transform + opacity runs entirely
+   on the compositor: zero main-thread work, zero commits. */
+@keyframes alert-bell-ripple {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
   }
-  25% {
-    box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.2);
+  30% {
+    opacity: 1;
   }
-  50% {
-    box-shadow: 0 0 0 10px hsl(var(--destructive) / 0.08);
-  }
-  75% {
-    box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.24);
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
   }
 }
 
@@ -664,8 +670,17 @@
   }
 }
 
-.alert-bell-flash {
-  animation: alert-bell-flash 1.1s ease-in-out infinite;
+.alert-bell-flash::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 3px solid hsl(var(--destructive) / 0.4);
+  opacity: 0;
+  transform: scale(0.85);
+  animation: alert-bell-ripple 1.1s ease-out infinite;
+  will-change: transform, opacity;
+  pointer-events: none;
 }
 
 .alert-bell-icon-flash {
@@ -674,7 +689,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .alert-bell-flash,
+  .alert-bell-flash::after,
   .alert-bell-icon-flash {
     animation: none;
   }
@@ -978,16 +993,51 @@
 
 /* Right-panel toggle "you haven't found me yet" nudge.
    Subtler than the bell's alert-flash — gentle breathing scale +
-   shadow swell so it doesn't read as an error. Stops on first open
-   (see ChatArtifactWorkspace.tsx — flag persisted in localStorage). */
+   ring swell so it doesn't read as an error. Stops on first open
+   (see ChatArtifactWorkspace.tsx — flag persisted in localStorage).
+   Compositor-only: the old version swelled box-shadow spread, which
+   repainted (and re-committed the whole tree) every frame until the
+   operator first opened the panel — potentially forever. The swell now
+   lives on ::after as transform + opacity. */
 @keyframes pulse-soft {
   0%, 100% {
-    box-shadow: 0 0 0 0 hsl(var(--brand-icon) / 0.4);
     transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 0 6px hsl(var(--brand-icon) / 0);
     transform: scale(1.04);
+  }
+}
+@keyframes pulse-soft-ring {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+.panel-nudge-pulse {
+  animation: pulse-soft 2.4s ease-in-out infinite;
+}
+.panel-nudge-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 3px solid hsl(var(--brand-icon) / 0.4);
+  opacity: 0.5;
+  animation: pulse-soft-ring 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-nudge-pulse,
+  .panel-nudge-pulse::after {
+    animation: none;
+  }
+  .panel-nudge-pulse::after {
+    opacity: 0;
   }
 }
 

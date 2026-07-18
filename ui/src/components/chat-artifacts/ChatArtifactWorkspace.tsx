@@ -1701,7 +1701,7 @@ function ChatArtifactWorkspaceView({
                       // the persisted flag) so it doesn't keep yelling
                       // at returning users. Animation defined in
                       // ui/src/index.css below as `pulse-soft`.
-                      !rightPanelVisible && !hasOpenedPanel && "animate-[pulse-soft_2.4s_ease-in-out_infinite] ring-2 ring-[hsl(var(--brand-icon))]/40",
+                      !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
                     )}
                     title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
                     aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
