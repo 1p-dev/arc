@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,19 +16,25 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
+import {
+  createChatKickoffSessionKey,
+  navigateToChatKickoff,
+} from "@/lib/chatKickoff";
 import { projectsMonitor } from "@/monitors/instances";
-import { createProject, type Project } from "@/monitors/projects";
+import {
+  assignInitialSessionProject,
+  createProjectSetup,
+} from "@/monitors/projects";
 
 export function CreateProjectDialog({
   open,
   onOpenChange,
-  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (project: Project) => void;
 }) {
   const gateway = useGateway();
+  const navigate = useNavigate();
   const { projects, setSelectedProjectId } = useProject();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -50,15 +57,22 @@ export function CreateProjectDialog({
     if (!name.trim() || duplicateName) return;
     setSaving(true);
     try {
-      const project = await createProject(gateway, {
+      const { project } = await createProjectSetup(gateway, {
         name: name.trim(),
         description: description.trim() || undefined,
       });
       await projectsMonitor.refresh();
       setSelectedProjectId(project.id);
+      const sessionKey = createChatKickoffSessionKey("main");
+      await assignInitialSessionProject(gateway, sessionKey, project.id);
       onOpenChange(false);
-      onCreated?.(project);
       toast.success("Project created.");
+      navigateToChatKickoff(
+        navigate,
+        `Load the setup-project skill for Project "${project.name}" (${project.id}) and begin the guided setup.`,
+        "main",
+        { sessionKey, hidden: true },
+      );
     } catch (error) {
       toast.error(
         error instanceof Error && error.message === "project_name_exists"
@@ -73,7 +87,13 @@ export function CreateProjectDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (saving && !nextOpen) return;
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create Project</DialogTitle>
@@ -114,7 +134,11 @@ export function CreateProjectDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            disabled={saving}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button

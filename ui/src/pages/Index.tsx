@@ -3,7 +3,10 @@ import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
-import type { ChatKickoffState } from "@/lib/chatKickoff";
+import {
+  resolveChatKickoffAutoSend,
+  type ChatKickoffState,
+} from "@/lib/chatKickoff";
 import { isWelcomeSessionKey, WELCOME_KICKOFF } from "@/lib/welcomeSession";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -1228,11 +1231,10 @@ export default function Dashboard() {
   // session. `onlyWhenEmpty` makes a reload of the same URL resume rather than
   // re-send. Gated purely on the presence of `kickoff` state — only
   // navigateToChatKickoff sets it, so a normal session open never triggers it.
-  const kickoffAutoSend = useMemo(() => {
-    const text = (location.state as ChatKickoffState | null)?.kickoff?.text;
-    if (!text) return undefined;
-    return { text, displayText: text, onlyWhenEmpty: true } as const;
-  }, [location.state]);
+  const kickoffAutoSend = useMemo(
+    () => resolveChatKickoffAutoSend(location.state as ChatKickoffState | null),
+    [location.state],
+  );
 
   // First-meeting (welcome) auto-send. A forged agent that shipped a
   // welcome-pek.md gets a fixed session path `agent:<id>:aa:welcome` (the

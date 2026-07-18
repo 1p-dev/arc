@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 13;
+const EASY_DB_SCHEMA_VERSION = 14;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -215,6 +215,13 @@ function ensureProjectPinnedColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureProjectDefaultWorkspaceColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "default_workspace_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN default_workspace_id TEXT");
+  }
+}
+
 function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "access")) {
@@ -311,6 +318,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       avatar_kind TEXT NOT NULL DEFAULT 'default',
       avatar_value TEXT,
       is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
+      default_workspace_id TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -427,6 +435,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
+  ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
   ensureFoldSourceIdentityColumns(db);

@@ -24,6 +24,7 @@ import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
   createProject,
+  setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
 } from "../../plugin/src/projects.js";
@@ -32,15 +33,19 @@ import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessio
 import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
 import { createProjectAdminTool } from "../../plugin/src/tools/project-admin.js";
+import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 import {
   sessionIndexGetProjectId,
   sessionIndexSetProjectId,
 } from "../../plugin/src/session-index.js";
 
 let directory: string;
+let previousWorkspaceBase: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-membership-tool-"));
+  previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
+  process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   setSystemAgentIds([]);
@@ -52,6 +57,8 @@ afterEach(() => {
   closeDb();
   setEasyDbPathForTests(null);
   setDbPathForTests(null);
+  if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -170,6 +177,32 @@ describe("project inspection, navigation, and administration tools", () => {
     })) as { project: { id: string; name: string; avatar: { kind: string; value: string } } };
     expect(created.project.name).toBe("Managed");
     expect(created.project.avatar).toEqual({ kind: "icon", value: "lucide:briefcase" });
+
+    const chosen = await workspaceCreate({
+      name: "Managed files",
+      localPath: join(directory, "managed-files"),
+      projectIds: [created.project.id],
+    });
+    setProjectLink({
+      projectId: created.project.id,
+      entityType: "workspace",
+      entityId: chosen.id,
+      access: "manage",
+    });
+    expect(body(await admin.execute("default-workspace", {
+      action: "set_default_workspace",
+      project: created.project.id,
+      workspace: chosen.name,
+    }))).toMatchObject({
+      project: { id: created.project.id, defaultWorkspaceId: chosen.id },
+      defaultWorkspace: { id: chosen.id },
+    });
+    expect(body(await createProjectGetTool().execute("get", {
+      project: created.project.id,
+    }))).toMatchObject({
+      project: { defaultWorkspaceId: chosen.id },
+      defaultWorkspace: { id: chosen.id },
+    });
 
     expect(body(await admin.execute("update", {
       action: "update",

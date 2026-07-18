@@ -2,7 +2,12 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { getDb, sqlParams } from "../db.js";
-import { deleteLinksForEntity, ensureEntityLinked, resolveProjectIdByIdOrName } from "../projects.js";
+import {
+  deleteLinksForEntity,
+  ensureEntityLinked,
+  listProjects,
+  resolveProjectIdByIdOrName,
+} from "../projects.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
@@ -627,6 +632,12 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (row.isDefault) throw new Error("cannot_delete_default_workspace");
+  const projectDefaults = listProjects().filter((project) => project.defaultWorkspaceId === id);
+  if (projectDefaults.length > 0) {
+    throw new Error(
+      `cannot_delete_project_default_workspace:${projectDefaults.map((project) => project.name).join(", ")}`,
+    );
+  }
 
   autoDetachFold(id, row.foldProjectId as string | undefined);
 

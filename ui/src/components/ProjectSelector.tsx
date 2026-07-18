@@ -430,7 +430,6 @@ export function ProjectSelector() {
       <CreateProjectDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={() => navigate(PROJECT_ROUTE)}
       />
     </>
   );

@@ -1,5 +1,4 @@
 import {
-  createProject,
   deleteProject,
   listProjects,
   reconcileRequiredAgentProjectLinks,
@@ -8,6 +7,11 @@ import {
   type ProjectAvatar,
 } from "../projects.js";
 import { repairRequiredSystemAgentTags } from "../agent-tags.js";
+import {
+  createProvisionedProject,
+  ensureProjectDefaults,
+  setManagedProjectDefaultWorkspace,
+} from "../project-setup.js";
 
 function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);
@@ -35,12 +39,16 @@ export function createProjectAdminTool(options: {
     name: "project_admin",
     label: "Manage Projects",
     description:
-      "Create, rename, describe, set an avatar for, delete, or repair required defaults for projects. Operator-only. Creation automatically includes main, protected System agents and the removable general agent. When inspection finds drift, main may run the idempotent repair_defaults action; it restores required tags and membership, then checks required agent Workspace and primary Memory setup without changing ordinary project or shared-resource links. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
+      "Create, rename, describe, set an avatar or default Workspace for, delete, or repair required defaults for projects. Operator-only. Creation provisions a standalone default Workspace linked with manage access, and automatically includes main, protected System agents and the removable general agent. set_default_workspace accepts an existing Workspace id, slug or exact name only when it is standalone and already has manage access in the Project; omit workspace to provision or repair a missing canonical default. When inspection finds drift, main may run the idempotent repair_defaults action; it restores required tags, membership, Project defaults, then checks required agent Workspace and primary Memory setup without changing ordinary project or shared-resource links. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["create", "update", "delete", "repair_defaults"] },
-        project: { type: "string", description: "Project id or exact name for update/delete." },
+        action: { type: "string", enum: ["create", "update", "set_default_workspace", "delete", "repair_defaults"] },
+        project: { type: "string", description: "Project id or exact name for update, default Workspace selection, or delete." },
+        workspace: {
+          type: "string",
+          description: "Workspace UUID, slug or exact name for set_default_workspace. Omit to provision or repair a missing canonical Project Workspace.",
+        },
         name: { type: "string", description: "Name for create, or replacement name for update." },
         description: { type: "string", description: "Description for create/update. Blank clears it." },
         avatar_kind: {
@@ -64,6 +72,7 @@ export function createProjectAdminTool(options: {
           });
           const requiredAgentIds = ["main", ...repair.systemAgentIds];
           let resources: Record<string, unknown> | null = null;
+          const projectDefaults = await ensureProjectDefaults();
           if (options.repairRequiredAgentResources) {
             try {
               resources = await options.repairRequiredAgentResources(requiredAgentIds);
@@ -82,6 +91,7 @@ export function createProjectAdminTool(options: {
                 repaired: true,
                 mainLinksRestored: repair.primaryLinksAdded,
                 systemAgents: repair.systemAgentIds,
+                projectDefaults,
                 resources,
               }, null, 2),
             }],
@@ -89,14 +99,23 @@ export function createProjectAdminTool(options: {
         }
         if (action === "create") {
           const avatar = avatarInput(raw);
-          const project = createProject({
+          const result = await createProvisionedProject({
             name: required(raw.name, "project_name_required"),
             description: typeof raw.description === "string" ? raw.description : null,
             ...(avatar ? { avatar } : {}),
           });
-          return { content: [{ type: "text" as const, text: JSON.stringify({ project }, null, 2) }] };
+          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
         }
         const projectId = resolveProjectIdByIdOrName(required(raw.project, "project_id_required"));
+        if (action === "set_default_workspace") {
+          const result = await setManagedProjectDefaultWorkspace({
+            project: projectId,
+            ...(typeof raw.workspace === "string" && raw.workspace.trim()
+              ? { workspace: raw.workspace.trim() }
+              : {}),
+          });
+          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        }
         if (action === "update") {
           const avatar = avatarInput(raw);
           const project = updateProject(projectId, {

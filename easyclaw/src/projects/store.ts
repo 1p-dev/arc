@@ -74,6 +74,7 @@ type ProjectRow = {
   description: string | null;
   avatar_kind: string;
   avatar_value: string | null;
+  default_workspace_id: string | null;
   created_at: string;
   updated_at: string;
   agent_count: number;
@@ -245,6 +246,7 @@ function rowToProject(row: ProjectRow): Project {
     name: row.name,
     description: row.description,
     avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
+    defaultWorkspaceId: row.default_workspace_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     counts: {
@@ -282,6 +284,51 @@ function normalizeProjectIds(projectIds: string[]): string[] {
   return [...new Set(projectIds.map((id) => id.trim()).filter(Boolean))];
 }
 
+const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Project IDs are durable path components as well as database identities. */
+export function assertProjectId(value: unknown): string {
+  const projectId = nonEmpty(value, "project_id_required");
+  if (!PROJECT_ID_PATTERN.test(projectId)) throw new Error("invalid_project_id");
+  return projectId;
+}
+
+function normalizeProjectDefaultWorkspaceId(value: unknown): string | null {
+  if (value === null) return null;
+  return nonEmpty(value, "project_default_workspace_id_required");
+}
+
+function defaultWorkspaceProjectsForEntity(
+  db: DatabaseSync,
+  entityType: ProjectEntityType,
+  entityId: string,
+): Array<{ id: string; name: string }> {
+  if (entityType !== "workspace") return [];
+  return db
+    .prepare(
+      `SELECT id, name FROM projects
+        WHERE default_workspace_id = ?
+        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
+    )
+    .all(entityId, DEFAULT_PROJECT_ID) as Array<{ id: string; name: string }>;
+}
+
+function assertProjectDefaultWorkspaceLinkChange(
+  db: DatabaseSync,
+  projectId: string,
+  entityType: ProjectEntityType,
+  entityId: string,
+  nextAccess: ResourceAccessPolicy | null,
+): void {
+  if (entityType !== "workspace" || nextAccess === "manage") return;
+  const project = db
+    .prepare("SELECT name, default_workspace_id FROM projects WHERE id = ?")
+    .get(projectId) as { name: string; default_workspace_id: string | null } | undefined;
+  if (project?.default_workspace_id === entityId) {
+    throw new Error(`cannot_change_project_default_workspace_link:${project.name}`);
+  }
+}
+
 function insertLinks(
   db: DatabaseSync,
   entityType: ProjectEntityType,
@@ -311,9 +358,7 @@ export function setSystemAgentIds(agentIds: string[]): void {
   const next = new Set(
     agentIds
       .map((id) => id.trim())
-      .filter(
-        (id) => id && id !== PASSTHROUGH_AGENT_ID && id !== DEFAULT_AGENT_ID,
-      ),
+      .filter((id) => id && id !== PASSTHROUGH_AGENT_ID && id !== DEFAULT_AGENT_ID),
   );
   const unchanged =
     next.size === systemAgentIds.size && [...next].every((id) => systemAgentIds.has(id));
@@ -494,6 +539,69 @@ export function updateProject(
   return getProject(projectId)!;
 }
 
+/** Set this project's local Workspace override. Null leaves inheritance open for a future hierarchy. */
+export function setProjectDefaultWorkspace(
+  projectIdValue: string,
+  workspaceIdValue: string | null,
+): Project {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const defaultWorkspaceId = normalizeProjectDefaultWorkspaceId(workspaceIdValue);
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  if (defaultWorkspaceId) {
+    const link = db
+      .prepare(
+        `SELECT access FROM project_links
+          WHERE project_id = ? AND entity_type = 'workspace' AND entity_id = ?`,
+      )
+      .get(projectId, defaultWorkspaceId) as { access: string } | undefined;
+    if (link?.access !== "manage") throw new Error("project_default_workspace_requires_manage");
+  }
+  const result = db
+    .prepare(
+      `UPDATE projects
+          SET default_workspace_id = ?, updated_at = ?
+        WHERE id = ? AND default_workspace_id IS NOT ?`,
+    )
+    .run(defaultWorkspaceId, new Date().toISOString(), projectId, defaultWorkspaceId);
+  if (Number(result.changes ?? 0) > 0) {
+    emitProjectsChanged({ action: "default_workspace_set", projectId });
+  }
+  return getProject(projectId)!;
+}
+
+/** Set a Project default only while it is still missing. The existing choice always wins. */
+export function setProjectDefaultWorkspaceIfMissing(
+  projectIdValue: string,
+  workspaceIdValue: string,
+): Project {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const defaultWorkspaceId = nonEmpty(
+    workspaceIdValue,
+    "project_default_workspace_id_required",
+  );
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  const link = db
+    .prepare(
+      `SELECT access FROM project_links
+        WHERE project_id = ? AND entity_type = 'workspace' AND entity_id = ?`,
+    )
+    .get(projectId, defaultWorkspaceId) as { access: string } | undefined;
+  if (link?.access !== "manage") throw new Error("project_default_workspace_requires_manage");
+  const result = db
+    .prepare(
+      `UPDATE projects
+          SET default_workspace_id = ?, updated_at = ?
+        WHERE id = ? AND default_workspace_id IS NULL`,
+    )
+    .run(defaultWorkspaceId, new Date().toISOString(), projectId);
+  if (Number(result.changes ?? 0) > 0) {
+    emitProjectsChanged({ action: "default_workspace_set", projectId });
+  }
+  return getProject(projectId)!;
+}
+
 export function setProjectPinned(projectIdValue: string, pinned: boolean): boolean {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const db = getEasyDb();
@@ -595,6 +703,7 @@ export function setProjectLink(input: SetProjectLinkInput): ProjectLink {
   assertMutableEntity(entityType, entityId);
   const db = getEasyDb();
   requireProject(db, projectId);
+  assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, access);
   const current = getProjectLink(projectId, entityType, entityId);
   if (current?.access === access) return current;
   const now = new Date().toISOString();
@@ -630,6 +739,7 @@ export function deleteProjectLink(
   assertMutableEntity(entityType, entityId);
   const db = getEasyDb();
   requireProject(db, projectId);
+  assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, null);
   const changed =
     Number(
       db
@@ -781,6 +891,7 @@ export function unlinkEntity(
   assertMutableEntity(entityType, entityId);
   const db = getEasyDb();
   requireProject(db, projectId);
+  assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, null);
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare(
@@ -815,6 +926,15 @@ export function setEntityProjects(
     throw new Error("project_single_assignment_required");
   }
   const db = getEasyDb();
+  const defaultWorkspaceProjects = defaultWorkspaceProjectsForEntity(db, entityType, entityId);
+  for (const project of defaultWorkspaceProjects) {
+    if (!projectIds.includes(project.id)) {
+      throw new Error(`cannot_change_project_default_workspace_link:${project.name}`);
+    }
+  }
+  const defaultWorkspaceProjectIds = new Set(
+    defaultWorkspaceProjects.map((project) => project.id),
+  );
   db.exec("BEGIN IMMEDIATE");
   try {
     const existing = new Map(
@@ -832,7 +952,16 @@ export function setEntityProjects(
     );
     const now = new Date().toISOString();
     for (const projectId of projectIds) {
-      insertLinks(db, entityType, entityId, [projectId], now, existing.get(projectId) ?? "use");
+      insertLinks(
+        db,
+        entityType,
+        entityId,
+        [projectId],
+        now,
+        defaultWorkspaceProjectIds.has(projectId)
+          ? "manage"
+          : (existing.get(projectId) ?? "use"),
+      );
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -872,6 +1001,12 @@ export function deleteLinksForEntity(
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   assertMutableEntity(entityType, entityId);
   const db = getEasyDb();
+  const defaultWorkspaceProjects = defaultWorkspaceProjectsForEntity(db, entityType, entityId);
+  if (defaultWorkspaceProjects.length > 0) {
+    throw new Error(
+      `cannot_change_project_default_workspace_link:${defaultWorkspaceProjects.map((project) => project.name).join(", ")}`,
+    );
+  }
   let changed = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -1072,6 +1207,32 @@ export function getSessionProjectId(sessionKeyValue: string): string {
   return row?.project_id ?? DEFAULT_PROJECT_ID;
 }
 
+/**
+ * Resolve stored Project assignments for many sessions without one query per
+ * key. A missing authoritative row means Default Project, matching
+ * `getSessionProjectId`.
+ */
+export function getSessionProjectIds(sessionKeyValues: string[]): Map<string, string> {
+  const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
+  const result = new Map(sessionKeys.map((sessionKey) => [sessionKey, DEFAULT_PROJECT_ID]));
+  if (sessionKeys.length === 0) return result;
+
+  const db = getEasyDb();
+  for (let offset = 0; offset < sessionKeys.length; offset += 500) {
+    const batch = sessionKeys.slice(offset, offset + 500);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = db
+      .prepare(
+        `SELECT session_key, project_id
+           FROM session_projects
+          WHERE session_key IN (${placeholders})`,
+      )
+      .all(...batch) as Array<{ session_key: string; project_id: string }>;
+    for (const row of rows) result.set(row.session_key, row.project_id);
+  }
+  return result;
+}
+
 export function resolveCreationProjectIds(params: {
   projectId?: unknown;
   projectIds?: unknown[];
@@ -1104,7 +1265,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
   const db = getEasyDb();
   const projectIds =
     scope.kind === "project"
-      ? [nonEmpty(scope.projectId, "project_id_required")]
+      ? [assertProjectId(scope.projectId)]
       : allProjectIds(db);
   if (scope.kind === "project") requireProject(db, projectIds[0]!);
 
@@ -1113,7 +1274,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
   try {
     const projects = db
       .prepare(
-        `SELECT id, name, description, avatar_kind, avatar_value
+        `SELECT id, name, description, avatar_kind, avatar_value, default_workspace_id
          FROM projects WHERE id IN (${placeholders})
        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
       )
@@ -1123,6 +1284,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
       description: string | null;
       avatar_kind: string;
       avatar_value: string | null;
+      default_workspace_id: string | null;
     }>;
     const memberships = db
       .prepare(
@@ -1151,6 +1313,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         sourceId: project.id,
         name: project.name,
         description: project.description,
+        defaultWorkspaceSourceId: project.default_workspace_id,
         avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
         isDefault: project.id === DEFAULT_PROJECT_ID,
       })),
@@ -1177,14 +1340,14 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
 export function applyProjectGraph(input: ProjectGraphApplyInput): void {
   const db = getEasyDb();
   const projects = input.projects.map((project) => ({
-    targetId: nonEmpty(project.targetId, "project_id_required"),
+    targetId: assertProjectId(project.targetId),
     name: nonEmpty(project.name, "project_name_required"),
     description: project.description?.trim() || null,
     avatar: normalizeProjectAvatar(project.avatar),
     create: project.create === true,
   }));
   const memberships = input.memberships.map((membership) => ({
-    targetProjectId: nonEmpty(membership.targetProjectId, "project_id_required"),
+    targetProjectId: assertProjectId(membership.targetProjectId),
     entityType: assertProjectEntityType(membership.entityType),
     targetEntityId: nonEmpty(membership.targetEntityId, "project_entity_id_required"),
     mode: membership.mode,
@@ -1257,6 +1420,22 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
           }>
         ).map((row) => [row.project_id, assertResourceAccessPolicy(row.access)]),
       );
+      const defaultWorkspaceProjects = defaultWorkspaceProjectsForEntity(
+        db,
+        first.entityType,
+        first.targetEntityId,
+      );
+      for (const project of defaultWorkspaceProjects) {
+        const requested = group.filter(
+          (membership) => membership.targetProjectId === project.id,
+        );
+        if (
+          (mode === "set" && requested.length === 0) ||
+          requested.some((membership) => membership.access === "use")
+        ) {
+          throw new Error(`cannot_change_project_default_workspace_link:${project.name}`);
+        }
+      }
       if (mode === "set") {
         db.prepare("DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?").run(
           first.entityType,
@@ -1304,7 +1483,8 @@ export function exportProjectsBackupState(): ProjectsBackupState {
   const db = getEasyDb();
   const projects = db
     .prepare(
-      `SELECT id, name, description, avatar_kind, avatar_value, is_pinned, created_at, updated_at
+      `SELECT id, name, description, avatar_kind, avatar_value, is_pinned,
+              default_workspace_id, created_at, updated_at
        FROM projects ORDER BY created_at, id`,
     )
     .all() as Array<{
@@ -1314,6 +1494,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     avatar_kind: string;
     avatar_value: string | null;
     is_pinned: number;
+    default_workspace_id: string | null;
     created_at: string;
     updated_at: string;
   }>;
@@ -1362,6 +1543,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       description: row.description,
       avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
       pinned: row.is_pinned === 1,
+      defaultWorkspaceId: row.default_workspace_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
@@ -1405,8 +1587,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   const projectFoldSources = state.projectFoldSources ?? [];
   const projectIds = new Set<string>();
   const projectNames = new Set<string>();
+  const projectDefaultWorkspaceIds = new Map<string, string>();
   for (const project of state.projects) {
-    const id = nonEmpty(project?.id, "project_id_required");
+    const id = assertProjectId(project?.id);
     const name =
       id === DEFAULT_PROJECT_ID
         ? DEFAULT_PROJECT_NAME
@@ -1419,12 +1602,18 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     if (project.pinned !== undefined && typeof project.pinned !== "boolean") {
       throw new Error("invalid_project_pinned");
     }
+    if (project.defaultWorkspaceId !== undefined) {
+      const workspaceId = normalizeProjectDefaultWorkspaceId(project.defaultWorkspaceId);
+      if (workspaceId) projectDefaultWorkspaceIds.set(id, workspaceId);
+    }
     avatarFromBackup(project?.avatar, project?.icon);
     projectIds.add(id);
   }
   if (!projectIds.has(DEFAULT_PROJECT_ID)) throw new Error("default_project_missing");
+  const directManageWorkspaceLinks = new Set<string>();
   for (const link of state.links) {
-    if (!projectIds.has(nonEmpty(link?.projectId, "project_id_required"))) {
+    const projectId = assertProjectId(link?.projectId);
+    if (!projectIds.has(projectId)) {
       throw new Error("project_link_project_missing");
     }
     const entityType = assertProjectEntityType(link?.entityType);
@@ -1432,22 +1621,28 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     if (isDerivedAgent(entityType, entityId))
       throw new Error("project_entity_membership_immutable");
     nonEmpty(link?.createdAt, "project_link_created_at_required");
-    assertResourceAccessPolicy(link?.access ?? "use");
+    const access = assertResourceAccessPolicy(link?.access ?? "use");
+    if (entityType === "workspace" && access === "manage") {
+      directManageWorkspaceLinks.add(`${projectId}\u0000${entityId}`);
+    }
+  }
+  for (const [projectId, workspaceId] of projectDefaultWorkspaceIds) {
+    if (!directManageWorkspaceLinks.has(`${projectId}\u0000${workspaceId}`)) {
+      throw new Error("project_default_workspace_manage_link_missing");
+    }
   }
   for (const session of state.sessions) {
     nonEmpty(session?.sessionKey, "session_key_required");
-    if (!projectIds.has(nonEmpty(session?.projectId, "project_id_required"))) {
+    if (!projectIds.has(assertProjectId(session?.projectId))) {
       throw new Error("session_project_missing");
     }
     nonEmpty(session?.updatedAt, "session_project_updated_at_required");
   }
 
   const db = getEasyDb();
-  const findFoldSource = db.prepare(
-    "SELECT 1 FROM fold_sources WHERE id = ? AND is_manual = 1",
-  );
+  const findFoldSource = db.prepare("SELECT 1 FROM fold_sources WHERE id = ? AND is_manual = 1");
   for (const edge of projectFoldSources) {
-    if (!projectIds.has(nonEmpty(edge?.projectId, "project_id_required"))) {
+    if (!projectIds.has(assertProjectId(edge?.projectId))) {
       throw new Error("project_fold_source_project_missing");
     }
     const sourceId = nonEmpty(edge?.sourceId, "fold_source_id_required");
@@ -1475,8 +1670,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     db.exec("DELETE FROM session_projects; DELETE FROM project_links; DELETE FROM projects;");
     const insertProject = db.prepare(
       `INSERT INTO projects
-         (id, name, description, avatar_kind, avatar_value, is_pinned, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, name, description, avatar_kind, avatar_value, is_pinned,
+          default_workspace_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of state.projects) {
       const avatar = avatarFromBackup(project.avatar, project.icon);
@@ -1487,6 +1683,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         avatar.kind,
         "value" in avatar ? avatar.value : null,
         project.pinned === true ? 1 : 0,
+        project.defaultWorkspaceId === undefined
+          ? null
+          : normalizeProjectDefaultWorkspaceId(project.defaultWorkspaceId),
         project.createdAt.trim(),
         project.updatedAt.trim(),
       );

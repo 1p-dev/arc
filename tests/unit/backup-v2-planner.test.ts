@@ -11,6 +11,11 @@ import {
 
 const DEFAULT = "00000000-0000-0000-0000-000000000000";
 const FOLD_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+const SOURCE_PROJECT_ID = "10000000-0000-0000-0000-000000000001";
+const TARGET_PROJECT_ID = "20000000-0000-0000-0000-000000000002";
+const UNRELATED_PROJECT_ID = "30000000-0000-0000-0000-000000000003";
+const UNRELATED_TARGET_ID = "40000000-0000-0000-0000-000000000004";
+const SECOND_SOURCE_PROJECT_ID = "50000000-0000-0000-0000-000000000005";
 
 function manifest(): MasterManifestV2 {
   return {
@@ -21,7 +26,7 @@ function manifest(): MasterManifestV2 {
     platformVersion: "test",
     createdAt: "2026-07-12T00:00:00.000Z",
     createdBy: {},
-    scope: { kind: "project", projectId: "source-project" },
+    scope: { kind: "project", projectId: SOURCE_PROJECT_ID },
     selection: { jobs: ["job-1"] },
     flags: {
       includeDependencies: true,
@@ -29,14 +34,14 @@ function manifest(): MasterManifestV2 {
       includeSecrets: false,
     },
     projects: [{
-      sourceId: "source-project",
+      sourceId: SOURCE_PROJECT_ID,
       name: "Launch",
       description: null,
       isDefault: false,
     }],
     memberships: [
-      { sourceProjectId: "source-project", entityType: "workspace", sourceEntityId: "ws-1" },
-      { sourceProjectId: "source-project", entityType: "job", sourceEntityId: "job-1" },
+      { sourceProjectId: SOURCE_PROJECT_ID, entityType: "workspace", sourceEntityId: "ws-1" },
+      { sourceProjectId: SOURCE_PROJECT_ID, entityType: "job", sourceEntityId: "job-1" },
     ],
     entities: [
       {
@@ -68,48 +73,63 @@ function manifest(): MasterManifestV2 {
 
 describe("backup v2 project mapping", () => {
   it("maps Default Project and exact ids automatically, but only suggests same-name ids", () => {
+    const sourceDefaultId = "60000000-0000-0000-0000-000000000006";
+    const sameId = "70000000-0000-0000-0000-000000000007";
+    const differentId = "80000000-0000-0000-0000-000000000008";
+    const newId = "90000000-0000-0000-0000-000000000009";
+    const targetLaunchId = "a0000000-0000-0000-0000-00000000000a";
     expect(proposeProjectMappings([
-      { sourceId: "source-default", name: "Default Project", description: null, isDefault: true },
-      { sourceId: "same-id", name: "Exact", description: null, isDefault: false },
-      { sourceId: "different-id", name: " Launch ", description: null, isDefault: false },
-      { sourceId: "new-id", name: "New", description: null, isDefault: false },
+      { sourceId: sourceDefaultId, name: "Default Project", description: null, isDefault: true },
+      { sourceId: sameId, name: "Exact", description: null, isDefault: false },
+      { sourceId: differentId, name: " Launch ", description: null, isDefault: false },
+      { sourceId: newId, name: "New", description: null, isDefault: false },
     ], [
       { id: DEFAULT, name: "Default Project" },
-      { id: "same-id", name: "Renamed target" },
-      { id: "target-launch", name: "launch" },
+      { id: sameId, name: "Renamed target" },
+      { id: targetLaunchId, name: "launch" },
     ], DEFAULT)).toEqual([
-      { sourceProjectId: "source-default", status: "automatic", targetProjectId: DEFAULT },
-      { sourceProjectId: "same-id", status: "automatic", targetProjectId: "same-id" },
-      { sourceProjectId: "different-id", status: "suggested", targetProjectId: "target-launch" },
+      { sourceProjectId: sourceDefaultId, status: "automatic", targetProjectId: DEFAULT },
+      { sourceProjectId: sameId, status: "automatic", targetProjectId: sameId },
+      { sourceProjectId: differentId, status: "suggested", targetProjectId: targetLaunchId },
       {
-        sourceProjectId: "new-id",
+        sourceProjectId: newId,
         status: "create",
-        targetProjectId: "new-id",
+        targetProjectId: newId,
         suggestedName: "New",
       },
     ]);
   });
 
   it("reports ambiguous normalised-name matches", () => {
+    const sourceId = "b0000000-0000-0000-0000-00000000000b";
+    const firstId = "c0000000-0000-0000-0000-00000000000c";
+    const secondId = "d0000000-0000-0000-0000-00000000000d";
     expect(proposeProjectMappings([
-      { sourceId: "source", name: "Launch", description: null, isDefault: false },
+      { sourceId, name: "Launch", description: null, isDefault: false },
     ], [
-      { id: "one", name: "launch" },
-      { id: "two", name: "LAUNCH" },
+      { id: firstId, name: "launch" },
+      { id: secondId, name: "LAUNCH" },
     ], DEFAULT)).toEqual([{
-      sourceProjectId: "source",
+      sourceProjectId: sourceId,
       status: "ambiguous",
-      candidates: ["one", "two"],
+      candidates: [firstId, secondId],
     }]);
   });
 });
 
 describe("backup v2 immutable import planning", () => {
+  it("rejects a non-canonical target Project mapping before planning", () => {
+    expect(() => buildImportPlan({
+      manifest: manifest(),
+      projectIdMap: { [SOURCE_PROJECT_ID]: "../../outside" },
+    })).toThrow("invalid_project_id");
+  });
+
   it("maps v4 Fold connection intent to exactly one local source by UUID", () => {
     const value = manifest();
     value.schemaVersion = 4;
     value.foldSourceConnections = [{
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       foldProjectId: FOLD_PROJECT_ID,
       foldProjectSlug: "launch-knowledge",
       sourceName: "Launch knowledge",
@@ -118,23 +138,93 @@ describe("backup v2 immutable import planning", () => {
 
     const plan = buildImportPlan({
       manifest: value,
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
       targetFoldSources: [{ sourceId: "local-fold-source", foldProjectId: FOLD_PROJECT_ID }],
     });
 
     expect(plan.foldSourceConnections).toEqual([{
       ...value.foldSourceConnections[0],
-      targetProjectId: "target-project",
+      targetProjectId: TARGET_PROJECT_ID,
       targetSourceId: "local-fold-source",
     }]);
     expect(plan.warnings).toEqual([]);
+  });
+
+  it("does not restore Fold connections for Projects outside a selected archive subset", () => {
+    const value = manifest();
+    value.schemaVersion = 4;
+    value.projects.push({
+      sourceId: UNRELATED_PROJECT_ID,
+      name: "Unrelated",
+      description: null,
+      isDefault: false,
+    });
+    value.memberships.push({
+      sourceProjectId: UNRELATED_PROJECT_ID,
+      entityType: "workspace",
+      sourceEntityId: "ws-unrelated",
+    });
+    value.entities.push({
+      type: "workspace",
+      id: "ws-unrelated",
+      name: "Unrelated Workspace",
+      path: "workspaces/ws-unrelated.json",
+      sha256: "",
+      bytes: 0,
+      deps: [],
+      partNumber: 1,
+      addedBy: "selection",
+    });
+    value.foldSourceConnections = [
+      {
+        sourceProjectId: SOURCE_PROJECT_ID,
+        foldProjectId: FOLD_PROJECT_ID,
+        foldProjectSlug: "launch-knowledge",
+        sourceName: "Launch knowledge",
+        priority: 7,
+      },
+      {
+        sourceProjectId: UNRELATED_PROJECT_ID,
+        foldProjectId: "22222222-2222-4222-8222-222222222222",
+        foldProjectSlug: "unrelated-knowledge",
+        sourceName: "Unrelated knowledge",
+        priority: 5,
+      },
+    ];
+
+    const plan = buildImportPlan({
+      manifest: value,
+      selectedEntityKeys: ["workspace:ws-1"],
+      projectIdMap: {
+        [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID,
+        [UNRELATED_PROJECT_ID]: UNRELATED_TARGET_ID,
+      },
+      targetFoldSources: [
+        { sourceId: "local-launch", foldProjectId: FOLD_PROJECT_ID },
+        {
+          sourceId: "local-unrelated",
+          foldProjectId: "22222222-2222-4222-8222-222222222222",
+        },
+      ],
+    });
+
+    expect(plan.foldSourceConnections).toEqual([
+      expect.objectContaining({
+        sourceProjectId: SOURCE_PROJECT_ID,
+        targetProjectId: TARGET_PROJECT_ID,
+        targetSourceId: "local-launch",
+      }),
+    ]);
+    expect(plan.foldSourceConnections).not.toContainEqual(
+      expect.objectContaining({ sourceProjectId: UNRELATED_PROJECT_ID }),
+    );
   });
 
   it("warns and skips v4 Fold intent when the local UUID is missing or ambiguous", () => {
     const value = manifest();
     value.schemaVersion = 4;
     value.foldSourceConnections = [{
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       foldProjectId: FOLD_PROJECT_ID,
       foldProjectSlug: "launch-knowledge",
       sourceName: "Launch knowledge",
@@ -142,14 +232,14 @@ describe("backup v2 immutable import planning", () => {
     }];
     const base = {
       manifest: value,
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
     };
 
     const missing = buildImportPlan(base);
     expect(missing.foldSourceConnections).toEqual([]);
     expect(missing.warnings).toContainEqual(expect.objectContaining({
       code: "fold_source_missing",
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       foldProjectId: FOLD_PROJECT_ID,
       blocking: false,
     }));
@@ -164,7 +254,7 @@ describe("backup v2 immutable import planning", () => {
     expect(ambiguous.foldSourceConnections).toEqual([]);
     expect(ambiguous.warnings).toContainEqual(expect.objectContaining({
       code: "fold_source_ambiguous",
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       candidateSourceIds: ["local-one", "local-two"],
       blocking: false,
     }));
@@ -174,7 +264,7 @@ describe("backup v2 immutable import planning", () => {
     const value = manifest();
     value.schemaVersion = 4;
     value.foldSourceConnections = [{
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       foldProjectId: FOLD_PROJECT_ID,
       foldProjectSlug: "launch-knowledge",
       sourceName: "Launch knowledge",
@@ -190,7 +280,7 @@ describe("backup v2 immutable import planning", () => {
     expect(plan.foldSourceConnections).toEqual([]);
     expect(plan.warnings).toContainEqual(expect.objectContaining({
       code: "unmapped_project",
-      sourceProjectId: "source-project",
+      sourceProjectId: SOURCE_PROJECT_ID,
       foldProjectId: FOLD_PROJECT_ID,
       blocking: true,
     }));
@@ -199,7 +289,7 @@ describe("backup v2 immutable import planning", () => {
   it("maps a project skill through its owning project without a membership row", () => {
     const value = manifest();
     const sourceId = projectSkillEntityId({
-      projectId: "source-project",
+      projectId: SOURCE_PROJECT_ID,
       library: "skills",
       name: "launch-process",
     });
@@ -210,14 +300,14 @@ describe("backup v2 immutable import planning", () => {
       type: "projectSkill",
       id: sourceId,
       name: "launch-process",
-      path: "projectSkills/source-project/skills/launch-process/SKILL.md",
+      path: `projectSkills/${SOURCE_PROJECT_ID}/skills/launch-process/SKILL.md`,
       sha256: "",
       bytes: 0,
       deps: [],
       partNumber: 1,
       addedBy: "selection",
       projectSkill: {
-        sourceProjectId: "source-project",
+        sourceProjectId: SOURCE_PROJECT_ID,
         library: "skills",
         visibility: "search",
       },
@@ -225,11 +315,11 @@ describe("backup v2 immutable import planning", () => {
 
     const plan = buildImportPlan({
       manifest: value,
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
     });
 
     expect(plan.entityIdMap[`projectSkill:${sourceId}`]).toBe(projectSkillEntityId({
-      projectId: "target-project",
+      projectId: TARGET_PROJECT_ID,
       library: "skills",
       name: "launch-process",
     }));
@@ -241,19 +331,19 @@ describe("backup v2 immutable import planning", () => {
   it("blocks same-named project skills when source projects converge on one target", () => {
     const value = manifest();
     const firstId = projectSkillEntityId({
-      projectId: "source-project",
+      projectId: SOURCE_PROJECT_ID,
       library: "skills",
       name: "launch-process",
     });
     const secondId = projectSkillEntityId({
-      projectId: "source-project-two",
+      projectId: SECOND_SOURCE_PROJECT_ID,
       library: "skills",
       name: "launch-process",
     });
     value.schemaVersion = 3;
-    value.scope = { kind: "projects", projectIds: ["source-project", "source-project-two"] };
+    value.scope = { kind: "allProjects" };
     value.projects.push({
-      sourceId: "source-project-two",
+      sourceId: SECOND_SOURCE_PROJECT_ID,
       name: "Second launch",
       description: null,
       isDefault: false,
@@ -280,8 +370,8 @@ describe("backup v2 immutable import planning", () => {
     const plan = buildImportPlan({
       manifest: value,
       projectIdMap: {
-        "source-project": "target-project",
-        "source-project-two": "target-project",
+        [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID,
+        [SECOND_SOURCE_PROJECT_ID]: TARGET_PROJECT_ID,
       },
     });
 
@@ -290,7 +380,7 @@ describe("backup v2 immutable import planning", () => {
       entityKey: `projectSkill:${secondId}`,
       dependencyKey: `projectSkill:${firstId}`,
       targetId: projectSkillEntityId({
-        projectId: "target-project",
+        projectId: TARGET_PROJECT_ID,
         library: "skills",
         name: "launch-process",
       }),
@@ -302,7 +392,7 @@ describe("backup v2 immutable import planning", () => {
     const plan = buildImportPlan({
       manifest: manifest(),
       selectedEntityKeys: ["job:job-1"],
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
       resolutions: {
         "workspace:ws-1": { operation: "keep", targetId: "existing-ws", linkToProjects: true },
         "job:job-1": { operation: "create", targetId: "new-job" },
@@ -349,7 +439,7 @@ describe("backup v2 immutable import planning", () => {
     const plan = buildImportPlan({
       manifest: value,
       selectedEntityKeys: ["job:job-1"],
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
       resolutions: {
         "workspace:ws-1": { operation: "keep", targetId: "existing-ws", linkToProjects: true },
         "job:job-1": { operation: "create", targetId: "new-job" },
@@ -373,7 +463,7 @@ describe("backup v2 immutable import planning", () => {
   it("does not silently link a kept existing entity", () => {
     const plan = buildImportPlan({
       manifest: manifest(),
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
       existingEntityIdByKey: { "workspace:ws-1": "existing-ws" },
       resolutions: {
         "job:job-1": { operation: "skip" },
@@ -388,7 +478,7 @@ describe("backup v2 immutable import planning", () => {
     const plan = buildImportPlan({
       manifest: value,
       selectedEntityKeys: ["job:job-1"],
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
     });
     expect(plan.warnings).toContainEqual({
       code: "missing_dependency",
@@ -404,7 +494,7 @@ describe("backup v2 immutable import planning", () => {
     const plan = buildImportPlan({
       manifest: value,
       selectedEntityKeys: ["job:job-1"],
-      projectIdMap: { "source-project": "target-project" },
+      projectIdMap: { [SOURCE_PROJECT_ID]: TARGET_PROJECT_ID },
       liveDependencyIdByKey: { "workspace:ws-1": "live-workspace" },
     });
 

@@ -8,8 +8,10 @@ import {
   isMasterManifestV2,
   isMasterManifestV4,
   isMasterManifestV5,
+  isMasterManifestV6,
   isSupportedBackupSchemaVersion,
   SELECTION_KEY_BY_TYPE,
+  validateManifestProjectIds,
   type EntityType,
   type MasterManifest,
   type PartManifest,
@@ -43,9 +45,30 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifest(part1NoEntities as unknown as MasterManifest)).toBe(false);
   });
 
-  it("keeps v1-v4 readable after adding schema v5", () => {
-    expect([1, 2, 3, 4, 5].every(isSupportedBackupSchemaVersion)).toBe(true);
-    expect(isSupportedBackupSchemaVersion(6)).toBe(false);
+  it("keeps v1-v5 readable after adding schema v6", () => {
+    expect([1, 2, 3, 4, 5, 6].every(isSupportedBackupSchemaVersion)).toBe(true);
+    expect(isSupportedBackupSchemaVersion(7)).toBe(false);
+  });
+
+  it("recognises v6 only when every Project declares a portable default Workspace", () => {
+    const manifest = {
+      schemaVersion: 6,
+      scope: { kind: "project", projectId: "source-project" },
+      projects: [{
+        sourceId: "source-project",
+        name: "Source",
+        description: null,
+        isDefault: false,
+        defaultWorkspaceSourceId: "workspace-one",
+      }],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [],
+    } as unknown as MasterManifest;
+    expect(isMasterManifestV6(manifest)).toBe(true);
+
+    delete manifest.projects?.[0]?.defaultWorkspaceSourceId;
+    expect(isMasterManifestV6(manifest)).toBe(false);
   });
 
   it("recognises v5 only with Fold intent and global link policy sections", () => {
@@ -101,6 +124,29 @@ describe("backup manifest helpers", () => {
     expect(isFoldProjectUuid("01890f47-6c30-7cc3-98c4-dc0c0c07398f")).toBe(true);
     expect(isFoldProjectUuid("not-a-uuid")).toBe(false);
   });
+
+  it.each([2, 3, 4, 5, 6])(
+    "rejects hostile Project ids in a V%s archive",
+    (schemaVersion) => {
+      const manifest = {
+        schemaVersion,
+        scope: { kind: "project", projectId: "../../outside" },
+        projects: [{
+          sourceId: "../../outside",
+          name: "Hostile",
+          description: null,
+          isDefault: false,
+          ...(schemaVersion === 6 ? { defaultWorkspaceSourceId: null } : {}),
+        }],
+        memberships: [],
+        foldSourceConnections: [],
+        globalLinks: [],
+        entities: [],
+      } as unknown as MasterManifest;
+
+      expect(() => validateManifestProjectIds(manifest)).toThrow("invalid_project_id");
+    },
+  );
 
   it("maps every EntityType to a Selection key", () => {
     const types: EntityType[] = [

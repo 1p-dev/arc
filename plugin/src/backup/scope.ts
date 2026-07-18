@@ -1,7 +1,4 @@
-import {
-  snapshotProjectGraph,
-  type ProjectGraphSnapshot,
-} from "../projects.js";
+import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects.js";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -22,6 +19,7 @@ import {
   type FoldSource,
 } from "openclaw/plugin-sdk/context-sources";
 import { getContextSourceResourceSourceIds } from "../context-sources.js";
+import { projectWorkspaceOwnershipById } from "../project-workspace-scope.js";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
@@ -50,7 +48,7 @@ export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEnti
 };
 
 export type ExportProjectGraph = {
-  projects: ManifestProject[];
+  projects: Array<ManifestProject & { defaultWorkspaceSourceId: string | null }>;
   memberships: ManifestMembershipV5[];
   globalLinks: ManifestGlobalLink[];
   foldSourceConnections: ManifestFoldSourceConnection[];
@@ -103,12 +101,44 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
         : [];
     })
   );
-  return {
-    projects: snapshot.projects,
+  const projects = snapshot.projects.map((project) => ({
+    ...project,
+    defaultWorkspaceSourceId: project.defaultWorkspaceSourceId,
+  }));
+  const graph = {
+    projects,
     memberships: snapshot.memberships,
     globalLinks: snapshot.globalLinks,
     foldSourceConnections,
   };
+  validateDefaultWorkspaceLinks(graph);
+  return graph;
+}
+
+function validateDefaultWorkspaceLinks(graph: ExportProjectGraph): void {
+  const workspaceOwnership = projectWorkspaceOwnershipById();
+  const workspaceMembershipByProject = new Map(
+    graph.memberships
+      .filter((membership) => membership.entityType === "workspace")
+      .map((membership) => [
+        `${membership.sourceProjectId}:${membership.sourceEntityId}`,
+        membership.access,
+      ]),
+  );
+  for (const project of graph.projects) {
+    const workspaceId = project.defaultWorkspaceSourceId;
+    if (!workspaceId) continue;
+    if (workspaceOwnership.get(workspaceId)?.standalone !== true) {
+      throw new Error(
+        `backup: Project '${project.sourceId}' default Workspace is not standalone`,
+      );
+    }
+    if (workspaceMembershipByProject.get(`${project.sourceId}:${workspaceId}`) !== "manage") {
+      throw new Error(
+        `backup: Project '${project.sourceId}' default Workspace is not connected with manage access`,
+      );
+    }
+  }
 }
 
 function portableFoldSourceConnection(
@@ -194,6 +224,7 @@ export function validateSelectionAgainstProjectGraph(
 export function filterGraphToExportedEntities(
   graph: ExportProjectGraph,
   exported: Array<{ type: EntityType; id: string }>,
+  requiredProjectIds: Iterable<string> = [],
 ): ExportProjectGraph {
   const exportedKeys = new Set(exported.map((entity) => `${entity.type}:${entity.id}`));
   const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
@@ -202,9 +233,22 @@ export function filterGraphToExportedEntities(
       entityType as EntityType,
     ]),
   );
+  const includedProjectIds = new Set(requiredProjectIds);
+  for (const membership of graph.memberships) {
+    const type = entityTypeByProjectType.get(membership.entityType);
+    if (type && exportedKeys.has(`${type}:${membership.sourceEntityId}`)) {
+      includedProjectIds.add(membership.sourceProjectId);
+    }
+  }
+  for (const entity of exported) {
+    if (entity.type !== "projectSkill") continue;
+    includedProjectIds.add(parseProjectSkillEntityId(entity.id).projectId);
+  }
   return {
-    projects: graph.projects,
-    foldSourceConnections: graph.foldSourceConnections,
+    projects: graph.projects.filter((project) => includedProjectIds.has(project.sourceId)),
+    foldSourceConnections: graph.foldSourceConnections.filter((connection) =>
+      includedProjectIds.has(connection.sourceProjectId)
+    ),
     globalLinks: graph.globalLinks.filter((link) => {
       if (!isManifestGlobalLinkEntityType(link.entityType)) return false;
       const type = entityTypeByProjectType.get(link.entityType);
@@ -212,7 +256,26 @@ export function filterGraphToExportedEntities(
     }),
     memberships: graph.memberships.filter((membership) => {
       const type = entityTypeByProjectType.get(membership.entityType);
-      return type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false;
+      return includedProjectIds.has(membership.sourceProjectId) &&
+        (type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false);
     }),
+  };
+}
+
+/** Keep complete graph intent for a known Project subset until entity packing finishes. */
+export function filterGraphToProjects(
+  graph: ExportProjectGraph,
+  projectIds: Iterable<string>,
+): ExportProjectGraph {
+  const included = new Set(projectIds);
+  return {
+    projects: graph.projects.filter((project) => included.has(project.sourceId)),
+    memberships: graph.memberships.filter((membership) =>
+      included.has(membership.sourceProjectId)
+    ),
+    globalLinks: graph.globalLinks,
+    foldSourceConnections: graph.foldSourceConnections.filter((connection) =>
+      included.has(connection.sourceProjectId)
+    ),
   };
 }

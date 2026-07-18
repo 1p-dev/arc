@@ -33,6 +33,7 @@ const project = {
   name: "Client Launch",
   description: "Launch work",
   avatar: { kind: "default" as const },
+  defaultWorkspaceId: null,
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-12T00:00:00.000Z",
   counts: {

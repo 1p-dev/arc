@@ -1,4 +1,7 @@
-import { isManifestGlobalLinkEntityType } from "./manifest.js";
+import {
+  isManifestGlobalLinkEntityType,
+  validateManifestProjectIds,
+} from "./manifest.js";
 import type {
   EntityType,
   ManifestEntity,
@@ -10,6 +13,7 @@ import type {
   ProjectEntityType,
 } from "./manifest.js";
 import {
+  assertProjectId,
   parseProjectSkillEntityId,
   projectSkillEntityId,
   type ResourceAccessPolicy,
@@ -65,6 +69,13 @@ export type PlannedFoldSourceConnection = ManifestFoldSourceConnection & {
   targetSourceId: string;
 };
 
+export type PlannedProjectDefaultWorkspace = {
+  sourceProjectId: string;
+  targetProjectId: string;
+  sourceWorkspaceId: string;
+  targetWorkspaceId: string;
+};
+
 export type ImportWarning = {
   code:
     | "missing_dependency"
@@ -89,6 +100,7 @@ export type ImportPlan = {
   entityIdMap: Record<string, string>;
   entities: PlannedEntity[];
   memberships: PlannedMembership[];
+  projectDefaultWorkspaces: PlannedProjectDefaultWorkspace[];
   globalLinks: PlannedGlobalLink[];
   foldSourceConnections: PlannedFoldSourceConnection[];
   warnings: ImportWarning[];
@@ -105,6 +117,9 @@ export function proposeProjectMappings(
   targetProjects: TargetProject[],
   defaultProjectId: string,
 ): ProjectMappingProposal[] {
+  assertProjectId(defaultProjectId);
+  for (const source of sourceProjects) assertProjectId(source.sourceId);
+  for (const target of targetProjects) assertProjectId(target.id);
   const targetById = new Map(targetProjects.map((project) => [project.id, project]));
   const targetsByName = new Map<string, TargetProject[]>();
   for (const target of targetProjects) {
@@ -181,6 +196,11 @@ export function buildImportPlan(input: {
   liveDependencyIdByKey?: Record<string, string>;
   targetFoldSources?: TargetFoldSource[];
 }): ImportPlan {
+  validateManifestProjectIds(input.manifest);
+  for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
+    assertProjectId(sourceProjectId);
+    assertProjectId(targetProjectId);
+  }
   const entityByKey = new Map(input.manifest.entities.map((entity) => [entityKey(entity), entity]));
   const selected = input.selectedEntityKeys ?? [...entityByKey.keys()];
   const included = new Set<string>();
@@ -208,6 +228,30 @@ export function buildImportPlan(input: {
   for (const key of selected) {
     if (!entityByKey.has(key)) throw new Error(`selected entity not found in archive: ${key}`);
     visit(key);
+  }
+
+  // A Project default is part of the Project container, not an independent
+  // optional link. Include it whenever any restored content touches that
+  // Project so the target can resolve the reviewed Workspace mapping rather
+  // than retaining a source UUID or ending up without a usable default.
+  const touchedProjectIds = new Set<string>();
+  for (const membership of input.manifest.memberships) {
+    if (included.has(membershipEntityKey(membership))) {
+      touchedProjectIds.add(membership.sourceProjectId);
+    }
+  }
+  for (const key of included) {
+    const entity = entityByKey.get(key);
+    if (entity?.type === "projectSkill") {
+      touchedProjectIds.add(parseProjectSkillEntityId(entity.id).projectId);
+    }
+  }
+  for (const project of input.manifest.projects) {
+    if (!touchedProjectIds.has(project.sourceId) || !project.defaultWorkspaceSourceId) continue;
+    visit(
+      `workspace:${project.defaultWorkspaceSourceId}`,
+      `Project default Workspace for ${project.sourceId}`,
+    );
   }
 
   // Apply dependencies before their dependants. Archive order is intentionally
@@ -356,6 +400,27 @@ export function buildImportPlan(input: {
     }
   }
 
+  const projectDefaultWorkspaces: PlannedProjectDefaultWorkspace[] = [];
+  for (const project of input.manifest.projects) {
+    const sourceWorkspaceId = project.defaultWorkspaceSourceId;
+    if (!sourceWorkspaceId) continue;
+    const targetProjectId = input.projectIdMap[project.sourceId];
+    const workspace = plannedByKey.get(`workspace:${sourceWorkspaceId}`);
+    const membership = memberships.find((candidate) =>
+      candidate.sourceProjectId === project.sourceId &&
+      candidate.entityType === "workspace" &&
+      candidate.sourceEntityId === sourceWorkspaceId &&
+      candidate.access === "manage"
+    );
+    if (!targetProjectId || !workspace || workspace.operation === "skip" || !membership) continue;
+    projectDefaultWorkspaces.push({
+      sourceProjectId: project.sourceId,
+      targetProjectId,
+      sourceWorkspaceId,
+      targetWorkspaceId: workspace.targetId,
+    });
+  }
+
   const targetSourcesByFoldProjectId = new Map<string, TargetFoldSource[]>();
   for (const source of input.targetFoldSources ?? []) {
     const key = source.foldProjectId.toLocaleLowerCase();
@@ -365,6 +430,7 @@ export function buildImportPlan(input: {
   }
   const plannedFoldSourceByTarget = new Map<string, PlannedFoldSourceConnection>();
   for (const connection of input.manifest.foldSourceConnections ?? []) {
+    if (!touchedProjectIds.has(connection.sourceProjectId)) continue;
     const targetProjectId = input.projectIdMap[connection.sourceProjectId];
     if (!targetProjectId) {
       warnings.push({
@@ -420,6 +486,7 @@ export function buildImportPlan(input: {
     entityIdMap,
     entities,
     memberships,
+    projectDefaultWorkspaces,
     globalLinks: [...plannedGlobalByTarget.values()],
     foldSourceConnections: [...plannedFoldSourceByTarget.values()],
     warnings,

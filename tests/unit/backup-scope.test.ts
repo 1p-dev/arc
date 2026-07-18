@@ -23,7 +23,13 @@ import {
 
 const graph: ExportProjectGraph = {
   projects: [
-    { sourceId: "project-a", name: "A", description: null, isDefault: false },
+    {
+      sourceId: "project-a",
+      name: "A",
+      description: null,
+      defaultWorkspaceSourceId: null,
+      isDefault: false,
+    },
   ],
   memberships: [
     { sourceProjectId: "project-a", entityType: "agent", sourceEntityId: "agent-a", access: "use" },

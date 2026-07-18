@@ -121,7 +121,7 @@ async function stageExport(record: ExportRecord): Promise<string> {
   return importRecord.id;
 }
 
-describe("project skill backup schema v5", () => {
+describe("project skill backup schema v6", () => {
   it("includes each selected project's Memory Space writer override as a dependency", async () => {
     const first = createProject({ name: "First project" });
     const second = createProject({ name: "Second project" });
@@ -224,7 +224,7 @@ describe("project skill backup schema v5", () => {
     const exported = await runExport(project.id);
     const importId = await stageExport(exported);
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(5);
+    expect(preview.schemaVersion).toBe(6);
     expect(preview.entities).toContainEqual(expect.objectContaining({
       type: "projectSkill",
       id: projectSkillEntityId(ref),
@@ -276,7 +276,7 @@ describe("project skill backup schema v5", () => {
 
     const importId = await stageExport(await runExport(sourceProject.id));
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(5);
+    expect(preview.schemaVersion).toBe(6);
     const manifestText = readFileSync(
       join(importStagingDir(importId), "manifest.json"),
       "utf8",

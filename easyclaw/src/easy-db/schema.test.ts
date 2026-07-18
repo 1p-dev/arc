@@ -18,7 +18,57 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "13",
+      value: "14",
+    });
+    db.close();
+  });
+
+  it("adds a nullable opaque default Workspace reference to existing projects", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO projects (id, name, created_at, updated_at)
+      VALUES ('legacy', 'Legacy', '2026-01-01', '2026-01-01');
+    `);
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(projects)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "default_workspace_id",
+          type: "TEXT",
+          notnull: 0,
+          dflt_value: null,
+        }),
+      ]),
+    );
+    expect(
+      db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get(),
+    ).toEqual({
+      default_workspace_id: null,
+    });
+    expect(
+      (db.prepare("PRAGMA foreign_key_list(projects)").all() as Array<{ from: string }>).some(
+        (foreignKey) => foreignKey.from === "default_workspace_id",
+      ),
+    ).toBe(false);
+    db.prepare("UPDATE projects SET default_workspace_id = ? WHERE id = 'legacy'").run(
+      "opaque-plugin-workspace-id",
+    );
+    expect(
+      db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get(),
+    ).toEqual({
+      default_workspace_id: "opaque-plugin-workspace-id",
     });
     db.close();
   });
@@ -32,9 +82,7 @@ describe("easy.db schema", () => {
       `INSERT INTO projects (id, name, created_at, updated_at)
        VALUES ('existing-project', 'Existing', '2026-01-01', '2026-01-01')`,
     ).run();
-    db.prepare(
-      "UPDATE easy_meta SET value = '12' WHERE key = 'schema_version'",
-    ).run();
+    db.prepare("UPDATE easy_meta SET value = '12' WHERE key = 'schema_version'").run();
 
     migrateEasyDb(db);
     expect(
@@ -45,10 +93,7 @@ describe("easy.db schema", () => {
             ORDER BY project_id`,
         )
         .all(),
-    ).toEqual([
-      { project_id: DEFAULT_PROJECT_ID },
-      { project_id: "existing-project" },
-    ]);
+    ).toEqual([{ project_id: DEFAULT_PROJECT_ID }, { project_id: "existing-project" }]);
 
     db.prepare(
       `DELETE FROM project_links
@@ -363,7 +408,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "13",
+      value: "14",
     });
     db.close();
   });

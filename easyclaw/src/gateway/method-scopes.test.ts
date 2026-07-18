@@ -148,13 +148,18 @@ describe("method scope resolution", () => {
 
   it.each([
     "project.create",
+    "project.setup.create",
     "project.update",
     "project.pin.set",
     "project.delete",
     "project.link",
     "project.unlink",
     "session_index.setProject",
-  ])("keeps project mutation %s behind operator.write", (method) => {
+    "session_index.assignInitial",
+    "operator.claimAction",
+    "operator.finaliseAction",
+    "operator.releaseAction",
+  ])("keeps project and in-app action mutation %s behind operator.write", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
       allowed: false,
       missingScope: "operator.write",

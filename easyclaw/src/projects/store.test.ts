@@ -49,6 +49,8 @@ import {
   resolveProjectIdByIdOrName,
   setEntityProjects,
   setGlobalLink,
+  setProjectDefaultWorkspace,
+  setProjectDefaultWorkspaceIfMissing,
   setProjectLink,
   setProjectPinned,
   setSystemAgentIds,
@@ -140,6 +142,58 @@ describe("easy.db Projects store", () => {
     expect(getProject(alpha.id)).toBeNull();
   });
 
+  it("stores a nullable per-project default Workspace without owning its lifecycle", () => {
+    const project = createProject({ name: "Workspace default" });
+    expect(project.defaultWorkspaceId).toBeNull();
+
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "workspace-primary",
+      access: "manage",
+    });
+    expect(setProjectDefaultWorkspace(project.id, " workspace-primary ")).toMatchObject({
+      id: project.id,
+      defaultWorkspaceId: "workspace-primary",
+    });
+    closeEasyDb();
+    expect(getProject(project.id)?.defaultWorkspaceId).toBe("workspace-primary");
+
+    expect(setProjectDefaultWorkspace(project.id, null).defaultWorkspaceId).toBeNull();
+    expect(() => setProjectDefaultWorkspace(project.id, "   ")).toThrow(
+      "project_default_workspace_id_required",
+    );
+    expect(() => setProjectDefaultWorkspace("missing", "workspace-primary")).toThrow(
+      "project_not_found",
+    );
+  });
+
+  it("sets a missing default Workspace once without overwriting the winner", () => {
+    const project = createProject({ name: "Workspace race" });
+    for (const entityId of ["workspace-first", "workspace-second"]) {
+      setProjectLink({
+        projectId: project.id,
+        entityType: "workspace",
+        entityId,
+        access: "manage",
+      });
+    }
+    const listener = vi.fn();
+    const unsubscribe = onProjectsChanged(listener);
+
+    expect(
+      setProjectDefaultWorkspaceIfMissing(project.id, "workspace-first").defaultWorkspaceId,
+    ).toBe("workspace-first");
+    expect(
+      setProjectDefaultWorkspaceIfMissing(project.id, "workspace-second").defaultWorkspaceId,
+    ).toBe("workspace-first");
+
+    unsubscribe();
+    expect(listener.mock.calls.map(([event]) => event.action)).toEqual([
+      "default_workspace_set",
+    ]);
+  });
+
   it("resolves ids and case-insensitive names while rejecting duplicate names", () => {
     const project = createProject({ name: "Launch" });
     expect(resolveProjectIdByIdOrName(project.id)).toBe(project.id);
@@ -176,9 +230,7 @@ describe("easy.db Projects store", () => {
         .map((project) => project.id)
         .sort(),
     ).toEqual([one.id, two.id].sort());
-    expect(projectMembershipSet(one.id, "agent")).toEqual(
-      new Set(["agent-1", "general", "main"]),
-    );
+    expect(projectMembershipSet(one.id, "agent")).toEqual(new Set(["agent-1", "general", "main"]));
     const oneAgentLinks = listLinksForProject(one.id, "agent");
     expect(oneAgentLinks).toHaveLength(3);
     expect(oneAgentLinks).toEqual(
@@ -204,10 +256,84 @@ describe("easy.db Projects store", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     setEntityProjects("workspace", "workspace-1", [one.id, two.id]);
-    expect(() => setEntityProjects("workspace", "workspace-1", [one.id, "missing"])).toThrow(
+    expect(() =>
+      setEntityProjects("workspace", "workspace-1", [
+        one.id,
+        "11111111-1111-4111-8111-111111111111",
+      ]),
+    ).toThrow(
       "project_not_found",
     );
     expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
+  });
+
+  it("protects the direct manage link of a Project default Workspace", () => {
+    const project = createProject({ name: "Workspace default" });
+    const other = createProject({ name: "Other" });
+
+    expect(() => setProjectDefaultWorkspace(project.id, "workspace-primary")).toThrow(
+      "project_default_workspace_requires_manage",
+    );
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "workspace-primary",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(project.id, "workspace-primary");
+
+    expect(() =>
+      setProjectLink({
+        projectId: project.id,
+        entityType: "workspace",
+        entityId: "workspace-primary",
+        access: "use",
+      }),
+    ).toThrow("cannot_change_project_default_workspace_link:Workspace default");
+    expect(() => deleteProjectLink(project.id, "workspace", "workspace-primary")).toThrow(
+      "cannot_change_project_default_workspace_link:Workspace default",
+    );
+    expect(() => unlinkEntity("workspace", "workspace-primary", project.id)).toThrow(
+      "cannot_change_project_default_workspace_link:Workspace default",
+    );
+    expect(() => setEntityProjects("workspace", "workspace-primary", [other.id])).toThrow(
+      "cannot_change_project_default_workspace_link:Workspace default",
+    );
+    expect(() => deleteLinksForEntity("workspace", "workspace-primary")).toThrow(
+      "cannot_change_project_default_workspace_link:Workspace default",
+    );
+    expect(() =>
+      applyProjectGraph({
+        projects: [{ targetId: other.id, name: other.name, description: null, create: false }],
+        memberships: [
+          {
+            targetProjectId: other.id,
+            entityType: "workspace",
+            targetEntityId: "workspace-primary",
+            mode: "set",
+          },
+        ],
+      }),
+    ).toThrow("cannot_change_project_default_workspace_link:Workspace default");
+    expect(() =>
+      applyProjectGraph({
+        projects: [{ targetId: project.id, name: project.name, description: null, create: false }],
+        memberships: [
+          {
+            targetProjectId: project.id,
+            entityType: "workspace",
+            targetEntityId: "workspace-primary",
+            mode: "add",
+            access: "use",
+          },
+        ],
+      }),
+    ).toThrow("cannot_change_project_default_workspace_link:Workspace default");
+
+    setEntityProjects("workspace", "workspace-primary", [project.id, other.id]);
+    expect(getProjectLink(project.id, "workspace", "workspace-primary")?.access).toBe("manage");
+    setProjectDefaultWorkspace(project.id, null);
+    expect(deleteProjectLink(project.id, "workspace", "workspace-primary")).toBe(true);
   });
 
   it("reconciles external ids idempotently and deletes all links for an entity", () => {
@@ -409,6 +535,14 @@ describe("easy.db Projects store", () => {
     const project = createProject({ name: "Events" });
     setProjectPinned(project.id, true);
     setProjectPinned(project.id, true);
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "workspace-primary",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(project.id, "workspace-primary");
+    setProjectDefaultWorkspace(project.id, "workspace-primary");
     ensureEntityLinked("memory", "memory-1", [project.id]);
     deleteLinksForEntity("memory", "memory-1");
     unsubscribe();
@@ -416,6 +550,8 @@ describe("easy.db Projects store", () => {
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual([
       "create",
       "pin_set",
+      "link_access_set",
+      "default_workspace_set",
       "link",
       "delete_links",
     ]);
@@ -439,6 +575,7 @@ describe("easy.db Projects store", () => {
     linkEntity("job", "job-a", project.id);
     setGlobalLink({ entityType: "memory", entityId: "global-memory", access: "manage" });
     setProjectPinned(project.id, true);
+    setProjectDefaultWorkspace(project.id, "workspace-a");
     setSessionProjectId("agent:main:aa:backup", project.id);
     createManualFoldSource({
       id: "fold-backup-primary",
@@ -458,6 +595,7 @@ describe("easy.db Projects store", () => {
     const snapshot = exportProjectsBackupState();
 
     createProject({ name: "Created Later" });
+    setProjectDefaultWorkspace(project.id, null);
     setEntityProjects("workspace", "workspace-a", [DEFAULT_PROJECT_ID]);
     deleteGlobalLink("memory", "global-memory");
     setSessionProjectId("agent:main:aa:backup", DEFAULT_PROJECT_ID);
@@ -472,6 +610,7 @@ describe("easy.db Projects store", () => {
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
     expect(listPinnedProjectIds()).toEqual([project.id]);
     expect(getProject(project.id)?.avatar).toEqual({ kind: "icon", value: "lucide:archive" });
+    expect(getProject(project.id)?.defaultWorkspaceId).toBe("workspace-a");
     expect(listProjectFoldSources(project.id)).toEqual(snapshot.projectFoldSources);
     expect(JSON.stringify(snapshot)).not.toContain("SECONDARY_FOLD_TOKEN");
     expect(exportProjectsBackupState()).toEqual(snapshot);
@@ -534,12 +673,14 @@ describe("easy.db Projects store", () => {
       config: { slug: "derived" },
     });
     const snapshot = exportProjectsBackupState();
-    snapshot.projectFoldSources = [{
-      projectId: project.id,
-      sourceId: "fold-derived",
-      priority: 1,
-      createdAt: new Date().toISOString(),
-    }];
+    snapshot.projectFoldSources = [
+      {
+        projectId: project.id,
+        sourceId: "fold-derived",
+        priority: 1,
+        createdAt: new Date().toISOString(),
+      },
+    ];
 
     expect(() => restoreProjectsBackupState(snapshot)).toThrow(
       "project_fold_source_source_missing",
@@ -551,10 +692,12 @@ describe("easy.db Projects store", () => {
     const snapshot = exportProjectsBackupState();
     const builtIn = snapshot.projects.find((project) => project.id === DEFAULT_PROJECT_ID)!;
     builtIn.name = "Default";
+    delete builtIn.defaultWorkspaceId;
 
     restoreProjectsBackupState(snapshot);
 
     expect(getProject(DEFAULT_PROJECT_ID)?.name).toBe(DEFAULT_PROJECT_NAME);
+    expect(getProject(DEFAULT_PROJECT_ID)?.defaultWorkspaceId).toBeNull();
   });
 
   it("snapshots one project or the complete stored graph without derived agents", () => {
@@ -575,6 +718,7 @@ describe("easy.db Projects store", () => {
           sourceId: one.id,
           name: "One",
           description: "First",
+          defaultWorkspaceSourceId: null,
           avatar: { kind: "icon", value: "lucide:brain" },
           isDefault: false,
         },
@@ -621,7 +765,7 @@ describe("easy.db Projects store", () => {
       projects: [
         { targetId: existing.id, name: existing.name, description: null, create: false },
         {
-          targetId: "imported-project",
+          targetId: "11111111-1111-4111-8111-111111111111",
           name: "Imported",
           description: "Portable",
           avatar: { kind: "icon", value: "lucide:sparkles" },
@@ -637,7 +781,7 @@ describe("easy.db Projects store", () => {
           access: "manage",
         },
         {
-          targetProjectId: "imported-project",
+          targetProjectId: "11111111-1111-4111-8111-111111111111",
           entityType: "job",
           targetEntityId: "imported-job",
           mode: "set",
@@ -646,14 +790,16 @@ describe("easy.db Projects store", () => {
       globalLinks: [{ entityType: "memory", targetEntityId: "portable-memory", access: "manage" }],
     });
 
-    expect(getProject("imported-project")).toMatchObject({
+    expect(getProject("11111111-1111-4111-8111-111111111111")).toMatchObject({
       name: "Imported",
       description: "Portable",
       avatar: { kind: "icon", value: "lucide:sparkles" },
     });
     expect(bulkMembership("workspace")["kept-workspace"]).toEqual([existing.id]);
     expect(getProjectLink(existing.id, "workspace", "kept-workspace")?.access).toBe("manage");
-    expect(bulkMembership("job")["imported-job"]).toEqual(["imported-project"]);
+    expect(bulkMembership("job")["imported-job"]).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+    ]);
     expect(getGlobalLink("memory", "portable-memory")?.access).toBe("manage");
   });
 
@@ -661,11 +807,16 @@ describe("easy.db Projects store", () => {
     expect(() =>
       applyProjectGraph({
         projects: [
-          { targetId: "rolled-back", name: "Rolled back", description: null, create: true },
+          {
+            targetId: "11111111-1111-4111-8111-111111111111",
+            name: "Rolled back",
+            description: null,
+            create: true,
+          },
         ],
         memberships: [
           {
-            targetProjectId: "missing-project",
+            targetProjectId: "22222222-2222-4222-8222-222222222222",
             entityType: "workspace",
             targetEntityId: "workspace-a",
             mode: "set",
@@ -673,7 +824,7 @@ describe("easy.db Projects store", () => {
         ],
       }),
     ).toThrow("project_not_found");
-    expect(getProject("rolled-back")).toBeNull();
+    expect(getProject("11111111-1111-4111-8111-111111111111")).toBeNull();
   });
 
   it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {
@@ -699,5 +850,45 @@ describe("easy.db Projects store", () => {
     snapshot.projects[0]!.pinned = "yes" as never;
 
     expect(() => restoreProjectsBackupState(snapshot)).toThrow("invalid_project_pinned");
+  });
+
+  it("rejects malformed default Workspace state in a Projects backup", () => {
+    const snapshot = exportProjectsBackupState();
+    snapshot.projects[0]!.defaultWorkspaceId = " " as never;
+
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
+      "project_default_workspace_id_required",
+    );
+  });
+
+  it("rejects a backup default Workspace without its direct manage link", () => {
+    const project = createProject({ name: "Broken default backup" });
+    const snapshot = exportProjectsBackupState();
+    const archived = snapshot.projects.find((item) => item.id === project.id)!;
+    archived.defaultWorkspaceId = "workspace-primary";
+
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
+      "project_default_workspace_manage_link_missing",
+    );
+  });
+
+  it("rejects unsafe Project IDs before graph apply or logical restore", () => {
+    expect(() =>
+      applyProjectGraph({
+        projects: [
+          {
+            targetId: "../../outside",
+            name: "Unsafe",
+            description: null,
+            create: true,
+          },
+        ],
+        memberships: [],
+      }),
+    ).toThrow("invalid_project_id");
+
+    const snapshot = exportProjectsBackupState();
+    snapshot.projects[0]!.id = "../../outside";
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("invalid_project_id");
   });
 });

@@ -1,4 +1,5 @@
 export {
+  assertProjectId,
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
   GLOBAL_LINK_ENTITY_TYPES,
@@ -24,6 +25,7 @@ export {
   getGlobalLink,
   getProjectLink,
   getSessionProjectId,
+  getSessionProjectIds,
   linkEntity,
   listLinksForProject,
   listGlobalLinks,
@@ -39,6 +41,8 @@ export {
   resolveProjectIdByIdOrName,
   setEntityProjects,
   setGlobalLink,
+  setProjectDefaultWorkspace,
+  setProjectDefaultWorkspaceIfMissing,
   setProjectLink,
   setSystemAgentIds,
   setSessionProjectId,

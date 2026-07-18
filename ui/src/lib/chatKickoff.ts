@@ -5,7 +5,7 @@
 // nudges, but anything in the UI can call `navigateToChatKickoff(navigate, ...)`
 // to send the operator into a guided conversation.
 //
-// We navigate to a FRESH, unique session-key path (`agent:<id>:aa:nudge-...`),
+// We navigate to a fresh, unique session-key path (`agent:<id>:aa:<uuid>`),
 // NOT the bare `/chat`. That matters: a bare `/chat` has no session key, so
 // Index derives its runtime key from the (briefly churning) selected-agent id
 // and remounts the chat as the agent list settles -- which cancels the one-shot
@@ -17,25 +17,48 @@
 
 import type { NavigateFunction } from "react-router-dom";
 
+import { hiddenKickoffAutoSend } from "./hiddenKickoff";
+
 /** Shape stashed in `location.state` for a chat kickoff. */
 export type ChatKickoffState = {
   kickoff?: {
     /** The text auto-sent as the operator's first message. */
     text: string;
+    /** Hide the synthetic first message and show only the agent's reply. */
+    hidden?: boolean;
   };
 };
 
+export interface ChatKickoffOptions {
+  /** Use an already prepared session, for example one assigned to a Project. */
+  sessionKey?: string;
+  /** Send a synthetic kickoff which is never shown as an operator message. */
+  hidden?: boolean;
+}
+
 /**
  * Mint a fresh, unique session key for a kickoff chat with `agentId` (omitted /
- * "main" -> the default agent). The `aa:` structural prefix + >=3 segments make
- * Index treat it as a session path (stable runtime key), and the random tail
- * keeps repeated clicks from colliding on one session.
+ * "main" -> the default agent). The `aa:` structural prefix and UUID make
+ * Index treat it as a session path (stable runtime key), while the UUID keeps
+ * repeated clicks from colliding on one session.
  */
-function freshKickoffSessionKey(agentId?: string): string {
+export function createChatKickoffSessionKey(agentId?: string): string {
   const agent = agentId && agentId.trim() ? agentId.trim() : "main";
-  const stamp = Date.now().toString(36);
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `agent:${agent}:aa:nudge-${stamp}-${rand}`;
+  return `agent:${agent}:aa:${crypto.randomUUID()}`;
+}
+
+/** Resolve router state into the one-shot configuration consumed by chat. */
+export function resolveChatKickoffAutoSend(
+  state: ChatKickoffState | null | undefined,
+) {
+  const kickoff = state?.kickoff;
+  if (!kickoff?.text) return undefined;
+  if (kickoff.hidden) return hiddenKickoffAutoSend(kickoff.text);
+  return {
+    text: kickoff.text,
+    displayText: kickoff.text,
+    onlyWhenEmpty: true,
+  } as const;
 }
 
 /** Navigate to a fresh chat with `agentId` and auto-send `prompt` on arrival. */
@@ -43,9 +66,15 @@ export function navigateToChatKickoff(
   navigate: NavigateFunction,
   prompt: string,
   agentId?: string,
+  options: ChatKickoffOptions = {},
 ): void {
-  const sessionKey = freshKickoffSessionKey(agentId);
+  const sessionKey = options.sessionKey ?? createChatKickoffSessionKey(agentId);
   const path = `/chat/${sessionKey.split(":").join("/")}`;
-  const state: ChatKickoffState = { kickoff: { text: prompt } };
+  const state: ChatKickoffState = {
+    kickoff: {
+      text: prompt,
+      ...(options.hidden ? { hidden: true } : {}),
+    },
+  };
   navigate(path, { state });
 }

@@ -1,0 +1,522 @@
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, dataDir, getDb, setDbPathForTests, sqlParams } from "../../plugin/src/db.js";
+import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import {
+  applyImport,
+  createImportRecord,
+  importStagingDir,
+  onPartUploaded,
+  planImport,
+  previewImport,
+} from "../../plugin/src/backup/import.js";
+import type { MasterManifestV6 } from "../../plugin/src/backup/manifest.js";
+import type {
+  ExportScope,
+  Selection,
+} from "../../plugin/src/backup/manifest.js";
+import {
+  DEFAULT_PROJECT_ID,
+  createProject,
+  deleteProject,
+  getProject,
+  getProjectLink,
+  setProjectDefaultWorkspace,
+  setProjectLink,
+} from "../../plugin/src/projects.js";
+
+let directory = "";
+let previousWorkspaceBase: string | undefined;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "backup-project-default-workspace-"));
+  previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
+  process.env.WORKSPACE_BASE_PATH = join(directory, "workspace-base");
+  setDbPathForTests(join(directory, "data", "orchestration.db"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function insertStandaloneWorkspace(id: string, name: string): void {
+  const now = new Date().toISOString();
+  const localPath = join(directory, "workspaces", id);
+  mkdirSync(localPath, { recursive: true });
+  getDb().prepare(
+    `INSERT INTO workspaces
+       (id, slug, name, description, localPath, isDefault, agentId, kind, createdAt, updatedAt)
+     VALUES (?, ?, ?, NULL, ?, 0, NULL, 'workspace', ?, ?)`,
+  ).run(...sqlParams(id, id, name, localPath, now, now));
+}
+
+function insertAgentWorkspace(id: string, name: string, agentId: string): void {
+  const now = new Date().toISOString();
+  const localPath = join(directory, "workspaces", id);
+  mkdirSync(localPath, { recursive: true });
+  getDb().prepare(
+    `INSERT INTO workspaces
+       (id, slug, name, description, localPath, isDefault, agentId, kind, createdAt, updatedAt)
+     VALUES (?, ?, ?, NULL, ?, 0, ?, 'agent', ?, ?)`,
+  ).run(...sqlParams(id, id, name, localPath, agentId, now, now));
+}
+
+function bindWorkspaceToMemorySpace(workspaceId: string): void {
+  const workspace = getDb().prepare(
+    "SELECT localPath FROM workspaces WHERE id = ?",
+  ).get(workspaceId) as { localPath: string };
+  const now = new Date().toISOString();
+  getDb().prepare(
+    `INSERT INTO memory_systems
+       (slug, workspace_path, system_root, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(...sqlParams(
+    "owned-memory",
+    workspace.localPath,
+    join(workspace.localPath, "memories", "owned-memory"),
+    now,
+    now,
+  ));
+}
+
+function runScopedExport(
+  scope: ExportScope,
+  selection: Selection,
+  includeWorkspaceFiles = false,
+): Promise<ExportRecord> {
+  return new Promise((resolve, reject) => {
+    startExport({
+      selection,
+      scope,
+      flags: {
+        includeDependencies: true,
+        includeWorkspaceFiles,
+        includeSecrets: false,
+      },
+      actor: "tester",
+      platformVersion: "test",
+      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
+      onComplete: (record) => {
+        if (record.status === "ready") resolve(record);
+        else reject(new Error(record.error ?? "Project export failed"));
+      },
+    });
+  });
+}
+
+function runExport(projectId: string, workspaceId: string): Promise<ExportRecord> {
+  return runScopedExport(
+    { kind: "project", projectId },
+    { workspaces: [workspaceId] },
+  );
+}
+
+function readExportManifest(record: ExportRecord): MasterManifestV6 {
+  const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+  const sidecar = readdirSync(exportDirectory).find((name) =>
+    name.endsWith(".master-manifest.json")
+  );
+  return JSON.parse(
+    readFileSync(join(exportDirectory, sidecar!), "utf-8"),
+  ) as MasterManifestV6;
+}
+
+async function stageExport(record: ExportRecord): Promise<string> {
+  const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+  const importRecord = createImportRecord("tester");
+  const staging = importStagingDir(importRecord.id);
+  for (const part of readdirSync(exportDirectory).filter(
+    (name) => name.startsWith("export-") && name.endsWith(".zip"),
+  )) {
+    const destination = join(staging, part);
+    copyFileSync(join(exportDirectory, part), destination);
+    await onPartUploaded(importRecord.id, destination, part);
+  }
+  return importRecord.id;
+}
+
+function installLegacyV5Manifest(record: ExportRecord, importId: string): void {
+  const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+  const sidecar = readdirSync(exportDirectory).find((name) =>
+    name.endsWith(".master-manifest.json")
+  );
+  if (!sidecar) throw new Error("export master manifest not found");
+  const manifest = readExportManifest(record) as MasterManifestV6 & { schemaVersion: number };
+  manifest.schemaVersion = 5;
+  for (const project of manifest.projects) delete (project as { defaultWorkspaceSourceId?: string | null }).defaultWorkspaceSourceId;
+  writeFileSync(
+    join(importStagingDir(importId), sidecar),
+    JSON.stringify(manifest, null, 2),
+  );
+}
+
+describe("Project default Workspace backup", () => {
+  it("restores a default through the reviewed Workspace mapping", async () => {
+    const project = createProject({ name: "Portable Project" });
+    insertStandaloneWorkspace("source-workspace", "Source Workspace");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "source-workspace",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(project.id, "source-workspace");
+
+    const exported = await runExport(project.id, "source-workspace");
+    const manifest = readExportManifest(exported);
+    expect(manifest.schemaVersion).toBe(6);
+    expect(manifest.projects[0]?.defaultWorkspaceSourceId).toBe("source-workspace");
+
+    const importId = await stageExport(exported);
+    deleteProject(project.id);
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("source-workspace");
+    insertStandaloneWorkspace("target-workspace", "Target Workspace");
+
+    await previewImport(importId);
+    const resolution = {
+      perEntity: {},
+      missingDeps: "abort" as const,
+      entityIdMap: { "workspace:source-workspace": "target-workspace" },
+      linkExistingToProjects: ["workspace:source-workspace"],
+    };
+    const plan = planImport(importId, resolution);
+    expect(plan?.projectDefaultWorkspaces).toEqual([{
+      sourceProjectId: project.id,
+      targetProjectId: project.id,
+      sourceWorkspaceId: "source-workspace",
+      targetWorkspaceId: "target-workspace",
+    }]);
+
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    expect(getProject(project.id)?.defaultWorkspaceId).toBe("target-workspace");
+    expect(getProjectLink(project.id, "workspace", "target-workspace")?.access).toBe("manage");
+  });
+
+  it("keeps the target installation's existing Home Workspace for Default Project", async () => {
+    insertStandaloneWorkspace("source-home", "Source Home");
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: "source-home",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(DEFAULT_PROJECT_ID, "source-home");
+    const exported = await runExport(DEFAULT_PROJECT_ID, "source-home");
+    const importId = await stageExport(exported);
+
+    insertStandaloneWorkspace("target-home", "Target Home");
+    getDb().prepare(
+      `UPDATE workspaces
+          SET slug = ?, name = ?, description = ?, isDefault = 1, isManual = 1
+        WHERE id = ?`,
+    ).run("destination-home", "Destination Home", "Installation-local Home", "target-home");
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: "target-home",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(DEFAULT_PROJECT_ID, "target-home");
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("source-home");
+    insertStandaloneWorkspace("override-home", "Explicit override");
+    const targetHomeBefore = getDb().prepare(
+      `SELECT slug, name, description, localPath, isDefault, isManual, agentId, kind
+         FROM workspaces WHERE id = ?`,
+    ).get("target-home");
+    const overrideHomeBefore = getDb().prepare(
+      `SELECT slug, name, description, localPath, isDefault, isManual, agentId, kind
+         FROM workspaces WHERE id = ?`,
+    ).get("override-home");
+
+    await previewImport(importId);
+    const resolution = {
+      perEntity: { "workspace:source-home": "overwrite" as const },
+      missingDeps: "abort" as const,
+      entityIdMap: { "workspace:source-home": "override-home" },
+      linkExistingToProjects: ["workspace:source-home"],
+    };
+    const plan = planImport(importId, resolution);
+    expect(plan?.entityIdMap["workspace:source-home"]).toBe("target-home");
+    expect(plan?.entities).toContainEqual(expect.objectContaining({
+      sourceKey: "workspace:source-home",
+      targetId: "target-home",
+      operation: "keep",
+    }));
+
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    expect(getProject(DEFAULT_PROJECT_ID)?.defaultWorkspaceId).toBe("target-home");
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "target-home")?.access).toBe("manage");
+    expect(getDb().prepare(
+      `SELECT slug, name, description, localPath, isDefault, isManual, agentId, kind
+         FROM workspaces WHERE id = ?`,
+    ).get("target-home")).toEqual(targetHomeBefore);
+    expect(getDb().prepare(
+      `SELECT slug, name, description, localPath, isDefault, isManual, agentId, kind
+         FROM workspaces WHERE id = ?`,
+    ).get("override-home")).toEqual(overrideHomeBefore);
+    expect(
+      getDb().prepare("SELECT 1 FROM workspaces WHERE id = ?").get("source-home"),
+    ).toBeUndefined();
+  });
+
+  it("does not export untouched Project defaults from a narrow all-Projects selection", async () => {
+    const selectedProject = createProject({ name: "Selected Project" });
+    const untouchedProject = createProject({ name: "Untouched Project" });
+    insertStandaloneWorkspace("selected-default", "Selected Default");
+    insertStandaloneWorkspace("untouched-default", "Untouched Default");
+    for (const [projectId, workspaceId] of [
+      [selectedProject.id, "selected-default"],
+      [untouchedProject.id, "untouched-default"],
+    ] as const) {
+      setProjectLink({
+        projectId,
+        entityType: "workspace",
+        entityId: workspaceId,
+        access: "manage",
+      });
+      setProjectDefaultWorkspace(projectId, workspaceId);
+    }
+
+    const exported = await runScopedExport(
+      { kind: "allProjects" },
+      { workspaces: ["selected-default"] },
+      true,
+    );
+    const manifest = readExportManifest(exported);
+
+    expect(manifest.projects.map((project) => project.sourceId)).toEqual([selectedProject.id]);
+    expect(manifest.entities.filter((entity) => entity.type === "workspace").map((entity) => entity.id))
+      .toEqual(["selected-default"]);
+    expect(manifest.memberships).toEqual([
+      expect.objectContaining({
+        sourceProjectId: selectedProject.id,
+        sourceEntityId: "selected-default",
+        access: "manage",
+      }),
+    ]);
+    expect(JSON.stringify(manifest)).not.toContain(untouchedProject.id);
+    expect(JSON.stringify(manifest)).not.toContain("untouched-default");
+  });
+
+  it("rejects an owner-bound existing Workspace before overwrite can clear its owner", async () => {
+    const project = createProject({ name: "Owner guard" });
+    insertStandaloneWorkspace("portable-default", "Portable Default");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "portable-default",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(project.id, "portable-default");
+    const exported = await runExport(project.id, "portable-default");
+    const importId = await stageExport(exported);
+
+    deleteProject(project.id);
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("portable-default");
+    insertAgentWorkspace("agent-workspace", "Agent Workspace", "agent-one");
+
+    await previewImport(importId);
+    const resolution = {
+      perEntity: { "workspace:portable-default": "overwrite" as const },
+      missingDeps: "abort" as const,
+      entityIdMap: { "workspace:portable-default": "agent-workspace" },
+      linkExistingToProjects: ["workspace:portable-default"],
+    };
+    const plan = planImport(importId, resolution);
+    expect(plan?.projectDefaultWorkspaces[0]?.targetWorkspaceId).toBe("agent-workspace");
+
+    await expect(applyImport(importId, { ...resolution, expectedPlan: plan! })).rejects.toThrow(
+      "invalid existing Project default Workspace target: agent-workspace",
+    );
+
+    expect(getProject(project.id)).toBeNull();
+    expect(
+      getDb().prepare("SELECT agentId, kind FROM workspaces WHERE id = ?")
+        .get("agent-workspace"),
+    ).toMatchObject({ agentId: "agent-one", kind: "agent" });
+  });
+
+  it.each(["agent", "memory"] as const)(
+    "refuses to export a raw-corrupt %s-owned Project default Workspace",
+    async (ownerKind) => {
+      const project = createProject({ name: `Corrupt ${ownerKind} default` });
+      insertStandaloneWorkspace("corrupt-default", "Corrupt Default");
+      setProjectLink({
+        projectId: project.id,
+        entityType: "workspace",
+        entityId: "corrupt-default",
+        access: "manage",
+      });
+      setProjectDefaultWorkspace(project.id, "corrupt-default");
+
+      if (ownerKind === "agent") {
+        getDb().prepare(
+          "UPDATE workspaces SET agentId = ?, kind = 'agent' WHERE id = ?",
+        ).run("owner-agent", "corrupt-default");
+      } else {
+        bindWorkspaceToMemorySpace("corrupt-default");
+      }
+
+      await expect(runExport(project.id, "corrupt-default")).rejects.toThrow(
+        `backup: Project '${project.id}' default Workspace is not standalone`,
+      );
+    },
+  );
+
+  it("rejects a hostile Project id from a staged archive before preview planning", async () => {
+    const project = createProject({ name: "Hostile archive source" });
+    insertStandaloneWorkspace("hostile-default", "Hostile Default");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "hostile-default",
+      access: "manage",
+    });
+    setProjectDefaultWorkspace(project.id, "hostile-default");
+    const exported = await runExport(project.id, "hostile-default");
+    const importId = await stageExport(exported);
+    const manifest = readExportManifest(exported);
+    manifest.projects[0]!.sourceId = "../../outside";
+    writeFileSync(
+      join(importStagingDir(importId), "hostile.master-manifest.json"),
+      JSON.stringify(manifest, null, 2),
+    );
+
+    await expect(previewImport(importId)).rejects.toThrow("invalid_project_id");
+  });
+
+  it("blocks a new V6 Project when its default is kept without a direct manage link", async () => {
+    const project = createProject({ name: "Missing default mapping" });
+    insertStandaloneWorkspace("source-default", "Source Default");
+    insertStandaloneWorkspace("source-resource", "Source Resource");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "source-default",
+      access: "manage",
+    });
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "source-resource",
+      access: "use",
+    });
+    setProjectDefaultWorkspace(project.id, "source-default");
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["source-resource"] },
+    );
+    const importId = await stageExport(exported);
+
+    deleteProject(project.id);
+    getDb().prepare("DELETE FROM workspaces WHERE id IN (?, ?)")
+      .run("source-default", "source-resource");
+    insertStandaloneWorkspace("kept-default", "Kept Default");
+
+    await previewImport(importId);
+    const resolution = {
+      perEntity: {},
+      missingDeps: "abort" as const,
+      entityIdMap: { "workspace:source-default": "kept-default" },
+    };
+    const plan = planImport(importId, resolution);
+    expect(plan?.projectDefaultWorkspaces).toEqual([]);
+
+    await expect(applyImport(importId, { ...resolution, expectedPlan: plan! })).rejects.toThrow(
+      `Project '${project.id}' requires a direct-manage default Workspace mapping`,
+    );
+    expect(getProject(project.id)).toBeNull();
+    expect(getDb().prepare("SELECT 1 FROM workspaces WHERE id = ?").get("source-resource"))
+      .toBeUndefined();
+  });
+
+  it("synchronously provisions a default for a Project created from a V5 archive", async () => {
+    const project = createProject({ name: "Legacy Project" });
+    insertStandaloneWorkspace("legacy-resource", "Legacy Resource");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "legacy-resource",
+      access: "use",
+    });
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["legacy-resource"] },
+    );
+    const importId = await stageExport(exported);
+    installLegacyV5Manifest(exported, importId);
+
+    deleteProject(project.id);
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("legacy-resource");
+    await previewImport(importId);
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(importId, resolution);
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    const restored = getProject(project.id);
+    expect(restored?.defaultWorkspaceId).toEqual(expect.any(String));
+    expect(getProjectLink(project.id, "workspace", restored!.defaultWorkspaceId!)?.access)
+      .toBe("manage");
+    expect(getDb().prepare(
+      "SELECT localPath, agentId, kind FROM workspaces WHERE id = ?",
+    ).get(restored!.defaultWorkspaceId!)).toMatchObject({
+      localPath: join(directory, "workspace-base", "projects", project.id),
+      agentId: null,
+      kind: "workspace",
+    });
+  });
+
+  it("rolls back a legacy import when synchronous default provisioning fails", async () => {
+    const project = createProject({ name: "Legacy rollback" });
+    insertStandaloneWorkspace("rollback-resource", "Rollback Resource");
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "rollback-resource",
+      access: "use",
+    });
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["rollback-resource"] },
+    );
+    const importId = await stageExport(exported);
+    installLegacyV5Manifest(exported, importId);
+
+    deleteProject(project.id);
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("rollback-resource");
+    const blockedBase = join(directory, "blocked-workspace-base");
+    writeFileSync(blockedBase, "blocked");
+    process.env.WORKSPACE_BASE_PATH = blockedBase;
+
+    await previewImport(importId);
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(importId, resolution);
+    await expect(applyImport(importId, { ...resolution, expectedPlan: plan! })).rejects.toThrow();
+
+    expect(getProject(project.id)).toBeNull();
+    expect(getDb().prepare("SELECT 1 FROM workspaces WHERE id = ?").get("rollback-resource"))
+      .toBeUndefined();
+  });
+});

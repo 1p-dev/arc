@@ -22,7 +22,7 @@ import { DevModeProvider } from "./contexts/DevModeContext";
 import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
-import { ProjectProvider } from "./contexts/ProjectContext";
+import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";

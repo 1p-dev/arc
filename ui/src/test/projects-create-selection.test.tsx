@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const project = {
   id: "project-1",
@@ -24,7 +24,8 @@ const project = {
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   selectProject: vi.fn(),
-  createProject: vi.fn(),
+  createProjectSetup: vi.fn(),
+  assignInitialSessionProject: vi.fn(),
   refreshProjects: vi.fn(),
   setProjectPinned: vi.fn(),
   projects: [] as Array<Record<string, unknown>>,
@@ -59,10 +60,18 @@ vi.mock("@/monitors/projects", async () => {
   const actual = await vi.importActual<typeof import("@/monitors/projects")>(
     "@/monitors/projects",
   );
-  return { ...actual, createProject: state.createProject };
+  return {
+    ...actual,
+    assignInitialSessionProject: state.assignInitialSessionProject,
+    createProjectSetup: state.createProjectSetup,
+  };
 });
 
 import { ProjectSelector } from "@/components/ProjectSelector";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -79,18 +88,31 @@ beforeEach(() => {
     configurable: true,
     value: vi.fn(),
   });
-  state.createProject.mockResolvedValue({
-    ...project,
-    id: "project-new",
-    name: "Launch",
+  vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
+    "11111111-1111-4111-8111-111111111111",
+  );
+  state.createProjectSetup.mockResolvedValue({
+    project: {
+      ...project,
+      id: "project-new",
+      name: "Launch",
+    },
+    defaultWorkspace: {
+      id: "workspace-new",
+      slug: "launch",
+      name: "Launch",
+      localPath: "/workspaces/launch",
+    },
+    created: true,
   });
+  state.assignInitialSessionProject.mockResolvedValue(undefined);
   state.refreshProjects.mockResolvedValue(undefined);
   state.projects = [project];
   state.pinnedProjectIds = new Set();
 });
 
 describe("Project selector actions", () => {
-  it("creates, selects and opens a project from the selector footer", async () => {
+  it("creates, selects and opens an assigned hidden setup chat", async () => {
     render(
       <MemoryRouter>
         <ProjectSelector />
@@ -112,14 +134,119 @@ describe("Project selector actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
 
     await waitFor(() =>
-      expect(state.createProject).toHaveBeenCalledWith(state.gateway, {
+      expect(state.createProjectSetup).toHaveBeenCalledWith(state.gateway, {
         name: "Launch",
         description: undefined,
       }),
     );
     expect(state.refreshProjects).toHaveBeenCalledOnce();
     expect(state.selectProject).toHaveBeenCalledWith("project-new");
-    expect(state.navigate).toHaveBeenCalledWith("/project");
+    expect(state.assignInitialSessionProject).toHaveBeenCalledWith(
+      state.gateway,
+      "agent:main:aa:11111111-1111-4111-8111-111111111111",
+      "project-new",
+    );
+    expect(state.navigate).toHaveBeenCalledWith(
+      "/chat/agent/main/aa/11111111-1111-4111-8111-111111111111",
+      {
+        state: {
+          kickoff: {
+            text:
+              'Load the setup-project skill for Project "Launch" (project-new) and begin the guided setup.',
+            hidden: true,
+          },
+        },
+      },
+    );
+    expect(state.createProjectSetup.mock.invocationCallOrder[0]).toBeLessThan(
+      state.refreshProjects.mock.invocationCallOrder[0],
+    );
+    expect(state.refreshProjects.mock.invocationCallOrder[0]).toBeLessThan(
+      state.selectProject.mock.invocationCallOrder[0],
+    );
+    expect(state.selectProject.mock.invocationCallOrder[0]).toBeLessThan(
+      state.assignInitialSessionProject.mock.invocationCallOrder[0],
+    );
+    expect(
+      state.assignInitialSessionProject.mock.invocationCallOrder[0],
+    ).toBeLessThan(state.navigate.mock.invocationCallOrder[0]);
+  });
+
+  it("does not navigate until the initial Project assignment succeeds", async () => {
+    let finishAssignment: (() => void) | undefined;
+    state.assignInitialSessionProject.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishAssignment = resolve;
+        }),
+    );
+    render(
+      <MemoryRouter>
+        <ProjectSelector />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create Project" }),
+    );
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Launch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
+
+    await waitFor(() =>
+      expect(state.assignInitialSessionProject).toHaveBeenCalledOnce(),
+    );
+    expect(state.navigate).not.toHaveBeenCalled();
+    finishAssignment?.();
+    await waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+  });
+
+  it("does not navigate when setup or initial assignment fails", async () => {
+    state.assignInitialSessionProject.mockRejectedValueOnce(
+      new Error("assignment failed"),
+    );
+    render(
+      <MemoryRouter>
+        <ProjectSelector />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create Project" }),
+    );
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Launch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
+
+    await waitFor(() =>
+      expect(state.assignInitialSessionProject).toHaveBeenCalledOnce(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Create Project" })).toBeEnabled(),
+    );
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("does not create or navigate when creation is cancelled", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectSelector />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create Project" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(state.createProjectSetup).not.toHaveBeenCalled();
+    expect(state.assignInitialSessionProject).not.toHaveBeenCalled();
+    expect(state.navigate).not.toHaveBeenCalled();
   });
 
   it("selects a row before opening it for management", async () => {
@@ -163,6 +290,6 @@ describe("Project selector actions", () => {
       screen.getByText("A project with this name already exists."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create Project" })).toBeDisabled();
-    expect(state.createProject).not.toHaveBeenCalled();
+    expect(state.createProjectSetup).not.toHaveBeenCalled();
   });
 });

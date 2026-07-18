@@ -52,6 +52,10 @@ export type OperatorRequestAction =
       agentId?: string;
       prompt: string;
       label?: string;
+      /** Project assigned to the fresh chat before its first turn. */
+      projectId?: string;
+      /** Hide the synthetic kickoff from the visible transcript. */
+      hidden?: boolean;
     }
   | {
       kind: "site_assist";
@@ -397,6 +401,10 @@ type Row = {
   channels: string;
   status: string;
   action: string | null;
+  dedupeKey: string | null;
+  actionClaimToken: string | null;
+  actionClaimedAt: string | null;
+  actionClaimExpiresAt: string | null;
   answer: string | null;
   answeredAt: string | null;
   answeredVia: string | null;
@@ -641,6 +649,10 @@ export type NotifyOpenChatParams = {
   urgency?: Urgency;
   /** Optional stable key that permits only one pending copy of this nudge. */
   dedupeKey?: string;
+  /** Project assigned to the fresh chat before its first turn. */
+  projectId?: string;
+  /** Hide the synthetic kickoff from the visible transcript. */
+  hidden?: boolean;
 };
 
 type NotifyInAppActionParams = Omit<NotifyOpenChatParams, "agentId">;
@@ -692,6 +704,8 @@ export async function notifyOpenChat(
     agentId: params.agentId,
     prompt: params.prompt,
     label: params.buttonLabel,
+    projectId: params.projectId,
+    hidden: params.hidden,
   });
 }
 
@@ -704,6 +718,197 @@ export async function notifySiteAssist(
     prompt: params.prompt,
     label: params.buttonLabel,
   });
+}
+
+// ---------------------------------------------------------------------------
+// In-app action claim lease
+// ---------------------------------------------------------------------------
+
+/** Enough time for a browser to prepare a fresh chat before consuming a nudge. */
+export const OPERATOR_ACTION_CLAIM_LEASE_MS = 2 * 60 * 1000;
+
+export type OperatorActionClaim = {
+  requestId: string;
+  claimToken: string;
+  claimedAt: string;
+  leaseExpiresAt: string;
+};
+
+export type OperatorActionClaimResult =
+  | { ok: true; claim: OperatorActionClaim }
+  | {
+      ok: false;
+      error:
+        | "not_found"
+        | "not_pending"
+        | "not_actionable"
+        | "action_already_claimed";
+      leaseExpiresAt?: string;
+    };
+
+type ActionClaimStateRow = Pick<
+  Row,
+  | "status"
+  | "action"
+  | "actionClaimToken"
+  | "actionClaimedAt"
+  | "actionClaimExpiresAt"
+  | "cancelReason"
+>;
+
+function generateActionClaimToken(): string {
+  return randomBytes(18).toString("base64url");
+}
+
+/**
+ * Atomically lease one pending in-app action to one browser.
+ *
+ * A stale lease can be replaced after its server-owned expiry. The token is
+ * returned only to the winning claimant and is never included in ordinary
+ * request list/get responses.
+ */
+export function claimOperatorRequestAction(params: {
+  requestId: string;
+}): OperatorActionClaimResult {
+  const requestId = params.requestId.trim();
+  if (!requestId) return { ok: false, error: "not_found" };
+
+  const now = new Date();
+  const claimedAt = now.toISOString();
+  const leaseExpiresAt = new Date(
+    now.getTime() + OPERATOR_ACTION_CLAIM_LEASE_MS,
+  ).toISOString();
+  const claimToken = generateActionClaimToken(); // secret-scan-ok -- short-lived action lease
+  const db = getDb();
+  const changed = db.prepare(
+    `UPDATE operator_requests
+     SET actionClaimToken = ?, actionClaimedAt = ?, actionClaimExpiresAt = ?
+     WHERE id = ?
+       AND status = 'pending'
+       AND action IS NOT NULL
+       AND (
+         actionClaimToken IS NULL
+         OR actionClaimExpiresAt IS NULL
+         OR actionClaimExpiresAt <= ?
+       )`,
+  ).run(
+    ...sqlParams(
+      claimToken,
+      claimedAt,
+      leaseExpiresAt,
+      requestId,
+      claimedAt,
+    ),
+  ).changes;
+
+  if (changed > 0) {
+    return {
+      ok: true,
+      claim: { requestId, claimToken, claimedAt, leaseExpiresAt },
+    };
+  }
+
+  const existing = db.prepare(
+    `SELECT status, action, actionClaimToken, actionClaimedAt,
+            actionClaimExpiresAt, cancelReason
+     FROM operator_requests WHERE id = ?`,
+  ).get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
+  if (!existing) return { ok: false, error: "not_found" };
+  if (existing.status !== "pending") return { ok: false, error: "not_pending" };
+  if (!existing.action) return { ok: false, error: "not_actionable" };
+  return {
+    ok: false,
+    error: "action_already_claimed",
+    ...(existing.actionClaimExpiresAt
+      ? { leaseExpiresAt: existing.actionClaimExpiresAt }
+      : {}),
+  };
+}
+
+export type OperatorActionClaimMutationResult =
+  | { ok: true; idempotent?: boolean }
+  | {
+      ok: false;
+      error:
+        | "not_found"
+        | "not_pending"
+        | "claim_lost"
+        | "claim_expired";
+    };
+
+/** Consume a claimed action. A successful retry with the same token is safe. */
+export async function finaliseOperatorRequestAction(params: {
+  requestId: string;
+  claimToken: string;
+}): Promise<OperatorActionClaimMutationResult> {
+  const requestId = params.requestId.trim();
+  const claimToken = params.claimToken.trim(); // secret-scan-ok -- short-lived action lease
+  if (!requestId) return { ok: false, error: "not_found" };
+  if (!claimToken) return { ok: false, error: "claim_lost" };
+
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?")
+    .get(...sqlParams(requestId)) as Row | undefined;
+  if (!row) return { ok: false, error: "not_found" };
+  if (
+    row.status === "cancelled" &&
+    row.cancelReason === "action_opened" &&
+    row.actionClaimToken === claimToken
+  ) {
+    return { ok: true, idempotent: true };
+  }
+  if (row.status !== "pending") return { ok: false, error: "not_pending" };
+  if (row.actionClaimToken !== claimToken) {
+    return { ok: false, error: "claim_lost" };
+  }
+
+  const now = new Date().toISOString();
+  if (!row.actionClaimExpiresAt || row.actionClaimExpiresAt <= now) {
+    return { ok: false, error: "claim_expired" };
+  }
+  const changed = db.prepare(
+    `UPDATE operator_requests
+     SET status = 'cancelled', cancelledAt = ?, cancelReason = 'action_opened'
+     WHERE id = ?
+       AND status = 'pending'
+       AND actionClaimToken = ?
+       AND actionClaimExpiresAt > ?`,
+  ).run(...sqlParams(now, requestId, claimToken, now)).changes;
+  if (changed === 0) return { ok: false, error: "claim_lost" };
+
+  await runCancelAdapters(rowToRequest(row), "cancelled");
+  return { ok: true };
+}
+
+/** Release a lease after setup fails so another click can retry immediately. */
+export function releaseOperatorRequestAction(params: {
+  requestId: string;
+  claimToken: string;
+}): OperatorActionClaimMutationResult {
+  const requestId = params.requestId.trim();
+  const claimToken = params.claimToken.trim(); // secret-scan-ok -- short-lived action lease
+  if (!requestId) return { ok: false, error: "not_found" };
+  if (!claimToken) return { ok: false, error: "claim_lost" };
+
+  const db = getDb();
+  const changed = db.prepare(
+    `UPDATE operator_requests
+     SET actionClaimToken = NULL,
+         actionClaimedAt = NULL,
+         actionClaimExpiresAt = NULL
+     WHERE id = ? AND status = 'pending' AND actionClaimToken = ?`,
+  ).run(...sqlParams(requestId, claimToken)).changes;
+  if (changed > 0) return { ok: true };
+
+  const existing = db.prepare(
+    `SELECT status, action, actionClaimToken, actionClaimedAt,
+            actionClaimExpiresAt, cancelReason
+     FROM operator_requests WHERE id = ?`,
+  ).get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
+  if (!existing) return { ok: false, error: "not_found" };
+  if (existing.status !== "pending") return { ok: false, error: "not_pending" };
+  if (existing.actionClaimToken === null) return { ok: true, idempotent: true };
+  return { ok: false, error: "claim_lost" };
 }
 
 // ---------------------------------------------------------------------------

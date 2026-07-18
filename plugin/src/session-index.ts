@@ -2,6 +2,7 @@ import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
 import {
   getProject,
   getSessionProjectId,
+  getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "./projects.js";
 
@@ -590,8 +591,9 @@ export function sessionIndexSetProjectIds(
   if (sessionKeys.length === 0) throw new Error("session_keys_required");
   if (!projectId) throw new Error("project_id_required");
   if (!getProject(projectId)) throw new Error("project_not_found");
+  const previousProjectIds = getSessionProjectIds(sessionKeys);
   const assignments = sessionKeys.map((sessionKey) => {
-    const previousProjectId = getSessionProjectId(sessionKey);
+    const previousProjectId = previousProjectIds.get(sessionKey) ?? DEFAULT_PROJECT_ID;
     return { sessionKey, previousProjectId, projectId, changed: previousProjectId !== projectId };
   });
 
@@ -638,6 +640,49 @@ export function sessionIndexGetProjectId(sessionKeyValue: string): string {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return DEFAULT_PROJECT_ID;
   return getSessionProjectId(sessionKey);
+}
+
+export type SessionProjectMirrorReconcileResult = {
+  scanned: number;
+  updated: number;
+};
+
+/**
+ * Repair the orchestration session index from the gateway-owned Project store.
+ * Existing index rows only are considered, and `updatedAt` is deliberately
+ * untouched so recovery cannot change recent-chat ordering.
+ */
+export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconcileResult {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT sessionKey, projectId FROM session_index")
+    .all() as Array<{ sessionKey: string; projectId: string }>;
+  if (rows.length === 0) return { scanned: 0, updated: 0 };
+
+  const authoritative = getSessionProjectIds(rows.map((row) => row.sessionKey));
+  const mismatches = rows.filter(
+    (row) => (authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID) !== row.projectId,
+  );
+  if (mismatches.length === 0) return { scanned: rows.length, updated: 0 };
+
+  const update = db.prepare(
+    `UPDATE session_index
+        SET projectId = ?
+      WHERE sessionKey = ? AND projectId = ?`,
+  );
+  let updated = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const row of mismatches) {
+      const projectId = authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID;
+      updated += Number(update.run(...sqlParams(projectId, row.sessionKey, row.projectId)).changes ?? 0);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { scanned: rows.length, updated };
 }
 
 export function sessionIndexReassignProject(projectIdValue: string): number {

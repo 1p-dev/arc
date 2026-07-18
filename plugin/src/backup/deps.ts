@@ -27,6 +27,11 @@ export async function resolveSelection(
   options: {
     eligibleIds?: Partial<Record<EntityType, Set<string>>>;
     projectIds?: readonly string[];
+    requiredEntities?: Array<{
+      type: EntityType;
+      id: string;
+      reason: string;
+    }>;
   } = {},
 ): Promise<ResolvedEntity[]> {
   // Reject unknown selection keys instead of silently ignoring them (the old
@@ -67,6 +72,13 @@ export async function resolveSelection(
   }
   const selectedKeys = new Set(queue.map(({ type, id }) => `${type}:${id}`));
   const dependencyReasons = new Map<string, string>();
+  for (const required of options.requiredEntities ?? []) {
+    const key = `${required.type}:${required.id}`;
+    if (!selectedKeys.has(key) && !dependencyReasons.has(key)) {
+      dependencyReasons.set(key, required.reason);
+    }
+    queue.push({ type: required.type, id: required.id });
+  }
 
   // BFS expansion with dependency-order emission (via DFS post-order).
   const visiting = new Set<string>();

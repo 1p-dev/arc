@@ -1,7 +1,7 @@
 import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
 
 import { emitSessionIndexUpdated } from "./events/publishers.js";
-import { getProject } from "./projects.js";
+import { getProject, getSessionProjectId } from "./projects.js";
 import {
   sessionIndexGet,
   sessionIndexSetProjectIds,
@@ -18,6 +18,40 @@ export type SessionProjectChange = SessionProjectAssignment & {
   clearedSkillState: ClearedSessionSkillState;
   notice: AppendSystemEntryResult;
 };
+
+/**
+ * Stamp a newly-created chat before its first turn. This deliberately does not
+ * clear skills or append a moved-chat notice because no prior Project context
+ * has been used. Existing chats must use changeSessionProject instead.
+ */
+export function assignInitialSessionProject(
+  sessionKey: string,
+  projectId: string,
+): SessionProjectAssignment {
+  const key = sessionKey.trim();
+  if (!key) throw new Error("session_key_required");
+  const targetProjectId = projectId.trim();
+  if (!targetProjectId) throw new Error("project_id_required");
+  const existing = sessionIndexGet(key);
+  const started = existing !== null && (
+    existing.messageCount > 0 ||
+    existing.totalTokens > 0 ||
+    existing.firstText !== null ||
+    existing.lastText !== null ||
+    existing.firstTextAt !== null ||
+    existing.lastTextAt !== null
+  );
+  if (started && getSessionProjectId(key) !== targetProjectId) {
+    throw new Error("session_already_started_use_set_project");
+  }
+  const assignment = sessionIndexSetProjectIds([key], targetProjectId)[0];
+  emitSessionIndexUpdated(key, {
+    action: "project",
+    projectId: assignment.projectId,
+    initial: true,
+  });
+  return assignment;
+}
 
 function projectChangeNoticeText(
   previousProjectName: string | null,

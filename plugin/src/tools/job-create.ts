@@ -3,10 +3,11 @@ import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob, insertRun, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
-import { ensureDefaultWorkspace } from "./workspace-manager.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
 import { linkEntity } from "../projects.js";
+import { resolveProjectDefaultWorkspace } from "../project-setup.js";
+import { requireWorkspaceAccess } from "../workspace-access.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 function normalizeWhitespace(value: string): string {
@@ -82,7 +83,8 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
   return {
     name: "job_create",
     label: "Create Job",
-    description: "Create a new job. By default also creates a run (set autoRun: false to skip).",
+    description:
+      "Create a new job. By default also creates a run (set autoRun: false to skip). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller has manage access in that Project. If the Workspace or Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -123,8 +125,84 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const id = randomUUID();
       const now = new Date().toISOString();
       const requested = input.workspaces?.length ? input.workspaces : [{ provider: "local", uri: "" } as WorkspaceRef];
+      const needsProjectDefault = requested.some(
+        (workspace) => workspace.provider === "local" && !workspace.uri?.trim(),
+      );
+      let projectDefaultWorkspace: Awaited<ReturnType<typeof resolveProjectDefaultWorkspace>> | null = null;
+      if (needsProjectDefault) {
+        if (projectIds.length !== 1) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "job_requires_single_project",
+                message: "A job must resolve to exactly one Project before its default Workspace can be selected.",
+              }),
+            }],
+          };
+        }
+        try {
+          projectDefaultWorkspace = await resolveProjectDefaultWorkspace(projectIds[0]);
+        } catch (error) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "project_default_workspace_unavailable",
+                message: error instanceof Error ? error.message : String(error),
+                projectId: projectIds[0],
+                repair: "Run project_admin with action set_default_workspace, or choose an explicit Workspace.",
+              }),
+            }],
+          };
+        }
+      }
 
-      const defaultWs = await ensureDefaultWorkspace();
+      // Validate every registered explicit Workspace before creating any Job
+      // directories. A Job writes beneath that Workspace, so use-only access
+      // is insufficient. Resolve the ID from the URI rather than trusting an
+      // undeclared caller-supplied workspaceId.
+      const explicitWorkspaceIds = new Map<number, string>();
+      for (let index = 0; index < requested.length; index += 1) {
+        const item = requested[index];
+        if (item.provider !== "local" || !item.uri?.trim()) continue;
+        const matchedWorkspaceId = resolveWorkspaceIdForLocalPathSync(item.uri);
+        if (!matchedWorkspaceId) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "workspace_not_registered",
+                message: "Register the local path as a Workspace before assigning it to a Project Job.",
+              }),
+            }],
+          };
+        }
+        try {
+          await requireWorkspaceAccess(
+            matchedWorkspaceId,
+            {
+              agentId: callerAgentId,
+              sessionKey: callerSessionKey,
+              projectId: projectIds[0],
+            },
+            "manage",
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: message.split(":", 1)[0],
+                message,
+                workspaceId: matchedWorkspaceId,
+              }),
+            }],
+          };
+        }
+        explicitWorkspaceIds.set(index, matchedWorkspaceId);
+      }
 
       const workspaces: WorkspaceRef[] = [];
       for (let index = 0; index < requested.length; index += 1) {
@@ -133,38 +211,28 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           const explicitUri = typeof item.uri === "string" && item.uri.trim().length > 0;
 
           if (explicitUri) {
-            // Caller specified an absolute path. Two sub-cases:
-            //   (a) URI matches a known workspace root (default, main, or
-            //       any other registered workspace). The job lives inside
-            //       that workspace; compute the convention basePath
-            //       (jobs/<YYYY>/<Month>/<slug>) so the UI Plan tab and
-            //       file links resolve correctly. Resolve the matching
-            //       workspaceId too.
-            //   (b) URI is something else entirely -- treat as a
-            //       free-standing location, no scoped subdir, no
-            //       workspaceId (caller is asserting the URI is the
-            //       job's root).
-            const matchedWorkspaceId = item.workspaceId ?? resolveWorkspaceIdForLocalPathSync(item.uri);
+            // The preflight resolved this URI to an accessible registered
+            // Workspace. The job lives inside that Workspace; compute the
+            // convention basePath (jobs/<YYYY>/<Month>/<slug>) so the UI Plan
+            // tab and file links resolve correctly.
+            const matchedWorkspaceId = explicitWorkspaceIds.get(index);
+            if (!matchedWorkspaceId) throw new Error("workspace_not_registered");
             // When the URI matches a registered workspace, compute the
             // convention basePath AND mkdir it. The empty-URI branch
             // creates the subdir via initLocalWorkspace(jobAbsPath); the
             // explicit-URI branch used to only init the workspace root,
             // leaving the scoped subdir missing -- which then ENOENT'd
             // any UI tab that tried to stat it.
-            const jobAbsPath = matchedWorkspaceId
-              ? jobDirInWorkspace(item.uri, metadata.slug)
-              : undefined;
-            const jobRelPath = jobAbsPath
-              ? path.relative(item.uri, jobAbsPath).replace(/\\/g, "/")
-              : undefined;
-            await initLocalWorkspace(id, jobAbsPath ?? item.uri);
+            const jobAbsPath = jobDirInWorkspace(item.uri, metadata.slug);
+            const jobRelPath = path.relative(item.uri, jobAbsPath).replace(/\\/g, "/");
+            await initLocalWorkspace(id, jobAbsPath);
             workspaces.push({
               provider: "local",
               uri: item.uri,
               mountPath: item.mountPath,
               label: item.label,
-              ...(matchedWorkspaceId ? { workspaceId: matchedWorkspaceId } : {}),
-              ...(jobRelPath ? { path: jobRelPath } : {}),
+              workspaceId: matchedWorkspaceId,
+              path: jobRelPath,
             });
           } else {
             // Default: create a subdirectory under the default workspace's
@@ -176,15 +244,16 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
             // updatePlanTimestampForWorkspace (and any other consumer that
             // expects `uri` to mean "workspace root"). See engram inbox
             // 2026-05-20-workspace-scoping-four-pieces.md.
-            const jobAbsPath = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
-            const jobRelPath = path.relative(defaultWs.localPath, jobAbsPath).replace(/\\/g, "/");
+            if (!projectDefaultWorkspace) throw new Error("project_default_workspace_unavailable");
+            const jobAbsPath = jobDirInWorkspace(projectDefaultWorkspace.localPath, metadata.slug);
+            const jobRelPath = path.relative(projectDefaultWorkspace.localPath, jobAbsPath).replace(/\\/g, "/");
             await initLocalWorkspace(id, jobAbsPath);
             workspaces.push({
               provider: "local",
-              uri: defaultWs.localPath,
+              uri: projectDefaultWorkspace.localPath,
               mountPath: item.mountPath,
               label: item.label,
-              workspaceId: defaultWs.id,
+              workspaceId: projectDefaultWorkspace.id,
               path: jobRelPath,
             });
           }

@@ -34,9 +34,30 @@ export interface Project {
   name: string;
   description: string | null;
   avatar: ProjectAvatar;
+  defaultWorkspaceId: string | null;
   createdAt: string;
   updatedAt: string;
   counts: ProjectCounts;
+}
+
+export interface ProjectSetupWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  localPath: string;
+}
+
+export interface ProjectSetupResult {
+  project: Project;
+  defaultWorkspace: ProjectSetupWorkspace;
+  workspaceCreated: boolean;
+  created: true;
+}
+
+export interface CreateProjectInput {
+  name: string;
+  description?: string;
+  avatar?: Exclude<ProjectAvatar, { kind: "image" }>;
 }
 
 export interface ProjectLink {
@@ -52,8 +73,10 @@ export interface ProjectsState {
   pinnedProjectIds: string[];
 }
 
-type ProjectWire = Omit<Project, "avatar"> & {
+type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId"> & {
   avatar?: ProjectAvatar;
+  /** Compatibility with gateways from before Project Workspace defaults. */
+  defaultWorkspaceId?: string | null;
   /** Compatibility with gateways from before project avatars. */
   icon?: string | null;
 };
@@ -64,7 +87,7 @@ function normalizeProject(project: ProjectWire): Project {
       ? { kind: "icon" as const, value: `lucide:${project.icon}` }
       : { kind: "default" as const }
   );
-  return { ...project, avatar };
+  return { ...project, avatar, defaultWorkspaceId: project.defaultWorkspaceId ?? null };
 }
 
 export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
@@ -149,10 +172,26 @@ export async function getProject(gw: GatewayClient, projectId: string): Promise<
   );
 }
 
-export async function createProject(gw: GatewayClient, input: { name: string; description?: string; avatar?: Exclude<ProjectAvatar, { kind: "image" }> }): Promise<Project> {
+export async function createProject(gw: GatewayClient, input: CreateProjectInput): Promise<Project> {
   return normalizeProject(
-    (await projectRequest<{ project: ProjectWire }>(gw, "project.create", input)).project,
+    (await projectRequest<{ project: ProjectWire }>(gw, "project.create", { ...input })).project,
   );
+}
+
+export async function createProjectSetup(
+  gw: GatewayClient,
+  input: CreateProjectInput,
+): Promise<ProjectSetupResult> {
+  const result = await projectRequest<{
+    project: ProjectWire;
+    defaultWorkspace: ProjectSetupWorkspace;
+    workspaceCreated: boolean;
+    created: true;
+  }>(gw, "project.setup.create", { ...input });
+  return {
+    ...result,
+    project: normalizeProject(result.project),
+  };
 }
 
 export async function updateProject(gw: GatewayClient, projectId: string, input: { name?: string; description?: string; avatar?: Exclude<ProjectAvatar, { kind: "image" }> }): Promise<Project> {
@@ -271,4 +310,15 @@ export async function reconcileProjectEntities(
 
 export async function stampSessionProject(gw: GatewayClient, sessionKey: string, projectId: string): Promise<void> {
   await projectRequest<{ ok: true }>(gw, "session_index.setProject", { sessionKey, projectId });
+}
+
+export async function assignInitialSessionProject(
+  gw: GatewayClient,
+  sessionKey: string,
+  projectId: string,
+): Promise<void> {
+  await projectRequest<{ ok: true }>(gw, "session_index.assignInitial", {
+    sessionKey,
+    projectId,
+  });
 }

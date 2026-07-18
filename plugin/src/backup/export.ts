@@ -13,8 +13,7 @@ import {
   type ExportFlags,
   type ExportScope,
   type ManifestEntity,
-  type ManifestProject,
-  type MasterManifestV5,
+  type MasterManifestV6,
   type PartManifest,
   type Selection,
 } from "./manifest.js";
@@ -22,6 +21,7 @@ import { getPacker } from "./pack.js";
 import {
   captureExportProjectGraph,
   filterGraphToExportedEntities,
+  filterGraphToProjects,
   validateExportScope,
   validateSelectionAgainstProjectGraph,
 } from "./scope.js";
@@ -113,12 +113,42 @@ async function runExport(
     ? undefined
     : validateSelectionAgainstProjectGraph(options.selection, projectGraph);
 
+  // Resolve the operator's requested entities before adding container-owned
+  // defaults. In an all-Projects scope, every Project is eligible, but a narrow
+  // selection must not pull every unrelated Project Workspace (and its files)
+  // into the archive merely because defaults are mandatory for touched Projects.
+  const projectIds = projectGraph.projects.map((project) => project.sourceId);
+  const selected = await resolveSelection(
+    options.selection,
+    options.flags.includeDependencies,
+    { eligibleIds, projectIds },
+  );
+  const touchedProjectGraph = filterGraphToExportedEntities(
+    projectGraph,
+    selected,
+    options.scope.kind === "project" ? [options.scope.projectId] : [],
+  );
+  const selectedProjectIds = touchedProjectGraph.projects.map((project) => project.sourceId);
+  const selectedProjectGraph = filterGraphToProjects(projectGraph, selectedProjectIds);
+  const requiredDefaultWorkspaces = selectedProjectGraph.projects.flatMap((project) =>
+    project.defaultWorkspaceSourceId
+      ? [{
+          type: "workspace" as const,
+          id: project.defaultWorkspaceSourceId,
+          reason: `Project default Workspace for ${project.sourceId}`,
+        }]
+      : []
+  );
+  const requiredDefaultWorkspaceKeys = new Set(
+    requiredDefaultWorkspaces.map((workspace) => `${workspace.type}:${workspace.id}`),
+  );
   const resolved = await resolveSelection(
     options.selection,
     options.flags.includeDependencies,
     {
       eligibleIds,
-      projectIds: projectGraph.projects.map((project) => project.sourceId),
+      projectIds: selectedProjectIds,
+      requiredEntities: requiredDefaultWorkspaces,
     },
   );
 
@@ -134,7 +164,7 @@ async function runExport(
         includeWorkspaceFiles: options.flags.includeWorkspaceFiles,
         includeSecrets: options.flags.includeSecrets,
         includeAgentSkills: options.flags.includeAgentSkills ?? false,
-        projectIds: projectGraph.projects.map((project) => project.sourceId),
+        projectIds: selectedProjectIds,
       });
       entities.push({
         ...entity,
@@ -146,7 +176,8 @@ async function runExport(
       });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      if (options.flags.skipOnError) {
+      if (options.flags.skipOnError &&
+          !requiredDefaultWorkspaceKeys.has(`${resolvedEntity.type}:${resolvedEntity.id}`)) {
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
         continue;
       }
@@ -154,8 +185,12 @@ async function runExport(
     }
   }
 
-  const exportedGraph = filterGraphToExportedEntities(projectGraph, entities);
-  const exportedProjects: ManifestProject[] = [];
+  const exportedGraph = filterGraphToExportedEntities(
+    selectedProjectGraph,
+    entities,
+    selectedProjectIds,
+  );
+  const exportedProjects: MasterManifestV6["projects"] = [];
   for (const project of exportedGraph.projects) {
     if (project.avatar?.kind !== "image") {
       exportedProjects.push(project);
@@ -184,7 +219,7 @@ async function runExport(
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
-  const master: MasterManifestV5 = {
+  const master: MasterManifestV6 = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
     partNumber: 1,
@@ -230,7 +265,7 @@ async function runExport(
   // real per-part checksums (the in-zip copy leaves parts[] empty because the
   // checksums aren't known until the zips are finalized). External tooling can
   // prefer this file; the import path doesn't need it.
-  const finalMaster: MasterManifestV5 = {
+  const finalMaster: MasterManifestV6 = {
     ...master,
     partCount: writtenParts.length,
     parts: writtenParts.map((p) => ({

@@ -1,0 +1,42 @@
+---
+name: setup-project
+parent: projects
+description: Guide an operator through the first setup of a newly created Easy Project, including its default Workspace, Agents, shared Knowledge, existing chats and Automations. Load only when a Project creation hand-off explicitly asks for setup or the operator asks to finish configuring a new Project.
+metadata:
+  openclaw:
+    emoji: "🧰"
+    always: false
+disable-model-invocation: true
+---
+
+# Set up a Project
+
+The setup chat is already assigned to the new Project. Inspect `project_current` and `project_get` before asking anything; stop if the named Project and current chat disagree.
+
+The Project has a standalone default Workspace with `manage` access. Jobs created without an explicit Workspace use it. An Agent Workspace or Memory-Space container follows its owner and cannot be the Project default.
+
+## Offer one clear setup choice
+
+Build a compact, named set of useful options before asking the operator:
+
+- ordinary Agents which could join the Project; explain once that adding an Agent also brings its primary Memory Space and canonical Workspace;
+- standalone Workspaces and shared Memory Spaces which can be connected with `use` or `manage`;
+- recent existing chats that look related; load `session-logs` and use `oc_sessions_list` when candidate discovery is needed;
+- Jobs, Flows and Scheduled Tasks that appear related to the same work.
+
+Required `main` and System Agents are already present. `general` starts present but remains removable. Do not offer owner-bound Memory Spaces or Workspaces as independent resources.
+
+Ask one bundled question. Let the operator keep the generated default Workspace, choose another eligible standalone Workspace, or defer every optional migration. Make no inferred bulk move.
+
+## Apply the confirmed setup
+
+- Use `project_admin` with `set_default_workspace` for the Project default. Pass the chosen Workspace UUID, slug or exact name; omit `workspace` only to repair a missing canonical default. Use `update` separately for Project details.
+- Use `project_membership` for Agents and Automations.
+- Use `context_connections` for shared Memory Spaces and standalone Workspaces. Connect a chosen default Workspace with `manage` before setting it as default.
+- Use `project_sessions` with `dry_run: true` before moving chats, then show the proposed count and destination before applying it.
+
+A chat move does not discover related work. Review descendant subagent chats, referenced Jobs and runs, and durable resources created for the conversation. Move only the confirmed items; a reference alone is not ownership.
+
+## Finish
+
+Re-read the Project, its default Workspace and each changed membership. Summarise what is ready, what stayed where it was, and the next useful action in plain language.

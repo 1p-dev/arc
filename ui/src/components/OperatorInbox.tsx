@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Bell, ExternalLink, FolderKanban, MessageSquare, MessageSquarePlus, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
-import { navigateToChatKickoff } from "@/lib/chatKickoff";
+import { useGateway } from "@/gateway/hooks";
+import {
+  createChatKickoffSessionKey,
+  navigateToChatKickoff,
+} from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
@@ -14,6 +19,7 @@ import {
 } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { assignInitialSessionProject } from "@/monitors/projects";
 
 /** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
 function isOpenChatNudge(req: OperatorRequest): boolean {
@@ -156,6 +162,7 @@ const runPriority: Record<Run["status"], number> = {
 };
 
 export default function OperatorInbox() {
+  const gateway = useGateway();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
   const selectProjectForNavigation = useSelectProjectForNavigation();
@@ -170,10 +177,14 @@ export default function OperatorInbox() {
     limit: 20,
     offset: 0,
   });
-  const { requests: pendingRequests, respond: respondToRequest, cancel: cancelRequest } = useOperatorRequests({
-    status: "pending",
-    limit: 50,
-  });
+  const {
+    requests: pendingRequests,
+    respond: respondToRequest,
+    cancel: cancelRequest,
+    claimAction,
+    finaliseAction,
+    releaseAction,
+  } = useOperatorRequests({ status: "pending", limit: 50 });
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
   // Tracked separately so reply and Site Assist requests ring the negative cue
@@ -477,33 +488,87 @@ export default function OperatorInbox() {
   // Open-chat nudge click: open a fresh chat with the action's agent (default
   // main) and auto-send its prompt, then clear the nudge from the bell.
   const openChatNudge = useCallback(
-    (req: OperatorRequest) => {
+    async (req: OperatorRequest) => {
       const action = req.action;
       if (action?.kind !== "open_chat" || openingRequestId) return;
       setOpeningRequestId(req.id);
-      setOpen(false);
-      selectProjectForNavigation(req.projectId);
-      navigateToChatKickoff(navigate, action.prompt, action.agentId);
-      void cancelRequest(req.id).catch(() => {});
-      setOpeningRequestId(null);
+      let claimToken: string | undefined;
+      let finalised = false;
+      try {
+        const claim = await claimAction(req.id);
+        claimToken = claim.claimToken; // secret-scan-ok -- short-lived action lease
+        const projectId = action.projectId ?? req.projectId;
+        const sessionKey = createChatKickoffSessionKey(action.agentId);
+        if (projectId) {
+          await assignInitialSessionProject(gateway, sessionKey, projectId);
+        }
+        // Consume the notification only after the target session is ready, but
+        // before navigation lets this browser proceed. The leased token makes
+        // this the single winning client across every open Easy window.
+        await finaliseAction(req.id, claimToken);
+        finalised = true;
+        setOpen(false);
+        selectProjectForNavigation(projectId);
+        navigateToChatKickoff(navigate, action.prompt, action.agentId, {
+          sessionKey,
+          hidden: action.hidden,
+        });
+      } catch (error) {
+        if (claimToken && !finalised) {
+          await releaseAction(req.id, claimToken).catch(() => {});
+        }
+        toast.error(
+          error instanceof Error ? error.message : "Could not start the Project review.",
+        );
+      } finally {
+        setOpeningRequestId(null);
+      }
     },
-    [cancelRequest, navigate, openingRequestId, selectProjectForNavigation],
+    [
+      claimAction,
+      finaliseAction,
+      gateway,
+      navigate,
+      openingRequestId,
+      releaseAction,
+      selectProjectForNavigation,
+    ],
   );
 
-  // Site Assist nudge click: open the continual Easy Support session, force a
-  // fresh send even if this same alert was opened before, then release the
-  // pending dedupe key so a later failure can notify the operator again.
+  // Site Assist actions use the same server lease, so two open Easy windows
+  // cannot both send the same repair prompt.
   const openSiteAssistNudge = useCallback(
-    (req: OperatorRequest) => {
+    async (req: OperatorRequest) => {
       const action = req.action;
       if (action?.kind !== "site_assist" || openingRequestId) return;
       setOpeningRequestId(req.id);
-      setOpen(false);
-      openWithPrompt(action.prompt, { forceSend: true });
-      void cancelRequest(req.id, "opened_site_assist").catch(() => {});
-      setOpeningRequestId(null);
+      let claimToken: string | undefined;
+      let finalised = false;
+      try {
+        const claim = await claimAction(req.id);
+        claimToken = claim.claimToken; // secret-scan-ok -- short-lived action lease
+        await finaliseAction(req.id, claimToken);
+        finalised = true;
+        setOpen(false);
+        openWithPrompt(action.prompt, { forceSend: true });
+      } catch (error) {
+        if (claimToken && !finalised) {
+          await releaseAction(req.id, claimToken).catch(() => {});
+        }
+        toast.error(
+          error instanceof Error ? error.message : "Could not open Easy Support.",
+        );
+      } finally {
+        setOpeningRequestId(null);
+      }
     },
-    [cancelRequest, openWithPrompt, openingRequestId],
+    [
+      claimAction,
+      finaliseAction,
+      openWithPrompt,
+      openingRequestId,
+      releaseAction,
+    ],
   );
 
   const openAlertChat = useCallback(

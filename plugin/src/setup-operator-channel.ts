@@ -15,17 +15,21 @@ import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
   askOperator as opAskOperator,
+  claimOperatorRequestAction as opClaimRequestAction,
   cancelOperatorRequest as opCancelRequest,
+  finaliseOperatorRequestAction as opFinaliseRequestAction,
   registerOperatorChannelAdapter as opRegisterAdapter,
   getOperatorChannelAdapter as opGetAdapter,
   normaliseChannelTargets as opNormaliseChannelTargets,
   getOperatorRequest as opGetRequest,
   listOperatorRequests as opListRequests,
   respondToOperatorRequest as opRespondToRequest,
+  releaseOperatorRequestAction as opReleaseRequestAction,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
+  type OperatorRequestAction,
   type OperatorRequestSource,
   type Urgency,
 } from "./operatorChannel.js";
@@ -35,12 +39,17 @@ import { emitProviderEvent } from "./flowProviderRuntime.js";
 import { isConversationLocked } from "./flowConversationLocks.js";
 import { projectIdForOperatorRequest } from "./notification-projects.js";
 
-function withProjectId<T extends { source: OperatorRequestSource }>(
+function withProjectId<T extends {
+  source: OperatorRequestSource;
+  action?: OperatorRequestAction;
+}>(
   request: T,
 ): T & { projectId?: string } {
+  const actionProjectId =
+    request.action?.kind === "open_chat" ? request.action.projectId : undefined;
   return {
     ...request,
-    projectId: projectIdForOperatorRequest(request.source),
+    projectId: actionProjectId ?? projectIdForOperatorRequest(request.source),
   };
 }
 
@@ -201,6 +210,41 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       respond(result.ok, result);
     } catch (e: any) {
       respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.claimAction", async ({ params, respond }: any) => {
+    try {
+      const result = opClaimRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "claim_action_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.finaliseAction", async ({ params, respond }: any) => {
+    try {
+      const result = await opFinaliseRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "finalise_action_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.releaseAction", async ({ params, respond }: any) => {
+    try {
+      const result = opReleaseRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "release_action_failed", message: e?.message ?? String(e) });
     }
   });
 

@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ProjectsMonitor,
+  assignInitialSessionProject,
   bulkProjectLinks,
   createProject,
+  createProjectSetup,
   deleteProject,
   getProject,
   linkEntity,
@@ -23,6 +25,7 @@ const PROJECT: Project = {
   name: "Project One",
   description: null,
   avatar: { kind: "default" },
+  defaultWorkspaceId: null,
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-11T00:00:00.000Z",
   counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
@@ -51,6 +54,21 @@ class MockGateway {
     }
     if (method === "project.get" || method === "project.create" || method === "project.update") {
       return { ok: true, payload: { project: PROJECT } };
+    }
+    if (method === "project.setup.create") {
+      return {
+        ok: true,
+        payload: {
+          project: PROJECT,
+          defaultWorkspace: {
+            id: "workspace-1",
+            slug: "project-one",
+            name: "Project One",
+            localPath: "/workspaces/project-one",
+          },
+          created: true,
+        },
+      };
     }
     if (method === "project.links.list") return { ok: true, payload: { links: [{ projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }] } };
     if (method === "project.links.bulk") return { ok: true, payload: { links: { "agent-1": [PROJECT.id] } } };
@@ -152,6 +170,19 @@ describe("project RPC helpers", () => {
     const gateway = new MockGateway();
     expect(await getProject(gateway as never, PROJECT.id)).toEqual(PROJECT);
     expect(await createProject(gateway as never, { name: "One", description: "Scope" })).toEqual(PROJECT);
+    await expect(createProjectSetup(gateway as never, {
+      name: "Set Up",
+      avatar: { kind: "icon", value: "mdi:rocket-launch" },
+    })).resolves.toEqual({
+      project: PROJECT,
+      defaultWorkspace: {
+        id: "workspace-1",
+        slug: "project-one",
+        name: "Project One",
+        localPath: "/workspaces/project-one",
+      },
+      created: true,
+    });
     expect(await updateProject(gateway as never, PROJECT.id, {
       name: "Renamed",
       avatar: { kind: "icon", value: "lucide:brain" },
@@ -163,10 +194,15 @@ describe("project RPC helpers", () => {
     expect(await listProjectLinks(gateway as never, PROJECT.id, "agent")).toHaveLength(1);
     expect(await bulkProjectLinks(gateway as never, "agent")).toEqual({ "agent-1": [PROJECT.id] });
     await stampSessionProject(gateway as never, "agent:main:aa:one", PROJECT.id);
+    await assignInitialSessionProject(gateway as never, "agent:main:aa:setup", PROJECT.id);
 
     expect(gateway.requests).toEqual([
       ["project.get", { projectId: PROJECT.id }],
       ["project.create", { name: "One", description: "Scope" }],
+      ["project.setup.create", {
+        name: "Set Up",
+        avatar: { kind: "icon", value: "mdi:rocket-launch" },
+      }],
       ["project.update", {
         projectId: PROJECT.id,
         name: "Renamed",
@@ -179,6 +215,10 @@ describe("project RPC helpers", () => {
       ["project.links.list", { projectId: PROJECT.id, entityType: "agent" }],
       ["project.links.bulk", { entityType: "agent" }],
       ["session_index.setProject", { sessionKey: "agent:main:aa:one", projectId: PROJECT.id }],
+      ["session_index.assignInitial", {
+        sessionKey: "agent:main:aa:setup",
+        projectId: PROJECT.id,
+      }],
     ]);
   });
 

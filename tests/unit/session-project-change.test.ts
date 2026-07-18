@@ -26,9 +26,10 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject, getSessionProjectId } from "../../plugin/src/projects.js";
 import {
+  assignInitialSessionProject,
   changeSessionProject,
   changeSessionProjects,
 } from "../../plugin/src/session-project-change.js";
@@ -53,6 +54,29 @@ afterEach(() => {
 });
 
 describe("session project changes", () => {
+  it("assigns a new chat before its first turn without writing a moved-chat notice", () => {
+    const project = createProject({ name: "Initial destination" });
+    const other = createProject({ name: "Other destination" });
+    const sessionKey = "agent:main:aa:initial-project";
+
+    expect(assignInitialSessionProject(sessionKey, project.id)).toMatchObject({
+      sessionKey,
+      projectId: project.id,
+      changed: true,
+    });
+    expect(getSessionProjectId(sessionKey)).toBe(project.id);
+    expect(mocks.appendSystemEntry).not.toHaveBeenCalled();
+
+    getDb().prepare(
+      "UPDATE session_index SET messageCount = 1, firstText = 'started' WHERE sessionKey = ?",
+    ).run(sessionKey);
+    expect(assignInitialSessionProject(sessionKey, project.id).changed).toBe(false);
+    expect(() => assignInitialSessionProject(sessionKey, other.id)).toThrow(
+      "session_already_started_use_set_project",
+    );
+    expect(mocks.appendSystemEntry).not.toHaveBeenCalled();
+  });
+
   it("clears project-sensitive skill state and appends one model-visible notice", async () => {
     const project = createProject({ name: "Destination" });
     const sessionKey = "agent:main:aa:project-change";

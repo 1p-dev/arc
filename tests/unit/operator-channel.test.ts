@@ -10,9 +10,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import {
   askOperator,
+  claimOperatorRequestAction,
   respondToOperatorRequest,
   cancelOperatorRequest,
   cancelPromptsForFlowRun,
@@ -27,7 +28,9 @@ import {
   registerOperatorSourceCallback,
   formatForChannel,
   findLatestPendingForChannelTarget,
+  finaliseOperatorRequestAction,
   notifySiteAssist,
+  releaseOperatorRequestAction,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
 
@@ -609,6 +612,85 @@ describe("operator-channel: deduplicated Site Assist notifications", () => {
     expect(rearmed.requestId).not.toBe(first.requestId);
     expect(rearmed.deduplicated).toBe(false);
     expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
+  });
+});
+
+describe("operator-channel: in-app action claims", () => {
+  it("allows only one concurrent claimant and keeps lease tokens private", async () => {
+    const { requestId } = await notifySiteAssist({ prompt: "Repair this issue." });
+
+    const results = await Promise.all([
+      Promise.resolve().then(() => claimOperatorRequestAction({ requestId })),
+      Promise.resolve().then(() => claimOperatorRequestAction({ requestId })),
+    ]);
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([
+      expect.objectContaining({ ok: false, error: "action_already_claimed" }),
+    ]);
+    expect(getOperatorRequest(requestId)).not.toHaveProperty("actionClaimToken");
+    expect(listOperatorRequests({ status: "pending" })[0]).not.toHaveProperty(
+      "actionClaimToken",
+    );
+  });
+
+  it("releases a failed setup so another browser can retry", async () => {
+    const { requestId } = await notifySiteAssist({ prompt: "Repair this issue." });
+    const first = claimOperatorRequestAction({ requestId });
+    if (!first.ok) throw new Error(first.error);
+
+    expect(
+      releaseOperatorRequestAction({
+        requestId,
+        claimToken: first.claim.claimToken, // secret-scan-ok -- generated action lease
+      }),
+    ).toEqual({ ok: true });
+
+    const retry = claimOperatorRequestAction({ requestId });
+    expect(retry.ok).toBe(true);
+    if (!retry.ok) throw new Error(retry.error);
+    expect(retry.claim.claimToken).not.toBe(first.claim.claimToken);
+  });
+
+  it("recovers a stale lease without allowing its former owner to finalise", async () => {
+    const { requestId } = await notifySiteAssist({ prompt: "Repair this issue." });
+    const first = claimOperatorRequestAction({ requestId });
+    if (!first.ok) throw new Error(first.error);
+    getDb().prepare(
+      "UPDATE operator_requests SET actionClaimExpiresAt = ? WHERE id = ?",
+    ).run("2000-01-01T00:00:00.000Z", requestId);
+
+    const recovered = claimOperatorRequestAction({ requestId });
+    expect(recovered.ok).toBe(true);
+    if (!recovered.ok) throw new Error(recovered.error);
+    expect(recovered.claim.claimToken).not.toBe(first.claim.claimToken);
+    await expect(
+      finaliseOperatorRequestAction({
+        requestId,
+        claimToken: first.claim.claimToken, // secret-scan-ok -- generated action lease
+      }),
+    ).resolves.toEqual({ ok: false, error: "claim_lost" });
+  });
+
+  it("finalises once and treats a response retry as idempotent", async () => {
+    const { requestId } = await notifySiteAssist({ prompt: "Repair this issue." });
+    const claimed = claimOperatorRequestAction({ requestId });
+    if (!claimed.ok) throw new Error(claimed.error);
+    const params = { requestId, claimToken: claimed.claim.claimToken }; // secret-scan-ok -- generated action lease
+
+    await expect(finaliseOperatorRequestAction(params)).resolves.toEqual({ ok: true });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "cancelled",
+      cancelReason: "action_opened",
+    });
+    await expect(finaliseOperatorRequestAction(params)).resolves.toEqual({
+      ok: true,
+      idempotent: true,
+    });
+    expect(claimOperatorRequestAction({ requestId })).toEqual({
+      ok: false,
+      error: "not_pending",
+    });
   });
 });
 

@@ -420,6 +420,23 @@ describe("session_index.setProject RPC", () => {
     expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey)).toEqual([
       "agent:main:aa:rpc",
     ]);
+
+    let initialResponse: { ok: boolean; payload: any } | undefined;
+    await methods.get("session_index.assignInitial")!({
+      params: { sessionKey: "agent:main:aa:initial-rpc", projectId: project.id },
+      respond: (ok: boolean, payload: any) => { initialResponse = { ok, payload }; },
+    });
+    expect(initialResponse).toMatchObject({
+      ok: true,
+      payload: {
+        ok: true,
+        assignment: {
+          sessionKey: "agent:main:aa:initial-rpc",
+          projectId: project.id,
+          changed: true,
+        },
+      },
+    });
   });
 });
 

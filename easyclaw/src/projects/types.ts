@@ -69,6 +69,8 @@ export type Project = {
   name: string;
   description: string | null;
   avatar: ProjectAvatar;
+  /** Null means this project has no local Workspace override. */
+  defaultWorkspaceId: string | null;
   createdAt: string;
   updatedAt: string;
   counts: ProjectLinkCounts;
@@ -148,6 +150,8 @@ export type ProjectGraphProject = {
   sourceId: string;
   name: string;
   description: string | null;
+  /** Source-side identity. Portable import must resolve it through an entity map. */
+  defaultWorkspaceSourceId: string | null;
   avatar?: ProjectAvatar;
   isDefault: boolean;
 };
@@ -208,6 +212,8 @@ export type ProjectsBackupState = {
     icon?: string | null;
     /** Optional for compatibility with backups created before server-side pinning. */
     pinned?: boolean;
+    /** Optional for compatibility with backups created before Project Workspace defaults. */
+    defaultWorkspaceId?: string | null;
     createdAt: string;
     updatedAt: string;
   }>;

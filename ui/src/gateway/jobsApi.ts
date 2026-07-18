@@ -1884,6 +1884,39 @@ export function useJobsApi() {
       const res = await gw.request("operator.cancelRequest", { reason: "dismissed_by_operator", ...params });
       return res.ok;
     },
+
+    claimOperatorRequestAction: async (requestId: string): Promise<OperatorActionClaim> => {
+      const res = await gw.request("operator.claimAction", { requestId });
+      const payload = res.payload as
+        | { claim?: OperatorActionClaim; error?: string }
+        | undefined;
+      if (!res.ok || !payload?.claim) {
+        throw new Error(payload?.error ?? res.error?.message ?? "Could not claim this action.");
+      }
+      return payload.claim;
+    },
+
+    finaliseOperatorRequestAction: async (
+      requestId: string,
+      claimToken: string,
+    ): Promise<void> => {
+      const res = await gw.request("operator.finaliseAction", { requestId, claimToken });
+      const payload = res.payload as { error?: string } | undefined;
+      if (!res.ok) {
+        throw new Error(payload?.error ?? res.error?.message ?? "Could not finish this action.");
+      }
+    },
+
+    releaseOperatorRequestAction: async (
+      requestId: string,
+      claimToken: string,
+    ): Promise<void> => {
+      const res = await gw.request("operator.releaseAction", { requestId, claimToken });
+      const payload = res.payload as { error?: string } | undefined;
+      if (!res.ok) {
+        throw new Error(payload?.error ?? res.error?.message ?? "Could not release this action.");
+      }
+    },
   }), [gw]);
 }
 
@@ -1898,6 +1931,8 @@ export type OperatorRequestAction =
       agentId?: string;
       prompt: string;
       label?: string;
+      projectId?: string;
+      hidden?: boolean;
     }
   | {
       kind: "site_assist";
@@ -1924,6 +1959,13 @@ export type OperatorRequest = {
   timedOutAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
+};
+
+export type OperatorActionClaim = {
+  requestId: string;
+  claimToken: string;
+  claimedAt: string;
+  leaseExpiresAt: string;
 };
 
 export function useOperatorRequests(options: { status?: OperatorRequest["status"]; limit?: number; poll?: boolean; pollIntervalMs?: number } = {}) {
@@ -1966,7 +2008,35 @@ export function useOperatorRequests(options: { status?: OperatorRequest["status"
     [api, refresh],
   );
 
-  return { requests, loading, refresh, respond, cancel };
+  const claimAction = useCallback(
+    (requestId: string) => api.claimOperatorRequestAction(requestId),
+    [api],
+  );
+
+  const finaliseAction = useCallback(
+    async (requestId: string, claimToken: string) => {
+      await api.finaliseOperatorRequestAction(requestId, claimToken);
+      refresh();
+    },
+    [api, refresh],
+  );
+
+  const releaseAction = useCallback(
+    (requestId: string, claimToken: string) =>
+      api.releaseOperatorRequestAction(requestId, claimToken),
+    [api],
+  );
+
+  return {
+    requests,
+    loading,
+    refresh,
+    respond,
+    cancel,
+    claimAction,
+    finaliseAction,
+    releaseAction,
+  };
 }
 
 const POLL_INTERVAL = 10_000;

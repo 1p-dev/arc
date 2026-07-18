@@ -3,6 +3,7 @@
 // state, and applies the import per the user's resolution.
 
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
@@ -19,9 +20,11 @@ import {
   isMasterManifestV2,
   isMasterManifestV4,
   isMasterManifestV5,
+  isMasterManifestV6,
   isManifestGlobalLinkEntityType,
   isSupportedBackupSchemaVersion,
   parseDepId,
+  validateManifestProjectIds,
   type EntityType,
   type ManifestEntity,
   type MasterManifest,
@@ -40,13 +43,21 @@ import {
   applyProjectGraph,
   exportProjectsBackupState,
   getProject,
+  getProjectLink,
   listProjects,
   restoreProjectsBackupState,
+  setProjectDefaultWorkspace,
 } from "../projects.js";
+import { isStandaloneProjectWorkspaceId } from "../project-workspace-scope.js";
+import {
+  canonicalProjectWorkspacePath,
+  ensureProjectDefaultWorkspace,
+} from "../project-setup.js";
 import { installImportedProjectAvatar } from "../project-avatars.js";
 import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
 import {
+  assertProjectId,
   parseProjectSkillEntityId,
   projectSkillEntityId,
 } from "openclaw/plugin-sdk/projects";
@@ -327,6 +338,7 @@ export async function applyImport(
   importId: string,
   resolution: ImportResolution,
 ): Promise<{ applied: number; skipped: number }> {
+  validateResolutionProjectIds(resolution);
   const rec = getImport(importId);
   if (!rec) throw new Error(`import not found: ${importId}`);
   if (rec.status !== "previewed") {
@@ -382,6 +394,38 @@ export async function applyImport(
   if (plan && resolution.expectedPlan && JSON.stringify(plan) !== JSON.stringify(resolution.expectedPlan)) {
     throw new Error("import target changed after review; rebuild the import plan");
   }
+  const projectInputs = plan && v2Master
+    ? (() => {
+        const usedSourceProjectIds = new Set(
+          plan.memberships.map((membership) => membership.sourceProjectId),
+        );
+        for (const entity of plan.entities) {
+          if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
+          usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
+        }
+        for (const connection of plan.foldSourceConnections) {
+          usedSourceProjectIds.add(connection.sourceProjectId);
+        }
+        return v2Master.projects
+          .filter((source) => usedSourceProjectIds.has(source.sourceId))
+          .map((source) => {
+            const targetId = plan.projectIdMap[source.sourceId];
+            if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
+            return {
+              sourceId: source.sourceId,
+              targetId,
+              name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
+              description: source.description,
+              avatar: source.avatar ?? (source.icon
+                ? { kind: "icon" as const, value: `lucide:${source.icon}` }
+                : { kind: "default" as const }),
+              create: getProject(targetId) === null,
+            };
+          });
+      })()
+    : [];
+  if (plan) validateExistingProjectDefaultWorkspaceTargets(plan);
+  if (plan && v2Master) validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
   if (master.schemaVersion === 1 && master.entities.some(
     (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
   ) && !resolution.targetProjectId) {
@@ -415,36 +459,6 @@ export async function applyImport(
     targetEntityId: string;
     mode: "add" | "set";
   }> = [];
-  const projectInputs = plan && v2Master
-    ? (() => {
-        const usedSourceProjectIds = new Set(
-          plan.memberships.map((membership) => membership.sourceProjectId),
-        );
-        for (const entity of plan.entities) {
-          if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
-          usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
-        }
-        for (const connection of plan.foldSourceConnections) {
-          usedSourceProjectIds.add(connection.sourceProjectId);
-        }
-        return v2Master.projects
-          .filter((source) => usedSourceProjectIds.has(source.sourceId))
-          .map((source) => {
-            const targetId = plan.projectIdMap[source.sourceId];
-            if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
-            return {
-              targetId,
-              name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
-              description: source.description,
-              avatar: source.avatar ?? (source.icon
-                ? { kind: "icon" as const, value: `lucide:${source.icon}` }
-                : { kind: "default" as const }),
-              create: getProject(targetId) === null,
-            };
-          });
-      })()
-    : [];
-
   try {
     // Inside the try so a BEGIN failure (e.g. a stray open transaction) lands in
     // the catch and the import goes to "failed" rather than being stranded at
@@ -453,9 +467,7 @@ export async function applyImport(
     if (plan && v2Master && projectInputs.length > 0) {
       for (const projectInput of projectInputs) {
         if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
-        const source = v2Master.projects.find((project) =>
-          plan.projectIdMap[project.sourceId] === projectInput.targetId
-        );
+        const source = v2Master.projects.find((project) => project.sourceId === projectInput.sourceId);
         if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
         fsUndo.push(await installImportedProjectAvatar(
           join(stagingDir, source.avatarAsset.path),
@@ -532,6 +544,13 @@ export async function applyImport(
       if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
         projectGraphApplied = true;
       }
+      validatePlannedProjectDefaultWorkspaceTargets(plan);
+      for (const projectDefault of plan.projectDefaultWorkspaces) {
+        setProjectDefaultWorkspace(
+          projectDefault.targetProjectId,
+          projectDefault.targetWorkspaceId,
+        );
+      }
       if (plan.foldSourceConnections.length > 0) {
         projectGraphApplied = true;
         const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
@@ -562,6 +581,9 @@ export async function applyImport(
         memberships: v1Memberships,
       });
       projectGraphApplied = true;
+    }
+    if (plan && v2Master && v2Master.schemaVersion < 6) {
+      await provisionLegacyImportedProjectDefaults(projectInputs, fsUndo);
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -670,7 +692,31 @@ function buildPlanForApply(
 
   const existingEntityIdByKey: Record<string, string> = {};
   const requestedTargetIdByKey: Record<string, string> = {};
-  const requestedMap = resolution.entityIdMap ?? {};
+  const automaticDefaultWorkspaceMap: Record<string, string> = {};
+  for (const sourceProject of master.projects) {
+    if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) continue;
+    const targetProjectId = projectIdMap[sourceProject.sourceId];
+    const targetWorkspaceId = targetProjectId
+      ? getProject(targetProjectId)?.defaultWorkspaceId
+      : null;
+    const targetLink = targetWorkspaceId
+      ? getProjectLink(targetProjectId!, "workspace", targetWorkspaceId)
+      : null;
+    if (targetWorkspaceId && getApplier("workspace").exists(targetWorkspaceId) &&
+        isStandaloneProjectWorkspaceId(targetWorkspaceId) && targetLink?.access === "manage") {
+      automaticDefaultWorkspaceMap[`workspace:${sourceProject.defaultWorkspaceSourceId}`] =
+        targetWorkspaceId;
+    }
+  }
+  const preservedDefaultWorkspaceKeys = new Set(
+    Object.keys(automaticDefaultWorkspaceMap),
+  );
+  const requestedMap = {
+    ...(resolution.entityIdMap ?? {}),
+    // The destination installation owns its Default Project Home. Archive
+    // mappings must never redirect or overwrite that Workspace.
+    ...automaticDefaultWorkspaceMap,
+  };
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
     let targetId = requestedMap[key]?.trim() || entity.id;
@@ -709,6 +755,13 @@ function buildPlanForApply(
   const resolutions = Object.fromEntries(master.entities.map((entity) => {
     const key = `${entity.type}:${entity.id}`;
     const targetId = requestedTargetIdByKey[key]!;
+    if (preservedDefaultWorkspaceKeys.has(key)) {
+      return [key, {
+        operation: "keep" as const,
+        targetId,
+        linkToProjects: false,
+      }];
+    }
     const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
     const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
     const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
@@ -758,7 +811,9 @@ function validateStagedExport(
   stagingDir: string,
   partsPresent: number,
 ): void {
+  validateManifestProjectIds(master);
   validateProjectLinkPolicies(master, stagingDir);
+  validateProjectDefaultWorkspaces(master, stagingDir);
   validateFoldSourceConnections(master);
   if (typeof master.partCount === "number" && partsPresent < master.partCount) {
     throw new Error(
@@ -785,9 +840,10 @@ function validateStagedExport(
 }
 
 function validateFoldSourceConnections(master: MasterManifest): void {
-  if (master.schemaVersion !== 4 && master.schemaVersion !== 5) return;
+  if (![4, 5, 6].includes(master.schemaVersion)) return;
   if ((master.schemaVersion === 4 && !isMasterManifestV4(master)) ||
-      (master.schemaVersion === 5 && !isMasterManifestV5(master))) {
+      (master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
+      (master.schemaVersion === 6 && !isMasterManifestV6(master))) {
     throw new Error(`invalid V${master.schemaVersion} Fold source connection section`);
   }
   const sourceProjectIds = new Set(master.projects!.map((project) => project.sourceId));
@@ -805,11 +861,12 @@ function validateFoldSourceConnections(master: MasterManifest): void {
 }
 
 function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string): void {
-  if (master.schemaVersion !== 5) return;
-  if (!isMasterManifestV5(master)) {
-    throw new Error("invalid V5 project link policy section");
+  if (master.schemaVersion !== 5 && master.schemaVersion !== 6) return;
+  if ((master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
+      (master.schemaVersion === 6 && !isMasterManifestV6(master))) {
+    throw new Error(`invalid V${master.schemaVersion} project link policy section`);
   }
-  const sourceProjectIds = new Set(master.projects.map((project) => project.sourceId));
+  const sourceProjectIds = new Set(master.projects!.map((project) => project.sourceId));
   const entityTypeByProjectType: Record<string, EntityType> = {
     agent: "agent",
     workspace: "workspace",
@@ -824,13 +881,13 @@ function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string)
     master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]),
   );
   const validAccess = (value: unknown) => value === "use" || value === "manage";
-  for (const membership of master.memberships) {
+  for (const membership of master.memberships!) {
     if (!sourceProjectIds.has(membership.sourceProjectId) ||
         !validAccess(membership.access)) {
       throw new Error(`invalid project membership policy: ${membership.sourceEntityId}`);
     }
   }
-  for (const link of master.globalLinks) {
+  for (const link of master.globalLinks!) {
     const entityType = entityTypeByProjectType[link.entityType];
     const entity = entityType
       ? entitiesByKey.get(`${entityType}:${link.sourceEntityId}`)
@@ -862,6 +919,44 @@ function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string)
   }
 }
 
+function validateProjectDefaultWorkspaces(master: MasterManifest, stagingDir: string): void {
+  if (master.schemaVersion !== 6) return;
+  if (!isMasterManifestV6(master)) {
+    throw new Error("invalid V6 Project default Workspace section");
+  }
+  const entityByKey = new Map(
+    master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]),
+  );
+  for (const project of master.projects) {
+    const workspaceId = project.defaultWorkspaceSourceId;
+    if (!workspaceId) continue;
+    const entity = entityByKey.get(`workspace:${workspaceId}`);
+    const membership = master.memberships.find((candidate) =>
+      candidate.sourceProjectId === project.sourceId &&
+      candidate.entityType === "workspace" &&
+      candidate.sourceEntityId === workspaceId &&
+      candidate.access === "manage"
+    );
+    if (!entity || !membership) {
+      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+    }
+    let metadata: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(
+        readFileSync(safeStagingPath(stagingDir, entity.path), "utf-8"),
+      ) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+      metadata = parsed as Record<string, unknown>;
+    } catch {
+      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+    }
+    if (metadata.kind !== "workspace" ||
+        (typeof metadata.agentId === "string" && metadata.agentId.trim() !== "")) {
+      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+    }
+  }
+}
+
 function validatePlannedGlobalLinkTargets(links: ImportPlan["globalLinks"]): void {
   const workspaceById = getDb().prepare(
     "SELECT kind, agentId FROM workspaces WHERE id = ?",
@@ -883,6 +978,99 @@ function validatePlannedGlobalLinkTargets(links: ImportPlan["globalLinks"]): voi
       (typeof workspace.agentId === "string" && workspace.agentId.trim() !== "")
     ) {
       throw new Error(`invalid global link target: ${link.targetEntityId}`);
+    }
+  }
+}
+
+function validatePlannedProjectDefaultWorkspaceTargets(plan: ImportPlan): void {
+  for (const projectDefault of plan.projectDefaultWorkspaces) {
+    const link = getProjectLink(
+      projectDefault.targetProjectId,
+      "workspace",
+      projectDefault.targetWorkspaceId,
+    );
+    if (!isStandaloneProjectWorkspaceId(projectDefault.targetWorkspaceId) ||
+        link?.access !== "manage") {
+      throw new Error(
+        `invalid Project default Workspace target: ${projectDefault.targetWorkspaceId}`,
+      );
+    }
+  }
+}
+
+/**
+ * Validate pre-existing targets before an entity applier can mutate their
+ * ownership metadata. A standalone archive Workspace must never be allowed to
+ * turn an agent- or Memory-owned target into a seemingly standalone Project
+ * default by overwriting agentId/kind first and validating afterwards.
+ */
+function validateExistingProjectDefaultWorkspaceTargets(plan: ImportPlan): void {
+  for (const projectDefault of plan.projectDefaultWorkspaces) {
+    if (!getApplier("workspace").exists(projectDefault.targetWorkspaceId)) continue;
+    if (!isStandaloneProjectWorkspaceId(projectDefault.targetWorkspaceId)) {
+      throw new Error(
+        `invalid existing Project default Workspace target: ${projectDefault.targetWorkspaceId}`,
+      );
+    }
+  }
+}
+
+function hasValidLocalProjectDefault(projectId: string): boolean {
+  const workspaceId = getProject(projectId)?.defaultWorkspaceId;
+  if (!workspaceId || !getApplier("workspace").exists(workspaceId)) return false;
+  return isStandaloneProjectWorkspaceId(workspaceId) &&
+    getProjectLink(projectId, "workspace", workspaceId)?.access === "manage";
+}
+
+function validateV6ProjectDefaultWorkspacePlan(
+  master: MasterManifestV2,
+  plan: ImportPlan,
+  projectInputs: Array<{ sourceId: string; targetId: string; create: boolean }>,
+): void {
+  if (master.schemaVersion !== 6) return;
+  for (const projectInput of projectInputs) {
+    const sourceProject = master.projects.find((candidate) =>
+      candidate.sourceId === projectInput.sourceId
+    );
+    if (!sourceProject?.defaultWorkspaceSourceId) continue;
+    const plannedDefault = plan.projectDefaultWorkspaces.find((candidate) =>
+      candidate.sourceProjectId === projectInput.sourceId &&
+      candidate.targetProjectId === projectInput.targetId
+    );
+    if (plannedDefault) continue;
+    if (!projectInput.create && hasValidLocalProjectDefault(projectInput.targetId)) continue;
+    throw new Error(
+      `Project '${projectInput.sourceId}' requires a direct-manage default Workspace mapping`,
+    );
+  }
+}
+
+function validateResolutionProjectIds(resolution: ImportResolution): void {
+  if (resolution.targetProjectId !== undefined) {
+    assertProjectId(resolution.targetProjectId);
+  }
+  for (const [sourceProjectId, targetProjectId] of Object.entries(
+    resolution.projectIdMap ?? {},
+  )) {
+    assertProjectId(sourceProjectId);
+    assertProjectId(targetProjectId);
+  }
+  for (const sourceProjectId of Object.keys(resolution.projectCreateNames ?? {})) {
+    assertProjectId(sourceProjectId);
+  }
+}
+
+async function provisionLegacyImportedProjectDefaults(
+  projectInputs: Array<{ targetId: string; create: boolean }>,
+  fsUndo: Array<() => void | Promise<void>>,
+): Promise<void> {
+  for (const projectInput of projectInputs) {
+    if (!projectInput.create) continue;
+    const canonicalPath = canonicalProjectWorkspacePath(projectInput.targetId);
+    const pathExisted = existsSync(canonicalPath);
+    const setup = await ensureProjectDefaultWorkspace(projectInput.targetId);
+    if (setup.workspaceCreated && !pathExisted) {
+      fsUndo.push(() => rm(setup.defaultWorkspace.localPath, { recursive: true, force: true }));
     }
   }
 }

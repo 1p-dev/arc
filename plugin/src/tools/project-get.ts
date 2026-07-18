@@ -5,6 +5,7 @@ import {
   listLinksForProject,
   resolveProjectIdByIdOrName,
 } from "../projects.js";
+import { workspaceGet } from "./workspace-manager.js";
 
 export function createProjectGetTool(sessionKey?: string) {
   return {
@@ -32,6 +33,9 @@ export function createProjectGetTool(sessionKey?: string) {
             : "";
         const projectId = resolveProjectIdByIdOrName(value);
         const project = getProject(projectId);
+        const defaultWorkspace = project?.defaultWorkspaceId
+          ? await workspaceGet(project.defaultWorkspaceId)
+          : null;
         const entityType = raw.entity_type === undefined
           ? undefined
           : assertEntityType(raw.entity_type);
@@ -40,6 +44,7 @@ export function createProjectGetTool(sessionKey?: string) {
             type: "text" as const,
             text: JSON.stringify({
               project,
+              defaultWorkspace,
               members: listLinksForProject(projectId, entityType),
             }, null, 2),
           }],

@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Background work that runs itself: a coordinator plans the work, dispatches worker agents, and reports back, without the operator babysitting it. The list page shows every job with its state; opening one shows its **Team** (the workers and their sessions), **Tasks**, **Plan**, **Files** (the shared job workspace), **Messages**, and **Activity**. Talk to the operator about "background work" and "the team working on it", not orchestration internals.
 
-**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, the list shows only that project's jobs, and the empty state offers to add existing ones or switch back to Default Project. Which project a job belongs to is set on its **Projects** tab, or with the `projects` skill.
+**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, the list shows only that project's jobs, and the empty state offers to add existing ones or switch back to Default Project. A new Job uses that Project's default Workspace unless its creation explicitly chooses another registered Workspace with `manage` access in the Project. Which project a Job belongs to is set on its **Projects** tab, or with the `projects` skill.
 
 ## Acting on this area
 

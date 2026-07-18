@@ -9,9 +9,13 @@ import type {
   ProjectAvatar,
   ResourceAccessPolicy,
 } from "../projects.js";
+import {
+  assertProjectId,
+  parseProjectSkillEntityId,
+} from "openclaw/plugin-sdk/projects";
 
-export const BACKUP_SCHEMA_VERSION = 5;
-export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, BACKUP_SCHEMA_VERSION] as const;
+export const BACKUP_SCHEMA_VERSION = 6;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, BACKUP_SCHEMA_VERSION] as const;
 
 export type ExportScope =
   | { kind: "project"; projectId: string }
@@ -135,6 +139,12 @@ export type ManifestProject = {
   sourceId: string;
   name: string;
   description: string | null;
+  /**
+   * Portable V6 reference to the Project's default Workspace entity. Import
+   * resolves this through the reviewed Workspace id map; a source UUID is
+   * never copied into the target Project row directly.
+   */
+  defaultWorkspaceSourceId?: string | null;
   avatar?: ProjectAvatar;
   avatarAsset?: {
     path: string;
@@ -221,15 +231,15 @@ export interface MasterManifest {
   memberships?: ManifestMembership[];
   /** Required on V4 and later archives; absent on V1-V3. */
   foldSourceConnections?: ManifestFoldSourceConnection[];
-  /** Required on V5 archives; absent on V1-V4. */
+  /** Required on V5 and later archives; absent on V1-V4. */
   globalLinks?: ManifestGlobalLink[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
 }
 
 export interface MasterManifestV2 extends MasterManifest {
-  /** Project-aware schemas. V3 adds project skills; V4 Fold intent; V5 link policy. */
-  schemaVersion: 2 | 3 | 4 | 5;
+  /** Project-aware schemas. V3 adds project skills; V4 Fold intent; V5 link policy; V6 Project Workspace defaults. */
+  schemaVersion: 2 | 3 | 4 | 5 | 6;
   scope: ExportScope;
   projects: ManifestProject[];
   memberships: ManifestMembership[];
@@ -241,10 +251,15 @@ export interface MasterManifestV4 extends MasterManifestV2 {
 }
 
 export interface MasterManifestV5 extends MasterManifestV2 {
-  schemaVersion: 5;
+  schemaVersion: 5 | 6;
   memberships: ManifestMembershipV5[];
   foldSourceConnections: ManifestFoldSourceConnection[];
   globalLinks: ManifestGlobalLink[];
+}
+
+export interface MasterManifestV6 extends MasterManifestV5 {
+  schemaVersion: 6;
+  projects: Array<ManifestProject & { defaultWorkspaceSourceId: string | null }>;
 }
 
 export interface PartManifest {
@@ -270,6 +285,32 @@ export function isSupportedBackupSchemaVersion(value: number): boolean {
   return (SUPPORTED_BACKUP_SCHEMA_VERSIONS as readonly number[]).includes(value);
 }
 
+/** Reject path-like or otherwise non-canonical Project identities at the archive boundary. */
+export function validateManifestProjectIds(manifest: MasterManifest): void {
+  if (manifest.schemaVersion === 1) return;
+  if (!isMasterManifestV2(manifest)) {
+    throw new Error(`invalid V${manifest.schemaVersion} Project section`);
+  }
+
+  if (manifest.scope.kind === "project") {
+    assertProjectId(manifest.scope.projectId);
+  }
+  for (const project of manifest.projects) {
+    assertProjectId(project.sourceId);
+  }
+  for (const membership of manifest.memberships) {
+    assertProjectId(membership.sourceProjectId);
+  }
+  for (const connection of manifest.foldSourceConnections ?? []) {
+    assertProjectId(connection.sourceProjectId);
+  }
+  for (const entity of manifest.entities) {
+    if (entity.type !== "projectSkill") continue;
+    assertProjectId(parseProjectSkillEntityId(entity.id).projectId);
+    if (entity.projectSkill) assertProjectId(entity.projectSkill.sourceProjectId);
+  }
+}
+
 export function isFoldProjectUuid(value: unknown): value is string {
   return typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -277,7 +318,8 @@ export function isFoldProjectUuid(value: unknown): value is string {
 
 export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
   return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3 ||
-      manifest.schemaVersion === 4 || manifest.schemaVersion === 5) &&
+      manifest.schemaVersion === 4 || manifest.schemaVersion === 5 ||
+      manifest.schemaVersion === 6) &&
     manifest.scope !== undefined &&
     Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
 }
@@ -288,13 +330,24 @@ export function isMasterManifestV4(manifest: MasterManifest): manifest is Master
 }
 
 export function isMasterManifestV5(manifest: MasterManifest): manifest is MasterManifestV5 {
-  return manifest.schemaVersion === 5 && isMasterManifestV2(manifest) &&
+  return (manifest.schemaVersion === 5 || manifest.schemaVersion === 6) &&
+    isMasterManifestV2(manifest) &&
     Array.isArray(manifest.foldSourceConnections) && Array.isArray(manifest.globalLinks) &&
     manifest.globalLinks.every((link) =>
       link !== null && typeof link === "object" &&
       isManifestGlobalLinkEntityType(link.entityType) &&
       typeof link.sourceEntityId === "string" && link.sourceEntityId.trim() !== "" &&
       (link.access === "use" || link.access === "manage")
+    );
+}
+
+export function isMasterManifestV6(manifest: MasterManifest): manifest is MasterManifestV6 {
+  return manifest.schemaVersion === 6 && isMasterManifestV5(manifest) &&
+    manifest.projects.every((project) =>
+      Object.prototype.hasOwnProperty.call(project, "defaultWorkspaceSourceId") &&
+      (project.defaultWorkspaceSourceId === null ||
+        (typeof project.defaultWorkspaceSourceId === "string" &&
+          project.defaultWorkspaceSourceId.trim() !== ""))
     );
 }
 
