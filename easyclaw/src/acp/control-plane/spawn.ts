@@ -67,6 +67,7 @@ export async function cleanupFailedAcpSpawn(params: {
     method: "sessions.delete",
     params: {
       key: params.sessionKey,
+      internalDeleteKind: "ephemeral",
       deleteTranscript: params.deleteTranscript,
       emitLifecycleHooks: false,
     },

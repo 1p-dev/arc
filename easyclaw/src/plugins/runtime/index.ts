@@ -124,6 +124,7 @@ function createUnavailableSubagentRuntime(): PluginRuntime["subagent"] {
     post: unavailable,
     waitForRun: unavailable,
     getSessionMessages: unavailable,
+    getSessionGroup: unavailable,
     getSession: unavailable,
     deleteSession: unavailable,
   };

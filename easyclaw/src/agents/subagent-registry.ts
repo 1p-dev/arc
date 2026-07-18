@@ -893,6 +893,7 @@ async function sweepSubagentRuns() {
         method: "sessions.delete",
         params: {
           key: entry.childSessionKey,
+          internalDeleteKind: "ephemeral",
           deleteTranscript: true,
           emitLifecycleHooks: false,
         },

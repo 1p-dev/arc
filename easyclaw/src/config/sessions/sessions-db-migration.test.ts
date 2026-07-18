@@ -8,10 +8,16 @@ import {
   dbCountEntries,
   dbGetMeta,
   dbReadEntry,
+  dbUpsertEntry,
   migrationMarkerKey,
   setSessionsDbPathForTests,
 } from "./sessions-db.js";
-import { loadSessionStore, saveSessionStore, updateSessionStoreEntry } from "./store.js";
+import {
+  inspectSessionStoreLegacyMigration,
+  loadSessionStore,
+  saveSessionStore,
+  updateSessionStoreEntry,
+} from "./store.js";
 import type { SessionEntry } from "./types.js";
 
 function agentStorePath(root: string, agentId: string): string {
@@ -20,7 +26,11 @@ function agentStorePath(root: string, agentId: string): string {
   return path.join(dir, "sessions.json");
 }
 
-function entry(sessionId: string, updatedAt: number, extra: Partial<SessionEntry> = {}): SessionEntry {
+function entry(
+  sessionId: string,
+  updatedAt: number,
+  extra: Partial<SessionEntry> = {},
+): SessionEntry {
   return { sessionId, updatedAt, ...extra } as SessionEntry;
 }
 
@@ -103,10 +113,39 @@ describe("sessions sqlite store", () => {
     expect(fs.existsSync(`${storePath}.premigration.bak`)).toBe(true);
 
     // A stray sessions.json written after migration is ignored (DB is authority).
-    fs.writeFileSync(storePath, JSON.stringify({ "agent:main:stray": { sessionId: "X", updatedAt: 9 } }));
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({ "agent:main:stray": { sessionId: "X", updatedAt: 9 } }),
+    );
     const after = loadSessionStore(storePath);
     expect(after["agent:main:stray"]).toBeUndefined();
     expect(dbCountEntries(storePath)).toBe(2);
+  });
+
+  it("does not replace DB-only rows when an unmarked live legacy source also exists", () => {
+    const storePath = agentStorePath(root, "main");
+    const databaseEntry = entry("database-only", 10);
+    expect(dbUpsertEntry(storePath, "agent:main:database", databaseEntry)).toBe(true);
+    const sourceBytes = Buffer.from(
+      JSON.stringify({
+        "agent:main:legacy": { sessionId: "legacy-only", updatedAt: 5 },
+      }),
+    );
+    fs.writeFileSync(storePath, sourceBytes);
+
+    const loaded = loadSessionStore(storePath);
+    expect(loaded["agent:main:database"]?.sessionId).toBe("database-only");
+    expect(loaded["agent:main:legacy"]).toBeUndefined();
+    expect(dbCountEntries(storePath)).toBe(1);
+    expect(dbReadEntry(storePath, "agent:main:database")).toEqual(databaseEntry);
+    expect(dbGetMeta(migrationMarkerKey(storePath))).toBeUndefined();
+    expect(fs.readFileSync(storePath)).toEqual(sourceBytes);
+    expect(fs.existsSync(`${storePath}.premigration.bak`)).toBe(false);
+    expect(inspectSessionStoreLegacyMigration(storePath)).toMatchObject({
+      migration: "failed",
+      legacySource: "sessions_json",
+      issues: [{ code: "unreconciled_session_store_sources" }],
+    });
   });
 
   it("treats a fresh install (no legacy file) as migrated, not an import", async () => {
@@ -147,7 +186,13 @@ describe("sessions sqlite store", () => {
       .prepare(
         `INSERT INTO sessions (agent_id, session_key, session_id, updated_at, data_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("main", "agent:main:abc", "s1", 100, JSON.stringify({ sessionId: "s1", updatedAt: 100 }));
+      .run(
+        "main",
+        "agent:main:abc",
+        "s1",
+        100,
+        JSON.stringify({ sessionId: "s1", updatedAt: 100 }),
+      );
     seed.close();
 
     // Open through the store: migrate() runs the v1->v2 upgrade.

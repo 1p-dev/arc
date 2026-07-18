@@ -773,6 +773,11 @@ describe("loadGatewayPlugins", () => {
       deleteTranscript: true,
     });
 
+    expect(getLastDispatchedParams()).toMatchObject({
+      key: "s-delete",
+      internalDeleteKind: "ephemeral",
+      deleteTranscript: true,
+    });
     expect(getLastDispatchedClientScopes()).toEqual(["operator.admin"]);
   });
 

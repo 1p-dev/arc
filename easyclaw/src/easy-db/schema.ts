@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 14;
+const EASY_DB_SCHEMA_VERSION = 15;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -358,6 +358,137 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
+
+    -- Gateway-owned chat catalogue. Transcript files and sessions.db remain the
+    -- runtime authorities; this table owns list, title, unread and usage metadata.
+    -- Project membership deliberately stays in session_projects.
+    CREATE TABLE IF NOT EXISTS session_index (
+      sessionKey    TEXT PRIMARY KEY,
+      sessionId     TEXT NOT NULL DEFAULT '',
+      agentId       TEXT NOT NULL DEFAULT 'main',
+      projectId     TEXT NOT NULL DEFAULT '${DEFAULT_PROJECT_ID}',
+      title         TEXT,
+      isPinned      INTEGER NOT NULL DEFAULT 0 CHECK (isPinned IN (0, 1)),
+      unread        INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
+      unreadAgentCount INTEGER NOT NULL DEFAULT 0 CHECK (unreadAgentCount >= 0),
+      pinLabel      TEXT,
+      kind          TEXT,
+      model         TEXT,
+      modelProvider TEXT,
+      messageCount  INTEGER NOT NULL DEFAULT 0 CHECK (messageCount >= 0),
+      durationMs    INTEGER CHECK (durationMs IS NULL OR durationMs >= 0),
+      firstText     TEXT,
+      lastText      TEXT,
+      firstTextAt   TEXT,
+      lastTextAt    TEXT,
+      inputTokens   INTEGER NOT NULL DEFAULT 0 CHECK (inputTokens >= 0),
+      outputTokens  INTEGER NOT NULL DEFAULT 0 CHECK (outputTokens >= 0),
+      totalTokens   INTEGER NOT NULL DEFAULT 0 CHECK (totalTokens >= 0),
+      lastTurnPromptTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnPromptTokens >= 0),
+      usageSchemaVersion INTEGER NOT NULL DEFAULT 0 CHECK (usageSchemaVersion >= 0),
+      lastTurnInputTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnInputTokens >= 0),
+      lastTurnOutputTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnOutputTokens >= 0),
+      lastTurnCacheReadTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnCacheReadTokens >= 0),
+      lastTurnCacheWriteTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnCacheWriteTokens >= 0),
+      sinceCompactionInputTokens INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionInputTokens >= 0),
+      sinceCompactionOutputTokens INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionOutputTokens >= 0),
+      sinceCompactionCacheReadTokens INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionCacheReadTokens >= 0),
+      sinceCompactionCacheWriteTokens INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionCacheWriteTokens >= 0),
+      sinceCompactionTurnCount INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionTurnCount >= 0),
+      handoffFromSessionKey TEXT,
+      handoffFromAgentId TEXT,
+      currentPreview TEXT CHECK (currentPreview IS NULL OR json_valid(currentPreview)),
+      titleSource TEXT CHECK (
+        titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')
+      ),
+      createdAt     TEXT NOT NULL CHECK (length(trim(createdAt)) > 0),
+      updatedAt     TEXT NOT NULL CHECK (length(trim(updatedAt)) > 0),
+      deletedAt     TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_session_index_agent_recency
+      ON session_index(agentId, lastTextAt DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_agent_updated_recency
+      ON session_index(agentId, updatedAt, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_global_recency
+      ON session_index(lastTextAt DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_project_recency
+      ON session_index(projectId, lastTextAt DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_updated_recency
+      ON session_index(updatedAt DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_unread_recency
+      ON session_index(lastTextAt DESC, sessionKey) WHERE unreadAgentCount > 0;
+    CREATE INDEX IF NOT EXISTS idx_session_index_pinned_recency
+      ON session_index(updatedAt DESC, sessionKey) WHERE isPinned = 1;
+    CREATE INDEX IF NOT EXISTS idx_session_index_agent_session_id
+      ON session_index(agentId, sessionId);
+
+    -- Shared Trash authority. Entity-specific data is an immutable, typed JSON
+    -- snapshot so a permanently deleted active index row cannot erase the facts
+    -- needed to restore or purge its generations and linked children.
+    CREATE TABLE IF NOT EXISTS trash_index (
+      entityType     TEXT NOT NULL CHECK (length(trim(entityType)) > 0),
+      entityKey      TEXT NOT NULL CHECK (length(trim(entityKey)) > 0),
+      parentKey      TEXT,
+      parentRelation TEXT,
+      projectId      TEXT NOT NULL CHECK (length(trim(projectId)) > 0),
+      title          TEXT,
+      deletedAt      TEXT NOT NULL CHECK (length(trim(deletedAt)) > 0),
+      snapshotVersion INTEGER NOT NULL CHECK (snapshotVersion > 0),
+      snapshotJson   TEXT NOT NULL CHECK (json_valid(snapshotJson)),
+      CHECK (
+        (parentKey IS NULL AND parentRelation IS NULL) OR
+        (length(trim(parentKey)) > 0 AND length(trim(parentRelation)) > 0)
+      ),
+      PRIMARY KEY (entityType, entityKey)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_trash_index_type_date_key
+      ON trash_index(entityType, deletedAt DESC, entityKey);
+    CREATE INDEX IF NOT EXISTS idx_trash_index_type_project_date_key
+      ON trash_index(entityType, projectId, deletedAt DESC, entityKey);
+    CREATE INDEX IF NOT EXISTS idx_trash_index_type_parent
+      ON trash_index(entityType, parentKey);
+
+    CREATE TRIGGER IF NOT EXISTS trg_trash_index_snapshot_immutable
+    BEFORE UPDATE OF snapshotVersion, snapshotJson ON trash_index
+    WHEN OLD.snapshotVersion <> NEW.snapshotVersion OR OLD.snapshotJson <> NEW.snapshotJson
+    BEGIN
+      SELECT RAISE(ABORT, 'trash_snapshot_immutable');
+    END;
+
+    -- session_projects is authoritative. These mirrors keep the existing
+    -- session_index SQL compatible during the gateway ownership cutover.
+    CREATE TRIGGER IF NOT EXISTS trg_session_projects_index_insert
+    AFTER INSERT ON session_projects
+    BEGIN
+      UPDATE session_index SET projectId = NEW.project_id WHERE sessionKey = NEW.session_key;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_session_projects_index_update
+    AFTER UPDATE OF project_id ON session_projects
+    BEGIN
+      UPDATE session_index SET projectId = NEW.project_id WHERE sessionKey = NEW.session_key;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_session_projects_index_delete
+    AFTER DELETE ON session_projects
+    BEGIN
+      UPDATE session_index
+         SET projectId = '${DEFAULT_PROJECT_ID}'
+       WHERE sessionKey = OLD.session_key;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_session_index_project_insert
+    AFTER INSERT ON session_index
+    BEGIN
+      UPDATE session_index
+         SET projectId = COALESCE(
+           (SELECT project_id FROM session_projects WHERE session_key = NEW.sessionKey),
+           '${DEFAULT_PROJECT_ID}'
+         )
+       WHERE sessionKey = NEW.sessionKey;
+    END;
 
     CREATE TABLE IF NOT EXISTS fold_sources (
       id              TEXT PRIMARY KEY,

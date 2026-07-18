@@ -1,0 +1,546 @@
+import type { DatabaseSync } from "node:sqlite";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { CHAT_TRASH_TYPE } from "../trash/types.js";
+import {
+  CHAT_TITLE_SOURCES,
+  type ChatImportEntry,
+  type ChatImportResult,
+  type ChatListOptions,
+  type ChatRecord,
+  type ChatTitleSource,
+  type ChatUpdate,
+} from "./types.js";
+
+type ChatRow = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  projectId: string;
+  title: string | null;
+  isPinned: number;
+  unread: number;
+  unreadAgentCount: number;
+  pinLabel: string | null;
+  kind: string | null;
+  model: string | null;
+  modelProvider: string | null;
+  messageCount: number;
+  durationMs: number | null;
+  firstText: string | null;
+  lastText: string | null;
+  firstTextAt: string | null;
+  lastTextAt: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastTurnPromptTokens: number;
+  usageSchemaVersion: number;
+  lastTurnInputTokens: number;
+  lastTurnOutputTokens: number;
+  lastTurnCacheReadTokens: number;
+  lastTurnCacheWriteTokens: number;
+  sinceCompactionInputTokens: number;
+  sinceCompactionOutputTokens: number;
+  sinceCompactionCacheReadTokens: number;
+  sinceCompactionCacheWriteTokens: number;
+  sinceCompactionTurnCount: number;
+  handoffFromSessionKey: string | null;
+  handoffFromAgentId: string | null;
+  currentPreview: string | null;
+  titleSource: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+type NormalizedChatEntry = Omit<ChatRecord, "projectId" | "titleSetByUser" | "titleSetByAuto">;
+
+type SqlValue = string | number | null;
+
+const CHAT_COLUMNS = [
+  "sessionKey",
+  "sessionId",
+  "agentId",
+  "projectId",
+  "title",
+  "isPinned",
+  "unread",
+  "unreadAgentCount",
+  "pinLabel",
+  "kind",
+  "model",
+  "modelProvider",
+  "messageCount",
+  "durationMs",
+  "firstText",
+  "lastText",
+  "firstTextAt",
+  "lastTextAt",
+  "inputTokens",
+  "outputTokens",
+  "totalTokens",
+  "lastTurnPromptTokens",
+  "usageSchemaVersion",
+  "lastTurnInputTokens",
+  "lastTurnOutputTokens",
+  "lastTurnCacheReadTokens",
+  "lastTurnCacheWriteTokens",
+  "sinceCompactionInputTokens",
+  "sinceCompactionOutputTokens",
+  "sinceCompactionCacheReadTokens",
+  "sinceCompactionCacheWriteTokens",
+  "sinceCompactionTurnCount",
+  "handoffFromSessionKey",
+  "handoffFromAgentId",
+  "currentPreview",
+  "titleSource",
+  "createdAt",
+  "updatedAt",
+  "deletedAt",
+] as const;
+
+const CHAT_UPSERT_SQL = `
+  INSERT INTO session_index (${CHAT_COLUMNS.join(", ")})
+  VALUES (${CHAT_COLUMNS.map(() => "?").join(", ")})
+  ON CONFLICT(sessionKey) DO UPDATE SET
+    ${CHAT_COLUMNS.filter((column) => column !== "sessionKey")
+      .map((column) => `${column} = excluded.${column}`)
+      .join(",\n    ")}
+`;
+
+function requiredText(value: unknown, error: string): string {
+  const normalized = typeof value === "string" ? value.trim() : "";
+  if (!normalized) throw new Error(error);
+  return normalized;
+}
+
+function nullableText(value: unknown, error: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new Error(error);
+  return value;
+}
+
+function nullableIdentifier(value: unknown, error: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new Error(error);
+  const normalized = value.trim();
+  return normalized || null;
+}
+
+function nonNegativeInteger(value: unknown, fallback: number, error: string): number {
+  const candidate = value === undefined ? fallback : value;
+  if (!Number.isSafeInteger(candidate) || Number(candidate) < 0) throw new Error(error);
+  return Number(candidate);
+}
+
+function nullableNonNegativeInteger(value: unknown, error: string): number | null {
+  if (value === undefined || value === null) return null;
+  return nonNegativeInteger(value, 0, error);
+}
+
+function booleanValue(value: unknown, fallback: boolean, error: string): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") throw new Error(error);
+  return value;
+}
+
+function normalizeTitleSource(value: unknown): ChatTitleSource | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !(CHAT_TITLE_SOURCES as readonly string[]).includes(value)) {
+    throw new Error("chat_title_source_invalid");
+  }
+  return value as ChatTitleSource;
+}
+
+function normalizeCurrentPreview(value: unknown): string | null {
+  const preview = nullableText(value, "chat_current_preview_invalid");
+  if (preview === null) return null;
+  try {
+    JSON.parse(preview);
+  } catch {
+    throw new Error("chat_current_preview_invalid");
+  }
+  return preview;
+}
+
+function normalizeChat(entry: ChatImportEntry): NormalizedChatEntry {
+  const unreadAgentCount = nonNegativeInteger(
+    entry.unreadAgentCount,
+    entry.unread === true ? 1 : 0,
+    "chat_unread_count_invalid",
+  );
+  return {
+    sessionKey: requiredText(entry.sessionKey, "chat_session_key_required"),
+    sessionId: requiredText(entry.sessionId, "chat_session_id_required"),
+    agentId: requiredText(entry.agentId, "chat_agent_id_required"),
+    title: nullableText(entry.title, "chat_title_invalid"),
+    isPinned: booleanValue(entry.isPinned, false, "chat_pinned_invalid"),
+    unread: unreadAgentCount > 0,
+    unreadAgentCount,
+    pinLabel: nullableText(entry.pinLabel, "chat_pin_label_invalid"),
+    kind: nullableText(entry.kind, "chat_kind_invalid"),
+    model: nullableText(entry.model, "chat_model_invalid"),
+    modelProvider: nullableText(entry.modelProvider, "chat_model_provider_invalid"),
+    messageCount: nonNegativeInteger(entry.messageCount, 0, "chat_message_count_invalid"),
+    durationMs: nullableNonNegativeInteger(entry.durationMs, "chat_duration_invalid"),
+    firstText: nullableText(entry.firstText, "chat_first_text_invalid"),
+    lastText: nullableText(entry.lastText, "chat_last_text_invalid"),
+    firstTextAt: nullableIdentifier(entry.firstTextAt, "chat_first_text_at_invalid"),
+    lastTextAt: nullableIdentifier(entry.lastTextAt, "chat_last_text_at_invalid"),
+    inputTokens: nonNegativeInteger(entry.inputTokens, 0, "chat_input_tokens_invalid"), // secret-scan-ok: usage metric
+    outputTokens: nonNegativeInteger(entry.outputTokens, 0, "chat_output_tokens_invalid"), // secret-scan-ok: usage metric
+    totalTokens: nonNegativeInteger(entry.totalTokens, 0, "chat_total_tokens_invalid"), // secret-scan-ok: usage metric
+    lastTurnPromptTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.lastTurnPromptTokens,
+      0,
+      "chat_last_turn_prompt_tokens_invalid",
+    ),
+    usageSchemaVersion: nonNegativeInteger(
+      entry.usageSchemaVersion,
+      0,
+      "chat_usage_schema_version_invalid",
+    ),
+    lastTurnInputTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.lastTurnInputTokens,
+      0,
+      "chat_last_turn_input_tokens_invalid",
+    ),
+    lastTurnOutputTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.lastTurnOutputTokens,
+      0,
+      "chat_last_turn_output_tokens_invalid",
+    ),
+    lastTurnCacheReadTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.lastTurnCacheReadTokens,
+      0,
+      "chat_last_turn_cache_read_tokens_invalid",
+    ),
+    lastTurnCacheWriteTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.lastTurnCacheWriteTokens,
+      0,
+      "chat_last_turn_cache_write_tokens_invalid",
+    ),
+    sinceCompactionInputTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.sinceCompactionInputTokens,
+      0,
+      "chat_since_compaction_input_tokens_invalid",
+    ),
+    sinceCompactionOutputTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.sinceCompactionOutputTokens,
+      0,
+      "chat_since_compaction_output_tokens_invalid",
+    ),
+    sinceCompactionCacheReadTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.sinceCompactionCacheReadTokens,
+      0,
+      "chat_since_compaction_cache_read_tokens_invalid",
+    ),
+    sinceCompactionCacheWriteTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
+      entry.sinceCompactionCacheWriteTokens,
+      0,
+      "chat_since_compaction_cache_write_tokens_invalid",
+    ),
+    sinceCompactionTurnCount: nonNegativeInteger(
+      entry.sinceCompactionTurnCount,
+      0,
+      "chat_since_compaction_turn_count_invalid",
+    ),
+    handoffFromSessionKey: nullableIdentifier(
+      entry.handoffFromSessionKey,
+      "chat_handoff_session_key_invalid",
+    ),
+    handoffFromAgentId: nullableIdentifier(
+      entry.handoffFromAgentId,
+      "chat_handoff_agent_id_invalid",
+    ),
+    currentPreview: normalizeCurrentPreview(entry.currentPreview),
+    titleSource: normalizeTitleSource(entry.titleSource),
+    createdAt: requiredText(entry.createdAt, "chat_created_at_required"),
+    updatedAt: requiredText(entry.updatedAt, "chat_updated_at_required"),
+    deletedAt: nullableIdentifier(entry.deletedAt, "chat_deleted_at_invalid"),
+  };
+}
+
+function chatValues(entry: NormalizedChatEntry, projectId: string): SqlValue[] {
+  return [
+    entry.sessionKey,
+    entry.sessionId,
+    entry.agentId,
+    projectId,
+    entry.title,
+    entry.isPinned ? 1 : 0,
+    entry.unread ? 1 : 0,
+    entry.unreadAgentCount,
+    entry.pinLabel,
+    entry.kind,
+    entry.model,
+    entry.modelProvider,
+    entry.messageCount,
+    entry.durationMs,
+    entry.firstText,
+    entry.lastText,
+    entry.firstTextAt,
+    entry.lastTextAt,
+    entry.inputTokens,
+    entry.outputTokens,
+    entry.totalTokens,
+    entry.lastTurnPromptTokens,
+    entry.usageSchemaVersion,
+    entry.lastTurnInputTokens,
+    entry.lastTurnOutputTokens,
+    entry.lastTurnCacheReadTokens,
+    entry.lastTurnCacheWriteTokens,
+    entry.sinceCompactionInputTokens,
+    entry.sinceCompactionOutputTokens,
+    entry.sinceCompactionCacheReadTokens,
+    entry.sinceCompactionCacheWriteTokens,
+    entry.sinceCompactionTurnCount,
+    entry.handoffFromSessionKey,
+    entry.handoffFromAgentId,
+    entry.currentPreview,
+    entry.titleSource,
+    entry.createdAt,
+    entry.updatedAt,
+    entry.deletedAt,
+  ];
+}
+
+function rowToChat(row: ChatRow): ChatRecord {
+  const titleSource = normalizeTitleSource(row.titleSource);
+  return {
+    ...row,
+    isPinned: row.isPinned === 1,
+    unread: row.unreadAgentCount > 0,
+    titleSource,
+    titleSetByUser: titleSource === "user",
+    titleSetByAuto: titleSource === "auto",
+  };
+}
+
+function selectChatsSql(): string {
+  return `SELECT chat.sessionKey, chat.sessionId, chat.agentId,
+                 COALESCE(project.project_id, '${DEFAULT_PROJECT_ID}') AS projectId,
+                 chat.title, chat.isPinned, chat.unread, chat.unreadAgentCount,
+                 chat.pinLabel, chat.kind, chat.model, chat.modelProvider,
+                 chat.messageCount, chat.durationMs, chat.firstText, chat.lastText,
+                 chat.firstTextAt, chat.lastTextAt, chat.inputTokens, chat.outputTokens,
+                 chat.totalTokens, chat.lastTurnPromptTokens, chat.usageSchemaVersion,
+                 chat.lastTurnInputTokens, chat.lastTurnOutputTokens,
+                 chat.lastTurnCacheReadTokens, chat.lastTurnCacheWriteTokens,
+                 chat.sinceCompactionInputTokens, chat.sinceCompactionOutputTokens,
+                 chat.sinceCompactionCacheReadTokens, chat.sinceCompactionCacheWriteTokens,
+                 chat.sinceCompactionTurnCount, chat.handoffFromSessionKey,
+                 chat.handoffFromAgentId, chat.currentPreview, chat.titleSource,
+                 chat.createdAt, chat.updatedAt, chat.deletedAt
+            FROM session_index chat
+       LEFT JOIN session_projects project ON project.session_key = chat.sessionKey`;
+}
+
+function normalizePagination(options: ChatListOptions): { limit: number; skip: number } {
+  if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit < 1)) {
+    throw new Error("chat_list_limit_invalid");
+  }
+  if (options.skip !== undefined && (!Number.isSafeInteger(options.skip) || options.skip < 0)) {
+    throw new Error("chat_list_skip_invalid");
+  }
+  return {
+    limit: Math.min(options.limit ?? 100, 500),
+    skip: options.skip ?? 0,
+  };
+}
+
+function buildWhere(options: ChatListOptions): { sql: string; values: SqlValue[] } {
+  const conditions: string[] = [];
+  const values: SqlValue[] = [];
+  if (!options.includeTrashed) {
+    conditions.push("chat.deletedAt IS NULL");
+    conditions.push(`NOT EXISTS (
+      SELECT 1 FROM trash_index trash
+       WHERE trash.entityType = ?
+         AND trash.entityKey = chat.sessionKey
+         AND trash.snapshotVersion = 1
+         AND json_extract(trash.snapshotJson, '$.currentSessionId') = chat.sessionId
+    )`);
+    values.push(CHAT_TRASH_TYPE);
+  }
+  if (options.agentId !== undefined) {
+    conditions.push("chat.agentId = ?");
+    values.push(requiredText(options.agentId, "chat_agent_id_required"));
+  }
+  if (options.projectId !== undefined) {
+    conditions.push(`COALESCE(project.project_id, '${DEFAULT_PROJECT_ID}') = ?`);
+    values.push(requiredText(options.projectId, "project_id_required"));
+  }
+  if (options.sessionKeys !== undefined) {
+    const keys = [...new Set(options.sessionKeys.map((key) => key.trim()).filter(Boolean))];
+    if (keys.length === 0) {
+      conditions.push("0 = 1");
+    } else {
+      conditions.push(`chat.sessionKey IN (${keys.map(() => "?").join(", ")})`);
+      values.push(...keys);
+    }
+  }
+  if (options.isPinned !== undefined) {
+    conditions.push("chat.isPinned = ?");
+    values.push(options.isPinned ? 1 : 0);
+  }
+  if (options.unread !== undefined) {
+    conditions.push(options.unread ? "chat.unreadAgentCount > 0" : "chat.unreadAgentCount = 0");
+  }
+  if (options.minimumMessageCount !== undefined) {
+    conditions.push("chat.messageCount >= ?");
+    values.push(
+      nonNegativeInteger(options.minimumMessageCount, 0, "chat_minimum_message_count_invalid"),
+    );
+  }
+  return {
+    sql: conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "",
+    values,
+  };
+}
+
+function recordToImportEntry(record: ChatRecord): ChatImportEntry {
+  const {
+    projectId: _projectId,
+    titleSetByUser: _titleSetByUser,
+    titleSetByAuto: _titleSetByAuto,
+    ...entry
+  } = record;
+  return entry;
+}
+
+/** Shared easy.db handle for the in-tree plugin's proven session-index SQL. */
+export function getChatCatalogDb(): DatabaseSync {
+  return getEasyDb();
+}
+
+/** Test-only override shared with the gateway easy.db lifecycle. */
+export function setChatCatalogDbPathForTests(file: string | null): void {
+  setEasyDbPathForTests(file);
+}
+
+/** Test-only close used before removing a temporary SQLite database. */
+export function closeChatCatalogDbForTests(): void {
+  closeEasyDb();
+}
+
+export function getChat(sessionKeyValue: string): ChatRecord | null {
+  const sessionKey = requiredText(sessionKeyValue, "chat_session_key_required");
+  const row = getChatCatalogDb()
+    .prepare(`${selectChatsSql()} WHERE chat.sessionKey = ?`)
+    .get(sessionKey) as ChatRow | undefined;
+  return row ? rowToChat(row) : null;
+}
+
+/** Stable newest-first page, with sessionKey as the deterministic tie-breaker. */
+export function listChats(options: ChatListOptions = {}): ChatRecord[] {
+  const { limit, skip } = normalizePagination(options);
+  const where = buildWhere(options);
+  const rows = getChatCatalogDb()
+    .prepare(
+      `${selectChatsSql()}${where.sql} ORDER BY chat.lastTextAt DESC, chat.sessionKey LIMIT ? OFFSET ?`,
+    )
+    .all(...where.values, limit, skip) as ChatRow[];
+  return rows.map(rowToChat);
+}
+
+export function countChats(options: Omit<ChatListOptions, "limit" | "skip"> = {}): number {
+  const where = buildWhere(options);
+  const row = getChatCatalogDb()
+    .prepare(
+      `SELECT COUNT(*) AS count
+         FROM session_index chat
+    LEFT JOIN session_projects project ON project.session_key = chat.sessionKey${where.sql}`,
+    )
+    .get(...where.values) as { count: number };
+  return Number(row.count);
+}
+
+/** Transactional full-row import. Project mirrors are resolved from session_projects. */
+export function importChats(entries: readonly ChatImportEntry[]): ChatImportResult {
+  const normalizedByKey = new Map<string, NormalizedChatEntry>();
+  for (const entry of entries) {
+    const normalized = normalizeChat(entry);
+    normalizedByKey.set(normalized.sessionKey, normalized);
+  }
+  if (normalizedByKey.size === 0) return { processed: 0, created: 0, updated: 0 };
+
+  const db = getChatCatalogDb();
+  const exists = db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?");
+  const project = db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?");
+  const upsert = db.prepare(CHAT_UPSERT_SQL);
+  let created = 0;
+  let updated = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const entry of normalizedByKey.values()) {
+      const isExisting = Boolean(exists.get(entry.sessionKey));
+      const projectRow = project.get(entry.sessionKey) as { project_id: string } | undefined;
+      upsert.run(...chatValues(entry, projectRow?.project_id ?? DEFAULT_PROJECT_ID));
+      if (isExisting) updated += 1;
+      else created += 1;
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { processed: normalizedByKey.size, created, updated };
+}
+
+export function updateChat(sessionKeyValue: string, patch: ChatUpdate): ChatRecord | null {
+  const sessionKey = requiredText(sessionKeyValue, "chat_session_key_required");
+  const existing = getChat(sessionKey);
+  if (!existing) return null;
+  importChats([
+    { ...recordToImportEntry(existing), ...patch, sessionKey, createdAt: existing.createdAt },
+  ]);
+  return getChat(sessionKey);
+}
+
+/** Remove catalogue rows only. Lifecycle callers own transcripts, Trash and search cleanup. */
+export function deleteChats(sessionKeyValues: readonly string[]): number {
+  const sessionKeys = [...new Set(sessionKeyValues.map((key) => key.trim()).filter(Boolean))];
+  if (sessionKeys.length === 0) return 0;
+  const db = getChatCatalogDb();
+  const remove = db.prepare("DELETE FROM session_index WHERE sessionKey = ?");
+  let removed = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sessionKey of sessionKeys) {
+      removed += Number(remove.run(sessionKey).changes ?? 0);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return removed;
+}
+
+/** Repair the compatibility mirror without changing chat recency. */
+export function reconcileChatProjectMirror(): number {
+  const db = getChatCatalogDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = db
+      .prepare(
+        `UPDATE session_index
+            SET projectId = COALESCE(
+              (SELECT project_id FROM session_projects WHERE session_key = session_index.sessionKey),
+              ?
+            )
+          WHERE projectId <> COALESCE(
+              (SELECT project_id FROM session_projects WHERE session_key = session_index.sessionKey),
+              ?
+            )`,
+      )
+      .run(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_ID);
+    db.exec("COMMIT");
+    return Number(result.changes ?? 0);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}

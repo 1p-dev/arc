@@ -4,7 +4,10 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { deleteChats, importChats } from "../chat-catalog/store.js";
 import { createSessionTranscriptHeader, loadSessionStore } from "../config/sessions.js";
+import { deleteTrashItems, getTrashItem, putTrashItem } from "../trash/store.js";
+import { captureChatTrashProof } from "./chat-trash-proof.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
@@ -176,6 +179,15 @@ afterAll(async () => {
 });
 
 const openClient = async (opts?: Parameters<typeof connectOk>[1]) => await harness.openClient(opts);
+const openInternalClient = async () =>
+  await openClient({
+    client: {
+      id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+      version: "test",
+      platform: "node",
+      mode: GATEWAY_CLIENT_MODES.BACKEND,
+    },
+  });
 
 async function createSessionStoreDir() {
   const dir = path.join(sharedSessionStoreDir, `case-${sessionStoreCaseSeq++}`);
@@ -1110,9 +1122,12 @@ describe("gateway server sessions", () => {
     const filesAfterCompact = await fs.readdir(dir);
     expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
 
-    const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
+    const internal = await openInternalClient();
+    const deleted = await rpcReq<{ ok: true; deleted: boolean }>(internal.ws, "sessions.delete", {
       key: "agent:main:discord:group:dev",
+      internalDeleteKind: "ephemeral",
     });
+    internal.ws.close();
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
     const listAfterDelete = await rpcReq<{
@@ -1162,6 +1177,54 @@ describe("gateway server sessions", () => {
     );
 
     ws.close();
+  });
+
+  test("session_group.get reverse-discovers children after the root row is gone", async () => {
+    await createSessionStoreDir();
+    const rootKey = "agent:main:aa:missing-group-root";
+    const childKey = "agent:main:aa:late-linked-child";
+    await writeSessionStore({
+      entries: {
+        [childKey]: {
+          sessionId: "late-linked-child-session",
+          updatedAt: Date.now(),
+          parentSessionKey: rootKey,
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    try {
+      const response = await rpcReq<{
+        rootKey: string;
+        activeKey: string;
+        members: Array<{
+          key: string;
+          sessionId?: string;
+          parentKey?: string;
+          parentRelation?: string;
+          childKeys: string[];
+        }>;
+      }>(ws, "session_group.get", { key: rootKey });
+
+      expect(response.ok).toBe(true);
+      expect(response.payload).toMatchObject({
+        rootKey,
+        activeKey: rootKey,
+        members: [
+          { key: rootKey, childKeys: [childKey] },
+          {
+            key: childKey,
+            sessionId: "late-linked-child-session",
+            parentKey: rootKey,
+            parentRelation: "parentSessionKey",
+            childKeys: [],
+          },
+        ],
+      });
+    } finally {
+      ws.close();
+    }
   });
 
   test("sessions.preview returns transcript previews", async () => {
@@ -1334,8 +1397,48 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
-  test("sessions.delete rejects main and aborts active runs", async () => {
+  test("sessions.delete limits ephemeral cleanup to trusted non-purge callers", async () => {
     const { dir } = await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        main: { sessionId: "sess-main-ephemeral-guard", updatedAt: Date.now() },
+      },
+    });
+    const key = "agent:main:dashboard:ephemeral-guard";
+    const untrusted = await openClient();
+    const created = await rpcReq<{ key?: string; sessionId?: string }>(
+      untrusted.ws,
+      "sessions.create",
+      { agentId: "main", key },
+    );
+    expect(created.ok).toBe(true);
+    expect(created.payload?.key).toBe(key);
+    const sessionId = created.payload?.sessionId;
+    if (!sessionId) throw new Error("sessions.create did not return a session id");
+
+    const forged = await rpcReq(untrusted.ws, "sessions.delete", {
+      key,
+      internalDeleteKind: "ephemeral",
+    });
+    expect(forged.ok).toBe(false);
+    expect(forged.error?.message ?? "").toMatch(/trusted gateway runtime/i);
+    untrusted.ws.close();
+
+    const trusted = await openInternalClient();
+    const purge = await rpcReq(trusted.ws, "sessions.delete", {
+      key,
+      internalDeleteKind: "ephemeral",
+      purgeTranscript: true,
+      sessionId,
+    });
+    expect(purge.ok).toBe(false);
+    expect(purge.error?.message ?? "").toMatch(/cannot permanently purge/i);
+    await expect(fs.stat(path.join(dir, `${sessionId}.jsonl`))).resolves.toBeDefined();
+    trusted.ws.close();
+  });
+
+  test("sessions.delete rejects main and aborts active runs", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
     await writeSingleLineSession(dir, "sess-main", "hello");
     await writeSingleLineSession(dir, "sess-active", "active");
 
@@ -1351,14 +1454,18 @@ describe("gateway server sessions", () => {
 
     embeddedRunMock.activeIds.add("sess-active");
     embeddedRunMock.waitResults.set("sess-active", true);
+    expect(loadSessionStore(storePath)["agent:main:discord:group:dev"]?.sessionId).toBe(
+      "sess-active",
+    );
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
 
     const mainDelete = await rpcReq(ws, "sessions.delete", { key: "main" });
     expect(mainDelete.ok).toBe(false);
 
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "discord:group:dev",
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
@@ -1422,9 +1529,10 @@ describe("gateway server sessions", () => {
         },
       },
     });
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "discord:group:dev",
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
@@ -1453,9 +1561,10 @@ describe("gateway server sessions", () => {
       },
     });
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "agent:main:subagent:missing",
+      internalDeleteKind: "ephemeral",
     });
 
     expect(deleted.ok).toBe(true);
@@ -1468,102 +1577,549 @@ describe("gateway server sessions", () => {
 
   test("sessions.delete permanently purges live and previously archived transcripts", async () => {
     const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:main:discord:group:dev";
+    const parentKey = "agent:main:aa:purge-parent";
+    const orphanKey = "agent:main:aa:already-removed";
+    const liveTimestamp = "2026-07-18T11:00:00.000Z";
+    const orphanTimestamp = "2026-07-18T11:01:00.000Z";
     await writeSingleLineSession(dir, "sess-main", "hello");
     const liveTranscript = path.join(dir, "sess-purge.jsonl");
-    await writeSingleLineSession(dir, "sess-purge", "remove me");
-    const oldArchive = path.join(dir, "sess-purge.jsonl.deleted.20260718T120000.000Z");
-    const orphanArchive = path.join(dir, "sess-orphan.jsonl.deleted.20260718T120100.000Z");
-    await fs.writeFile(oldArchive, '{"type":"session"}\n', "utf-8");
-    await fs.writeFile(orphanArchive, '{"type":"session"}\n', "utf-8");
+    const oldArchive = path.join(dir, "sess-purge.jsonl.deleted.2026-07-18T12-00-00.000Z");
+    const orphanArchive = path.join(dir, "sess-orphan.jsonl.deleted.2026-07-18T12-01-00.000Z");
+    const liveHeader = JSON.stringify({
+      type: "session",
+      version: 1,
+      id: "sess-purge",
+      timestamp: liveTimestamp,
+    });
+    await fs.writeFile(
+      liveTranscript,
+      `${liveHeader}\n${JSON.stringify({ role: "user", content: "remove me" })}\n`,
+      "utf-8",
+    );
+    await fs.writeFile(oldArchive, `${liveHeader}\n`, "utf-8");
+    await fs.writeFile(
+      orphanArchive,
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: "sess-orphan",
+        timestamp: orphanTimestamp,
+      })}\n`,
+      "utf-8",
+    );
     await writeSessionStore({
       entries: {
         main: { sessionId: "sess-main", updatedAt: Date.now() },
-        "agent:main:aa:purge-parent": {
+        [parentKey]: {
           sessionId: "sess-parent",
           updatedAt: Date.now(),
-          childSessionKeys: ["agent:main:discord:group:dev"],
+          childSessionKeys: [sessionKey],
         },
-        "discord:group:dev": {
+        [sessionKey]: {
           sessionId: "sess-purge",
           updatedAt: Date.now(),
-          spawnedBy: "agent:main:aa:purge-parent",
+          spawnedBy: parentKey,
         },
       },
+    });
+
+    const liveSnapshot = captureChatTrashProof({
+      sessionKey,
+      agentId: "main",
+      currentSessionId: "sess-purge",
+      storePath,
+      parentKey,
+      parentRelation: "spawnedBy",
+    });
+    const orphanSnapshot = captureChatTrashProof({
+      sessionKey: orphanKey,
+      agentId: "main",
+      currentSessionId: "sess-orphan",
+      storePath,
+    });
+    importChats([
+      {
+        sessionKey,
+        sessionId: "sess-purge",
+        agentId: "main",
+        createdAt: liveTimestamp,
+        updatedAt: liveTimestamp,
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: sessionKey,
+      parentKey,
+      parentRelation: "spawnedBy",
+      projectId: "project-one",
+      title: "Purge live and archived transcripts",
+      deletedAt: "2026-07-18T12:30:00.000Z",
+      snapshot: liveSnapshot,
+    });
+    putTrashItem({
+      entityType: "chat",
+      entityKey: orphanKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "project-one",
+      title: "Purge an archived transcript",
+      deletedAt: "2026-07-18T12:31:00.000Z",
+      snapshot: orphanSnapshot,
     });
 
     const { ws } = await openClient();
-    const deleted = await rpcReq<{
-      ok: true;
-      deleted: boolean;
-      purged: string[];
-      storeVerified: boolean;
-      purgeVerified: boolean;
-      linksVerified: boolean;
-    }>(ws, "sessions.delete", {
-      key: "discord:group:dev",
-      purgeTranscript: true,
-      sessionId: "ignored-when-store-entry-exists",
-      parentKey: "agent:main:aa:purge-parent",
-    });
-    expect(deleted.ok).toBe(true);
-    expect(deleted.payload?.deleted).toBe(true);
-    expect(deleted.payload).toMatchObject({
-      storeVerified: true,
-      purgeVerified: true,
-      linksVerified: true,
-    });
-    expect(new Set(deleted.payload?.purged)).toEqual(new Set([liveTranscript, oldArchive]));
-    expect(
-      await fs.stat(liveTranscript).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
-    expect(
-      await fs.stat(oldArchive).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
-    const store = loadSessionStore(storePath) as Record<
-      string,
-      {
-        sessionId?: string;
-        childSessionKeys?: string[];
-      }
-    >;
-    expect(store["agent:main:discord:group:dev"]).toBeUndefined();
-    expect(store["agent:main:aa:purge-parent"]?.childSessionKeys).toEqual([]);
+    try {
+      const deleted = await rpcReq<{
+        ok: true;
+        deleted: boolean;
+        purged: string[];
+        storeVerified: boolean;
+        purgeVerified: boolean;
+        linksVerified: boolean;
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+      }>(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId: "sess-purge",
+        parentKey,
+        trashEntityType: "chat",
+      });
+      expect(deleted.ok).toBe(true);
+      expect(deleted.payload?.deleted).toBe(true);
+      expect(deleted.payload).toMatchObject({
+        storeVerified: true,
+        purgeVerified: true,
+        linksVerified: true,
+        purgeOutcome: "deleted",
+      });
+      expect(new Set(deleted.payload?.purged)).toEqual(new Set([liveTranscript, oldArchive]));
+      expect(
+        await fs.stat(liveTranscript).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+      expect(
+        await fs.stat(oldArchive).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+      const store = loadSessionStore(storePath) as Record<
+        string,
+        {
+          sessionId?: string;
+          childSessionKeys?: string[];
+        }
+      >;
+      expect(store[sessionKey]).toBeUndefined();
+      expect(store[parentKey]?.childSessionKeys).toEqual([]);
 
-    const retried = await rpcReq<{ ok: true; deleted: boolean; purged: string[] }>(
-      ws,
-      "sessions.delete",
-      {
-        key: "agent:main:aa:already-removed",
+      const retried = await rpcReq<{
+        ok: true;
+        deleted: boolean;
+        purged: string[];
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+      }>(ws, "sessions.delete", {
+        key: orphanKey,
         purgeTranscript: true,
         sessionId: "sess-orphan",
-      },
-    );
-    expect(retried.ok).toBe(true);
-    expect(retried.payload?.deleted).toBe(false);
-    expect(retried.payload?.purged).toEqual([orphanArchive]);
-    expect(
-      await fs.stat(orphanArchive).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
+        trashEntityType: "chat",
+      });
+      expect(retried.ok).toBe(true);
+      expect(retried.payload?.deleted).toBe(false);
+      expect(retried.payload?.purged).toEqual([orphanArchive]);
+      expect(retried.payload?.purgeOutcome).toBe("deleted");
+      expect(
+        await fs.stat(orphanArchive).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
 
-    ws.close();
+      const alreadyAbsent = await rpcReq<{
+        ok: true;
+        deleted: boolean;
+        purged: string[];
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+      }>(ws, "sessions.delete", {
+        key: orphanKey,
+        purgeTranscript: true,
+        sessionId: "sess-orphan",
+        trashEntityType: "chat",
+      });
+      expect(alreadyAbsent.ok).toBe(true);
+      expect(alreadyAbsent.payload).toMatchObject({
+        deleted: false,
+        purged: [],
+        purgeOutcome: "already_absent",
+      });
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [sessionKey, orphanKey]);
+      deleteChats([sessionKey, orphanKey]);
+    }
+  });
+
+  test("sessions.delete refuses an old Trash generation when a newer chat is live", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:main:aa:trash-generation-guard";
+    const oldSessionId = "11111111-1111-4111-8111-111111111111";
+    const newSessionId = "22222222-2222-4222-8222-222222222222";
+    const oldTranscript = path.join(dir, `${oldSessionId}.jsonl`);
+    const newTranscript = path.join(dir, `${newSessionId}.jsonl`);
+    await fs.writeFile(
+      oldTranscript,
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: oldSessionId,
+        timestamp: "2026-07-18T12:00:00.000Z",
+      })}\n`,
+      "utf-8",
+    );
+    const snapshot = captureChatTrashProof({
+      sessionKey,
+      agentId: "main",
+      currentSessionId: oldSessionId,
+      storePath,
+    });
+    await fs.writeFile(
+      newTranscript,
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: newSessionId,
+        timestamp: "2026-07-18T13:00:00.000Z",
+      })}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        [sessionKey]: { sessionId: newSessionId, updatedAt: Date.now() },
+      },
+    });
+    importChats([
+      {
+        sessionKey,
+        sessionId: newSessionId,
+        agentId: "main",
+        createdAt: "2026-07-18T13:00:00.000Z",
+        updatedAt: "2026-07-18T13:00:00.000Z",
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: sessionKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "project-one",
+      title: "Old Trash generation",
+      deletedAt: "2026-07-18T12:30:00.000Z",
+      snapshot,
+    });
+
+    const { ws } = await openClient();
+    try {
+      const deleted = await rpcReq(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId: oldSessionId,
+        trashEntityType: "chat",
+      });
+
+      expect(deleted.ok).toBe(false);
+      expect(deleted.error?.message).toContain("permanent deletion was refused");
+      expect((deleted.error as { details?: unknown } | undefined)?.details).toMatchObject({
+        purgeOutcome: "unverified",
+      });
+      expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(newSessionId);
+      await expect(fs.stat(oldTranscript)).resolves.toBeDefined();
+      await expect(fs.stat(newTranscript)).resolves.toBeDefined();
+
+      await writeSessionStore({
+        entries: {
+          [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
+        },
+      });
+      importChats([
+        {
+          sessionKey,
+          sessionId: oldSessionId,
+          agentId: "main",
+          createdAt: "2026-07-18T12:00:00.000Z",
+          updatedAt: "2026-07-18T13:30:00.000Z",
+        },
+      ]);
+      const purged = await rpcReq<{
+        ok: true;
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+        purgedGenerationIds: string[];
+        trashSnapshotVersion: number;
+      }>(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId: oldSessionId,
+        trashEntityType: "chat",
+      });
+      expect(purged.ok).toBe(true);
+      expect(purged.payload).toMatchObject({
+        purgeOutcome: "deleted",
+        purgedGenerationIds: [oldSessionId],
+        trashSnapshotVersion: 1,
+      });
+      await expect(fs.stat(oldTranscript)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.stat(newTranscript)).resolves.toBeDefined();
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [sessionKey]);
+      deleteChats([sessionKey]);
+    }
+  });
+
+  test("sessions.delete purges a Trash tree deepest-first while its markers remain", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const parentKey = "agent:main:aa:trash-proof-parent";
+    const childKey = "agent:main:aa:trash-proof-child";
+    const parentSessionId = "44444444-4444-4444-8444-444444444444";
+    const childSessionId = "55555555-5555-4555-8555-555555555555";
+    const parentTranscript = path.join(dir, `${parentSessionId}.jsonl`);
+    const childTranscript = path.join(dir, `${childSessionId}.jsonl`);
+    await fs.writeFile(
+      parentTranscript,
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: parentSessionId,
+        timestamp: "2026-07-18T12:00:00.000Z",
+      })}\n`,
+      "utf-8",
+    );
+    await fs.writeFile(
+      childTranscript,
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: childSessionId,
+        timestamp: "2026-07-18T12:01:00.000Z",
+      })}\n`,
+      "utf-8",
+    );
+    const parentSnapshot = captureChatTrashProof({
+      sessionKey: parentKey,
+      agentId: "main",
+      currentSessionId: parentSessionId,
+      storePath,
+    });
+    const childSnapshot = captureChatTrashProof({
+      sessionKey: childKey,
+      agentId: "main",
+      currentSessionId: childSessionId,
+      storePath,
+      parentKey,
+      parentRelation: "parentSessionKey",
+    });
+    await writeSessionStore({
+      entries: {
+        [parentKey]: {
+          sessionId: parentSessionId,
+          updatedAt: Date.now(),
+          childSessionKeys: [childKey],
+        },
+        [childKey]: {
+          sessionId: childSessionId,
+          updatedAt: Date.now(),
+          parentSessionKey: parentKey,
+        },
+      },
+    });
+    importChats([
+      {
+        sessionKey: parentKey,
+        sessionId: parentSessionId,
+        agentId: "main",
+        createdAt: "2026-07-18T12:00:00.000Z",
+        updatedAt: "2026-07-18T12:00:00.000Z",
+      },
+      {
+        sessionKey: childKey,
+        sessionId: childSessionId,
+        agentId: "main",
+        createdAt: "2026-07-18T12:01:00.000Z",
+        updatedAt: "2026-07-18T12:01:00.000Z",
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: parentKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "project-one",
+      title: "Parent",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot: parentSnapshot,
+    });
+    putTrashItem({
+      entityType: "chat",
+      entityKey: childKey,
+      parentKey,
+      parentRelation: "parentSessionKey",
+      projectId: "project-one",
+      title: "Child",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot: childSnapshot,
+    });
+
+    const { ws } = await openClient();
+    try {
+      const child = await rpcReq(ws, "sessions.delete", {
+        key: childKey,
+        purgeTranscript: true,
+        sessionId: childSessionId,
+        parentKey,
+        trashEntityType: "chat",
+      });
+      expect(child.ok).toBe(true);
+      expect(getTrashItem("chat", childKey)).not.toBeNull();
+
+      const parent = await rpcReq(ws, "sessions.delete", {
+        key: parentKey,
+        purgeTranscript: true,
+        sessionId: parentSessionId,
+        trashEntityType: "chat",
+      });
+      expect(parent.ok).toBe(true);
+      expect(getTrashItem("chat", parentKey)).not.toBeNull();
+      expect(getTrashItem("chat", childKey)).not.toBeNull();
+      await expect(fs.stat(parentTranscript)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.stat(childTranscript)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [parentKey, childKey]);
+      deleteChats([parentKey, childKey]);
+    }
+  });
+
+  test("sessions.delete treats a verified missing transcript as already absent", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const parentKey = "agent:main:aa:missing-transcript-parent";
+    const sessionKey = "agent:main:aa:missing-transcript";
+    const sessionId = "33333333-3333-4333-8333-333333333333";
+    const timestamp = "2026-07-18T12:00:00.000Z";
+    const transcript = path.join(dir, `${sessionId}.jsonl`);
+    await fs.writeFile(
+      transcript,
+      `${JSON.stringify({ type: "session", version: 1, id: sessionId, timestamp })}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        [parentKey]: {
+          sessionId: "missing-transcript-parent",
+          updatedAt: Date.now(),
+          childSessionKeys: [sessionKey],
+        },
+        [sessionKey]: {
+          sessionId,
+          updatedAt: Date.now(),
+          parentSessionKey: parentKey,
+        },
+      },
+    });
+    const snapshot = captureChatTrashProof({
+      sessionKey,
+      agentId: "main",
+      currentSessionId: sessionId,
+      storePath,
+      parentKey,
+      parentRelation: "parentSessionKey",
+    });
+    importChats([
+      {
+        sessionKey,
+        sessionId,
+        agentId: "main",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: sessionKey,
+      parentKey,
+      parentRelation: "parentSessionKey",
+      projectId: "project-one",
+      title: "Missing transcript",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot,
+    });
+    await fs.rm(transcript);
+
+    const { ws } = await openClient();
+    try {
+      const deleted = await rpcReq<{
+        ok: true;
+        deleted: boolean;
+        purged: string[];
+        storeVerified: boolean;
+        purgeVerified: boolean;
+        linksVerified: boolean;
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+      }>(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId,
+        parentKey,
+        trashEntityType: "chat",
+      });
+
+      expect(deleted.ok).toBe(true);
+      expect(deleted.payload).toMatchObject({
+        deleted: true,
+        purged: [],
+        storeVerified: true,
+        purgeVerified: true,
+        linksVerified: true,
+        purgeOutcome: "already_absent",
+      });
+      const store = loadSessionStore(storePath);
+      expect(store[sessionKey]).toBeUndefined();
+      expect(store[parentKey]?.childSessionKeys).toEqual([]);
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [sessionKey]);
+      deleteChats([sessionKey]);
+    }
   });
 
   test("sessions.delete refuses permanent parent deletion while linked children remain", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     await writeSingleLineSession(dir, "sess-main", "hello");
-    await writeSingleLineSession(dir, "sess-parent", "keep parent");
-    await writeSingleLineSession(dir, "sess-child", "keep child");
     const parentKey = "agent:main:aa:guard-parent";
     const childKey = "agent:main:subagent:guard-child";
+    const parentTimestamp = "2026-07-18T12:00:00.000Z";
+    const childTimestamp = "2026-07-18T12:01:00.000Z";
+    await fs.writeFile(
+      path.join(dir, "sess-parent.jsonl"),
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: "sess-parent",
+        timestamp: parentTimestamp,
+      })}\n`,
+      "utf-8",
+    );
+    await fs.writeFile(
+      path.join(dir, "sess-child.jsonl"),
+      `${JSON.stringify({
+        type: "session",
+        version: 1,
+        id: "sess-child",
+        timestamp: childTimestamp,
+      })}\n`,
+      "utf-8",
+    );
     await writeSessionStore({
       entries: {
         main: { sessionId: "sess-main", updatedAt: Date.now() },
@@ -1579,24 +2135,79 @@ describe("gateway server sessions", () => {
         },
       },
     });
-
-    const { ws } = await openClient();
-    const deleted = await rpcReq(ws, "sessions.delete", {
-      key: parentKey,
-      purgeTranscript: true,
-      sessionId: "sess-parent",
+    const parentSnapshot = captureChatTrashProof({
+      sessionKey: parentKey,
+      agentId: "main",
+      currentSessionId: "sess-parent",
+      storePath,
+    });
+    const childSnapshot = captureChatTrashProof({
+      sessionKey: childKey,
+      agentId: "main",
+      currentSessionId: "sess-child",
+      storePath,
+      parentKey,
+      parentRelation: "spawnedBy",
+    });
+    importChats([
+      {
+        sessionKey: parentKey,
+        sessionId: "sess-parent",
+        agentId: "main",
+        createdAt: parentTimestamp,
+        updatedAt: parentTimestamp,
+      },
+      {
+        sessionKey: childKey,
+        sessionId: "sess-child",
+        agentId: "main",
+        createdAt: childTimestamp,
+        updatedAt: childTimestamp,
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: parentKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "project-one",
+      title: "Parent with child",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot: parentSnapshot,
+    });
+    putTrashItem({
+      entityType: "chat",
+      entityKey: childKey,
+      parentKey,
+      parentRelation: "spawnedBy",
+      projectId: "project-one",
+      title: "Linked child",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot: childSnapshot,
     });
 
-    expect(deleted.ok).toBe(false);
-    expect(deleted.error?.message).toContain(
-      "Linked child chats must be permanently deleted first",
-    );
-    expect(loadSessionStore(storePath)[parentKey]).toBeDefined();
-    expect(loadSessionStore(storePath)[childKey]).toBeDefined();
-    await expect(fs.stat(path.join(dir, "sess-parent.jsonl"))).resolves.toBeDefined();
-    await expect(fs.stat(path.join(dir, "sess-child.jsonl"))).resolves.toBeDefined();
+    const { ws } = await openClient();
+    try {
+      const deleted = await rpcReq(ws, "sessions.delete", {
+        key: parentKey,
+        purgeTranscript: true,
+        sessionId: "sess-parent",
+        trashEntityType: "chat",
+      });
 
-    ws.close();
+      expect(deleted.ok).toBe(false);
+      expect(deleted.error?.message).toContain(
+        "Linked child chats must be permanently deleted first",
+      );
+      expect(loadSessionStore(storePath)[parentKey]).toBeDefined();
+      expect(loadSessionStore(storePath)[childKey]).toBeDefined();
+      await expect(fs.stat(path.join(dir, "sess-parent.jsonl"))).resolves.toBeDefined();
+      await expect(fs.stat(path.join(dir, "sess-child.jsonl"))).resolves.toBeDefined();
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [parentKey, childKey]);
+      deleteChats([parentKey, childKey]);
+    }
   });
 
   test("sessions.delete emits subagent targetKind for subagent sessions", async () => {
@@ -1611,9 +2222,10 @@ describe("gateway server sessions", () => {
       },
     });
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "agent:main:subagent:worker",
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
@@ -1650,10 +2262,11 @@ describe("gateway server sessions", () => {
       },
     });
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "agent:main:subagent:worker",
       emitLifecycleHooks: false,
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
@@ -1682,9 +2295,10 @@ describe("gateway server sessions", () => {
     });
     subagentLifecycleHookState.hasSubagentEndedHook = false;
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
       key: "agent:main:subagent:worker",
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(true);
     expect(subagentLifecycleHookMocks.runSubagentEnded).not.toHaveBeenCalled();
@@ -1976,10 +2590,11 @@ describe("gateway server sessions", () => {
     embeddedRunMock.activeIds.add("sess-active");
     embeddedRunMock.waitResults.set("sess-active", false);
 
-    const { ws } = await openClient();
+    const { ws } = await openInternalClient();
 
     const deleted = await rpcReq(ws, "sessions.delete", {
       key: "discord:group:dev",
+      internalDeleteKind: "ephemeral",
     });
     expect(deleted.ok).toBe(false);
     expect(deleted.error?.code).toBe("UNAVAILABLE");
@@ -2048,7 +2663,7 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
-  test("control-ui client can delete sessions even in webchat mode", async () => {
+  test("sessions.delete rejects an untyped control-ui admin request", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-sessions-control-ui-delete-"));
     const storePath = path.join(dir, "sessions.json");
     testState.sessionStorePath = storePath;
@@ -2081,14 +2696,14 @@ describe("gateway server sessions", () => {
       scopes: ["operator.admin"],
     });
 
-    const deleted = await rpcReq<{ ok: true; deleted: boolean }>(ws, "sessions.delete", {
+    const deleted = await rpcReq(ws, "sessions.delete", {
       key: "agent:main:discord:group:dev",
     });
-    expect(deleted.ok).toBe(true);
-    expect(deleted.payload?.deleted).toBe(true);
+    expect(deleted.ok).toBe(false);
+    expect(deleted.error?.message ?? "").toMatch(/move the complete chat tree to Trash/i);
 
     const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
-    expect(store["agent:main:discord:group:dev"]).toBeUndefined();
+    expect(store["agent:main:discord:group:dev"]).toBeDefined();
 
     ws.close();
   });

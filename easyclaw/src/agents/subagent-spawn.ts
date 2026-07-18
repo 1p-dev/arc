@@ -202,6 +202,7 @@ async function cleanupProvisionalSession(
       method: "sessions.delete",
       params: {
         key: childSessionKey,
+        internalDeleteKind: "ephemeral",
         emitLifecycleHooks: options?.emitLifecycleHooks === true,
         deleteTranscript: options?.deleteTranscript === true,
       },
@@ -577,7 +578,11 @@ export async function spawnSubagentDirect(
       try {
         await callGateway({
           method: "sessions.delete",
-          params: { key: childSessionKey, emitLifecycleHooks: false },
+          params: {
+            key: childSessionKey,
+            internalDeleteKind: "ephemeral",
+            emitLifecycleHooks: false,
+          },
           timeoutMs: 10_000,
         });
       } catch {
@@ -610,7 +615,11 @@ export async function spawnSubagentDirect(
       try {
         await callGateway({
           method: "sessions.delete",
-          params: { key: childSessionKey, emitLifecycleHooks: false },
+          params: {
+            key: childSessionKey,
+            internalDeleteKind: "ephemeral",
+            emitLifecycleHooks: false,
+          },
           timeoutMs: 10_000,
         });
       } catch {
@@ -815,6 +824,7 @@ export async function spawnSubagentDirect(
           method: "sessions.delete",
           params: {
             key: childSessionKey,
+            internalDeleteKind: "ephemeral",
             deleteTranscript: true,
             emitLifecycleHooks: !endedHookEmitted,
           },
@@ -865,7 +875,12 @@ export async function spawnSubagentDirect(
     try {
       await callGateway({
         method: "sessions.delete",
-        params: { key: childSessionKey, deleteTranscript: true, emitLifecycleHooks: false },
+        params: {
+          key: childSessionKey,
+          internalDeleteKind: "ephemeral",
+          deleteTranscript: true,
+          emitLifecycleHooks: false,
+        },
         timeoutMs: 10_000,
       });
     } catch {

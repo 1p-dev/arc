@@ -1,0 +1,119 @@
+export const CHAT_TITLE_SOURCES = ["user", "auto", "derived", "system"] as const;
+
+export type ChatTitleSource = (typeof CHAT_TITLE_SOURCES)[number];
+
+/** Fully materialized chat catalogue row with authoritative Project membership. */
+export type ChatRecord = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  projectId: string;
+  title: string | null;
+  isPinned: boolean;
+  /** Compatibility mirror. New readers should use unreadAgentCount. */
+  unread: boolean;
+  unreadAgentCount: number;
+  pinLabel: string | null;
+  kind: string | null;
+  model: string | null;
+  modelProvider: string | null;
+  messageCount: number;
+  durationMs: number | null;
+  firstText: string | null;
+  lastText: string | null;
+  firstTextAt: string | null;
+  lastTextAt: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastTurnPromptTokens: number;
+  usageSchemaVersion: number;
+  lastTurnInputTokens: number;
+  lastTurnOutputTokens: number;
+  lastTurnCacheReadTokens: number;
+  lastTurnCacheWriteTokens: number;
+  sinceCompactionInputTokens: number;
+  sinceCompactionOutputTokens: number;
+  sinceCompactionCacheReadTokens: number;
+  sinceCompactionCacheWriteTokens: number;
+  sinceCompactionTurnCount: number;
+  handoffFromSessionKey: string | null;
+  handoffFromAgentId: string | null;
+  /** Serialized preview descriptor retained for compatibility with the existing index. */
+  currentPreview: string | null;
+  titleSource: ChatTitleSource | null;
+  titleSetByUser: boolean;
+  titleSetByAuto: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Compatibility tombstone; new deletion flows use Trash snapshots. */
+  deletedAt: string | null;
+};
+
+/**
+ * Import shape used by the one-time catalogue migration and future rebuilds.
+ * Identity and timestamps are required; every other legacy field has a safe default.
+ * Project membership is intentionally absent and must be written through session_projects.
+ */
+export type ChatImportEntry = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  title?: string | null;
+  isPinned?: boolean;
+  unread?: boolean;
+  unreadAgentCount?: number;
+  pinLabel?: string | null;
+  kind?: string | null;
+  model?: string | null;
+  modelProvider?: string | null;
+  messageCount?: number;
+  durationMs?: number | null;
+  firstText?: string | null;
+  lastText?: string | null;
+  firstTextAt?: string | null;
+  lastTextAt?: string | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  lastTurnPromptTokens?: number;
+  usageSchemaVersion?: number;
+  lastTurnInputTokens?: number;
+  lastTurnOutputTokens?: number;
+  lastTurnCacheReadTokens?: number;
+  lastTurnCacheWriteTokens?: number;
+  sinceCompactionInputTokens?: number;
+  sinceCompactionOutputTokens?: number;
+  sinceCompactionCacheReadTokens?: number;
+  sinceCompactionCacheWriteTokens?: number;
+  sinceCompactionTurnCount?: number;
+  handoffFromSessionKey?: string | null;
+  handoffFromAgentId?: string | null;
+  currentPreview?: string | null;
+  titleSource?: ChatTitleSource | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+};
+
+export type ChatUpdate = Partial<Omit<ChatImportEntry, "sessionKey" | "createdAt">>;
+
+export type ChatListOptions = {
+  agentId?: string;
+  projectId?: string;
+  /** Match only these exact session keys. An explicit empty array matches none. */
+  sessionKeys?: readonly string[];
+  isPinned?: boolean;
+  unread?: boolean;
+  minimumMessageCount?: number;
+  /** Include rows represented in Trash. Active lists exclude them by default. */
+  includeTrashed?: boolean;
+  limit?: number;
+  skip?: number;
+};
+
+export type ChatImportResult = {
+  processed: number;
+  created: number;
+  updated: number;
+};

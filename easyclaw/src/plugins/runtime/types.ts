@@ -130,6 +130,25 @@ export type SubagentGetSessionMessagesResult = {
   messages: unknown[];
 };
 
+export type SubagentSessionGroupMember = {
+  key: string;
+  sessionId?: string;
+  agentId: string;
+  parentKey?: string;
+  parentRelation?: "spawnedBy" | "parentSessionKey";
+  childKeys: string[];
+};
+
+export type SubagentGetSessionGroupParams = {
+  sessionKey: string;
+};
+
+export type SubagentGetSessionGroupResult = {
+  rootKey: string;
+  activeKey: string;
+  members: SubagentSessionGroupMember[];
+} | null;
+
 /** @deprecated Use SubagentGetSessionMessagesParams. */
 export type SubagentGetSessionParams = SubagentGetSessionMessagesParams;
 
@@ -152,6 +171,9 @@ export type PluginRuntime = PluginRuntimeCore & {
     getSessionMessages: (
       params: SubagentGetSessionMessagesParams,
     ) => Promise<SubagentGetSessionMessagesResult>;
+    getSessionGroup: (
+      params: SubagentGetSessionGroupParams,
+    ) => SubagentGetSessionGroupResult;
     /** @deprecated Use getSessionMessages. */
     getSession: (params: SubagentGetSessionParams) => Promise<SubagentGetSessionResult>;
     deleteSession: (params: SubagentDeleteSessionParams) => Promise<void>;

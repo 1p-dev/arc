@@ -213,6 +213,15 @@ export const SessionsDeleteParamsSchema = Type.Object(
     deleteTranscript: Type.Optional(Type.Boolean()),
     purgeTranscript: Type.Optional(Type.Boolean()),
     sessionId: Type.Optional(NonEmptyString),
+    /** Require an immutable typed Trash snapshot for this permanent deletion. */
+    trashEntityType: Type.Optional(Type.Literal("chat")),
+    /**
+     * Explicit bypass for server-authorised ephemeral cleanup or a caller that
+     * has already proved the transcript absent. Ordinary chat deletion uses Trash.
+     */
+    internalDeleteKind: Type.Optional(
+      Type.Union([Type.Literal("ephemeral"), Type.Literal("stale_absent")]),
+    ),
     /** Parent key retained by typed Trash, used to remove stale child backlinks on purge retry. */
     parentKey: Type.Optional(NonEmptyString),
     // Internal control: when false, still unbind thread bindings but skip hook emission.

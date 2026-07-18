@@ -687,6 +687,67 @@ export function restoreDeletedSessionTranscript(opts: {
   return undefined;
 }
 
+export type ExactDeletedSessionTranscriptRestore = Readonly<{
+  archivePath: string;
+  livePath: string;
+}>;
+
+/**
+ * Restore one already-proven `.deleted.*` transcript without overwriting a
+ * concurrently-created live transcript. The expected archive must resolve to
+ * one of the canonical transcript candidates for this exact session.
+ */
+export function restoreExactDeletedSessionTranscript(opts: {
+  sessionId: string;
+  storePath: string;
+  sessionFile?: string;
+  agentId?: string;
+  archivePath: string;
+}): ExactDeletedSessionTranscriptRestore {
+  const archivePath = path.resolve(opts.archivePath);
+  const archiveStat = fs.lstatSync(archivePath);
+  if (!archiveStat.isFile() || archiveStat.isSymbolicLink()) {
+    throw new Error("deleted_archive_is_not_a_regular_file");
+  }
+  const livePaths = resolveSessionTranscriptCandidates(
+    opts.sessionId,
+    opts.storePath,
+    opts.sessionFile,
+    opts.agentId,
+  )
+    .map((candidatePath) => path.resolve(candidatePath))
+    .filter((candidatePath) => {
+      if (path.dirname(candidatePath) !== path.dirname(archivePath)) {
+        return false;
+      }
+      const archiveName = path.basename(archivePath);
+      const liveName = path.basename(candidatePath);
+      return (
+        archiveName.startsWith(`${liveName}.deleted.`) &&
+        parseSessionArchiveTimestamp(archiveName, "deleted") !== null
+      );
+    });
+  const uniqueLivePaths = [...new Set(livePaths)];
+  if (uniqueLivePaths.length !== 1) {
+    throw new Error("deleted_archive_does_not_match_exact_session_candidate");
+  }
+  const livePath = uniqueLivePaths[0]!;
+
+  // linkSync is deliberately used instead of renameSync. It fails with EEXIST
+  // rather than replacing a live transcript created by another process after
+  // our proof was captured. Both paths are in the same directory, so a hard
+  // link is supported whenever this recovery can be completed safely.
+  fs.linkSync(archivePath, livePath);
+  try {
+    fs.unlinkSync(archivePath);
+  } finally {
+    // On unlink failure both links remain. The mutation notification ensures
+    // readers can see that ambiguity, and a fresh proof blocks the migration.
+    invalidateSessionTranscriptMutation({ path: livePath, reason: "replace" });
+  }
+  return { archivePath, livePath };
+}
+
 /** Find the live transcript and every exact reset/deleted archive variant. */
 export function listSessionTranscriptVariants(opts: {
   sessionId: string;

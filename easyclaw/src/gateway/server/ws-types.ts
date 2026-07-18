@@ -13,6 +13,7 @@ export type GatewayWsClient = {
   canvasCapabilityExpiresAtMs?: number;
   /** Server-issued context. Gateway clients cannot supply this through connect params. */
   internal?: {
+    allowEphemeralSessionDelete?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
   };
 };

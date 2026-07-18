@@ -866,12 +866,13 @@ export async function rpcReq<T extends Record<string, unknown>>(
   if (hasUnsyncedGatewayTestSessionConfig()) {
     await persistTestSessionConfig();
   }
-  // Gateway suites often mutate testState-backed config/session inputs between
-  // RPCs while reusing one server instance; flush caches so the next request
-  // observes the updated test fixture state.
+  // Gateway suites often mutate testState-backed config inputs between RPCs
+  // while reusing one server instance. Flush only the config caches so the next
+  // request observes the updated fixture. Do not reset the session store here:
+  // Vitest uses an in-memory SQLite authority, so closing it after sessions.json
+  // was migrated and renamed would erase the only live copy between RPCs.
   clearRuntimeConfigSnapshot();
   clearConfigCache();
-  clearSessionStoreCacheForTest();
   const { randomUUID } = await import("node:crypto");
   const id = randomUUID();
   ws.send(JSON.stringify({ type: "req", id, method, params }));

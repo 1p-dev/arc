@@ -1146,6 +1146,11 @@ export function attachGatewayWsMessageHandler(params: {
         };
 
         clearHandshakeTimer();
+        const allowEphemeralSessionDelete =
+          isLocalClient &&
+          !hasBrowserOriginHeader &&
+          connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
+          connectParams.client.mode === GATEWAY_CLIENT_MODES.BACKEND;
         const nextClient: GatewayWsClient = {
           socket,
           connect: connectParams,
@@ -1155,7 +1160,13 @@ export function attachGatewayWsMessageHandler(params: {
           canvasHostUrl,
           canvasCapability,
           canvasCapabilityExpiresAtMs,
-          internal: localRuntimeCapability ? { localRuntimeCapability } : undefined,
+          internal:
+            localRuntimeCapability || allowEphemeralSessionDelete
+              ? {
+                  ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
+                  ...(allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
+                }
+              : undefined,
         };
         setSocketMaxPayload(socket, MAX_PAYLOAD_BYTES);
         setClient(nextClient);

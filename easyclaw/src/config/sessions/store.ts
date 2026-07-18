@@ -2,10 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { acquireSessionWriteLock } from "../../agents/session-write-lock.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
-import {
-  archiveSessionTranscripts,
-  cleanupArchivedSessionTranscripts,
-} from "../../gateway/session-archive.fs.js";
+import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
 import { writeTextAtomic } from "../../infra/json-files.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -24,7 +21,6 @@ import {
   dbCountEntriesNewerThan,
   dbDeleteKeys,
   dbForEachEntry,
-  dbGetMeta,
   dbIsLabelTaken,
   dbListEntries,
   dbListKeys,
@@ -36,6 +32,7 @@ import {
   dbReplaceAllEntries,
   dbSetMeta,
   dbUpsertEntry,
+  inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
   type SessionDbRow,
   type SessionListOptions,
@@ -47,6 +44,7 @@ import {
   pruneStaleEntries,
   resolveMaintenanceConfig,
   rotateSessionFile,
+  SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
   type ResolvedSessionMaintenanceConfig,
   type SessionMaintenanceWarning,
 } from "./store-maintenance.js";
@@ -59,6 +57,7 @@ import {
 } from "./types.js";
 
 const log = createSubsystemLogger("sessions/store");
+const warnedDestructiveMaintenanceStorePaths = new Set<string>();
 
 function isSessionStoreRecord(value: unknown): value is Record<string, SessionEntry> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -165,7 +164,7 @@ function normalizeSessionStore(store: Record<string, SessionEntry>): void {
 
 export function clearSessionStoreCacheForTest(): void {
   closeSessionsDb();
-  sessionStoreMigrationChecked.clear();
+  sessionStoreMigrationOutcomes.clear();
   for (const queue of LOCK_QUEUES.values()) {
     for (const task of queue.pending) {
       task.reject(new Error("session store queue cleared for test"));
@@ -205,9 +204,9 @@ type LoadSessionStoreOptions = {
 // authoritative runtime backend; nothing else should read the legacy file. The
 // deliberately verbose name makes any stray caller obvious at a glance / in grep.
 export function importLegacySessionStoreJsonFile(storePath: string): Record<string, SessionEntry> {
-  let store: Record<string, SessionEntry> = {};
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
   const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
+  let lastError: unknown;
   for (let attempt = 0; attempt < maxReadAttempts; attempt++) {
     try {
       const raw = fs.readFileSync(storePath, "utf-8");
@@ -216,19 +215,19 @@ export function importLegacySessionStoreJsonFile(storePath: string): Record<stri
         continue;
       }
       const parsed = JSON.parse(raw);
-      if (isSessionStoreRecord(parsed)) {
-        store = parsed;
+      if (!isSessionStoreRecord(parsed)) {
+        throw new TypeError("legacy session store root is not an object");
       }
-      break;
-    } catch {
+      return parsed;
+    } catch (error) {
+      lastError = error;
       if (attempt < maxReadAttempts - 1) {
         Atomics.wait(retryBuf!, 0, 0, 50);
         continue;
       }
-      // Final attempt failed; proceed with an empty store.
     }
   }
-  return store;
+  throw lastError instanceof Error ? lastError : new Error("legacy session store read failed");
 }
 
 /**
@@ -301,7 +300,101 @@ function collapseToNormalizedKeys(
 
 // ── One-time, gated JSON -> SQLite migration (per agent store path) ──────────
 
-const sessionStoreMigrationChecked = new Set<string>();
+export type SessionStoreLegacySource = "none" | "sessions_json" | "premigration_backup" | "both";
+
+export type SessionStoreMigrationState = "complete" | "not_needed" | "pending" | "failed";
+
+export type SessionStoreLegacyMigrationIssue = {
+  code:
+    | "legacy_read_failed"
+    | "legacy_migration_failed"
+    | "legacy_sources_conflict"
+    | "unreconciled_session_store_sources"
+    | "invalid_migration_marker"
+    | "backup_without_marker"
+    | "store_path_unreadable";
+  errno?: string;
+};
+
+export type SessionStoreLegacyMigrationInspection = {
+  migration: SessionStoreMigrationState;
+  legacySource: SessionStoreLegacySource;
+  sessionsDirectoryExists: boolean;
+  issues: SessionStoreLegacyMigrationIssue[];
+};
+
+const sessionStoreMigrationOutcomes = new Map<string, SessionStoreLegacyMigrationInspection>();
+
+/** Force a cold inspector to re-read DB and filesystem evidence on every pass. */
+export function invalidateSessionStoreMigrationOutcomeForInspection(storePath: string): void {
+  sessionStoreMigrationOutcomes.delete(storePath);
+}
+
+function safeErrorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
+}
+
+function inspectLegacyPaths(storePath: string): {
+  legacySource: SessionStoreLegacySource;
+  sessionsDirectoryExists: boolean;
+  issues: SessionStoreLegacyMigrationIssue[];
+} {
+  const issues: SessionStoreLegacyMigrationIssue[] = [];
+  const sessionsDir = path.dirname(storePath);
+  let sessionsDirectoryExists = false;
+  try {
+    sessionsDirectoryExists = fs.statSync(sessionsDir).isDirectory();
+    if (!sessionsDirectoryExists) {
+      issues.push({ code: "store_path_unreadable" });
+    }
+  } catch (error) {
+    if (safeErrorCode(error) !== "ENOENT") {
+      issues.push({
+        code: "store_path_unreadable",
+        ...(safeErrorCode(error) ? { errno: safeErrorCode(error) } : {}),
+      });
+    }
+  }
+
+  const fileExists = (file: string): boolean => {
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile()) {
+        issues.push({ code: "store_path_unreadable" });
+        return false;
+      }
+      return true;
+    } catch (error) {
+      if (safeErrorCode(error) !== "ENOENT") {
+        issues.push({
+          code: "store_path_unreadable",
+          ...(safeErrorCode(error) ? { errno: safeErrorCode(error) } : {}),
+        });
+      }
+      return false;
+    }
+  };
+  const live = fileExists(storePath);
+  const backup = fileExists(`${storePath}.premigration.bak`);
+  const legacySource: SessionStoreLegacySource = live
+    ? backup
+      ? "both"
+      : "sessions_json"
+    : backup
+      ? "premigration_backup"
+      : "none";
+  return { legacySource, sessionsDirectoryExists, issues };
+}
+
+/** Non-mutating filesystem evidence used when the shared database is unavailable. */
+export function inspectSessionStoreLegacyPaths(storePath: string): {
+  legacySource: SessionStoreLegacySource;
+  sessionsDirectoryExists: boolean;
+  issues: SessionStoreLegacyMigrationIssue[];
+} {
+  return inspectLegacyPaths(storePath);
+}
 
 /**
  * Import a legacy `sessions.json` into SQLite exactly once per store path, gated
@@ -318,27 +411,92 @@ const sessionStoreMigrationChecked = new Set<string>();
  * "no degraded mode" decision); the data is preserved in `sessions.json` until a
  * later boot migrates it.
  */
-function ensureSessionStoreMigrated(storePath: string): void {
-  if (sessionStoreMigrationChecked.has(storePath)) {
-    return;
+function ensureSessionStoreMigrated(storePath: string): SessionStoreLegacyMigrationInspection {
+  const cached = sessionStoreMigrationOutcomes.get(storePath);
+  if (cached) {
+    return cached;
   }
   // sessionsDbReady() opens the DB lazily; false only on a permanent open failure,
   // in which case we skip (and retry on the next access) rather than read the file.
   if (!sessionsDbReady()) {
-    return;
+    return { migration: "pending", ...inspectLegacyPaths(storePath) };
   }
-  sessionStoreMigrationChecked.add(storePath);
   try {
-    if (dbGetMeta(migrationMarkerKey(storePath)) != null) {
-      return; // already migrated in a prior boot
+    const marker = inspectSessionsDbMigrationMarker(storePath);
+    if (marker.state === "invalid") {
+      const paths = inspectLegacyPaths(storePath);
+      const invalidMarker = marker.issues.find(
+        (issue) => issue.code === "invalid_migration_marker",
+      );
+      const databaseFailure = marker.issues.find(
+        (issue) => issue.code !== "invalid_migration_marker",
+      );
+      return {
+        migration: "failed",
+        ...paths,
+        issues: [
+          ...paths.issues,
+          invalidMarker
+            ? { code: "invalid_migration_marker" }
+            : {
+                code: "legacy_migration_failed",
+                ...(databaseFailure?.errno ? { errno: databaseFailure.errno } : {}),
+              },
+        ],
+      };
+    }
+    if (marker.state === "valid") {
+      const result = { migration: "complete" as const, ...inspectLegacyPaths(storePath) };
+      sessionStoreMigrationOutcomes.set(storePath, result);
+      return result;
+    }
+    const paths = inspectLegacyPaths(storePath);
+    if (paths.issues.length > 0) {
+      return { migration: "failed", ...paths };
+    }
+    if (!paths.sessionsDirectoryExists && paths.legacySource === "none") {
+      const result = { migration: "not_needed" as const, ...paths };
+      sessionStoreMigrationOutcomes.set(storePath, result);
+      return result;
+    }
+    if (paths.legacySource === "both") {
+      return {
+        migration: "failed",
+        ...paths,
+        issues: [...paths.issues, { code: "legacy_sources_conflict" }],
+      };
+    }
+    if (paths.legacySource === "premigration_backup") {
+      return {
+        migration: "failed",
+        ...paths,
+        issues: [...paths.issues, { code: "backup_without_marker" }],
+      };
+    }
+    if (paths.legacySource === "sessions_json" && dbCountEntries(storePath) > 0) {
+      return {
+        migration: "failed",
+        ...paths,
+        issues: [...paths.issues, { code: "unreconciled_session_store_sources" }],
+      };
     }
     let fileStore: Record<string, SessionEntry> | undefined;
-    try {
-      if (fs.statSync(storePath).isFile()) {
+    if (paths.legacySource === "sessions_json") {
+      try {
         fileStore = importLegacySessionStoreJsonFile(storePath);
+      } catch (error) {
+        return {
+          migration: "failed",
+          ...paths,
+          issues: [
+            ...paths.issues,
+            {
+              code: "legacy_read_failed",
+              ...(safeErrorCode(error) ? { errno: safeErrorCode(error) } : {}),
+            },
+          ],
+        };
       }
-    } catch {
-      // no legacy file -- nothing to import (fresh install)
     }
     const hasEntries = !!fileStore && Object.keys(fileStore).length > 0;
     if (fileStore && hasEntries) {
@@ -347,6 +505,9 @@ function ensureSessionStoreMigrated(storePath: string): void {
       dbReplaceAllEntries(storePath, collapseToNormalizedKeys(fileStore));
     }
     dbSetMeta(migrationMarkerKey(storePath), new Date().toISOString());
+    if (inspectSessionsDbMigrationMarker(storePath).state !== "valid") {
+      throw new Error("session store migration marker write failed");
+    }
     if (hasEntries) {
       try {
         fs.renameSync(storePath, `${storePath}.premigration.bak`);
@@ -354,15 +515,39 @@ function ensureSessionStoreMigrated(storePath: string): void {
         // rename failure is harmless: the marker means we will not re-import.
       }
     }
+    const result = {
+      migration: fileStore ? ("complete" as const) : ("not_needed" as const),
+      ...inspectLegacyPaths(storePath),
+    };
+    sessionStoreMigrationOutcomes.set(storePath, result);
+    return result;
   } catch (err) {
-    // Allow a retry on the next access; SQLite stays authoritative (no file fallback).
-    sessionStoreMigrationChecked.delete(storePath);
+    // Do not cache failure: a later access can retry after the source is repaired.
     log.warn(
       `session store migration failed for ${storePath}: ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
+    const paths = inspectLegacyPaths(storePath);
+    return {
+      migration: "failed",
+      ...paths,
+      issues: [
+        ...paths.issues,
+        {
+          code: "legacy_migration_failed",
+          ...(safeErrorCode(err) ? { errno: safeErrorCode(err) } : {}),
+        },
+      ],
+    };
   }
+}
+
+/** Strict migration/source status for cold destructive workflows. */
+export function inspectSessionStoreLegacyMigration(
+  storePath: string,
+): SessionStoreLegacyMigrationInspection {
+  return ensureSessionStoreMigrated(storePath);
 }
 
 /**
@@ -606,7 +791,7 @@ export function listSessionKeys(storePath: string): string[] {
 }
 
 // ============================================================================
-// Session Store Pruning, Capping & File Rotation
+// Session Store Maintenance Diagnostics and Scoped Utilities
 // ============================================================================
 
 export type SessionMaintenanceApplyReport = {
@@ -624,11 +809,12 @@ export {
   pruneStaleEntries,
   resolveMaintenanceConfig,
   rotateSessionFile,
+  SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
 };
 export type { ResolvedSessionMaintenanceConfig, SessionMaintenanceWarning };
 
 type SaveSessionStoreOptions = {
-  /** Skip pruning, capping, and rotation (e.g. during one-time migrations). */
+  /** Skip maintenance diagnostics (e.g. during one-time migrations). */
   skipMaintenance?: boolean;
   /** Active session key for warn-only maintenance. */
   activeSessionKey?: string;
@@ -714,124 +900,61 @@ async function saveSessionStoreUnlocked(
   if (!opts?.skipMaintenance) {
     // Resolve maintenance config once (avoids repeated loadConfig() calls).
     const maintenance = { ...resolveMaintenanceConfig(), ...opts?.maintenanceOverride };
-    const shouldWarnOnly = maintenance.mode === "warn";
     const beforeCount = Object.keys(store).length;
 
-    if (shouldWarnOnly) {
-      const activeSessionKey = opts?.activeSessionKey?.trim();
-      if (activeSessionKey) {
-        // This is the whole-store save path, so the full map is already in memory:
-        // derive the bounded inputs the (now map-free) warning evaluator needs.
-        const activeUpdatedAt = store[activeSessionKey]?.updatedAt;
-        let newerThanActiveCount = 0;
-        if (activeUpdatedAt !== undefined) {
-          for (const e of Object.values(store)) {
-            if ((e?.updatedAt ?? Number.NEGATIVE_INFINITY) > activeUpdatedAt) {
-              newerThanActiveCount += 1;
-            }
+    if (maintenance.mode === "enforce" && !warnedDestructiveMaintenanceStorePaths.has(storePath)) {
+      warnedDestructiveMaintenanceStorePaths.add(storePath);
+      log.warn(SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE, { storePath });
+    }
+
+    const activeSessionKey = opts?.activeSessionKey?.trim();
+    if (activeSessionKey) {
+      // This is the whole-store save path, so the full map is already in memory:
+      // derive the bounded inputs the (now map-free) warning evaluator needs.
+      const activeUpdatedAt = store[activeSessionKey]?.updatedAt;
+      let newerThanActiveCount = 0;
+      if (activeUpdatedAt !== undefined) {
+        for (const e of Object.values(store)) {
+          if ((e?.updatedAt ?? Number.NEGATIVE_INFINITY) > activeUpdatedAt) {
+            newerThanActiveCount += 1;
           }
         }
-        const warning = getActiveSessionMaintenanceWarning({
-          activeSessionKey,
-          activeUpdatedAt,
-          totalEntries: Object.keys(store).length,
-          newerThanActiveCount,
-          pruneAfterMs: maintenance.pruneAfterMs,
-          maxEntries: maintenance.maxEntries,
+      }
+      const warning = getActiveSessionMaintenanceWarning({
+        activeSessionKey,
+        activeUpdatedAt,
+        totalEntries: Object.keys(store).length,
+        newerThanActiveCount,
+        pruneAfterMs: maintenance.pruneAfterMs,
+        maxEntries: maintenance.maxEntries,
+      });
+      if (warning) {
+        log.warn("session maintenance limits exceeded; persistent chat retained", {
+          activeSessionKey: warning.activeSessionKey,
+          wouldPrune: warning.wouldPrune,
+          wouldCap: warning.wouldCap,
+          pruneAfterMs: warning.pruneAfterMs,
+          maxEntries: warning.maxEntries,
         });
-        if (warning) {
-          log.warn("session maintenance would evict active session; skipping enforcement", {
-            activeSessionKey: warning.activeSessionKey,
-            wouldPrune: warning.wouldPrune,
-            wouldCap: warning.wouldCap,
-            pruneAfterMs: warning.pruneAfterMs,
-            maxEntries: warning.maxEntries,
-          });
-          await opts?.onWarn?.(warning);
-        }
+        await opts?.onWarn?.(warning);
       }
-      const diskBudget = await enforceSessionDiskBudget({
-        store,
-        storePath,
-        activeSessionKey: opts?.activeSessionKey,
-        maintenance,
-        warnOnly: true,
-        log,
-      });
-      await opts?.onMaintenanceApplied?.({
-        mode: maintenance.mode,
-        beforeCount,
-        afterCount: Object.keys(store).length,
-        pruned: 0,
-        capped: 0,
-        diskBudget,
-      });
-    } else {
-      // Prune stale entries and cap total count before serializing.
-      const removedSessionFiles = new Map<string, string | undefined>();
-      const pruned = pruneStaleEntries(store, maintenance.pruneAfterMs, {
-        onPruned: ({ entry }) => {
-          rememberRemovedSessionFile(removedSessionFiles, entry);
-        },
-      });
-      const capped = capEntryCount(store, maintenance.maxEntries, {
-        onCapped: ({ entry }) => {
-          rememberRemovedSessionFile(removedSessionFiles, entry);
-        },
-      });
-      const archivedDirs = new Set<string>();
-      const referencedSessionIds = new Set(
-        Object.values(store)
-          .map((entry) => entry?.sessionId)
-          .filter((id): id is string => Boolean(id)),
-      );
-      const archivedForDeletedSessions = archiveRemovedSessionTranscripts({
-        removedSessionFiles,
-        referencedSessionIds,
-        storePath,
-        reason: "deleted",
-        restrictToStoreDir: true,
-      });
-      for (const archivedDir of archivedForDeletedSessions) {
-        archivedDirs.add(archivedDir);
-      }
-      if (archivedDirs.size > 0 || maintenance.resetArchiveRetentionMs != null) {
-        const targetDirs =
-          archivedDirs.size > 0 ? [...archivedDirs] : [path.dirname(path.resolve(storePath))];
-        await cleanupArchivedSessionTranscripts({
-          directories: targetDirs,
-          olderThanMs: maintenance.pruneAfterMs,
-          reason: "deleted",
-        });
-        if (maintenance.resetArchiveRetentionMs != null) {
-          await cleanupArchivedSessionTranscripts({
-            directories: targetDirs,
-            olderThanMs: maintenance.resetArchiveRetentionMs,
-            reason: "reset",
-          });
-        }
-      }
-
-      // Rotate the on-disk file if it exceeds the size threshold.
-      await rotateSessionFile(storePath, maintenance.rotateBytes);
-
-      const diskBudget = await enforceSessionDiskBudget({
-        store,
-        storePath,
-        activeSessionKey: opts?.activeSessionKey,
-        maintenance,
-        warnOnly: false,
-        log,
-      });
-      await opts?.onMaintenanceApplied?.({
-        mode: maintenance.mode,
-        beforeCount,
-        afterCount: Object.keys(store).length,
-        pruned,
-        capped,
-        diskBudget,
-      });
     }
+    const diskBudget = await enforceSessionDiskBudget({
+      store,
+      storePath,
+      activeSessionKey: opts?.activeSessionKey,
+      maintenance,
+      warnOnly: true,
+      log,
+    });
+    await opts?.onMaintenanceApplied?.({
+      mode: "warn",
+      beforeCount,
+      afterCount: Object.keys(store).length,
+      pruned: 0,
+      capped: 0,
+      diskBudget,
+    });
   }
 
   const normalizedStore = collapseToNormalizedKeys(store);
@@ -913,15 +1036,6 @@ function getErrorCode(error: unknown): string | null {
     return null;
   }
   return String((error as { code?: unknown }).code);
-}
-
-function rememberRemovedSessionFile(
-  removedSessionFiles: Map<string, string | undefined>,
-  entry: SessionEntry,
-): void {
-  if (!removedSessionFiles.has(entry.sessionId) || entry.sessionFile) {
-    removedSessionFiles.set(entry.sessionId, entry.sessionFile);
-  }
 }
 
 export function archiveRemovedSessionTranscripts(params: {

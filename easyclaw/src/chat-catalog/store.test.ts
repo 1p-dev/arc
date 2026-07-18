@@ -1,0 +1,212 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createProject, setSessionProjectId } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { putTrashItem } from "../trash/store.js";
+import { CHAT_TRASH_TYPE, type TrashItemInput } from "../trash/types.js";
+import {
+  closeChatCatalogDbForTests,
+  countChats,
+  deleteChats,
+  getChat,
+  getChatCatalogDb,
+  importChats,
+  listChats,
+  reconcileChatProjectMirror,
+  setChatCatalogDbPathForTests,
+  updateChat,
+} from "./store.js";
+import type { ChatImportEntry } from "./types.js";
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "easy-chat-catalog-"));
+  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function chat(
+  sessionKey: string,
+  sessionId: string,
+  overrides: Partial<ChatImportEntry> = {},
+): ChatImportEntry {
+  return {
+    sessionKey,
+    sessionId,
+    agentId: "general",
+    title: `Title ${sessionKey}`,
+    lastTextAt: "2026-07-01T12:00:00.000Z",
+    createdAt: "2026-07-01T10:00:00.000Z",
+    updatedAt: "2026-07-01T12:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"> {
+  return {
+    entityType: CHAT_TRASH_TYPE,
+    entityKey: sessionKey,
+    parentKey: null,
+    parentRelation: null,
+    projectId: DEFAULT_PROJECT_ID,
+    title: `Title ${sessionKey}`,
+    deletedAt: "2026-07-02T12:00:00.000Z",
+    snapshot: {
+      version: 1,
+      capturedAt: "2026-07-02T12:00:00.000Z",
+      sessionKey,
+      agentId: "general",
+      currentSessionId: sessionId,
+      parent: null,
+      generationIds: [sessionId],
+      generations: [],
+      lineageStatus: "complete",
+      missing: [],
+      probeErrors: [],
+      issues: [],
+    },
+  };
+}
+
+describe("gateway chat catalogue", () => {
+  it("imports full metadata, updates rows, and derives compatibility fields", () => {
+    const result = importChats([
+      chat("agent:general:alpha", "generation-alpha", {
+        title: "Alpha",
+        titleSource: "user",
+        isPinned: true,
+        unread: false,
+        unreadAgentCount: 2,
+        pinLabel: "Important",
+        model: "provider/model",
+        modelProvider: "provider",
+        messageCount: 4,
+        inputTokens: 100,
+        outputTokens: 20,
+        totalTokens: 120,
+        currentPreview: JSON.stringify({ kind: "forge" }),
+      }),
+    ]);
+
+    expect(result).toEqual({ processed: 1, created: 1, updated: 0 });
+    expect(getChat("agent:general:alpha")).toMatchObject({
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Alpha",
+      titleSource: "user",
+      titleSetByUser: true,
+      titleSetByAuto: false,
+      isPinned: true,
+      unread: true,
+      unreadAgentCount: 2,
+      inputTokens: 100,
+      currentPreview: JSON.stringify({ kind: "forge" }),
+    });
+
+    expect(
+      updateChat("agent:general:alpha", {
+        title: "Retitled",
+        titleSource: "auto",
+        unreadAgentCount: 0,
+        updatedAt: "2026-07-03T00:00:00.000Z",
+      }),
+    ).toMatchObject({
+      title: "Retitled",
+      titleSource: "auto",
+      titleSetByUser: false,
+      titleSetByAuto: true,
+      unread: false,
+      unreadAgentCount: 0,
+    });
+    expect(importChats([chat("agent:general:alpha", "generation-alpha")])).toEqual({
+      processed: 1,
+      created: 0,
+      updated: 1,
+    });
+    expect(deleteChats(["agent:general:alpha", "agent:general:missing"])).toBe(1);
+    expect(getChat("agent:general:alpha")).toBeNull();
+  });
+
+  it("joins authoritative Project membership and pages in stable recency order", () => {
+    const project = createProject({ name: "Catalogue project" });
+    setSessionProjectId("agent:general:bravo", project.id);
+    setSessionProjectId("agent:general:charlie", project.id);
+    importChats([
+      chat("agent:general:charlie", "generation-charlie", {
+        isPinned: true,
+        unreadAgentCount: 1,
+      }),
+      chat("agent:general:alpha", "generation-alpha"),
+      chat("agent:general:bravo", "generation-bravo", { isPinned: true }),
+      chat("agent:other:newest", "generation-newest", {
+        agentId: "other",
+        lastTextAt: "2026-07-02T00:00:00.000Z",
+      }),
+    ]);
+
+    expect(listChats({ limit: 2, skip: 1 }).map((item) => item.sessionKey)).toEqual([
+      "agent:general:alpha",
+      "agent:general:bravo",
+    ]);
+    expect(listChats({ projectId: project.id }).map((item) => item.sessionKey)).toEqual([
+      "agent:general:bravo",
+      "agent:general:charlie",
+    ]);
+    expect(countChats({ projectId: project.id, isPinned: true })).toBe(2);
+    expect(countChats({ unread: true })).toBe(1);
+    expect(listChats({ agentId: "general", sessionKeys: [] })).toEqual([]);
+
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?")
+      .run(DEFAULT_PROJECT_ID, "agent:general:bravo");
+    expect(getChat("agent:general:bravo")?.projectId).toBe(project.id);
+    expect(reconcileChatProjectMirror()).toBe(1);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT projectId FROM session_index WHERE sessionKey = ?")
+        .get("agent:general:bravo"),
+    ).toEqual({ projectId: project.id });
+
+    setSessionProjectId("agent:general:alpha", project.id);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT projectId FROM session_index WHERE sessionKey = ?")
+        .get("agent:general:alpha"),
+    ).toEqual({ projectId: project.id });
+  });
+
+  it("hides only the trashed generation and rejects a second move for a newer generation", () => {
+    const sessionKey = "agent:general:reused-key";
+    importChats([chat(sessionKey, "generation-one")]);
+    expect(putTrashItem(trashItem(sessionKey, "generation-one"))).toBe(true);
+    expect(listChats()).toEqual([]);
+
+    expect(
+      updateChat(sessionKey, {
+        sessionId: "generation-two",
+        updatedAt: "2026-07-03T00:00:00.000Z",
+      }),
+    ).toMatchObject({ sessionId: "generation-two" });
+    expect(listChats().map((item) => item.sessionKey)).toEqual([sessionKey]);
+    expect(() => putTrashItem(trashItem(sessionKey, "generation-two"))).toThrow(
+      `trash_generation_conflict:${sessionKey}`,
+    );
+  });
+
+  it("validates a complete import before writing any row", () => {
+    expect(() =>
+      importChats([
+        chat("agent:general:valid", "generation-valid"),
+        chat("agent:general:invalid", ""),
+      ]),
+    ).toThrow("chat_session_id_required");
+    expect(countChats({ includeTrashed: true })).toBe(0);
+  });
+});

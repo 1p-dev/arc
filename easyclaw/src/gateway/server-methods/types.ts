@@ -26,6 +26,7 @@ export type GatewayClient = {
   internal?: {
     allowModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
+    allowEphemeralSessionDelete?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
   };
 };

@@ -98,6 +98,21 @@ export {
 } from "../config/sessions/reset.js";
 export { resolveSessionStoreEntry } from "../config/sessions/store.js";
 export {
+  resolveAllAgentSessionStoreTargetsSync,
+  type SessionStoreTarget,
+} from "../config/sessions/targets.js";
+export {
+  inspectSessionStoreNamespacesSync,
+  type InspectSessionStoreNamespacesOptions,
+  type SessionStoreDiscoveryIssue,
+  type SessionStoreInspectionIssue,
+  type SessionStoreInspectionReport,
+  type SessionStoreLegacySource,
+  type SessionStoreMigrationState,
+  type SessionStoreNamespaceInspection,
+  type SessionStoreNamespaceState,
+} from "../config/sessions/inspection.js";
+export {
   isDangerousNameMatchingEnabled,
   resolveDangerousNameMatchingEnabled,
 } from "../config/dangerous-name-matching.js";

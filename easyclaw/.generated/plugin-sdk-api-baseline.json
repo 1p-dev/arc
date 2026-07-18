@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 145,
+            "line": 164,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3378,7 +3378,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 119,
+            "line": 120,
             "path": "src/gateway/server-methods/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 145,
+            "line": 164,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -4736,7 +4736,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 145,
+            "line": 164,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -4902,7 +4902,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 145,
+            "line": 164,
             "path": "src/plugins/runtime/types.ts"
           }
         },

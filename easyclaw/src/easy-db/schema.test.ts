@@ -18,8 +18,79 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "14",
+      value: "15",
     });
+    db.close();
+  });
+
+  it("creates the gateway chat catalogue and immutable generic Trash authority", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare(
+        `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name IN ('session_index', 'trash_index', 'chats', 'trash_items')
+          ORDER BY name`,
+      )
+      .all();
+    expect(tables).toEqual([{ name: "session_index" }, { name: "trash_index" }]);
+    expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "sessionId" }),
+        expect.objectContaining({ name: "agentId" }),
+        expect.objectContaining({ name: "projectId" }),
+        expect.objectContaining({ name: "unreadAgentCount" }),
+        expect.objectContaining({ name: "deletedAt" }),
+      ]),
+    );
+    expect(db.prepare("PRAGMA table_info(trash_index)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "entityType" }),
+        expect.objectContaining({ name: "projectId" }),
+        expect.objectContaining({ name: "snapshotVersion" }),
+        expect.objectContaining({ name: "snapshotJson" }),
+      ]),
+    );
+    const indexes = db
+      .prepare(
+        `SELECT name FROM sqlite_master
+          WHERE type = 'index' AND (
+            name LIKE 'idx_session_index_%' OR name LIKE 'idx_trash_index_%'
+          )
+          ORDER BY name`,
+      )
+      .all() as Array<{ name: string }>;
+    expect(indexes.map((index) => index.name)).toEqual([
+      "idx_session_index_agent_recency",
+      "idx_session_index_agent_session_id",
+      "idx_session_index_agent_updated_recency",
+      "idx_session_index_global_recency",
+      "idx_session_index_pinned_recency",
+      "idx_session_index_project_recency",
+      "idx_session_index_unread_recency",
+      "idx_session_index_updated_recency",
+      "idx_trash_index_type_date_key",
+      "idx_trash_index_type_parent",
+      "idx_trash_index_type_project_date_key",
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_unread_recency'",
+        )
+        .get(),
+    ).toEqual(expect.objectContaining({ sql: expect.stringContaining("unreadAgentCount > 0") }));
+    expect(
+      db
+        .prepare(
+          "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_pinned_recency'",
+        )
+        .get(),
+    ).toEqual(expect.objectContaining({ sql: expect.stringContaining("isPinned = 1") }));
     db.close();
   });
 
@@ -408,7 +479,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "14",
+      value: "15",
     });
     db.close();
   });

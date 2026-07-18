@@ -157,15 +157,15 @@ export function registerStatusHealthSessionsCommands(program: Command) {
 
   sessionsCmd
     .command("cleanup")
-    .description("Run session-store maintenance now")
+    .description("Inspect session-store maintenance limits (diagnostic only)")
     .option("--store <path>", "Path to session store (default: resolved from config)")
     .option("--agent <id>", "Agent id to maintain (default: configured default agent)")
     .option("--all-agents", "Run maintenance across all configured agents", false)
     .option("--dry-run", "Preview maintenance actions without writing", false)
-    .option("--enforce", "Apply maintenance even when configured mode is warn", false)
+    .option("--enforce", "Compatibility flag; destructive enforcement is refused", false)
     .option(
       "--fix-missing",
-      "Remove store entries whose transcript files are missing (bypasses age/count retention)",
+      "Include missing-transcript candidates in diagnostics (never deletes them)",
       false,
     )
     .option("--active-key <key>", "Protect this session key from budget-eviction")
@@ -179,12 +179,11 @@ export function registerStatusHealthSessionsCommands(program: Command) {
             "openclaw sessions cleanup --dry-run --fix-missing",
             "Also preview pruning entries with missing transcript files.",
           ],
-          ["openclaw sessions cleanup --enforce", "Apply maintenance now."],
           ["openclaw sessions cleanup --agent work --dry-run", "Preview one agent store."],
           ["openclaw sessions cleanup --all-agents --dry-run", "Preview all agent stores."],
           [
-            "openclaw sessions cleanup --enforce --store ./tmp/sessions.json",
-            "Use a specific store.",
+            "openclaw sessions cleanup --dry-run --store ./tmp/sessions.json",
+            "Inspect a specific store.",
           ],
         ])}`,
     )

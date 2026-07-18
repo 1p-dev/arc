@@ -61,6 +61,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/chat-catalog$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/chat-catalog.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/routing$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/routing.ts"),
       },

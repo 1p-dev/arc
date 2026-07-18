@@ -15,6 +15,9 @@ const DEFAULT_SESSION_ROTATE_BYTES = 10_485_760; // 10 MB
 const DEFAULT_SESSION_MAINTENANCE_MODE: SessionMaintenanceMode = "warn";
 const DEFAULT_SESSION_DISK_BUDGET_HIGH_WATER_RATIO = 0.8;
 
+export const SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE =
+  "Destructive generic session maintenance is disabled because it bypasses typed Trash and can strand chat catalog, search, history, and child-session state. Use this command in dry-run mode for diagnostics, then delete persistent chats through Trash. Scoped ephemeral retention jobs, such as the passthrough reaper, remain separate.";
+
 export type SessionMaintenanceWarning = {
   activeSessionKey: string;
   activeUpdatedAt?: number;
@@ -148,9 +151,11 @@ export function resolveMaintenanceConfig(): ResolvedSessionMaintenanceConfig {
 }
 
 /**
- * Remove entries whose `updatedAt` is older than the configured threshold.
+ * Evaluate entries whose `updatedAt` is older than the configured threshold.
  * Entries without `updatedAt` are kept (cannot determine staleness).
- * Mutates `store` in-place.
+ * Mutates the caller-provided map in place, so production callers must pass a
+ * disposable preview clone. Persistent stores may only be changed through a
+ * Trash-aware lifecycle.
  */
 export function pruneStaleEntries(
   store: Record<string, SessionEntry>,
@@ -224,9 +229,11 @@ export function getActiveSessionMaintenanceWarning(params: {
 }
 
 /**
- * Cap the store to the N most recently updated entries.
+ * Evaluate a cap of the N most recently updated entries.
  * Entries without `updatedAt` are sorted last (removed first when over limit).
- * Mutates `store` in-place.
+ * Mutates the caller-provided map in place, so production callers must pass a
+ * disposable preview clone. Persistent stores may only be changed through a
+ * Trash-aware lifecycle.
  */
 export function capEntryCount(
   store: Record<string, SessionEntry>,

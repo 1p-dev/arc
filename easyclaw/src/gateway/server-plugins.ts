@@ -22,6 +22,7 @@ import type {
   GatewayRequestHandler,
   GatewayRequestOptions,
 } from "./server-methods/types.js";
+import { loadSessionGroup } from "./session-utils.js";
 
 // ── Fallback gateway context for non-WS paths (Telegram, WhatsApp, etc.) ──
 // The WS path sets a per-request scope via AsyncLocalStorage, but channel
@@ -215,6 +216,7 @@ function resolveRequestedFallbackModelRef(params: {
 function createSyntheticOperatorClient(params?: {
   allowModelOverride?: boolean;
   allowInternalSystemEntry?: boolean;
+  allowEphemeralSessionDelete?: boolean;
   scopes?: string[];
 }): GatewayRequestOptions["client"] {
   return {
@@ -233,6 +235,7 @@ function createSyntheticOperatorClient(params?: {
     internal: {
       allowModelOverride: params?.allowModelOverride === true,
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
+      allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
     },
   };
 }
@@ -252,6 +255,7 @@ async function dispatchGatewayMethod<T>(
   options?: {
     allowSyntheticModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
+    allowEphemeralSessionDelete?: boolean;
     syntheticScopes?: string[];
   },
 ): Promise<T> {
@@ -269,15 +273,19 @@ async function dispatchGatewayMethod<T>(
     createSyntheticOperatorClient({
       allowModelOverride: options?.allowSyntheticModelOverride === true,
       allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
+      allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
       scopes: options?.syntheticScopes,
     });
+  const addInternalPermission =
+    options?.allowInternalSystemEntry === true || options?.allowEphemeralSessionDelete === true;
   const requestClient =
-    options?.allowInternalSystemEntry && baseClient
+    addInternalPermission && baseClient
       ? {
           ...baseClient,
           internal: {
             ...baseClient.internal,
-            allowInternalSystemEntry: true,
+            ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
+            ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
           },
         }
       : baseClient;
@@ -522,6 +530,9 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       };
     },
     getSessionMessages,
+    getSessionGroup(params) {
+      return loadSessionGroup(params.sessionKey);
+    },
     async getSession(params) {
       return getSessionMessages(params);
     },
@@ -530,9 +541,11 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         "sessions.delete",
         {
           key: params.sessionKey,
+          internalDeleteKind: "ephemeral",
           deleteTranscript: params.deleteTranscript ?? true,
         },
         {
+          allowEphemeralSessionDelete: true,
           syntheticScopes: [ADMIN_SCOPE],
         },
       );

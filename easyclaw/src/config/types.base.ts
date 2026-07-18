@@ -131,35 +131,35 @@ export type SessionConfig = {
   };
   /** Shared defaults for thread-bound session routing across channels/providers. */
   threadBindings?: SessionThreadBindingsConfig;
-  /** Automatic session store maintenance (pruning, capping, file rotation). */
+  /** Diagnostic session store maintenance thresholds. Persistent chat deletion uses typed Trash. */
   maintenance?: SessionMaintenanceConfig;
 };
 
 export type SessionMaintenanceMode = "enforce" | "warn";
 
 export type SessionMaintenanceConfig = {
-  /** Whether to enforce maintenance or warn only. Default: "warn". */
+  /** Compatibility mode. Destructive "enforce" is refused; default: "warn". */
   mode?: SessionMaintenanceMode;
-  /** Remove session entries older than this duration (e.g. "30d", "12h"). Default: "30d". */
+  /** Report entries older than this duration (e.g. "30d", "12h"). Default: "30d". */
   pruneAfter?: string | number;
   /** Deprecated. Use pruneAfter instead. */
   pruneDays?: number;
-  /** Maximum number of session entries to keep. Default: 500. */
+  /** Entry-count warning threshold. Default: 500. */
   maxEntries?: number;
   /** Rotate sessions.json when it exceeds this size (e.g. "10mb"). Default: 10mb. */
   rotateBytes?: number | string;
   /**
-   * Retention for archived reset transcripts (`*.reset.<timestamp>`).
-   * Set `false` to disable reset-archive cleanup. Default: same as `pruneAfter` (30d).
+   * Diagnostic retention threshold for reset transcripts (`*.reset.<timestamp>`).
+   * Set `false` to disable the diagnostic. Default: same as `pruneAfter` (30d).
    */
   resetArchiveRetention?: string | number | false;
   /**
    * Optional per-agent sessions-directory disk budget (e.g. "500mb").
-   * When exceeded, warn (mode=warn) or enforce oldest-first cleanup (mode=enforce).
+   * When exceeded, report pressure. Generic maintenance does not delete chat data.
    */
   maxDiskBytes?: number | string;
   /**
-   * Target size after disk-budget cleanup (high-water mark), e.g. "400mb".
+   * Projected target for disk-budget dry-run diagnostics, e.g. "400mb".
    * Default: 80% of maxDiskBytes.
    */
   highWaterBytes?: number | string;

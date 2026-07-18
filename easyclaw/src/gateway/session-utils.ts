@@ -1299,6 +1299,18 @@ export interface SessionGroupResult {
   members: SessionGroupMember[];
 }
 
+function resolveGroupParentKey(
+  key: string,
+  store: Record<string, SessionEntry>,
+): string | undefined {
+  const entry = store[key];
+  const storedParent = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
+  if (storedParent) {
+    return storedParent;
+  }
+  return getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() || undefined;
+}
+
 /** Children of `key`: the forward index on the entry, unioned with the
  *  registry + store-scan backstop (so legacy/raced spawns still resolve). */
 function resolveGroupChildKeys(key: string, store: Record<string, SessionEntry>): string[] {
@@ -1367,26 +1379,29 @@ function buildSessionGroupMember(params: {
  * Reads stored links only -- never scans transcripts.
  */
 export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
-  const requested = loadGatewaySessionRow(sessionKey);
-  if (!requested) {
+  const cfg = loadConfig();
+  const { store } = loadCombinedSessionStoreForGateway(cfg);
+  const activeKey = resolveSessionStoreKey({ cfg, sessionKey });
+  const activeChildren = resolveGroupChildKeys(activeKey, store);
+  if (
+    !store[activeKey] &&
+    !getSubagentRunByChildSessionKey(activeKey) &&
+    activeChildren.length === 0
+  ) {
     return null;
   }
-  const activeKey = requested.key;
 
   // Walk up to the group root via the child-side parent link.
   let rootKey = activeKey;
-  let parentOf = requested.spawnedBy ?? requested.parentSessionKey;
+  let parentOf = resolveGroupParentKey(activeKey, store);
   const ancestorSeen = new Set<string>([activeKey]);
   while (parentOf && !ancestorSeen.has(parentOf)) {
     ancestorSeen.add(parentOf);
     rootKey = parentOf;
-    const parentRow = loadGatewaySessionRow(parentOf);
-    parentOf = parentRow?.spawnedBy ?? parentRow?.parentSessionKey;
+    parentOf = resolveGroupParentKey(parentOf, store);
   }
 
   // Walk down from the root, collecting the full descendant tree.
-  const cfg = loadConfig();
-  const { store } = loadCombinedSessionStoreForGateway(cfg);
   const members: SessionGroupMember[] = [];
   const visited = new Set<string>();
   const queue: Array<{ key: string; depth: number; parentKey?: string }> = [

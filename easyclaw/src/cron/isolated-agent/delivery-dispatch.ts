@@ -448,6 +448,7 @@ export async function dispatchCronDelivery(
           method: "sessions.delete",
           params: {
             key: params.agentSessionKey,
+            internalDeleteKind: "ephemeral",
             deleteTranscript: true,
             emitLifecycleHooks: false,
           },

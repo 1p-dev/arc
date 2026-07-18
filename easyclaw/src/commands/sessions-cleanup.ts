@@ -8,10 +8,8 @@ import {
   loadSessionStore,
   pruneStaleEntries,
   resolveMaintenanceConfig,
-  SessionStore,
-  updateSessionStore,
+  SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
   type SessionEntry,
-  type SessionMaintenanceApplyReport,
 } from "../config/sessions.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { isRich, theme } from "../terminal/theme.js";
@@ -68,8 +66,6 @@ type SessionCleanupSummary = {
   capped: number;
   diskBudget: Awaited<ReturnType<typeof enforceSessionDiskBudget>>;
   wouldMutate: boolean;
-  applied?: true;
-  appliedCount?: number;
 };
 
 function resolveSessionCleanupAction(params: {
@@ -355,103 +351,32 @@ export async function sessionsCleanupCommand(opts: SessionsCleanupOptions, runti
     return;
   }
 
-  const appliedSummaries: SessionCleanupSummary[] = [];
-  for (const target of targets) {
-    const appliedReportRef: { current: SessionMaintenanceApplyReport | null } = {
-      current: null,
-    };
-    const missingApplied = await updateSessionStore(
-      target.storePath,
-      async (store) => {
-        if (!opts.fixMissing) {
-          return 0;
-        }
-        return pruneMissingTranscriptEntries({
-          store,
-          storePath: target.storePath,
-        });
-      },
-      {
-        activeSessionKey: opts.activeKey,
-        maintenanceOverride: {
-          mode,
-        },
-        onMaintenanceApplied: (report) => {
-          appliedReportRef.current = report;
-        },
-      },
-    );
-    const appliedCount = SessionStore.count(target.storePath);
-    const preview = previewResults.find((result) => result.summary.storePath === target.storePath);
-    const appliedReport = appliedReportRef.current;
-    const summary: SessionCleanupSummary =
-      appliedReport === null
-        ? {
-            ...(preview?.summary ?? {
-              agentId: target.agentId,
-              storePath: target.storePath,
-              mode,
-              dryRun: false,
-              beforeCount: 0,
-              afterCount: 0,
-              missing: 0,
-              pruned: 0,
-              capped: 0,
-              diskBudget: null,
-              wouldMutate: false,
-            }),
-            dryRun: false,
-            applied: true,
-            appliedCount,
-          }
-        : {
-            agentId: target.agentId,
-            storePath: target.storePath,
-            mode: appliedReport.mode,
-            dryRun: false,
-            beforeCount: appliedReport.beforeCount,
-            afterCount: appliedReport.afterCount,
-            missing: missingApplied,
-            pruned: appliedReport.pruned,
-            capped: appliedReport.capped,
-            diskBudget: appliedReport.diskBudget,
-            wouldMutate:
-              missingApplied > 0 ||
-              appliedReport.pruned > 0 ||
-              appliedReport.capped > 0 ||
-              Boolean(
-                (appliedReport.diskBudget?.removedEntries ?? 0) > 0 ||
-                (appliedReport.diskBudget?.removedFiles ?? 0) > 0,
-              ),
-            applied: true,
-            appliedCount,
-          };
-    appliedSummaries.push(summary);
-  }
-
   if (opts.json) {
-    if (appliedSummaries.length === 1) {
-      writeRuntimeJson(runtime, appliedSummaries[0] ?? {});
-      return;
-    }
     writeRuntimeJson(runtime, {
-      allAgents: true,
+      status: "error",
+      error: "session_maintenance_requires_trash",
+      message: SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
+      allAgents: previewResults.length > 1,
       mode,
-      dryRun: false,
-      stores: appliedSummaries,
+      dryRun: true,
+      stores: previewResults.map((result) => ({ ...result.summary, dryRun: true })),
     });
-    return;
-  }
-
-  for (let i = 0; i < appliedSummaries.length; i += 1) {
-    const summary = appliedSummaries[i];
-    if (i > 0) {
-      runtime.log("");
+  } else {
+    for (let i = 0; i < previewResults.length; i += 1) {
+      const result = previewResults[i];
+      if (i > 0) {
+        runtime.log("");
+      }
+      renderStoreDryRunPlan({
+        cfg,
+        summary: { ...result.summary, dryRun: true },
+        actionRows: result.actionRows,
+        displayDefaults,
+        runtime,
+        showAgentHeader: previewResults.length > 1,
+      });
     }
-    if (appliedSummaries.length > 1) {
-      runtime.log(`Agent: ${summary.agentId}`);
-    }
-    runtime.log(`Session store: ${summary.storePath}`);
-    runtime.log(`Applied maintenance. Current entries: ${summary.appliedCount ?? 0}`);
+    runtime.error(SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE);
   }
+  runtime.exit(1);
 }

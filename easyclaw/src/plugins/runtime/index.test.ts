@@ -118,6 +118,7 @@ describe("plugin runtime command execution", () => {
       post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
+      getSessionGroup: vi.fn(),
       getSession: vi.fn(),
       deleteSession: vi.fn(),
     });
@@ -143,6 +144,7 @@ describe("plugin runtime command execution", () => {
       post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
+      getSessionGroup: vi.fn(),
       getSession: vi.fn(),
       deleteSession: vi.fn(),
     });

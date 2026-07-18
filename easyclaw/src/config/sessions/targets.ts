@@ -22,6 +22,22 @@ export type SessionStoreTarget = {
   storePath: string;
 };
 
+export type SessionStoreDiscoveryIssue = {
+  code:
+    | "agents_root_unreadable"
+    | "store_path_unreadable"
+    | "target_invalid"
+    | "unmapped_db_namespace"
+    | "namespace_target_collision";
+  errno?: string;
+  agentId?: string;
+};
+
+export type SessionStoreTargetDiscoveryResult = {
+  targets: SessionStoreTarget[];
+  issues: SessionStoreDiscoveryIssue[];
+};
+
 const NON_FATAL_DISCOVERY_ERROR_CODES = new Set([
   "EACCES",
   "ELOOP",
@@ -255,6 +271,141 @@ export function resolveAllAgentSessionStoreTargetsSync(
     }
   });
   return dedupeTargetsByStorePath([...validatedConfiguredTargets, ...discoveredTargets]);
+}
+
+/**
+ * Cold-path target discovery that preserves every configured logical namespace
+ * and reports filesystem failures instead of silently dropping them.
+ */
+export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
+  cfg: OpenClawConfig,
+  params: { env?: NodeJS.ProcessEnv } = {},
+): SessionStoreTargetDiscoveryResult {
+  const env = params.env ?? process.env;
+  const { configuredTargets, agentsRoots } = resolveSessionStoreDiscoveryState(cfg, env);
+  const targets = new Map<string, SessionStoreTarget>();
+  const issues: SessionStoreDiscoveryIssue[] = [];
+  for (const target of configuredTargets) {
+    targets.set(target.agentId, target);
+  }
+
+  const comparableStorePath = (storePath: string): string => {
+    try {
+      return fsSync.realpathSync.native(storePath);
+    } catch {
+      try {
+        return path.join(
+          fsSync.realpathSync.native(path.dirname(storePath)),
+          path.basename(storePath),
+        );
+      } catch {
+        return path.resolve(storePath);
+      }
+    }
+  };
+
+  const recordFsIssue = (
+    code: SessionStoreDiscoveryIssue["code"],
+    error: unknown,
+    agentId?: string,
+  ): void => {
+    const errno = (error as NodeJS.ErrnoException | undefined)?.code;
+    issues.push({
+      code,
+      ...(typeof errno === "string" ? { errno } : {}),
+      ...(agentId ? { agentId } : {}),
+    });
+  };
+
+  for (const agentsRoot of agentsRoots) {
+    let realAgentsRoot: string;
+    try {
+      realAgentsRoot = fsSync.realpathSync.native(agentsRoot);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+        recordFsIssue("agents_root_unreadable", error);
+      }
+      continue;
+    }
+
+    let sessionsDirs: string[];
+    try {
+      sessionsDirs = resolveAgentSessionDirsFromAgentsDirSync(agentsRoot);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+        recordFsIssue("agents_root_unreadable", error);
+      }
+      continue;
+    }
+
+    for (const sessionsDir of sessionsDirs) {
+      const dirName = path.basename(path.dirname(sessionsDir));
+      const agentId = normalizeAgentId(dirName);
+      if (shouldSkipDiscoveredAgentDirName(dirName, agentId)) {
+        issues.push({ code: "target_invalid" });
+        continue;
+      }
+      let validatedStorePath: string | undefined;
+      try {
+        const storePath = path.join(sessionsDir, "sessions.json");
+        try {
+          const stat = fsSync.lstatSync(storePath);
+          if (stat.isSymbolicLink() || !stat.isFile()) {
+            issues.push({ code: "target_invalid", agentId });
+            continue;
+          }
+          const realStorePath = fsSync.realpathSync.native(storePath);
+          if (!isWithinRoot(realStorePath, realAgentsRoot)) {
+            issues.push({ code: "target_invalid", agentId });
+            continue;
+          }
+          validatedStorePath = realStorePath;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+            recordFsIssue("store_path_unreadable", error, agentId);
+            continue;
+          }
+          try {
+            const realSessionsDir = fsSync.realpathSync.native(sessionsDir);
+            if (!isWithinRoot(realSessionsDir, realAgentsRoot)) {
+              issues.push({ code: "target_invalid", agentId });
+              continue;
+            }
+            validatedStorePath = path.join(realSessionsDir, "sessions.json");
+          } catch (directoryError) {
+            if ((directoryError as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+              recordFsIssue("store_path_unreadable", directoryError, agentId);
+            }
+            continue;
+          }
+        }
+      } catch (error) {
+        recordFsIssue("store_path_unreadable", error, agentId);
+        continue;
+      }
+      if (!validatedStorePath) continue;
+      const existing = targets.get(agentId);
+      if (
+        existing &&
+        comparableStorePath(existing.storePath) !== comparableStorePath(validatedStorePath)
+      ) {
+        issues.push({ code: "target_invalid", agentId });
+        continue;
+      }
+      targets.set(agentId, { agentId, storePath: validatedStorePath });
+    }
+  }
+
+  return {
+    targets: dedupeTargetsByStorePath(
+      [...targets.values()].sort((left, right) => left.agentId.localeCompare(right.agentId)),
+    ),
+    issues: issues.toSorted((left, right) =>
+      `${left.code}:${left.agentId ?? ""}:${left.errno ?? ""}`.localeCompare(
+        `${right.code}:${right.agentId ?? ""}:${right.errno ?? ""}`,
+      ),
+    ),
+  };
 }
 
 export async function resolveAllAgentSessionStoreTargets(

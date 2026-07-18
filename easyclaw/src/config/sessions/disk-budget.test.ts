@@ -50,11 +50,12 @@ describe("enforceSessionDiskBudget", () => {
     expect(result).toEqual(
       expect.objectContaining({
         removedFiles: 0,
+        enforcementRefused: true,
       }),
     );
   });
 
-  it("removes true archived transcript artifacts while preserving referenced primary transcripts", async () => {
+  it("projects archive cleanup in dry-run without removing chat generations", async () => {
     const dir = await createCaseDir("openclaw-disk-budget-");
     const storePath = path.join(dir, "sessions.json");
     const sessionId = "keep";
@@ -81,10 +82,11 @@ describe("enforceSessionDiskBudget", () => {
         highWaterBytes: 220,
       },
       warnOnly: false,
+      dryRun: true,
     });
 
     await expect(fs.stat(transcriptPath)).resolves.toBeDefined();
-    await expect(fs.stat(archivePath)).rejects.toThrow();
+    await expect(fs.stat(archivePath)).resolves.toBeDefined();
     expect(result).toEqual(
       expect.objectContaining({
         removedFiles: 1,

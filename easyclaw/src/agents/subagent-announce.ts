@@ -1682,6 +1682,7 @@ export async function runSubagentAnnounceFlow(params: {
           method: "sessions.delete",
           params: {
             key: params.childSessionKey,
+            internalDeleteKind: "ephemeral",
             deleteTranscript: true,
             emitLifecycleHooks: false,
           },

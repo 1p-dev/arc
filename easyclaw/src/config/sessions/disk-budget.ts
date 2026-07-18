@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isPrimarySessionTranscriptFileName, isSessionArchiveArtifactName } from "./artifacts.js";
 import { resolveSessionFilePath } from "./paths.js";
+import { SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE } from "./store-maintenance.js";
 import type { SessionEntry } from "./types.js";
 
 export type SessionDiskBudgetConfig = {
@@ -18,6 +19,7 @@ export type SessionDiskBudgetSweepResult = {
   maxBytes: number;
   highWaterBytes: number;
   overBudget: boolean;
+  enforcementRefused?: true;
 };
 
 export type SessionDiskBudgetLogger = {
@@ -240,6 +242,26 @@ export async function enforceSessionDiskBudget(params: {
       maxBytes,
       highWaterBytes,
       overBudget: true,
+    };
+  }
+
+  if (!dryRun) {
+    log.warn(SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE, {
+      sessionsDir,
+      totalBytes: total,
+      maxBytes,
+      highWaterBytes,
+    });
+    return {
+      totalBytesBefore: totalBefore,
+      totalBytesAfter: total,
+      removedFiles: 0,
+      removedEntries: 0,
+      freedBytes: 0,
+      maxBytes,
+      highWaterBytes,
+      overBudget: true,
+      enforcementRefused: true,
     };
   }
 

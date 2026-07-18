@@ -42,6 +42,7 @@ type StoreState = {
 
 let state: StoreState | null = null;
 let openFailed = false;
+let openFailureCode: string | undefined;
 let dbPathOverride: string | null = null;
 
 /** Test hook: point the store at a temp file or :memory: (null = default). */
@@ -49,6 +50,7 @@ export function setSessionsDbPathForTests(p: string | null): void {
   closeSessionsDb();
   dbPathOverride = p;
   openFailed = false;
+  openFailureCode = undefined;
 }
 
 export function closeSessionsDb(): void {
@@ -69,6 +71,46 @@ function sessionsDbPath(): string {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "sessions.db");
+}
+
+function comparableDbPath(file: string): string {
+  if (file === ":memory:") {
+    return file;
+  }
+  const resolved = path.resolve(file);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Run a synchronous cold-path operation against one explicit sessions DB while
+ * preserving the gateway's active connection and test override. JavaScript
+ * cannot interleave another store call while the callback is running.
+ */
+export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
+  const requestedPath = file === ":memory:" ? file : path.resolve(file);
+  if (comparableDbPath(requestedPath) === comparableDbPath(sessionsDbPath())) {
+    return callback();
+  }
+
+  const previous = { state, openFailed, openFailureCode, dbPathOverride };
+  state = null;
+  openFailed = false;
+  openFailureCode = undefined;
+  dbPathOverride = requestedPath;
+  try {
+    return callback();
+  } finally {
+    closeSessionsDb();
+    state = previous.state;
+    openFailed = previous.openFailed;
+    openFailureCode = previous.openFailureCode;
+    dbPathOverride = previous.dbPathOverride;
+  }
+}
+
+function errorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
 function migrate(db: DatabaseSync): void {
@@ -176,6 +218,7 @@ function open(): StoreState | null {
       // Fail-open: the gateway must keep booting even if SQLite is unavailable.
       // Callers fall back to the legacy sessions.json path.
       openFailed = true;
+      openFailureCode = errorCode(err);
       log.warn(`sessions store unavailable: ${msg}`);
       return null;
     }
@@ -233,6 +276,295 @@ function deserializeEntry(raw: string): SessionEntry | undefined {
     // corrupt row -- skip it; the session is recreated on demand
   }
   return undefined;
+}
+
+export type SessionDbInspectionIssue = {
+  code:
+    | "db_unavailable"
+    | "db_query_failed"
+    | "db_schema_invalid"
+    | "sessions_table_missing"
+    | "invalid_data_json"
+    | "invalid_migration_marker";
+  errno?: string;
+  sessionKey?: string;
+};
+
+export type SessionDbSchemaPreflight = {
+  accepted: boolean;
+  issue?: SessionDbInspectionIssue;
+};
+
+type SqliteTableColumn = {
+  name: string;
+  type: string;
+  notnull: number;
+  pk: number;
+};
+
+function hasCompatibleSessionSchema(
+  sessionColumns: readonly SqliteTableColumn[],
+  metaColumns: readonly SqliteTableColumn[],
+): boolean {
+  const sessions = new Map(sessionColumns.map((column) => [column.name, column]));
+  const meta = new Map(metaColumns.map((column) => [column.name, column]));
+  const matches = (
+    column: SqliteTableColumn | undefined,
+    type: string,
+    options: { notnull?: boolean; pk?: number } = {},
+  ): boolean =>
+    !!column &&
+    column.type.toUpperCase() === type &&
+    (options.notnull === undefined || Boolean(column.notnull) === options.notnull) &&
+    (options.pk === undefined || column.pk === options.pk);
+  return (
+    matches(sessions.get("agent_id"), "TEXT", { notnull: true, pk: 1 }) &&
+    matches(sessions.get("session_key"), "TEXT", { notnull: true, pk: 2 }) &&
+    matches(sessions.get("updated_at"), "INTEGER", { notnull: true }) &&
+    matches(sessions.get("data_json"), "TEXT", { notnull: true }) &&
+    matches(meta.get("key"), "TEXT", { pk: 1 }) &&
+    matches(meta.get("value_json"), "TEXT", { notnull: true })
+  );
+}
+
+/**
+ * Read-only proof that an existing non-empty database is a compatible session
+ * store. Missing databases and the known zero-byte placeholder may initialise;
+ * arbitrary or partial SQLite files must remain untouched.
+ */
+export function preflightSessionsDbSchema(file: string): SessionDbSchemaPreflight {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return { accepted: true };
+    }
+    return {
+      accepted: false,
+      issue: {
+        code: "db_schema_invalid",
+        ...(errorCode(error) ? { errno: errorCode(error) } : {}),
+      },
+    };
+  }
+  if (!stat.isFile()) {
+    return { accepted: false, issue: { code: "db_schema_invalid" } };
+  }
+  if (stat.size === 0) {
+    return { accepted: true };
+  }
+
+  const { DatabaseSync } = requireNodeSqlite();
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const sessionColumns = db.prepare(`PRAGMA table_info(sessions)`).all() as SqliteTableColumn[];
+    if (sessionColumns.length === 0) {
+      return { accepted: false, issue: { code: "sessions_table_missing" } };
+    }
+    const metaColumns = db.prepare(`PRAGMA table_info(sessions_meta)`).all() as SqliteTableColumn[];
+    if (!hasCompatibleSessionSchema(sessionColumns, metaColumns)) {
+      return { accepted: false, issue: { code: "db_schema_invalid" } };
+    }
+    return { accepted: true };
+  } catch (error) {
+    return {
+      accepted: false,
+      issue: {
+        code: "db_schema_invalid",
+        ...(errorCode(error) ? { errno: errorCode(error) } : {}),
+      },
+    };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // Best effort for an invalid database handle.
+    }
+  }
+}
+
+export type SessionDbMigrationMarkerInspection = {
+  state: "absent" | "valid" | "invalid";
+  issues: SessionDbInspectionIssue[];
+};
+
+export type SessionDbNamespaceInspection = {
+  namespace: string;
+  rowCount: number;
+  markerPresent: boolean;
+  issues: SessionDbInspectionIssue[];
+};
+
+export type SessionDbNamespaceInventoryEntry = {
+  namespace: string;
+  rowCount: number;
+  issues: SessionDbInspectionIssue[];
+};
+
+export type SessionDbNamespaceInventory = {
+  namespaces: SessionDbNamespaceInventoryEntry[];
+  issues: SessionDbInspectionIssue[];
+};
+
+type RawSessionInspectionRow = {
+  session_key: string;
+  data_json: string;
+};
+
+function inspectRawSessionRows(
+  rows: readonly RawSessionInspectionRow[],
+): SessionDbInspectionIssue[] {
+  const issues: SessionDbInspectionIssue[] = [];
+  for (const row of rows) {
+    try {
+      const parsed: unknown = JSON.parse(row.data_json);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new TypeError("invalid session entry");
+      }
+    } catch {
+      issues.push({ code: "invalid_data_json", sessionKey: row.session_key });
+    }
+  }
+  return issues;
+}
+
+function isValidMigrationMarkerValue(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value;
+}
+
+function inspectMigrationMarker(
+  s: StoreState,
+  storePath: string,
+): SessionDbMigrationMarkerInspection {
+  try {
+    const marker = stmt(s, `SELECT value_json FROM sessions_meta WHERE key = ?`).get(
+      migrationMarkerKey(storePath),
+    ) as { value_json: string } | undefined;
+    if (!marker) {
+      return { state: "absent", issues: [] };
+    }
+    try {
+      const value: unknown = JSON.parse(marker.value_json);
+      return isValidMigrationMarkerValue(value)
+        ? { state: "valid", issues: [] }
+        : { state: "invalid", issues: [{ code: "invalid_migration_marker" }] };
+    } catch {
+      return { state: "invalid", issues: [{ code: "invalid_migration_marker" }] };
+    }
+  } catch (error) {
+    return {
+      state: "invalid",
+      issues: [
+        { code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) },
+      ],
+    };
+  }
+}
+
+/** Strict per-store marker inspection used by the migration gate. */
+export function inspectSessionsDbMigrationMarker(
+  storePath: string,
+): SessionDbMigrationMarkerInspection {
+  const s = open();
+  if (!s) {
+    return {
+      state: "invalid",
+      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+    };
+  }
+  return inspectMigrationMarker(s, storePath);
+}
+
+/**
+ * Strict raw namespace inventory for cold destructive workflows. This scans
+ * every persisted namespace, including rows for agents no longer present in
+ * configuration or on disk, and validates every data blob without dropping it.
+ */
+export function inspectSessionsDbNamespaceInventory(): SessionDbNamespaceInventory {
+  const s = open();
+  if (!s) {
+    return {
+      namespaces: [],
+      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+    };
+  }
+
+  try {
+    const rows = stmt(
+      s,
+      `SELECT agent_id, session_key, data_json FROM sessions ORDER BY agent_id ASC, session_key ASC`,
+    ).all() as Array<RawSessionInspectionRow & { agent_id: string }>;
+    const grouped = new Map<string, RawSessionInspectionRow[]>();
+    for (const row of rows) {
+      const namespace = String(row.agent_id);
+      const namespaceRows = grouped.get(namespace);
+      const rawRow = { session_key: row.session_key, data_json: row.data_json };
+      if (namespaceRows) {
+        namespaceRows.push(rawRow);
+      } else {
+        grouped.set(namespace, [rawRow]);
+      }
+    }
+    return {
+      namespaces: [...grouped.entries()].map(([namespace, namespaceRows]) => ({
+        namespace,
+        rowCount: namespaceRows.length,
+        issues: inspectRawSessionRows(namespaceRows),
+      })),
+      issues: [],
+    };
+  } catch (error) {
+    return {
+      namespaces: [],
+      issues: [
+        { code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) },
+      ],
+    };
+  }
+}
+
+/**
+ * Strict, cold-path inspection for destructive migrations and recovery tools.
+ * Unlike the runtime reads below, this never turns an unavailable database or
+ * an invalid row into an empty namespace.
+ */
+export function inspectSessionsDbNamespace(storePath: string): SessionDbNamespaceInspection {
+  const namespace = sessionStoreNamespace(storePath);
+  const s = open();
+  if (!s) {
+    return {
+      namespace,
+      rowCount: 0,
+      markerPresent: false,
+      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+    };
+  }
+
+  try {
+    const rows = stmt(
+      s,
+      `SELECT session_key, data_json FROM sessions WHERE agent_id = ? ORDER BY session_key ASC`,
+    ).all(namespace) as Array<{ session_key: string; data_json: string }>;
+    const issues = inspectRawSessionRows(rows);
+    const marker = inspectMigrationMarker(s, storePath);
+    issues.push(...marker.issues);
+    return { namespace, rowCount: rows.length, markerPresent: marker.state === "valid", issues };
+  } catch (error) {
+    return {
+      namespace,
+      rowCount: 0,
+      markerPresent: false,
+      issues: [
+        { code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) },
+      ],
+    };
+  }
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────

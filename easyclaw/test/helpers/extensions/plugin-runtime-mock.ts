@@ -338,6 +338,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
+      getSessionGroup: vi.fn(),
       getSession: vi.fn(),
       deleteSession: vi.fn(),
     },

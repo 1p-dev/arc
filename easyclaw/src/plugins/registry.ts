@@ -865,6 +865,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
             withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),
           getSessionMessages: (params) =>
             withPluginRuntimePluginIdScope(pluginId, () => subagent.getSessionMessages(params)),
+          getSessionGroup: (params) =>
+            withPluginRuntimePluginIdScope(pluginId, () => subagent.getSessionGroup(params)),
           getSession: (params) =>
             withPluginRuntimePluginIdScope(pluginId, () => subagent.getSession(params)),
           deleteSession: (params) =>

@@ -26,6 +26,8 @@ vi.mock("./session-store-targets.js", () => ({
 }));
 
 vi.mock("../config/sessions.js", () => ({
+  SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE:
+    "Destructive generic session maintenance is disabled because it bypasses typed Trash.",
   resolveMaintenanceConfig: mocks.resolveMaintenanceConfig,
   loadSessionStore: mocks.loadSessionStore,
   resolveSessionFilePath: mocks.resolveSessionFilePath,
@@ -38,15 +40,19 @@ vi.mock("../config/sessions.js", () => ({
 
 import { sessionsCleanupCommand } from "./sessions-cleanup.js";
 
-function makeRuntime(): { runtime: RuntimeEnv; logs: string[] } {
+function makeRuntime(): { runtime: RuntimeEnv; logs: string[]; errors: string[]; exits: number[] } {
   const logs: string[] = [];
+  const errors: string[] = [];
+  const exits: number[] = [];
   return {
     runtime: {
       log: (msg: unknown) => logs.push(String(msg)),
-      error: () => {},
-      exit: () => {},
+      error: (msg: unknown) => errors.push(String(msg)),
+      exit: (code: number) => exits.push(code),
     },
     logs,
+    errors,
+    exits,
   };
 }
 
@@ -109,53 +115,13 @@ describe("sessionsCleanupCommand", () => {
     });
   });
 
-  it("emits a single JSON object for non-dry runs and applies maintenance", async () => {
-    mocks.loadSessionStore
-      .mockReturnValueOnce({
-        stale: { sessionId: "stale", updatedAt: 1 },
-        fresh: { sessionId: "fresh", updatedAt: 2 },
-      })
-      .mockReturnValueOnce({
-        fresh: { sessionId: "fresh", updatedAt: 2 },
-      });
-    mocks.updateSessionStore.mockImplementation(
-      async (
-        _storePath: string,
-        mutator: (store: Record<string, SessionEntry>) => Promise<void> | void,
-        opts?: {
-          onMaintenanceApplied?: (report: {
-            mode: "warn" | "enforce";
-            beforeCount: number;
-            afterCount: number;
-            pruned: number;
-            capped: number;
-            diskBudget: Record<string, unknown> | null;
-          }) => Promise<void> | void;
-        },
-      ) => {
-        await mutator({});
-        await opts?.onMaintenanceApplied?.({
-          mode: "enforce",
-          beforeCount: 3,
-          afterCount: 1,
-          pruned: 0,
-          capped: 2,
-          diskBudget: {
-            totalBytesBefore: 1200,
-            totalBytesAfter: 800,
-            removedFiles: 0,
-            removedEntries: 0,
-            freedBytes: 400,
-            maxBytes: 1000,
-            highWaterBytes: 800,
-            overBudget: true,
-          },
-        });
-        return 0;
-      },
-    );
+  it("refuses explicit enforcement and returns the diagnostic plan", async () => {
+    mocks.loadSessionStore.mockReturnValue({
+      stale: { sessionId: "stale", updatedAt: 1 },
+      fresh: { sessionId: "fresh", updatedAt: 2 },
+    });
 
-    const { runtime, logs } = makeRuntime();
+    const { runtime, logs, exits } = makeRuntime();
     await sessionsCleanupCommand(
       {
         json: true,
@@ -167,27 +133,16 @@ describe("sessionsCleanupCommand", () => {
 
     expect(logs).toHaveLength(1);
     const payload = JSON.parse(logs[0] ?? "{}") as Record<string, unknown>;
-    expect(payload.applied).toBe(true);
+    expect(payload.status).toBe("error");
+    expect(payload.error).toBe("session_maintenance_requires_trash");
     expect(payload.mode).toBe("enforce");
-    expect(payload.beforeCount).toBe(3);
-    expect(payload.appliedCount).toBe(1);
-    expect(payload.pruned).toBe(0);
-    expect(payload.capped).toBe(2);
-    expect(payload.diskBudget).toEqual(
-      expect.objectContaining({
-        removedFiles: 0,
-        removedEntries: 0,
-      }),
-    );
-    expect(mocks.updateSessionStore).toHaveBeenCalledWith(
-      "/resolved/sessions.json",
-      expect.any(Function),
-      expect.objectContaining({
-        activeSessionKey: "agent:main:main",
-        maintenanceOverride: { mode: "enforce" },
-        onMaintenanceApplied: expect.any(Function),
-      }),
-    );
+    expect(payload.dryRun).toBe(true);
+    expect(payload.message).toContain("typed Trash");
+    expect(payload.stores).toEqual([
+      expect.objectContaining({ beforeCount: 2, afterCount: 1, pruned: 1, dryRun: true }),
+    ]);
+    expect(mocks.updateSessionStore).not.toHaveBeenCalled();
+    expect(exits).toEqual([1]);
   });
 
   it("returns dry-run JSON without mutating the store", async () => {

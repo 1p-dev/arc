@@ -15633,17 +15633,17 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.maintenance": {
       label: "Session Maintenance",
-      help: "Automatic session-store maintenance controls for pruning age, entry caps, and file rotation behavior. Start in warn mode to observe impact, then enforce once thresholds are tuned.",
+      help: "Diagnostic session-store maintenance thresholds. Use them to report storage pressure; persistent chat deletion must use typed Trash.",
       tags: ["storage"],
     },
     "session.maintenance.mode": {
       label: "Session Maintenance Mode",
-      help: 'Determines whether maintenance policies are only reported ("warn") or actively applied ("enforce"). Keep "warn" during rollout and switch to "enforce" after validating safe thresholds.',
+      help: 'Compatibility setting. Keep "warn" to report threshold pressure; "enforce" remains accepted but destructive generic enforcement is refused until it can use typed Trash.',
       tags: ["storage"],
     },
     "session.maintenance.pruneAfter": {
       label: "Session Prune After",
-      help: "Removes entries older than this duration (for example `30d` or `12h`) during maintenance passes. Use this as the primary age-retention control and align it with data retention policy.",
+      help: "Diagnostic age threshold (for example `30d` or `12h`). Use it to identify older entries; they remain available until deleted through Trash.",
       tags: ["storage"],
     },
     "session.maintenance.pruneDays": {
@@ -15653,27 +15653,27 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.maintenance.maxEntries": {
       label: "Session Max Entries",
-      help: "Caps total session entry count retained in the store to prevent unbounded growth over time. Use lower limits for constrained environments, or higher limits when longer history is required.",
+      help: "Diagnostic entry-count threshold. Use it to report catalogue growth; overflow entries remain available until deleted through Trash.",
       tags: ["performance", "storage"],
     },
     "session.maintenance.rotateBytes": {
       label: "Session Rotate Size",
-      help: "Rotates the session store when file size exceeds a threshold such as `10mb` or `1gb`. Use this to bound single-file growth and keep backup/restore operations manageable.",
+      help: "Legacy sessions.json rotation threshold (for example `10mb` or `1gb`) retained for config compatibility. Keep the default for current sessions.db storage.",
       tags: ["storage"],
     },
     "session.maintenance.resetArchiveRetention": {
       label: "Session Reset Archive Retention",
-      help: "Retention for reset transcript archives (`*.reset.<timestamp>`). Accepts a duration (for example `30d`), or `false` to disable cleanup. Defaults to pruneAfter so reset artifacts do not grow forever.",
+      help: "Diagnostic retention threshold for reset transcript archives (`*.reset.<timestamp>`), for example `30d`; set `false` to disable the diagnostic. Generic maintenance does not delete chat generations.",
       tags: ["storage"],
     },
     "session.maintenance.maxDiskBytes": {
       label: "Session Max Disk Budget",
-      help: "Optional per-agent sessions-directory disk budget (for example `500mb`). Use this to cap session storage per agent; when exceeded, warn mode reports pressure and enforce mode performs oldest-first cleanup.",
+      help: "Optional per-agent sessions-directory warning threshold (for example `500mb`). Use it to report pressure; generic maintenance never removes chat data.",
       tags: ["performance", "storage"],
     },
     "session.maintenance.highWaterBytes": {
       label: "Session Disk High-water Target",
-      help: "Target size after disk-budget cleanup (high-water mark). Defaults to 80% of maxDiskBytes; set explicitly for tighter reclaim behavior on constrained disks.",
+      help: "Projected target used by dry-run disk-budget diagnostics. Defaults to 80% of maxDiskBytes; no files are removed by generic maintenance.",
       tags: ["storage"],
     },
     "cron.enabled": {
