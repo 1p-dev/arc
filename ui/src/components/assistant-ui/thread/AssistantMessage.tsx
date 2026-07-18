@@ -297,7 +297,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
         // operator avatar, so message text stays centred over the composer.
         renderSenderAvatar("hidden md:block mt-3 -ml-11")
       )}
-      <MessagePrimitive.Root className="group flex-1 min-w-0">
+      <MessagePrimitive.Root className="group flex-1 min-w-0 chat-message-skip-offscreen">
         <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
           {!squeezed && renderSenderAvatar("")}
           <button

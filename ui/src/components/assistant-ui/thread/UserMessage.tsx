@@ -379,7 +379,7 @@ export const UserMessage = memo(function UserMessage() {
   // left-aligned without a bubble, like assistant messages.
   if (isSystem) {
     return (
-      <MessagePrimitive.Root>
+      <MessagePrimitive.Root className="chat-message-skip-offscreen">
         <div className="text-foreground py-1 text-base max-w-full">
           <MessagePrimitive.Content components={smartTextComponents} />
         </div>
@@ -396,7 +396,7 @@ export const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         {desktopOperatorAvatar}
-        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end chat-message-skip-offscreen">
         {mobileOperatorIdentity}
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
@@ -472,7 +472,7 @@ export const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         {desktopOperatorAvatar}
-        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end chat-message-skip-offscreen">
         {mobileOperatorIdentity}
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
@@ -523,7 +523,7 @@ export const UserMessage = memo(function UserMessage() {
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
         {desktopOperatorAvatar}
-        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end chat-message-skip-offscreen">
         {mobileOperatorIdentity}
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}

@@ -1107,6 +1107,21 @@
   .dot-grid-drift { animation: none; }
 }
 
+/* Long-session scalability: chat message roots skip rendering work while
+   offscreen. content-visibility:auto keeps scrolled-away bubbles out of
+   style/layout/paint and out of every compositor commit, so per-frame cost
+   is bounded by the viewport rather than the transcript length (day-long
+   sessions were paying ~19ms per commit for the full tree). The 160px
+   fallback only sizes never-yet-rendered rows — the `auto` keyword pins the
+   real height once a row has been on screen, keeping the scrollbar stable
+   when scrolling back. Applied to MessagePrimitive.Root, NOT the outer row:
+   the desktop avatars overhang the reading column (-ml-11/-mr-11) outside
+   the Root, and the always-on paint containment would clip them there. */
+.chat-message-skip-offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
 /* Easy brand loader — three skewed bars in the swoosh colours doing an
    equalizer wave. Reusable drop-in for spinners; size via the --eh custom
    property (overall height). See components/EasyLoader.tsx. Mirrors the boot
