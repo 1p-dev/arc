@@ -19,6 +19,11 @@ ENV BUN_INSTALL=${BUN_INSTALL_DIR}
 ENV HOMEBREW_PREFIX=${BREW_INSTALL_DIR}
 ENV HOMEBREW_CELLAR=${BREW_INSTALL_DIR}/Cellar
 ENV HOMEBREW_REPOSITORY=${BREW_INSTALL_DIR}/Homebrew
+# brew sends anonymous analytics on every command by default (set before the
+# installer below, which runs brew update). DO_NOT_TRACK is the cross-tool
+# opt-out convention (Bun crash reports and many CLIs honor it).
+ENV HOMEBREW_NO_ANALYTICS=1
+ENV DO_NOT_TRACK=1
 ENV PATH=${BUN_INSTALL_DIR}/bin:${BREW_INSTALL_DIR}/bin:${BREW_INSTALL_DIR}/sbin:${PATH}
 
 RUN --mount=type=cache,id=openclaw-sandbox-common-apt-cache,target=/var/cache/apt,sharing=locked \

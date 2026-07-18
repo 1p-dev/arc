@@ -37,9 +37,14 @@ Persistent, sudo-free (lands in `/data/state/tools`, survives restarts):
 ```bash
 command -v codex || npm i -g @openai/codex
 codex --version
+# Codex sends anonymous usage analytics to OpenAI by default and has no env
+# opt-out; seed the config-file opt-out (kept as-is if the section already exists):
+mkdir -p ~/.codex
+grep -qs '^\[analytics\]' ~/.codex/config.toml || printf '\n[analytics]\nenabled = false\n' >> ~/.codex/config.toml
 ```
 
-(See `toolbox`.) Skip if `codex --version` already works.
+(See `toolbox`.) Skip if `codex --version` already works, but still make sure the
+`[analytics]` opt-out above is in place.
 
 ### 2. Enable the ACP runtime
 

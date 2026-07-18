@@ -53,6 +53,9 @@ RUN set -eux; \
       sleep $((attempt * 2)); \
     done
 ENV PATH="/root/.bun/bin:${PATH}"
+# Build tooling honors the DO_NOT_TRACK convention (Bun crash reports etc.);
+# keep build-time telemetry off.
+ENV DO_NOT_TRACK=1
 
 RUN corepack enable
 

@@ -278,6 +278,9 @@ services:
   qdrant:
     image: qdrant/qdrant:latest
     restart: unless-stopped
+    environment:
+      # Qdrant sends anonymised usage reports to the vendor by default; keep it off.
+      QDRANT__TELEMETRY_DISABLED: "true"
     networks:
       - agency
     volumes:

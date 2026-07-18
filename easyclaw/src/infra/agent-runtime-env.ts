@@ -39,6 +39,13 @@ const POSIX_ALLOWED_ENV_KEYS = new Set([
   "UV_PYTHON_INSTALL_DIR",
   "YARN_GLOBAL_FOLDER",
   "YARN_CACHE_FOLDER",
+  // Telemetry opt-outs baked as image ENV (root Dockerfile / sandbox images).
+  // The scrub must pass them through, or on-demand harness CLIs (claude /
+  // codex / gemini) and sandbox tools silently regain vendor phone-home.
+  "DO_NOT_TRACK",
+  "DISABLE_TELEMETRY",
+  "DISABLE_ERROR_REPORTING",
+  "HOMEBREW_NO_ANALYTICS",
 ]);
 
 const WINDOWS_ALLOWED_ENV_KEYS = new Set([

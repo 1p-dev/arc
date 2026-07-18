@@ -1,9 +1,13 @@
 FROM python:3.12-slim
 
+# HF_HUB_DISABLE_TELEMETRY: huggingface_hub (transitive via pipecat) phones home
+# to huggingface.co by default; no code path exercises it today, so this is
+# defensive hardening.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PYTHONPATH=/app/src
+    PYTHONPATH=/app/src \
+    HF_HUB_DISABLE_TELEMETRY=1
 
 WORKDIR /app
 

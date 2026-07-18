@@ -83,6 +83,26 @@ describe("agent runtime environment", () => {
     });
   });
 
+  it("passes telemetry opt-outs through without leaking other vendor variables", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      platform: "linux",
+      sourceEnv: {
+        DO_NOT_TRACK: "1",
+        DISABLE_TELEMETRY: "1",
+        DISABLE_ERROR_REPORTING: "1",
+        HOMEBREW_NO_ANALYTICS: "1",
+        ANTHROPIC_API_KEY: "not-for-children", // secret-scan-ok
+      },
+    });
+
+    expect(env).toEqual({
+      DO_NOT_TRACK: "1",
+      DISABLE_TELEMETRY: "1",
+      DISABLE_ERROR_REPORTING: "1",
+      HOMEBREW_NO_ANALYTICS: "1",
+    });
+  });
+
   it("keeps Windows development variables without claiming isolation", () => {
     const env = buildAgentRuntimeBaseEnv({
       platform: "win32",

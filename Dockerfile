@@ -88,6 +88,9 @@ RUN set -eux; \
       sleep $((attempt * 2)); \
     done
 ENV PATH="/root/.bun/bin:${PATH}"
+# Build tooling honours the DO_NOT_TRACK convention (Bun crash reports etc.);
+# keep build-time telemetry off.
+ENV DO_NOT_TRACK=1
 
 RUN corepack enable
 
@@ -517,6 +520,25 @@ ENV MALLOC_ARENA_MAX=2
 # for webhooks and any future feature that mints publicly-reachable URLs.
 # If unset, the gateway boots fine but logs a warning and reports those
 # features as unavailable via `flow.runtime.capabilities`.
+# Telemetry opt-outs. Third-party CLIs that users install on demand (claude /
+# codex / gemini and anything else) default to vendor phone-home; turn that off
+# by default. Easy is the user's computer, so these are defaults, not locks -- a
+# user can re-enable per process or in their own tool settings. DISABLE_TELEMETRY
+# + DISABLE_ERROR_REPORTING cover Claude Code (Statsig + Sentry); DO_NOT_TRACK is
+# the cross-tool convention (Bun and many CLIs). These vars must stay in the
+# spawn-env allowlist (easyclaw/src/infra/agent-runtime-env.ts) or the agent
+# runtime scrub strips them from harness processes.
+ENV DO_NOT_TRACK=1
+ENV DISABLE_TELEMETRY=1
+ENV DISABLE_ERROR_REPORTING=1
+# Gemini CLI has no telemetry env var at all; its Clearcut usage stats are
+# controlled only via settings files. Seed the system DEFAULTS file (lowest
+# precedence) so telemetry is off unless the user opts back in via their own
+# settings.json. Codex CLI is likewise config-only; its opt-out is written by the
+# codex-setup skill into ~/.codex/config.toml at install time.
+RUN mkdir -p /etc/gemini-cli \
+    && printf '{"privacy":{"usageStatisticsEnabled":false}}\n' > /etc/gemini-cli/system-defaults.json
+
 # Persistent, user-controlled tool installs. Easy is the user's computer, so tools
 # they (or their agent) install MUST survive restarts and image rolls. ONLY
 # /data/state and /home/node/.openclaw are on the per-tenant PVC; the old /data/tools
@@ -579,6 +601,7 @@ RUN printf '%s\n' \
       'export PNPM_HOME="$EASY_TOOLS/pnpm"' \
       'export YARN_GLOBAL_FOLDER="$EASY_TOOLS/yarn" YARN_CACHE_FOLDER="$EASY_TOOLS/yarn/cache"' \
       'export GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file' \
+      'export DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1' \
       'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PNPM_HOME/bin:$PNPM_HOME:$PATH"' \
       > /etc/profile.d/easy-tools.sh
 
