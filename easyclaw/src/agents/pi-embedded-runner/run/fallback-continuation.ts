@@ -104,14 +104,20 @@ function matchesFallbackTransition(params: {
   );
 }
 
-function nextFallbackIdempotencyKey(sessionManager: SessionManager, runId: string): string {
+function nextFallbackIdempotencyKey(
+  sessionManager: SessionManager,
+  runId: string,
+  reservedEntries: readonly SystemEntryAgentMessage[] = [],
+): string {
   const base = `${runId}:model-fallback`;
   const keys = new Set(
-    sessionManager
-      .getEntries()
-      .filter((entry) => entry.type === "message")
-      .map((entry) => asMessageRecord(entry.message)?.idempotencyKey)
-      .filter((key): key is string => typeof key === "string"),
+    [
+      ...sessionManager
+        .getEntries()
+        .filter((entry) => entry.type === "message")
+        .map((entry) => asMessageRecord(entry.message)?.idempotencyKey),
+      ...reservedEntries.map((entry) => entry.idempotencyKey),
+    ].filter((key): key is string => typeof key === "string"),
   );
   if (!keys.has(base)) {
     return base;
@@ -121,6 +127,100 @@ function nextFallbackIdempotencyKey(sessionManager: SessionManager, runId: strin
     ordinal += 1;
   }
   return `${base}:${ordinal}`;
+}
+
+function buildFallbackTransitionSystemEntry(params: {
+  sessionManager: SessionManager;
+  transition: ModelFallbackTransition;
+  runId: string;
+  reservedEntries?: readonly SystemEntryAgentMessage[];
+  now?: number;
+}): SystemEntryAgentMessage {
+  const { transition } = params;
+  const from = formatModelRef(transition.fromProvider, transition.fromModel);
+  const to = formatModelRef(transition.toProvider, transition.toModel);
+  const reason = transition.reason.trim();
+  return buildSystemEntryMessage({
+    type: "model-fallback",
+    severity: "warn",
+    text: `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
+    rollupKey: `${transition.fromProvider}:model-fallback`,
+    data: {
+      fromProvider: transition.fromProvider,
+      fromModel: transition.fromModel,
+      toProvider: transition.toProvider,
+      toModel: transition.toModel,
+      reason,
+      runId: params.runId,
+      attempt: transition.attempt,
+    },
+    idempotencyKey: nextFallbackIdempotencyKey(
+      params.sessionManager,
+      params.runId,
+      params.reservedEntries,
+    ),
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+}
+
+/**
+ * Stage fallback entries on Pi's steering queue for a fresh prompt. Pi emits
+ * the ordinary user first, then drains these entries before the provider call,
+ * preserving both transcript order and the normal AgentSession.prompt path.
+ */
+export function stageFallbackTransitionSystemEntriesForPrompt(params: {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  transitions: readonly ModelFallbackTransition[];
+  runId: string;
+  now?: number;
+}): SystemEntryAgentMessage[] {
+  const stagedEntries: SystemEntryAgentMessage[] = [];
+  const resolvedEntries: SystemEntryAgentMessage[] = [];
+
+  for (const transition of params.transitions) {
+    const stateMatch = params.session.agent.state.messages.findLast((message) =>
+      matchesFallbackTransition({ message, transition, runId: params.runId }),
+    ) as SystemEntryAgentMessage | undefined;
+    if (stateMatch) {
+      resolvedEntries.push(stateMatch);
+      continue;
+    }
+
+    const stagedMatch = stagedEntries.findLast((message) =>
+      matchesFallbackTransition({ message, transition, runId: params.runId }),
+    );
+    if (stagedMatch) {
+      resolvedEntries.push(stagedMatch);
+      continue;
+    }
+
+    const transcriptMatch = params.sessionManager
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => entry.message)
+      .findLast((message) =>
+        matchesFallbackTransition({ message, transition, runId: params.runId }),
+      ) as SystemEntryAgentMessage | undefined;
+    if (transcriptMatch) {
+      params.session.agent.appendMessage(transcriptMatch);
+      resolvedEntries.push(transcriptMatch);
+      continue;
+    }
+
+    const entry = buildFallbackTransitionSystemEntry({
+      sessionManager: params.sessionManager,
+      transition,
+      runId: params.runId,
+      reservedEntries: stagedEntries,
+      ...(params.now !== undefined ? { now: params.now } : {}),
+    });
+    params.session.agent.steer(entry);
+    stagedEntries.push(entry);
+    resolvedEntries.push(entry);
+  }
+
+  return resolvedEntries;
 }
 
 /**
@@ -162,24 +262,10 @@ export function appendFallbackTransitionSystemEntry(params: {
     return transcriptMatch;
   }
 
-  const from = formatModelRef(transition.fromProvider, transition.fromModel);
-  const to = formatModelRef(transition.toProvider, transition.toModel);
-  const reason = transition.reason.trim();
-  const entry = buildSystemEntryMessage({
-    type: "model-fallback",
-    severity: "warn",
-    text: `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
-    rollupKey: `${transition.fromProvider}:model-fallback`,
-    data: {
-      fromProvider: transition.fromProvider,
-      fromModel: transition.fromModel,
-      toProvider: transition.toProvider,
-      toModel: transition.toModel,
-      reason,
-      runId: params.runId,
-      attempt: transition.attempt,
-    },
-    idempotencyKey: nextFallbackIdempotencyKey(params.sessionManager, params.runId),
+  const entry = buildFallbackTransitionSystemEntry({
+    sessionManager: params.sessionManager,
+    transition,
+    runId: params.runId,
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
 

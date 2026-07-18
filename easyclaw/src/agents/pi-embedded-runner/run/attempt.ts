@@ -179,6 +179,7 @@ import {
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
+  stageFallbackTransitionSystemEntriesForPrompt,
 } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
@@ -2397,24 +2398,37 @@ export async function runEmbeddedAttempt(
         throw new Error("Embedded agent session missing");
       }
       const activeSession = session;
-      if (params.preDispatchFallbackTransition) {
-        appendFallbackTransitionSystemEntry({
-          session: activeSession,
-          sessionManager,
-          transition: params.preDispatchFallbackTransition,
-          runId: params.runId,
-          resumeFailedTurn: false,
-        });
-      }
-      const fallbackSystemEntry = params.fallbackTransition
-        ? appendFallbackTransitionSystemEntry({
+      let fallbackSystemEntry;
+      if (params.resumeFailedTurn) {
+        if (params.preDispatchFallbackTransition) {
+          appendFallbackTransitionSystemEntry({
             session: activeSession,
             sessionManager,
-            transition: params.fallbackTransition,
+            transition: params.preDispatchFallbackTransition,
             runId: params.runId,
-            resumeFailedTurn: params.resumeFailedTurn,
-          })
-        : undefined;
+            resumeFailedTurn: false,
+          });
+        }
+        fallbackSystemEntry = params.fallbackTransition
+          ? appendFallbackTransitionSystemEntry({
+              session: activeSession,
+              sessionManager,
+              transition: params.fallbackTransition,
+              runId: params.runId,
+              resumeFailedTurn: true,
+            })
+          : undefined;
+      } else {
+        const stagedFallbackEntries = stageFallbackTransitionSystemEntriesForPrompt({
+          session: activeSession,
+          sessionManager,
+          transitions: [params.preDispatchFallbackTransition, params.fallbackTransition].filter(
+            (transition) => transition !== undefined,
+          ),
+          runId: params.runId,
+        });
+        fallbackSystemEntry = params.fallbackTransition ? stagedFallbackEntries.at(-1) : undefined;
+      }
       // Drain the ENTIRE steering queue at each tool-call seam instead of one
       // message per seam (pi default "one-at-a-time"). So when several mid-turn
       // messages are queued, they all land at the first seam together rather

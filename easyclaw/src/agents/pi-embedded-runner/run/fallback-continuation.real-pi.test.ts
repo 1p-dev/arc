@@ -26,6 +26,7 @@ import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeo
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
+  stageFallbackTransitionSystemEntriesForPrompt,
 } from "./fallback-continuation.js";
 
 const usage = {
@@ -232,6 +233,78 @@ afterEach(() => {
 });
 
 describe("fallback continuation with the real Pi agent loop", () => {
+  it("persists a pre-prompt fallback after the user and before the answer", async () => {
+    const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: process.cwd(),
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    });
+    const sessionManager = SessionManager.inMemory("real-pi-pre-prompt-fallback");
+    const { session } = await createAgentSession({
+      cwd: process.cwd(),
+      authStorage: AuthStorage.inMemory({
+        [fallbackModel.provider]: { type: "api_key", key: "test-key" },
+      }),
+      model: fallbackModel,
+      tools: [],
+      resourceLoader,
+      sessionManager,
+      settingsManager,
+    });
+    const contexts: Array<Array<{ role?: string; content?: unknown }>> = [];
+    const streamFn = vi.fn<StreamFn>((_model, context) => {
+      contexts.push(context.messages.map((message) => ({ ...message })));
+      return completedStream(stopMessage("FINAL_OK"));
+    });
+    session.agent.streamFn = streamFn;
+
+    const [entry] = stageFallbackTransitionSystemEntriesForPrompt({
+      session,
+      sessionManager,
+      transitions: [transition],
+      runId: "real-pi-pre-prompt-run",
+      now: 2,
+    });
+
+    expect(sessionManager.getEntries().filter((candidate) => candidate.type === "message")).toEqual(
+      [],
+    );
+    await session.prompt("original task");
+
+    const messages = sessionManager
+      .getEntries()
+      .filter((candidate) => candidate.type === "message")
+      .map((candidate) => candidate.message);
+    expect(messages).toHaveLength(3);
+    expect(messages[0]).toMatchObject({ role: "user" });
+    expect(messages[0]).not.toHaveProperty("openclawSystem");
+    expect(messages[1]).toBe(entry);
+    expect(messages[1]).toMatchObject({
+      role: "user",
+      provenance: { kind: "internal_system" },
+      openclawSystem: { type: "model-fallback" },
+    });
+    expect(messages[2]).toMatchObject({ role: "assistant", stopReason: "stop" });
+    expect(
+      messages.filter(
+        (message) =>
+          message.role === "user" &&
+          (message as { provenance?: { kind?: string } }).provenance?.kind !== "internal_system",
+      ),
+    ).toHaveLength(1);
+
+    const providerContext = contexts[0] ?? [];
+    expect(providerContext.slice(-2).map((message) => message.role)).toEqual(["user", "user"]);
+    expect(messageText(providerContext.at(-2))).toBe("original task");
+    expect(messageText(providerContext.at(-1))).toContain("Attempting model fallback");
+    expect(streamFn).toHaveBeenCalledOnce();
+    session.dispose();
+  });
+
   it("reads a rotated runtime key for the model call after a tool result", async () => {
     const authStorage = AuthStorage.inMemory();
     authStorage.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key");

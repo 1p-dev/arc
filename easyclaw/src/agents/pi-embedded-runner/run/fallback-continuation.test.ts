@@ -6,6 +6,7 @@ import { prepareSystemMessagesForModel } from "../../system-message-context.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
+  stageFallbackTransitionSystemEntriesForPrompt,
 } from "./fallback-continuation.js";
 
 function createHarness(messages: AgentMessage[]) {
@@ -14,6 +15,7 @@ function createHarness(messages: AgentMessage[]) {
   const appendToAgent = vi.fn((message: AgentMessage) => {
     currentMessages = [...currentMessages, message];
   });
+  const steerAgent = vi.fn((_message: AgentMessage) => undefined);
   const replaceAgentMessages = vi.fn((nextMessages: AgentMessage[]) => {
     currentMessages = [...nextMessages];
   });
@@ -29,6 +31,7 @@ function createHarness(messages: AgentMessage[]) {
         return { messages: currentMessages };
       },
       appendMessage: appendToAgent,
+      steer: steerAgent,
       replaceMessages: replaceAgentMessages,
       continue: continueRun,
     },
@@ -43,6 +46,7 @@ function createHarness(messages: AgentMessage[]) {
     session,
     sessionManager,
     appendToAgent,
+    steerAgent,
     replaceAgentMessages,
     appendToTranscript,
     continueRun,
@@ -174,15 +178,14 @@ describe("fallback continuation", () => {
     );
   });
 
-  it("records a pre-dispatch replacement without entering failed-turn continuation", () => {
-    const harness = createHarness([userMessage, failedAssistant]);
+  it("stages a pre-dispatch replacement for the normal prompt path", () => {
+    const harness = createHarness([]);
 
-    const entry = appendFallbackTransitionSystemEntry({
+    const [entry] = stageFallbackTransitionSystemEntriesForPrompt({
       session: harness.session,
       sessionManager: harness.sessionManager,
-      transition,
+      transitions: [transition],
       runId: "run-pre-dispatch",
-      resumeFailedTurn: false,
       now: 3,
     });
 
@@ -190,10 +193,36 @@ describe("fallback continuation", () => {
       type: "model-fallback",
       data: { runId: "run-pre-dispatch" },
     });
-    expect(harness.appendToTranscript).toHaveBeenCalledWith(entry);
-    expect(harness.appendToAgent).toHaveBeenCalledWith(entry);
+    expect(harness.steerAgent).toHaveBeenCalledWith(entry);
+    expect(harness.appendToTranscript).not.toHaveBeenCalled();
+    expect(harness.appendToAgent).not.toHaveBeenCalled();
     expect(harness.replaceAgentMessages).not.toHaveBeenCalled();
     expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+
+  it("gives multiple staged transitions distinct keys in routing order", () => {
+    const harness = createHarness([]);
+    const nextTransition = {
+      ...transition,
+      fromProvider: transition.toProvider,
+      fromModel: transition.toModel,
+      toProvider: "anthropic",
+      toModel: "claude-opus-4-8",
+      attempt: 2,
+    };
+
+    const entries = stageFallbackTransitionSystemEntriesForPrompt({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transitions: [transition, nextTransition],
+      runId: "run-multi-stage",
+    });
+
+    expect(entries.map((entry) => entry.idempotencyKey)).toEqual([
+      "run-multi-stage:model-fallback",
+      "run-multi-stage:model-fallback:2",
+    ]);
+    expect(harness.steerAgent.mock.calls.map(([entry]) => entry)).toEqual(entries);
   });
 
   it("continues an auth-profile retry without persisting the user turn again", async () => {
