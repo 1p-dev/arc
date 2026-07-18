@@ -47,10 +47,35 @@ const CORE_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> 
   },
 };
 
-const PLUGIN_CAPABILITIES_FALLBACKS: Record<string, Partial<ProviderCapabilities>> = {
+// THE authoritative static capability registry for BUNDLED provider plugins
+// (step 1 of moving bundled-provider data gateway-side, 2026-07-18). Resolution
+// consults THIS table first; the plugin-runtime lookup below runs ONLY for
+// providers absent here (workspace / third-party plugins). Before this flip,
+// every capability lookup -- including per-turn dispatch checks like
+// usesMoonshotThinkingPayloadCompat -- cold-loaded the whole plugin registry
+// (minutes on a cold jiti cache; the 800s provider-capabilities test).
+//
+// Keep entries in sync with the bundled extensions' registerProvider
+// `capabilities` declarations (which remain as documentation and as the
+// authority for the third-party lookup path). Keys are normalizeProviderId
+// canonical ids, so aliases (kimi-code / kimi-coding, opencode-go-auth, ...)
+// resolve through their canonical entry.
+const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> = {
   anthropic: {
     providerFamily: "anthropic",
     dropThinkingBlockModelHints: ["claude"],
+  },
+  "github-copilot": {
+    dropThinkingBlockModelHints: ["claude"],
+  },
+  kilocode: {
+    geminiThoughtSignatureSanitization: true,
+    geminiThoughtSignatureModelHints: ["gemini"],
+  },
+  // Kimi Code subscription (anthropic-messages): upstream does not accept
+  // replayed Anthropic thinking signatures.
+  kimi: {
+    preserveAnthropicThinkingSignatures: false,
   },
   mistral: {
     transcriptToolCallIdMode: "strict9",
@@ -80,6 +105,11 @@ const PLUGIN_CAPABILITIES_FALLBACKS: Record<string, Partial<ProviderCapabilities
   openai: {
     providerFamily: "openai",
   },
+  openrouter: {
+    openAiCompatTurnValidation: false,
+    geminiThoughtSignatureSanitization: true,
+    geminiThoughtSignatureModelHints: ["gemini"],
+  },
 };
 
 const defaultResolveProviderCapabilitiesWithPlugin = resolveProviderCapabilitiesWithPluginRuntime;
@@ -105,18 +135,31 @@ export function resolveProviderCapabilities(
   options?: ProviderCapabilityLookupOptions,
 ): ProviderCapabilities {
   const normalized = normalizeProviderId(provider ?? "");
-  const pluginCapabilities = normalized
-    ? providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin({
-        provider: normalized,
-        config: options?.config,
-        workspaceDir: options?.workspaceDir,
-        env: options?.env,
-      })
+  // Own-property guards: a crafted provider id like "__proto__" must not
+  // resolve to Object.prototype members.
+  const core = Object.hasOwn(CORE_PROVIDER_CAPABILITIES, normalized)
+    ? CORE_PROVIDER_CAPABILITIES[normalized]
     : undefined;
+  const bundled = Object.hasOwn(BUNDLED_PROVIDER_CAPABILITIES, normalized)
+    ? BUNDLED_PROVIDER_CAPABILITIES[normalized]
+    : undefined;
+  // Static-first: bundled providers NEVER trigger a plugin-registry load on
+  // this path. The runtime lookup runs only for provider ids the gateway does
+  // not know (workspace / third-party plugins), which is also the only case
+  // where a plugin can legitimately own the capability declaration.
+  const pluginCapabilities =
+    normalized && !bundled && !core
+      ? providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin({
+          provider: normalized,
+          config: options?.config,
+          workspaceDir: options?.workspaceDir,
+          env: options?.env,
+        })
+      : undefined;
   return {
     ...DEFAULT_PROVIDER_CAPABILITIES,
-    ...CORE_PROVIDER_CAPABILITIES[normalized],
-    ...(pluginCapabilities ?? PLUGIN_CAPABILITIES_FALLBACKS[normalized]),
+    ...core,
+    ...(bundled ?? pluginCapabilities),
   };
 }
 

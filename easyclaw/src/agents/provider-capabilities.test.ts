@@ -1,50 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
-const resolveProviderCapabilitiesWithPluginMock = vi.fn((params: { provider: string }) => {
-  switch (params.provider) {
-    case "anthropic":
-      return {
-        providerFamily: "anthropic",
-        dropThinkingBlockModelHints: ["claude"],
-      };
-    case "openai":
-      return {
-        providerFamily: "openai",
-      };
-    case "openrouter":
-      return {
-        openAiCompatTurnValidation: false,
-        geminiThoughtSignatureSanitization: true,
-        geminiThoughtSignatureModelHints: ["gemini"],
-      };
-    case "openai-codex":
-      return {
-        providerFamily: "openai",
-      };
-    case "github-copilot":
-      return {
-        dropThinkingBlockModelHints: ["claude"],
-      };
-    case "kilocode":
-      return {
-        geminiThoughtSignatureSanitization: true,
-        geminiThoughtSignatureModelHints: ["gemini"],
-      };
-    case "kimi":
-      return {
-        preserveAnthropicThinkingSignatures: false,
-      };
-    default:
-      return undefined;
-  }
-});
-
-vi.mock("../plugins/provider-runtime.js", () => ({
-  resolveProviderCapabilitiesWithPlugin: (params: { provider: string }) =>
-    resolveProviderCapabilitiesWithPluginMock(params),
-}));
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  __testing,
   isAnthropicProviderFamily,
   isOpenAiProviderFamily,
   requiresOpenAiCompatibleAnthropicToolPayload,
@@ -55,6 +11,38 @@ import {
   supportsOpenAiCompatTurnValidation,
   usesMoonshotThinkingPayloadCompat,
 } from "./provider-capabilities.js";
+
+// Injected through the __testing seam instead of vi.mock: module-identity
+// mocking silently missed here before (the real plugin registry loaded inside
+// this unit test, minutes per call on a cold jiti cache). The seam makes the
+// boundary explicit and interception-proof. Bundled providers resolve from the
+// static BUNDLED_PROVIDER_CAPABILITIES table and must NEVER reach this lookup;
+// only unknown (workspace / third-party) provider ids may.
+const resolveProviderCapabilitiesWithPluginMock = vi.fn(
+  (params: { provider: string }): Partial<ReturnType<typeof resolveProviderCapabilities>> | undefined => {
+    switch (params.provider) {
+      case "workspace-fake":
+        return {
+          openAiCompatTurnValidation: false,
+          geminiThoughtSignatureSanitization: true,
+          geminiThoughtSignatureModelHints: ["gemini"],
+        };
+      default:
+        return undefined;
+    }
+  },
+);
+
+beforeEach(() => {
+  resolveProviderCapabilitiesWithPluginMock.mockClear();
+  __testing.setResolveProviderCapabilitiesWithPluginForTest(
+    resolveProviderCapabilitiesWithPluginMock,
+  );
+});
+
+afterEach(() => {
+  __testing.resetDepsForTests();
+});
 
 describe("resolveProviderCapabilities", () => {
   it("returns provider-owned anthropic defaults for ordinary providers", () => {
@@ -97,6 +85,8 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
     });
+    // Bundled providers resolve statically -- no plugin-registry lookup.
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
   it("normalizes kimi aliases to the same capability set", () => {
@@ -114,6 +104,7 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: [],
     });
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
   it("flags providers that opt out of OpenAI-compatible turn validation", () => {
@@ -126,6 +117,8 @@ describe("resolveProviderCapabilities", () => {
   it("routes moonshot payload compatibility through the capability registry", () => {
     expect(usesMoonshotThinkingPayloadCompat("moonshot")).toBe(true);
     expect(usesMoonshotThinkingPayloadCompat("openai")).toBe(false);
+    // Hot-path guarantee: the moonshot compat check is a static lookup.
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
   it("resolves transcript thought-signature and tool-call quirks through the registry", () => {
@@ -184,23 +177,31 @@ describe("resolveProviderCapabilities", () => {
         modelId: "claude-3.7-sonnet",
       }),
     ).toBe(true);
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
-  it("forwards config and workspace context to plugin capability lookup", () => {
+  it("consults the plugin lookup only for providers unknown to the gateway", () => {
     const config = { plugins: { enabled: true } };
     const env = { OPENCLAW_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
 
-    resolveProviderCapabilities("anthropic", {
+    const resolved = resolveProviderCapabilities("workspace-fake", {
       config,
       workspaceDir: "/tmp/workspace",
       env,
     });
 
     expect(resolveProviderCapabilitiesWithPluginMock).toHaveBeenLastCalledWith({
-      provider: "anthropic",
+      provider: "workspace-fake",
       config,
       workspaceDir: "/tmp/workspace",
       env,
     });
+    expect(resolved.openAiCompatTurnValidation).toBe(false);
+    expect(resolved.geminiThoughtSignatureSanitization).toBe(true);
+
+    // A bundled provider id with the same options must NOT reach the lookup.
+    resolveProviderCapabilitiesWithPluginMock.mockClear();
+    resolveProviderCapabilities("anthropic", { config, workspaceDir: "/tmp/workspace", env });
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 });
