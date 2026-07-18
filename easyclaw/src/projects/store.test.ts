@@ -24,6 +24,7 @@ import {
   applyProjectGraph,
   bulkMembership,
   createProject,
+  deleteSessionProjectIds,
   deleteGlobalLink,
   deleteLinksForEntity,
   deleteProjectLink,
@@ -189,9 +190,7 @@ describe("easy.db Projects store", () => {
     ).toBe("workspace-first");
 
     unsubscribe();
-    expect(listener.mock.calls.map(([event]) => event.action)).toEqual([
-      "default_workspace_set",
-    ]);
+    expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["default_workspace_set"]);
   });
 
   it("resolves ids and case-insensitive names while rejecting duplicate names", () => {
@@ -261,9 +260,7 @@ describe("easy.db Projects store", () => {
         one.id,
         "11111111-1111-4111-8111-111111111111",
       ]),
-    ).toThrow(
-      "project_not_found",
-    );
+    ).toThrow("project_not_found");
     expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
   });
 
@@ -527,6 +524,24 @@ describe("easy.db Projects store", () => {
 
     unsubscribe();
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["session_set"]);
+  });
+
+  it("removes permanent chat project assignments transactionally", () => {
+    const project = createProject({ name: "Disposable sessions" });
+    setSessionProjectIds(["agent:main:aa:one", "agent:main:aa:two"], project.id);
+    const listener = vi.fn();
+    const unsubscribe = onProjectsChanged(listener);
+
+    expect(
+      deleteSessionProjectIds(["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:one"]),
+    ).toBe(2);
+    expect(getSessionProjectId("agent:main:aa:one")).toBe(DEFAULT_PROJECT_ID);
+    expect(getSessionProjectId("agent:main:aa:two")).toBe(DEFAULT_PROJECT_ID);
+    expect(deleteSessionProjectIds(["agent:main:aa:one"])).toBe(0);
+    expect(deleteSessionProjectIds([])).toBe(0);
+
+    unsubscribe();
+    expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["session_delete"]);
   });
 
   it("emits changes for direct plugin-facing mutations", () => {
@@ -797,9 +812,7 @@ describe("easy.db Projects store", () => {
     });
     expect(bulkMembership("workspace")["kept-workspace"]).toEqual([existing.id]);
     expect(getProjectLink(existing.id, "workspace", "kept-workspace")?.access).toBe("manage");
-    expect(bulkMembership("job")["imported-job"]).toEqual([
-      "11111111-1111-4111-8111-111111111111",
-    ]);
+    expect(bulkMembership("job")["imported-job"]).toEqual(["11111111-1111-4111-8111-111111111111"]);
     expect(getGlobalLink("memory", "portable-memory")?.access).toBe("manage");
   });
 

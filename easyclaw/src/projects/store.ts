@@ -576,10 +576,7 @@ export function setProjectDefaultWorkspaceIfMissing(
   workspaceIdValue: string,
 ): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const defaultWorkspaceId = nonEmpty(
-    workspaceIdValue,
-    "project_default_workspace_id_required",
-  );
+  const defaultWorkspaceId = nonEmpty(workspaceIdValue, "project_default_workspace_id_required");
   const db = getEasyDb();
   requireProject(db, projectId);
   const link = db
@@ -932,9 +929,7 @@ export function setEntityProjects(
       throw new Error(`cannot_change_project_default_workspace_link:${project.name}`);
     }
   }
-  const defaultWorkspaceProjectIds = new Set(
-    defaultWorkspaceProjects.map((project) => project.id),
-  );
+  const defaultWorkspaceProjectIds = new Set(defaultWorkspaceProjects.map((project) => project.id));
   db.exec("BEGIN IMMEDIATE");
   try {
     const existing = new Map(
@@ -958,9 +953,7 @@ export function setEntityProjects(
         entityId,
         [projectId],
         now,
-        defaultWorkspaceProjectIds.has(projectId)
-          ? "manage"
-          : (existing.get(projectId) ?? "use"),
+        defaultWorkspaceProjectIds.has(projectId) ? "manage" : (existing.get(projectId) ?? "use"),
       );
     }
     db.exec("COMMIT");
@@ -1198,6 +1191,31 @@ export function setSessionProjectId(sessionKeyValue: string, projectIdValue: str
   setSessionProjectIds([sessionKeyValue], projectIdValue);
 }
 
+/** Permanently remove authoritative project assignments for deleted chats. */
+export function deleteSessionProjectIds(sessionKeyValues: string[]): number {
+  const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
+  if (sessionKeys.length === 0) return 0;
+  const db = getEasyDb();
+  const remove = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
+  const find = db.prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?");
+  let changed = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sessionKey of sessionKeys) {
+      changed += Number(remove.run(sessionKey).changes ?? 0);
+      if (find.get(sessionKey)) {
+        throw new Error(`session_project_delete_unverified:${sessionKey}`);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (changed > 0) emitProjectsChanged({ action: "session_delete" });
+  return changed;
+}
+
 export function getSessionProjectId(sessionKeyValue: string): string {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return DEFAULT_PROJECT_ID;
@@ -1264,9 +1282,7 @@ export function flowProjectEntityId(workspaceId: string, flowName: string): stri
 export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnapshot {
   const db = getEasyDb();
   const projectIds =
-    scope.kind === "project"
-      ? [assertProjectId(scope.projectId)]
-      : allProjectIds(db);
+    scope.kind === "project" ? [assertProjectId(scope.projectId)] : allProjectIds(db);
   if (scope.kind === "project") requireProject(db, projectIds[0]!);
 
   const placeholders = projectIds.map(() => "?").join(", ");
@@ -1426,9 +1442,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
         first.targetEntityId,
       );
       for (const project of defaultWorkspaceProjects) {
-        const requested = group.filter(
-          (membership) => membership.targetProjectId === project.id,
-        );
+        const requested = group.filter((membership) => membership.targetProjectId === project.id);
         if (
           (mode === "set" && requested.length === 0) ||
           requested.some((membership) => membership.access === "use")

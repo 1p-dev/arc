@@ -170,6 +170,22 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     armSessionTimer(sessionKey);
   }
 
+  async function removeSessionFromSearch(sessionKey: string): Promise<void> {
+    const state = pendingSessions.get(sessionKey);
+    if (state?.timer) {
+      clearTimeout(state.timer);
+      state.timer = undefined;
+    }
+    if (state) state.dirty = false;
+
+    // Let an already-started ingest finish before clearing the scope, so its
+    // late response cannot put the trashed chat back. A restore that arrives
+    // while we wait marks the same state dirty and is reingested afterwards.
+    if (state?.inFlight) await state.inFlight;
+    await replaceScope(config, `session:${sessionKey}`, []);
+    maybeDeletePendingSession(sessionKey);
+  }
+
   // Debounce workspace file reindexing (10s) -- prevents constant re-indexing of large workspaces
   const WORKSPACE_DEBOUNCE_MS = 10_000;
   const pendingWorkspaces = new Map<string, PendingWorkspaceReindex>();
@@ -273,10 +289,21 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           const sessionKey = event.entityId;
           const agentId = typeof event.payload?.agentId === "string" ? event.payload.agentId : undefined;
           const action = typeof event.payload?.action === "string" ? event.payload.action : undefined;
+          if ((action === "trash_bulk" || action === "restore_bulk") && Array.isArray(event.payload?.sessionKeys)) {
+            const sessionKeys = [...new Set(event.payload.sessionKeys
+              .filter((key): key is string => typeof key === "string")
+              .map((key) => key.trim())
+              .filter(Boolean))];
+            if (action === "trash_bulk") {
+              for (const key of sessionKeys) await removeSessionFromSearch(key);
+            } else {
+              for (const key of sessionKeys) scheduleSessionReindex(key);
+            }
+            return;
+          }
           if (sessionKey && sessionKey !== "*") {
-            if (action === "delete") {
-              // Replace with empty docs to remove from index
-              await replaceScope(config, `session:${sessionKey}`, []);
+            if (action === "delete" || action === "trash" || action === "purge") {
+              await removeSessionFromSearch(sessionKey);
             } else {
               scheduleSessionReindex(sessionKey, agentId);
             }

@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
 import {
   archiveSessionTranscripts,
+  purgeSessionTranscripts,
+  restoreDeletedSessionTranscript,
   readFirstUserMessageFromTranscript,
   readLastMessagePreviewFromTranscript,
   readLatestSessionUsageFromTranscript,
@@ -1367,5 +1369,40 @@ describe("archiveSessionTranscripts", () => {
     expect(archived).toHaveLength(1);
     expect(archived[0]).toContain(".deleted.");
     expect(fs.existsSync(transcriptPath)).toBe(false);
+  });
+
+  test("purges live and archived transcript variants without touching similar files", () => {
+    const sessionId = "sess-purge-1";
+    const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
+    const deletedArchive = `${transcriptPath}.deleted.2026-07-18T120000.000Z`;
+    const resetArchive = `${transcriptPath}.reset.2026-07-18T120100.000Z`;
+    const similarPath = `${transcriptPath}.deleted-copy`;
+    for (const filePath of [transcriptPath, deletedArchive, resetArchive, similarPath]) {
+      fs.writeFileSync(filePath, '{"type":"session"}\n', "utf-8");
+    }
+
+    const purged = purgeSessionTranscripts({ sessionId, storePath });
+
+    expect(new Set(purged)).toEqual(new Set([transcriptPath, deletedArchive, resetArchive]));
+    expect(fs.existsSync(transcriptPath)).toBe(false);
+    expect(fs.existsSync(deletedArchive)).toBe(false);
+    expect(fs.existsSync(resetArchive)).toBe(false);
+    expect(fs.existsSync(similarPath)).toBe(true);
+  });
+
+  test("restores the newest deleted archive without replacing a live transcript", () => {
+    const sessionId = "sess-restore-deleted";
+    const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
+    const older = `${transcriptPath}.deleted.2026-07-18T120000.000Z`;
+    const newer = `${transcriptPath}.deleted.2026-07-18T130000.000Z`;
+    fs.writeFileSync(older, "older", "utf-8");
+    fs.writeFileSync(newer, "newer", "utf-8");
+
+    expect(restoreDeletedSessionTranscript({ sessionId, storePath })).toBe(newer);
+    expect(fs.readFileSync(transcriptPath, "utf-8")).toBe("newer");
+    expect(fs.existsSync(older)).toBe(true);
+
+    expect(restoreDeletedSessionTranscript({ sessionId, storePath })).toBeUndefined();
+    expect(fs.readFileSync(transcriptPath, "utf-8")).toBe("newer");
   });
 });

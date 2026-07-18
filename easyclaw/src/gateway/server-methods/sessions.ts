@@ -8,6 +8,7 @@ import {
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
+import { purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -57,6 +58,7 @@ import {
   cleanupSessionBeforeMutation,
   emitSessionUnboundLifecycleEvent,
   performGatewaySessionReset,
+  purgeSessionTranscriptsForSession,
 } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import {
@@ -72,6 +74,7 @@ import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
   readSessionPreviewItemsFromTranscript,
+  restoreDeletedSessionTranscript,
   resolveGatewaySessionStoreTarget,
   resolveSessionModelRef,
   resolveSessionTranscriptCandidates,
@@ -113,6 +116,69 @@ function resolveGatewaySessionTargetFromKey(key: string) {
   const cfg = loadConfig();
   const target = resolveGatewaySessionStoreTarget({ cfg, key });
   return { cfg, target, storePath: target.storePath };
+}
+
+async function removeChildBacklink(params: {
+  parentKey: string | undefined;
+  childKeys: string[];
+}): Promise<boolean> {
+  const parentKey = params.parentKey?.trim();
+  if (!parentKey) {
+    return true;
+  }
+  const childKeys = new Set(params.childKeys.map((key) => key.trim()).filter(Boolean));
+  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
+  await updateSessionStore(storePath, (store) => {
+    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key: parentKey, store });
+    const parent = store[primaryKey];
+    if (!parent || !Array.isArray(parent.childSessionKeys)) {
+      return;
+    }
+    const childSessionKeys = parent.childSessionKeys.filter((key) => !childKeys.has(key));
+    if (childSessionKeys.length === parent.childSessionKeys.length) {
+      return;
+    }
+    store[primaryKey] = { ...parent, childSessionKeys, updatedAt: Date.now() };
+  });
+  return target.storeKeys.every((storeKey) => {
+    const entry = SessionStore.get(storePath, storeKey);
+    return !entry?.childSessionKeys?.some((childKey) => childKeys.has(childKey));
+  });
+}
+
+async function addChildBacklink(params: {
+  parentKey: string | undefined;
+  childKey: string;
+}): Promise<boolean> {
+  const parentKey = params.parentKey?.trim();
+  const childKey = params.childKey.trim();
+  if (!parentKey) {
+    return true;
+  }
+  if (!childKey) {
+    return false;
+  }
+  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
+  await updateSessionStore(storePath, (store) => {
+    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key: parentKey, store });
+    const parent = store[primaryKey];
+    if (!parent) {
+      return;
+    }
+    const childSessionKeys = Array.isArray(parent.childSessionKeys) ? parent.childSessionKeys : [];
+    if (childSessionKeys.includes(childKey)) {
+      return;
+    }
+    store[primaryKey] = {
+      ...parent,
+      childSessionKeys: [...childSessionKeys, childKey],
+      updatedAt: Date.now(),
+    };
+  });
+  return target.storeKeys.some(
+    (storeKey) =>
+      SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
+  );
 }
 
 function resolveOptionalInitialSessionMessage(params: {
@@ -1009,6 +1075,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const parsedAgent = parseAgentSessionKey(target.canonicalKey ?? key);
     const sessionAgentId = normalizeAgentId(parsedAgent?.agentId ?? resolveDefaultAgentId(cfg));
 
+    const restoredArchive = p.restoreDeletedArchive
+      ? restoreDeletedSessionTranscript({
+          sessionId: newSessionId,
+          storePath,
+          agentId: sessionAgentId,
+        })
+      : undefined;
+
     // Unless explicitly skipped, the target JSONL must exist. Otherwise the
     // repoint would create a fresh Class 2 divergence (sessionKey points at a
     // missing transcript). skipExistenceCheck is for the rare case where the
@@ -1043,6 +1117,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const targetEasySessionVersion = readTranscriptEasySessionVersion(targetTranscriptPath);
 
     let previousSessionId: string | undefined;
+    let previousParentKey: string | undefined;
     let entryAfter: SessionEntry | undefined;
     let created = false;
     const applied = await updateSessionStore(storePath, async (store) => {
@@ -1078,11 +1153,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         created = true;
       }
       previousSessionId = existing?.sessionId;
+      previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
       const next: SessionEntry = {
-        ...(existing ?? {}),
+        ...existing,
         sessionId: newSessionId,
         updatedAt: Date.now(),
       };
+      if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
+        next.spawnedBy = p.spawnedBy.trim();
+        delete next.parentSessionKey;
+      } else if (typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()) {
+        next.parentSessionKey = p.parentSessionKey.trim();
+        delete next.spawnedBy;
+      }
       if (targetEasySessionVersion !== undefined) {
         next.easySessionVersion = targetEasySessionVersion;
       } else {
@@ -1110,6 +1193,43 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       dropIndexBestEffort(previousSessionId);
     }
 
+    const restoredParentKey =
+      typeof p.spawnedBy === "string" && p.spawnedBy.trim()
+        ? p.spawnedBy.trim()
+        : typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()
+          ? p.parentSessionKey.trim()
+          : undefined;
+    const childKey = target.canonicalKey ?? key;
+    if (previousParentKey && previousParentKey !== restoredParentKey) {
+      const removed = await removeChildBacklink({
+        parentKey: previousParentKey,
+        childKeys: [key, childKey],
+      });
+      if (!removed) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.UNAVAILABLE, "The previous parent chat link could not be removed."),
+        );
+        return;
+      }
+    }
+    const linksVerified = await addChildBacklink({
+      parentKey: restoredParentKey,
+      childKey,
+    });
+    if (!linksVerified) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          "The parent chat link could not be restored or verified.",
+        ),
+      );
+      return;
+    }
+
     respond(
       true,
       {
@@ -1119,6 +1239,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         previousSessionId,
         sessionId: newSessionId,
         created,
+        restoredArchive,
+        linksVerified,
         entry: entryAfter,
       },
       undefined,
@@ -1214,9 +1336,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const deleteTranscript = typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true;
+    const purgeTranscript = p.purgeTranscript === true;
+    const deleteTranscript =
+      purgeTranscript || (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
 
     const { entry, legacyKey, canonicalKey } = loadSessionEntry(key);
+    const requestedSessionId = typeof p.sessionId === "string" ? p.sessionId.trim() : undefined;
+    const sessionId = entry?.sessionId ?? requestedSessionId;
+    if (purgeTranscript && !sessionId) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "A sessionId is required to verify permanent transcript deletion.",
+        ),
+      );
+      return;
+    }
     const mutationCleanupError = await cleanupSessionBeforeMutation({
       cfg,
       key,
@@ -1230,7 +1367,22 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, mutationCleanupError);
       return;
     }
-    const sessionId = entry?.sessionId;
+    if (purgeTranscript) {
+      const group = loadSessionGroup(key);
+      const activeMember = group?.members.find((member) => member.key === group.activeKey);
+      const linkedChildren = activeMember?.childKeys ?? [];
+      if (linkedChildren.length > 0) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            `Linked child chats must be permanently deleted first: ${linkedChildren.join(", ")}`,
+          ),
+        );
+        return;
+      }
+    }
     const deleted = await updateSessionStore(storePath, (store) => {
       const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
       const hadEntry = Boolean(store[primaryKey]);
@@ -1239,9 +1391,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
       return hadEntry;
     });
+    const remainingStoreKeys = target.storeKeys.filter((storeKey) =>
+      Boolean(SessionStore.get(storePath, storeKey)),
+    );
+    if (purgeTranscript && remainingStoreKeys.length > 0) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          `Session store deletion could not be verified for: ${remainingStoreKeys.join(", ")}`,
+        ),
+      );
+      return;
+    }
 
     const archived =
-      deleted && deleteTranscript
+      deleted && deleteTranscript && !purgeTranscript
         ? archiveSessionTranscriptsForSession({
             sessionId,
             storePath,
@@ -1250,7 +1416,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             reason: "deleted",
           })
         : [];
-    if (deleted) {
+    if (deleted && !purgeTranscript) {
       dropIndexBestEffort(sessionId);
     }
     if (deleted) {
@@ -1260,12 +1426,80 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         reason: "session-delete",
         emitHooks: emitLifecycleHooks,
       });
+    }
+    if (deleted || purgeTranscript) {
       // Model Router: the chat's per-session route + any activation die with
-      // the session (the periodic sweep is only the backstop).
+      // the session. Permanent cleanup also covers already-unbound legacy rows.
       deleteSessionRoutingRows(target.canonicalKey ?? key);
     }
 
-    respond(true, { ok: true, key: target.canonicalKey, deleted, archived }, undefined);
+    let purged: string[] = [];
+    if (purgeTranscript) {
+      try {
+        purged = purgeSessionTranscriptsForSession({
+          sessionId,
+          storePath,
+          sessionFile: entry?.sessionFile,
+          agentId: target.agentId,
+        });
+      } catch (error) {
+        if (deleted) {
+          emitSessionsChanged(context, {
+            sessionKey: target.canonicalKey,
+            reason: "delete",
+          });
+        }
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            `Session was removed from the store, but its transcript files could not be purged: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+        return;
+      }
+    }
+
+    let linksVerified = true;
+    if (purgeTranscript) {
+      const childKeys = [
+        ...new Set([key, target.canonicalKey, legacyKey ?? "", canonicalKey ?? ""].filter(Boolean)),
+      ];
+      for (const childKey of childKeys) {
+        purgeSubagentRunsForSession(childKey);
+      }
+      linksVerified = await removeChildBacklink({
+        parentKey: entry?.spawnedBy ?? entry?.parentSessionKey ?? p.parentKey,
+        childKeys,
+      });
+      if (!linksVerified) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            "Session data was purged, but its parent child-link could not be removed or verified.",
+          ),
+        );
+        return;
+      }
+    }
+
+    respond(
+      true,
+      {
+        ok: true,
+        key: target.canonicalKey,
+        deleted,
+        archived,
+        purged,
+        storeVerified: remainingStoreKeys.length === 0,
+        purgeVerified: purgeTranscript,
+        linksVerified,
+      },
+      undefined,
+    );
     if (deleted) {
       emitSessionsChanged(context, {
         sessionKey: target.canonicalKey,

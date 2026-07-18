@@ -60,6 +60,10 @@ import {
   persistSubagentRunsToDisk,
   restoreSubagentRunsFromDisk,
 } from "./subagent-registry-state.js";
+import {
+  loadSubagentRegistryFromDisk,
+  saveSubagentRegistryToDisk,
+} from "./subagent-registry.store.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 import { resolveAgentTimeoutMs } from "./timeout.js";
 
@@ -1662,6 +1666,42 @@ export function listSubagentRunsForController(controllerSessionKey: string): Sub
     getSubagentRunsSnapshotForRead(subagentRuns),
     controllerSessionKey,
   );
+}
+
+/** Permanently remove historical/runtime registry rows for a deleted child chat. */
+export function purgeSubagentRunsForSession(childSessionKeyValue: string): number {
+  const childSessionKey = childSessionKeyValue.trim();
+  if (!childSessionKey) {
+    return 0;
+  }
+  const merged = getSubagentRunsSnapshotForRead(subagentRuns);
+  const removedRunIds: string[] = [];
+  for (const [runId, entry] of merged) {
+    if (entry.childSessionKey !== childSessionKey) {
+      continue;
+    }
+    merged.delete(runId);
+    removedRunIds.push(runId);
+  }
+  if (removedRunIds.length === 0) {
+    return 0;
+  }
+  for (const runId of removedRunIds) {
+    clearPendingLifecycleError(runId);
+    subagentRuns.delete(runId);
+    resumedRuns.delete(runId);
+  }
+  saveSubagentRegistryToDisk(merged);
+  const remainsInMemory = [...subagentRuns.values()].some(
+    (entry) => entry.childSessionKey === childSessionKey,
+  );
+  const remainsOnDisk = [...loadSubagentRegistryFromDisk().values()].some(
+    (entry) => entry.childSessionKey === childSessionKey,
+  );
+  if (remainsInMemory || remainsOnDisk) {
+    throw new Error(`Subagent registry purge could not be verified for ${childSessionKey}`);
+  }
+  return removedRunIds.length;
 }
 
 export function countActiveRunsForSession(requesterSessionKey: string): number {

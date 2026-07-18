@@ -1,5 +1,11 @@
 import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
 import {
+  CHAT_TRASH_TYPE,
+  trashChatMove,
+  trashChatPurge,
+  trashChatRestore,
+} from "./trash-index.js";
+import {
   getProject,
   getSessionProjectId,
   getSessionProjectIds,
@@ -58,6 +64,12 @@ export type SessionIndexRow = {
 
 export const SESSION_USAGE_SCHEMA_VERSION = 1 as const;
 
+const ACTIVE_SESSION_INDEX_WHERE = `session_index.deletedAt IS NULL AND NOT EXISTS (
+  SELECT 1 FROM trash_index
+   WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
+     AND trash_index.entityKey = session_index.sessionKey
+)`;
+
 /** Narrow point-read used by context/tool usage surfaces. These fields stay
  * out of SessionIndexRow so session list payloads do not grow. */
 export type SessionIndexUsageRow = {
@@ -88,6 +100,8 @@ export type SessionIndexListOptions = {
   isPinned?: boolean;
   unread?: boolean;
   includeDeleted?: boolean;
+  /** Return only rows currently in the trash. Takes precedence over includeDeleted. */
+  onlyDeleted?: boolean;
   limit?: number;
   offset?: number;
   orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
@@ -605,13 +619,16 @@ export function sessionIndexSetProjectIds(
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        agentId = COALESCE(session_index.agentId, excluded.agentId),
-       projectId = excluded.projectId,
-       deletedAt = NULL`,
+       projectId = excluded.projectId`,
+  );
+  const updateTrashProject = db.prepare(
+    "UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?",
   );
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const sessionKey of sessionKeys) {
       upsert.run(...sqlParams(sessionKey, deriveAgentId(sessionKey), projectId, timestamp, timestamp));
+      updateTrashProject.run(...sqlParams(projectId, CHAT_TRASH_TYPE, sessionKey));
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -670,12 +687,16 @@ export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconc
         SET projectId = ?
       WHERE sessionKey = ? AND projectId = ?`,
   );
+  const updateTrash = db.prepare(
+    "UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?",
+  );
   let updated = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const row of mismatches) {
       const projectId = authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID;
       updated += Number(update.run(...sqlParams(projectId, row.sessionKey, row.projectId)).changes ?? 0);
+      updateTrash.run(...sqlParams(projectId, CHAT_TRASH_TYPE, row.sessionKey));
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -688,35 +709,50 @@ export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconc
 export function sessionIndexReassignProject(projectIdValue: string): number {
   const projectId = projectIdValue.trim();
   if (!projectId || projectId === DEFAULT_PROJECT_ID) return 0;
-  return Number(getDb().prepare(
-    "UPDATE session_index SET projectId = ? WHERE projectId = ?",
-  ).run(DEFAULT_PROJECT_ID, projectId).changes ?? 0);
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = Number(db.prepare(
+      "UPDATE session_index SET projectId = ? WHERE projectId = ?",
+    ).run(DEFAULT_PROJECT_ID, projectId).changes ?? 0);
+    db.prepare(
+      "UPDATE trash_index SET projectId = ? WHERE projectId = ?",
+    ).run(DEFAULT_PROJECT_ID, projectId);
+    db.exec("COMMIT");
+    return updated;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<string> {
   const projectId = projectIdValue.trim();
   if (!projectId) throw new Error("project_id_required");
   const rows = getDb().prepare(
-    "SELECT sessionKey FROM session_index WHERE projectId = ? AND deletedAt IS NULL",
+    `SELECT sessionKey FROM session_index
+      WHERE projectId = ?
+        AND deletedAt IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM trash_index
+           WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
+             AND trash_index.entityKey = session_index.sessionKey
+        )`,
   ).all(projectId) as Array<{ sessionKey: string }>;
   return new Set(rows.map((row) => row.sessionKey));
 }
 
-/** Soft-delete a session. */
 /**
- * Soft-delete a session_index row (set `deletedAt`). Returns `true` when a row
- * actually matched the key, `false` when nothing matched (e.g. a truncated or
- * wrong sessionKey). Callers use this to avoid reporting a successful delete for
- * a key that never existed -- a no-op delete reading as "ok" once silently
- * deleted nothing while the operator believed throwaway chats were cleared.
+ * Move a session into the durable shared Trash index. Returns `false` when the
+ * key does not match an indexed chat, so callers cannot report a phantom move.
  */
 export function sessionIndexDelete(sessionKey: string): boolean {
-  const db = getDb();
-  const ts = now();
-  const info = db.prepare(
-    "UPDATE session_index SET deletedAt = ?, updatedAt = ? WHERE sessionKey = ?",
-  ).run(...sqlParams(ts, ts, sessionKey));
-  return info.changes > 0;
+  return trashChatMove(sessionKey);
+}
+
+/** Restore a trashed session to the active index. */
+export function sessionIndexRestore(sessionKey: string): boolean {
+  return trashChatRestore(sessionKey);
 }
 
 /**
@@ -730,15 +766,8 @@ export function sessionIndexDelete(sessionKey: string): boolean {
  * `AND agentId = ?`, so a single-agent caller (the passthrough reaper) can never
  * remove another agent's row even if handed an unexpected key.
  */
-export function sessionIndexHardDelete(sessionKey: string, agentId?: string): void {
-  const db = getDb();
-  if (agentId != null) {
-    db.prepare(
-      "DELETE FROM session_index WHERE sessionKey = ? AND agentId = ?",
-    ).run(...sqlParams(sessionKey, agentId));
-  } else {
-    db.prepare("DELETE FROM session_index WHERE sessionKey = ?").run(...sqlParams(sessionKey));
-  }
+export function sessionIndexHardDelete(sessionKey: string, agentId?: string): boolean {
+  return trashChatPurge(sessionKey, agentId);
 }
 
 /** Update model on a session. */
@@ -1122,15 +1151,36 @@ function appendExactSessionKeysCondition(
   bindings.push(...clean);
 }
 
+function appendDeletedStateCondition(
+  conditions: string[],
+  opts?: Pick<SessionIndexListOptions, "includeDeleted" | "onlyDeleted">,
+): void {
+  if (opts?.onlyDeleted) {
+    conditions.push(
+      `(deletedAt IS NOT NULL OR EXISTS (
+        SELECT 1 FROM trash_index
+         WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
+           AND trash_index.entityKey = session_index.sessionKey
+      ))`,
+    );
+  } else if (!opts?.includeDeleted) {
+    conditions.push(
+      `deletedAt IS NULL AND NOT EXISTS (
+        SELECT 1 FROM trash_index
+         WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
+           AND trash_index.entityKey = session_index.sessionKey
+      )`,
+    );
+  }
+}
+
 /** List sessions from the index with optional filtering. */
 export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRow[] {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
-  if (!opts?.includeDeleted) {
-    conditions.push("deletedAt IS NULL");
-  }
+  appendDeletedStateCondition(conditions, opts);
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
@@ -1270,14 +1320,12 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted" | "onlyDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
-  if (!opts?.includeDeleted) {
-    conditions.push("deletedAt IS NULL");
-  }
+  appendDeletedStateCondition(conditions, opts);
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
@@ -1334,25 +1382,25 @@ export function sessionIndexStats(): SessionIndexStats {
     (db.prepare("SELECT COUNT(*) as cnt FROM session_index").get() as any)?.cnt ?? 0,
   );
   const active = Number(
-    (db.prepare("SELECT COUNT(*) as cnt FROM session_index WHERE deletedAt IS NULL").get() as any)?.cnt ?? 0,
+    (db.prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`).get() as any)?.cnt ?? 0,
   );
   const deleted = total - active;
   const pinned = Number(
-    (db.prepare("SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND deletedAt IS NULL").get() as any)?.cnt ?? 0,
+    (db.prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND ${ACTIVE_SESSION_INDEX_WHERE}`).get() as any)?.cnt ?? 0,
   );
   const tokenSums = db.prepare(
-    "SELECT COALESCE(SUM(inputTokens), 0) as inp, COALESCE(SUM(outputTokens), 0) as outp, COALESCE(SUM(totalTokens), 0) as tot FROM session_index WHERE deletedAt IS NULL",
+    `SELECT COALESCE(SUM(inputTokens), 0) as inp, COALESCE(SUM(outputTokens), 0) as outp, COALESCE(SUM(totalTokens), 0) as tot FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
   ).get() as { inp: number; outp: number; tot: number } | undefined;
 
   const oldest = db.prepare(
-    "SELECT MIN(createdAt) as v FROM session_index WHERE deletedAt IS NULL",
+    `SELECT MIN(createdAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
   ).get() as { v: string | null } | undefined;
   const newest = db.prepare(
-    "SELECT MAX(updatedAt) as v FROM session_index WHERE deletedAt IS NULL",
+    `SELECT MAX(updatedAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
   ).get() as { v: string | null } | undefined;
 
   const agentRows = db.prepare(
-    "SELECT agentId, COUNT(*) as cnt FROM session_index WHERE deletedAt IS NULL AND agentId IS NOT NULL GROUP BY agentId ORDER BY cnt DESC",
+    `SELECT agentId, COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND agentId IS NOT NULL GROUP BY agentId ORDER BY cnt DESC`,
   ).all() as Array<{ agentId: string; cnt: number }>;
   const byAgent: Record<string, number> = {};
   for (const row of agentRows) {
@@ -1397,7 +1445,7 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
             COALESCE(SUM(outputTokens), 0) as outp,
             COALESCE(SUM(totalTokens), 0) as tot
      FROM session_index
-     WHERE deletedAt IS NULL AND updatedAt >= ?`,
+     WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND updatedAt >= ?`,
   ).get(since) as { inp: number; outp: number; tot: number } | undefined;
 
   const rows = db.prepare(
@@ -1407,7 +1455,7 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
             COALESCE(SUM(totalTokens), 0) as tot,
             COUNT(*) as cnt
      FROM session_index
-     WHERE deletedAt IS NULL AND updatedAt >= ? AND totalTokens > 0
+     WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND updatedAt >= ? AND totalTokens > 0
      GROUP BY model
      ORDER BY tot DESC`,
   ).all(since) as Array<{ model: string; inp: number; outp: number; tot: number; cnt: number }>;
@@ -1460,7 +1508,7 @@ export function sessionIndexUsageWindows(
   const stmt = db.prepare(
     `SELECT COALESCE(SUM(totalTokens), 0) AS tot, COUNT(*) AS cnt
        FROM session_index
-      WHERE deletedAt IS NULL AND updatedAt >= ?${providerClause}`,
+      WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND updatedAt >= ?${providerClause}`,
   );
 
   return hoursList.map((hours) => {
@@ -1622,23 +1670,22 @@ export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepai
  */
 export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): number {
   const db = getDb();
-  const ts = now();
 
   // Fetch all active (non-deleted) rows for this agent.
   const rows = db.prepare(
-    "SELECT sessionKey FROM session_index WHERE agentId = ? AND deletedAt IS NULL",
+    `SELECT sessionKey FROM session_index
+      WHERE agentId = ?
+        AND deletedAt IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM trash_index
+           WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
+             AND trash_index.entityKey = session_index.sessionKey
+        )`,
   ).all(...sqlParams(agentId)) as Array<{ sessionKey: string }>;
-
-  const stmt = db.prepare(
-    "UPDATE session_index SET deletedAt = ?, updatedAt = ? WHERE sessionKey = ?",
-  );
 
   let deleted = 0;
   for (const row of rows) {
-    if (!liveKeys.has(row.sessionKey)) {
-      stmt.run(...sqlParams(ts, ts, row.sessionKey));
-      deleted++;
-    }
+    if (!liveKeys.has(row.sessionKey) && trashChatMove(row.sessionKey)) deleted++;
   }
   return deleted;
 }
@@ -1668,10 +1715,6 @@ export function sessionIndexReconcileHard(
     "SELECT sessionKey, updatedAt FROM session_index WHERE agentId = ?",
   ).all(...sqlParams(agentId)) as Array<{ sessionKey: string; updatedAt: string | null }>;
 
-  const del = db.prepare(
-    "DELETE FROM session_index WHERE sessionKey = ? AND agentId = ?",
-  );
-
   let deleted = 0;
   for (const row of rows) {
     if (liveKeys.has(row.sessionKey)) continue;
@@ -1680,8 +1723,7 @@ export function sessionIndexReconcileHard(
       // Keep anything newer than the cutoff, or with a missing/unparseable ts.
       if (!(ts > 0 && ts < olderThanMs)) continue;
     }
-    del.run(...sqlParams(row.sessionKey, agentId));
-    deleted++;
+    if (trashChatPurge(row.sessionKey, agentId)) deleted++;
   }
   return deleted;
 }
@@ -1696,9 +1738,7 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   conditions.push("(title LIKE ? ESCAPE '\\' OR firstText LIKE ? ESCAPE '\\' OR lastText LIKE ? ESCAPE '\\')");
   bindings.push(pattern, pattern, pattern);
 
-  if (!opts?.includeDeleted) {
-    conditions.push("deletedAt IS NULL");
-  }
+  appendDeletedStateCondition(conditions, opts);
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);

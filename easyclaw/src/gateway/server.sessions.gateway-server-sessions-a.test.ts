@@ -458,6 +458,52 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.repoint revives a legacy deleted archive for Trash view or restore", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:legacy-trash";
+    const sessionId = "legacy-trash-session";
+    const livePath = path.join(dir, `${sessionId}.jsonl`);
+    const archivePath = `${livePath}.deleted.20260718T120000.000Z`;
+    await fs.writeFile(archivePath, '{"type":"session","version":1}\n', "utf-8");
+    await writeSessionStore({
+      entries: {
+        "agent:main:aa:parent": {
+          sessionId: "parent-session",
+          updatedAt: Date.now(),
+          childSessionKeys: [],
+        },
+      },
+    });
+    const { ws } = await openClient();
+
+    const restored = await rpcReq<{
+      created?: boolean;
+      restoredArchive?: string;
+      sessionId?: string;
+      linksVerified?: boolean;
+    }>(ws, "sessions.repoint", {
+      key,
+      sessionId,
+      create: true,
+      restoreDeletedArchive: true,
+      spawnedBy: "agent:main:aa:parent",
+    });
+
+    expect(restored.ok).toBe(true);
+    expect(restored.payload).toMatchObject({
+      created: true,
+      restoredArchive: archivePath,
+      sessionId,
+      linksVerified: true,
+    });
+    expect(await fs.readFile(livePath, "utf-8")).toContain('"type":"session"');
+    expect(loadSessionStore(storePath)[key]?.sessionId).toBe(sessionId);
+    expect(loadSessionStore(storePath)[key]?.spawnedBy).toBe("agent:main:aa:parent");
+    expect(loadSessionStore(storePath)["agent:main:aa:parent"]?.childSessionKeys).toContain(key);
+
+    ws.close();
+  });
+
   test("sessions.create rejects unknown parentSessionKey", async () => {
     await createSessionStoreDir();
     const { ws } = await openClient();
@@ -1321,6 +1367,139 @@ describe("gateway server sessions", () => {
     expect(deleted.payload?.deleted).toBe(false);
     expect(subagentLifecycleHookMocks.runSubagentEnded).not.toHaveBeenCalled();
     expect(threadBindingMocks.unbindThreadBindingsBySessionKey).not.toHaveBeenCalled();
+
+    ws.close();
+  });
+
+  test("sessions.delete permanently purges live and previously archived transcripts", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    await writeSingleLineSession(dir, "sess-main", "hello");
+    const liveTranscript = path.join(dir, "sess-purge.jsonl");
+    await writeSingleLineSession(dir, "sess-purge", "remove me");
+    const oldArchive = path.join(dir, "sess-purge.jsonl.deleted.20260718T120000.000Z");
+    const orphanArchive = path.join(dir, "sess-orphan.jsonl.deleted.20260718T120100.000Z");
+    await fs.writeFile(oldArchive, '{"type":"session"}\n', "utf-8");
+    await fs.writeFile(orphanArchive, '{"type":"session"}\n', "utf-8");
+    await writeSessionStore({
+      entries: {
+        main: { sessionId: "sess-main", updatedAt: Date.now() },
+        "agent:main:aa:purge-parent": {
+          sessionId: "sess-parent",
+          updatedAt: Date.now(),
+          childSessionKeys: ["agent:main:discord:group:dev"],
+        },
+        "discord:group:dev": {
+          sessionId: "sess-purge",
+          updatedAt: Date.now(),
+          spawnedBy: "agent:main:aa:purge-parent",
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const deleted = await rpcReq<{
+      ok: true;
+      deleted: boolean;
+      purged: string[];
+      storeVerified: boolean;
+      purgeVerified: boolean;
+      linksVerified: boolean;
+    }>(ws, "sessions.delete", {
+      key: "discord:group:dev",
+      purgeTranscript: true,
+      sessionId: "ignored-when-store-entry-exists",
+      parentKey: "agent:main:aa:purge-parent",
+    });
+    expect(deleted.ok).toBe(true);
+    expect(deleted.payload?.deleted).toBe(true);
+    expect(deleted.payload).toMatchObject({
+      storeVerified: true,
+      purgeVerified: true,
+      linksVerified: true,
+    });
+    expect(new Set(deleted.payload?.purged)).toEqual(new Set([liveTranscript, oldArchive]));
+    expect(
+      await fs.stat(liveTranscript).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    expect(
+      await fs.stat(oldArchive).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    const store = loadSessionStore(storePath) as Record<
+      string,
+      {
+        sessionId?: string;
+        childSessionKeys?: string[];
+      }
+    >;
+    expect(store["agent:main:discord:group:dev"]).toBeUndefined();
+    expect(store["agent:main:aa:purge-parent"]?.childSessionKeys).toEqual([]);
+
+    const retried = await rpcReq<{ ok: true; deleted: boolean; purged: string[] }>(
+      ws,
+      "sessions.delete",
+      {
+        key: "agent:main:aa:already-removed",
+        purgeTranscript: true,
+        sessionId: "sess-orphan",
+      },
+    );
+    expect(retried.ok).toBe(true);
+    expect(retried.payload?.deleted).toBe(false);
+    expect(retried.payload?.purged).toEqual([orphanArchive]);
+    expect(
+      await fs.stat(orphanArchive).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+
+    ws.close();
+  });
+
+  test("sessions.delete refuses permanent parent deletion while linked children remain", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    await writeSingleLineSession(dir, "sess-main", "hello");
+    await writeSingleLineSession(dir, "sess-parent", "keep parent");
+    await writeSingleLineSession(dir, "sess-child", "keep child");
+    const parentKey = "agent:main:aa:guard-parent";
+    const childKey = "agent:main:subagent:guard-child";
+    await writeSessionStore({
+      entries: {
+        main: { sessionId: "sess-main", updatedAt: Date.now() },
+        [parentKey]: {
+          sessionId: "sess-parent",
+          updatedAt: Date.now(),
+          childSessionKeys: [childKey],
+        },
+        [childKey]: {
+          sessionId: "sess-child",
+          updatedAt: Date.now(),
+          spawnedBy: parentKey,
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const deleted = await rpcReq(ws, "sessions.delete", {
+      key: parentKey,
+      purgeTranscript: true,
+      sessionId: "sess-parent",
+    });
+
+    expect(deleted.ok).toBe(false);
+    expect(deleted.error?.message).toContain(
+      "Linked child chats must be permanently deleted first",
+    );
+    expect(loadSessionStore(storePath)[parentKey]).toBeDefined();
+    expect(loadSessionStore(storePath)[childKey]).toBeDefined();
+    await expect(fs.stat(path.join(dir, "sess-parent.jsonl"))).resolves.toBeDefined();
+    await expect(fs.stat(path.join(dir, "sess-child.jsonl"))).resolves.toBeDefined();
 
     ws.close();
   });

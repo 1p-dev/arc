@@ -28,6 +28,7 @@ import {
   archiveSessionTranscripts,
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
+  purgeSessionTranscripts,
   resolveGatewaySessionStoreTarget,
   resolveSessionModelRef,
 } from "./session-utils.js";
@@ -72,6 +73,25 @@ export function archiveSessionTranscriptsForSession(params: {
   });
   dropIndexBestEffort(params.sessionId);
   return archived;
+}
+
+export function purgeSessionTranscriptsForSession(params: {
+  sessionId: string | undefined;
+  storePath: string;
+  sessionFile?: string;
+  agentId?: string;
+}): string[] {
+  if (!params.sessionId) {
+    return [];
+  }
+  const purged = purgeSessionTranscripts({
+    sessionId: params.sessionId,
+    storePath: params.storePath,
+    sessionFile: params.sessionFile,
+    agentId: params.agentId,
+  });
+  dropIndexBestEffort(params.sessionId);
+  return purged;
 }
 
 export async function emitSessionUnboundLifecycleEvent(params: {

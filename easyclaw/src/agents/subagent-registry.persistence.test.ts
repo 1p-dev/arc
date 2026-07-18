@@ -10,6 +10,7 @@ import {
   getSubagentRunByChildSessionKey,
   initSubagentRegistry,
   listSubagentRunsForRequester,
+  purgeSubagentRunsForSession,
   registerSubagentRun,
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
@@ -171,6 +172,28 @@ describe("subagent registry persistence", () => {
       tempStateDir = null;
     }
     envSnapshot.restore();
+  });
+
+  it("permanently purges a child chat's in-memory and persisted run rows", async () => {
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-subagent-"));
+    process.env.OPENCLAW_STATE_DIR = tempStateDir;
+    const childSessionKey = "agent:main:subagent:purge-history";
+    registerSubagentRun({
+      runId: "run-purge-history",
+      childSessionKey,
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: "purge this history",
+      cleanup: "keep",
+    });
+
+    expect(purgeSubagentRunsForSession(childSessionKey)).toBe(1);
+    expect(getSubagentRunByChildSessionKey(childSessionKey)).toBeNull();
+    expect(
+      [...loadSubagentRegistryFromDisk().values()].some(
+        (entry) => entry.childSessionKey === childSessionKey,
+      ),
+    ).toBe(false);
   });
 
   it("persists runs to disk and resumes after restart", async () => {

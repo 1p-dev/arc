@@ -5,6 +5,7 @@ import { useVisiblePolling } from "./useVisiblePolling";
 import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
+import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -1839,9 +1840,15 @@ export function useJobsApi() {
       return res.ok === true;
     },
 
-    deleteSessionIndex: async (sessionKey: string): Promise<boolean> => {
-      const res = await gw.request("session_index.delete", { sessionKey });
-      return res.ok === true;
+    deleteSessionIndex: async (
+      sessionKey: string,
+      mode: "trash" | "permanent" = "trash",
+    ): Promise<boolean> => {
+      if (mode === "permanent") {
+        return (await permanentlyDeleteChat(gw, { sessionKey })) > 0;
+      }
+      await moveChatToTrash(gw, sessionKey);
+      return true;
     },
 
     getSessionIndexStats: async (): Promise<SessionIndexStats | null> => {

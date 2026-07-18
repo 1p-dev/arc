@@ -181,6 +181,12 @@ export const SessionsRepointParamsSchema = Type.Object(
      * adopted from an immediate rename.
      */
     create: Type.Optional(Type.Boolean()),
+    /** Restore the newest matching .deleted.* archive before repointing. */
+    restoreDeletedArchive: Type.Optional(Type.Boolean()),
+    /** Reapply the child-side subagent parent link when restoring a deleted entry. */
+    spawnedBy: Type.Optional(NonEmptyString),
+    /** Reapply the dashboard/thread parent link when restoring a deleted entry. */
+    parentSessionKey: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
@@ -205,6 +211,10 @@ export const SessionsDeleteParamsSchema = Type.Object(
   {
     key: NonEmptyString,
     deleteTranscript: Type.Optional(Type.Boolean()),
+    purgeTranscript: Type.Optional(Type.Boolean()),
+    sessionId: Type.Optional(NonEmptyString),
+    /** Parent key retained by typed Trash, used to remove stale child backlinks on purge retry. */
+    parentKey: Type.Optional(NonEmptyString),
     // Internal control: when false, still unbind thread bindings but skip hook emission.
     emitLifecycleHooks: Type.Optional(Type.Boolean()),
   },

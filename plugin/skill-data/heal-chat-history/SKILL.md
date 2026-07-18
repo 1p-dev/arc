@@ -194,7 +194,7 @@ Each row is: the symptom the operator reports → which invariant is broken → 
 
 - **Never edit `sessions.json` or `session_index` by hand.** Raw JSON or SQL bulk edits race the gateway's live writes and silently corrupt unrelated active sessions. Use the atomic tools instead:
   - `oc_sessions_repoint({ key, sessionId })` — to swap a sessionKey at a different transcript file (and drop any stale `sessionFile` field as a side effect).
-  - `oc_sessions_delete({ key })` — to mark a sessionKey deleted across both stores. Pass `deleteTranscript: true` only if you also want to archive the JSONL on disk (rare).
+  - `oc_sessions_delete({ key, mode: "trash" })` — to move a chat and its linked child-chat subtree to the global Trash while keeping it recoverable. This is also the default when `mode` is omitted. Restoring the parent restores the same subtree. Use `mode: "permanent"` only when the operator explicitly asks for irreversible deletion; it verifies all linked store rows, transcript variants, and parent links before clearing their Trash records.
   - `oc_sessions_reload({})` — to clear the binding cache without restarting.
   These all live in the `temp-session-recovery-74` toolset.
 - **Never edit a JSONL while a session is actively being written to.** Interleaved writes from the gateway will lose messages. If the operator is actively chatting, ask them to stop, OR fix the session that is *not* being used.
@@ -208,11 +208,11 @@ When `debug/scan-session-divergence.mjs` reports a long list of Class 2 entries 
 
 ```
 for each class2 entry:
-  oc_sessions_delete({ key: "<sessionKey>" })
+  oc_sessions_delete({ key: "<sessionKey>", mode: "trash" })
 ```
 
 Sequential calls only. Do not parallelise; the gateway serialises session-store writes and parallel calls will time out. Pause briefly every ten or so calls and report progress to the operator in plain English ("Tidied 10 so far, N to go.").
 
-The transcript JSONL on disk is left in place (no `deleteTranscript: true`) so the operation is reversible: the operator can restore an entry later by reading the matching JSONL header and calling `oc_sessions_repoint` to wire it back up.
+The live transcript and session-store entry stay in place, while the dedicated Trash index hides the chat from active lists. The operator can restore it from the Trash page.
 
 Do not treat every Class 2 row as a user chat. `:flowdown:`, `:cron:`, `:subagent:`, and `passthrough` rows are often system execution traces or helper sessions. Filter user-facing scopes first; only tidy rows the operator actually wants hidden.

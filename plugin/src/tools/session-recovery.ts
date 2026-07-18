@@ -309,7 +309,7 @@ interface BatchOp {
   key: string;
   sessionId?: string;
   skipExistenceCheck?: boolean;
-  deleteTranscript?: boolean;
+  mode?: "trash" | "permanent";
 }
 
 interface BatchOpResult {
@@ -320,40 +320,167 @@ interface BatchOpResult {
   sessionId?: string;
   previousSessionId?: string;
   created?: boolean;
-  /** delete ops: true if a row matched in the store and/or the session_index. */
+  /** Delete ops: true when a matching chat was trashed or permanently removed. */
   deleted?: boolean;
 }
 
+type TrashTreeItem = {
+  key: string;
+  parentKey: string | null;
+  parentRelation: "spawnedBy" | "parentSessionKey" | null;
+  sessionId?: string;
+  agentId?: string;
+  title?: string | null;
+};
+
+async function resolveTrashTree(
+  c: LoopbackGatewayClient,
+  requestedKey: string,
+): Promise<{ rootKey: string; items: TrashTreeItem[] }> {
+  let rootKey = requestedKey;
+  let items: TrashTreeItem[] = [{
+    key: requestedKey,
+    parentKey: null,
+    parentRelation: null,
+  }];
+  let previousKeys = new Set(items.map((item) => item.key));
+  for (let round = 0; round < 8; round++) {
+    for (const item of items) await c.request("chat.abort", { sessionKey: item.key });
+    const group = await c.request<{
+      activeKey?: string;
+      members?: Array<{
+        key?: string;
+        sessionId?: string;
+        agentId?: string;
+        parentKey?: string;
+        parentRelation?: "spawnedBy" | "parentSessionKey";
+        childKeys?: string[];
+        label?: string;
+        displayName?: string;
+      }>;
+    }>("session_group.get", { key: rootKey });
+    rootKey = group?.activeKey?.trim() || rootKey;
+    const byKey = new Map(
+      (group?.members ?? [])
+        .filter((member) => typeof member.key === "string" && member.key.trim())
+        .map((member) => [member.key!, member]),
+    );
+    items = [];
+    const seen = new Set<string>();
+    const queue = [rootKey];
+    while (queue.length > 0) {
+      const key = queue.shift()!;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const member = byKey.get(key);
+      items.push({
+        key,
+        parentKey: member?.parentKey?.trim() || null,
+        parentRelation: member?.parentRelation ?? null,
+        sessionId: member?.sessionId,
+        agentId: member?.agentId,
+        title: member?.displayName ?? member?.label ?? null,
+      });
+      for (const childKey of member?.childKeys ?? []) {
+        if (typeof childKey === "string" && childKey.trim()) queue.push(childKey.trim());
+      }
+    }
+    const currentKeys = new Set(items.map((item) => item.key));
+    const stable = previousKeys.size === currentKeys.size
+      && [...currentKeys].every((itemKey) => previousKeys.has(itemKey));
+    if (stable) return { rootKey, items };
+    previousKeys = currentKeys;
+  }
+  throw new Error("chat_tree_did_not_quiesce");
+}
+
+async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
+  const resolved = await resolveTrashTree(c, key);
+  const moved = await c.request<{ moved?: boolean; items?: TrashTreeItem[] }>("trash.move", {
+    type: "chat",
+    key: resolved.rootKey,
+    items: resolved.items,
+  });
+  return {
+    rootKey: resolved.rootKey,
+    moved: moved?.moved === true,
+    items: Array.isArray(moved?.items) ? moved.items : [],
+  };
+}
+
 /**
- * Run a single sessions.delete + session_index.delete pair on an open gateway
- * connection. Returns the canonical key plus whether anything actually matched
- * in the store or the index. A delete against a non-existent key (e.g. a
- * truncated sessionKey) matches neither -- callers must not report that as a
- * success (that silent no-op once made an operator believe chats were cleared).
+ * Move a chat to Trash, or permanently remove its store/transcript/index data.
+ * The mode is explicit at this boundary; every caller defaults to reversible
+ * Trash unless it deliberately passes `permanent`.
  */
 async function runDeleteOp(
   c: LoopbackGatewayClient,
   key: string,
-  deleteTranscript: boolean,
+  mode: "trash" | "permanent",
 ): Promise<{ canonicalKey: string; storeDeleted: boolean; indexDeleted: boolean }> {
-  const reqParams: Record<string, unknown> = { key };
-  if (deleteTranscript) reqParams.deleteTranscript = true;
-  const delResult = await c.request<{ key?: string; deleted?: boolean }>(
-    "sessions.delete",
-    reqParams,
-  );
-  const canonicalKey = delResult?.key ?? key;
-  const storeDeleted = delResult?.deleted === true;
-  let indexDeleted = false;
-  try {
-    const idx = await c.request<{ deleted?: boolean }>("session_index.delete", {
-      sessionKey: canonicalKey,
-    });
-    indexDeleted = idx?.deleted === true;
-  } catch {
-    /* non-fatal: store row may already be gone; reconcile sweeps the index */
+  let tree = await syncTrashTree(c, key);
+  if (mode === "trash") {
+    return {
+      canonicalKey: tree.rootKey,
+      storeDeleted: false,
+      indexDeleted: tree.moved,
+    };
   }
-  return { canonicalKey, storeDeleted, indexDeleted };
+
+  const verifiedSessionKeys = new Set<string>();
+  let stable = false;
+  for (let round = 0; round < 8; round++) {
+    const byKey = new Map(tree.items.map((item) => [item.key, item]));
+    const depthMemo = new Map<string, number>();
+    const depth = (item: TrashTreeItem, visiting = new Set<string>()): number => {
+      const cached = depthMemo.get(item.key);
+      if (cached !== undefined) return cached;
+      if (visiting.has(item.key)) return 0;
+      const nextVisiting = new Set(visiting).add(item.key);
+      const parent = item.parentKey ? byKey.get(item.parentKey) : undefined;
+      const value = parent ? depth(parent, nextVisiting) + 1 : 0;
+      depthMemo.set(item.key, value);
+      return value;
+    };
+    const pending = tree.items
+      .filter((item) => !verifiedSessionKeys.has(item.key))
+      .sort((a, b) => depth(b) - depth(a));
+    for (const item of pending) {
+      if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
+      const deleted = await c.request<{
+        storeVerified?: boolean;
+        purgeVerified?: boolean;
+        linksVerified?: boolean;
+      }>("sessions.delete", {
+        key: item.key,
+        purgeTranscript: true,
+        sessionId: item.sessionId,
+        ...(item.parentKey ? { parentKey: item.parentKey } : {}),
+      });
+      if (
+        deleted?.storeVerified !== true
+        || deleted?.purgeVerified !== true
+        || deleted?.linksVerified !== true
+      ) {
+        throw new Error(`permanent_delete_unverified:${item.key}`);
+      }
+      verifiedSessionKeys.add(item.key);
+    }
+    tree = await syncTrashTree(c, tree.rootKey);
+    stable = tree.items.every((item) => verifiedSessionKeys.has(item.key));
+    if (stable) break;
+  }
+  if (!stable) throw new Error("permanent_delete_tree_did_not_quiesce");
+  const purged = await c.request<{ purged?: boolean }>("trash.purge", {
+    type: "chat",
+    key: tree.rootKey,
+    verifiedSessionKeys: [...verifiedSessionKeys],
+  });
+  return {
+    canonicalKey: tree.rootKey,
+    storeDeleted: verifiedSessionKeys.size > 0,
+    indexDeleted: purged?.purged === true,
+  };
 }
 
 const BATCH_MAX_OPS = 100;
@@ -363,7 +490,7 @@ export function createSessionsBatchTool() {
     name: "oc_sessions_batch",
     label: "Session Recovery Batch",
     description:
-      `Run up to ${BATCH_MAX_OPS} session-recovery operations on a single gateway connection. Vastly faster than calling oc_sessions_repoint / adopt / delete one at a time when reconnecting hundreds of orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs's JSON output directly. Each op is processed sequentially; failures don't stop the loop -- the response \`results\` array reports per-op success/failure. Supported ops: "repoint" (existing entry, swap sessionId), "adopt" (no entry yet, create from existing JSONL), "delete" (mark deletedAt). A delete op whose key matches nothing comes back \`ok:false\` with a \`not_found\` error -- a wrong/truncated key deletes nothing, it is not a silent success. For "restore_from_archive" ops use the dedicated rename + repoint flow; this batch tool doesn't move files.`,
+      `Run up to ${BATCH_MAX_OPS} session-recovery operations on one gateway connection. This is faster than calling oc_sessions_repoint, adopt, or delete separately when reconnecting many orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs directly. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
     parameters: {
       type: "object",
       properties: {
@@ -377,7 +504,11 @@ export function createSessionsBatchTool() {
               key: { type: "string" },
               sessionId: { type: "string" },
               skipExistenceCheck: { type: "boolean" },
-              deleteTranscript: { type: "boolean" },
+              mode: {
+                type: "string",
+                enum: ["trash", "permanent"],
+                description: "Delete mode. Defaults to the reversible Trash.",
+              },
             },
             required: ["do", "key"],
           },
@@ -448,7 +579,7 @@ export function createSessionsBatchTool() {
                 const { storeDeleted, indexDeleted } = await runDeleteOp(
                   c,
                   key,
-                  op.deleteTranscript === true,
+                  op.mode === "permanent" ? "permanent" : "trash",
                 );
                 const matched = storeDeleted || indexDeleted;
                 out.push({
@@ -508,7 +639,7 @@ interface RecoverableAction {
   key: string;
   sessionId?: string;
   skipExistenceCheck?: boolean;
-  deleteTranscript?: boolean;
+  mode?: "trash" | "permanent";
   reason?: string;
 }
 
@@ -536,7 +667,10 @@ export function createSessionsRecoverAllTool() {
               key: { type: "string" },
               sessionId: { type: "string" },
               skipExistenceCheck: { type: "boolean" },
-              deleteTranscript: { type: "boolean" },
+              mode: {
+                type: "string",
+                enum: ["trash", "permanent"],
+              },
               reason: { type: "string" },
             },
             required: ["do", "key"],
@@ -585,7 +719,7 @@ export function createSessionsRecoverAllTool() {
           key: a.key,
           ...(a.sessionId ? { sessionId: a.sessionId } : {}),
           ...(a.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-          ...(a.deleteTranscript ? { deleteTranscript: true } : {}),
+          ...(a.mode ? { mode: a.mode } : {}),
         }));
 
       const skipped = actions.length - ops.length;
@@ -652,7 +786,7 @@ export function createSessionsRecoverAllTool() {
                   const { storeDeleted, indexDeleted } = await runDeleteOp(
                     c,
                     key,
-                    op.deleteTranscript === true,
+                    op.mode === "permanent" ? "permanent" : "trash",
                   );
                   const matched = storeDeleted || indexDeleted;
                   out.push({
@@ -904,34 +1038,37 @@ export function createSessionsRestoreFromArchiveTool() {
 export function createSessionsDeleteTool() {
   return {
     name: "oc_sessions_delete",
-    label: "Delete Session (atomic)",
+    label: "Trash or Permanently Delete Chat",
     description:
-      "Atomically mark a session as deleted across both the session store and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit the session store or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup). Returns `not_found` (and deletes nothing) when no session matches the key -- treat that as a wrong or truncated sessionKey, NOT a success.",
+      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's session entries, transcript files, typed Trash records, parent links, and session index rows. `mode` defaults to `trash`, which is reversible and preserves the live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. Permanent mode verifies every store, transcript, and parent-link purge before removing Trash records. Never edit the session store, trash_index, or session_index by hand; raw edits race live gateway writes. Returns `not_found` when no chat matches the complete sessionKey.",
     parameters: {
       type: "object",
       properties: {
         key: {
           type: "string",
-          description: "The sessionKey to mark deleted.",
+          description: "The complete sessionKey to trash or permanently delete.",
         },
-        deleteTranscript: {
-          type: "boolean",
+        mode: {
+          type: "string",
+          enum: ["trash", "permanent"],
           description:
-            "Also archive the JSONL on disk (renames it to <sessionId>.jsonl.deleted.<ts>). Default false; the entry just gets a `deletedAt` marker which is reversible.",
+            "`trash` keeps the chat recoverable (default). `permanent` removes the session and every live/deleted/reset transcript variant and cannot be undone.",
         },
       },
       required: ["key"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const key = typeof params.key === "string" ? params.key.trim() : "";
-      const deleteTranscript = params.deleteTranscript === true;
+      const mode = params.mode === "permanent" ? "permanent" : "trash";
+      if (params.mode !== undefined && params.mode !== "trash" && params.mode !== "permanent") {
+        return err("invalid_argument", "`mode` must be `trash` or `permanent`.");
+      }
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
       try {
-        // sessions.delete only writes to sessions.db; session_index lives in
-        // orchestration.db and is not touched by the gateway handler, so
-        // runDeleteOp hits both on one connection and reports what matched.
+        // A Trash move only changes the shared Trash and chat indexes. A
+        // permanent delete also removes the gateway store/transcript first.
         const { canonicalKey, storeDeleted, indexDeleted } = await withGateway((c) =>
-          runDeleteOp(c, key, deleteTranscript),
+          runDeleteOp(c, key, mode),
         );
         // If neither the store nor the index had a row, the key matched nothing
         // (commonly a truncated/wrong sessionKey). Surface it instead of
@@ -943,7 +1080,14 @@ export function createSessionsDeleteTool() {
             `No session matched key "${key}"; nothing was deleted. Check for a truncated or wrong sessionKey.`,
           );
         }
-        return ok({ key: canonicalKey, deleteTranscript, storeDeleted, indexDeleted });
+        return ok({
+          key: canonicalKey,
+          mode,
+          trashed: mode === "trash" && indexDeleted,
+          permanentlyDeleted: mode === "permanent" && (storeDeleted || indexDeleted),
+          storeDeleted,
+          indexDeleted,
+        });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
       }

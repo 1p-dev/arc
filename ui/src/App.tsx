@@ -47,6 +47,7 @@ const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
 const Jobs = lazyWithRetry(() => import("./pages/Jobs"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
+const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const Settings = lazyWithRetry(() => import("./pages/Settings"));
 const Skills = lazyWithRetry(() => import("./pages/Skills"));
 const Usage = lazyWithRetry(() => import("./pages/Usage"));
@@ -136,6 +137,7 @@ const App = () => (
                     <Route path="/voice" element={<Voice />} />
                     <Route path="/test-voice" element={<TestVoice />} />
                     <Route path="/search" element={<SearchPage />} />
+                    <Route path="/trash" element={<Trash />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
                     <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />

@@ -639,6 +639,119 @@ export function archiveSessionTranscripts(opts: {
   return archived;
 }
 
+/**
+ * Restore the newest legacy `.deleted.*` archive to its live JSONL name.
+ * Returns the archive path that was renamed, or undefined when the live file
+ * already exists / no matching archive remains.
+ */
+export function restoreDeletedSessionTranscript(opts: {
+  sessionId: string;
+  storePath: string | undefined;
+  sessionFile?: string;
+  agentId?: string;
+}): string | undefined {
+  for (const candidate of resolveSessionTranscriptCandidates(
+    opts.sessionId,
+    opts.storePath,
+    opts.sessionFile,
+    opts.agentId,
+  )) {
+    const candidatePath = canonicalizePathForComparison(candidate);
+    if (fs.existsSync(candidatePath)) {
+      return undefined;
+    }
+    const directory = path.dirname(candidatePath);
+    const prefix = `${path.basename(candidatePath)}.deleted.`;
+    let archives: string[];
+    try {
+      archives = fs
+        .readdirSync(directory, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
+        .map((entry) => entry.name)
+        .toSorted((a, b) => b.localeCompare(a));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+    const newest = archives[0];
+    if (!newest) {
+      continue;
+    }
+    const archivePath = path.join(directory, newest);
+    fs.renameSync(archivePath, candidatePath);
+    invalidateSessionTranscriptMutation({ path: candidatePath, reason: "replace" });
+    return archivePath;
+  }
+  return undefined;
+}
+
+/** Find the live transcript and every exact reset/deleted archive variant. */
+export function listSessionTranscriptVariants(opts: {
+  sessionId: string;
+  storePath: string | undefined;
+  sessionFile?: string;
+  agentId?: string;
+}): string[] {
+  const matches: string[] = [];
+  const visited = new Set<string>();
+  for (const candidate of resolveSessionTranscriptCandidates(
+    opts.sessionId,
+    opts.storePath,
+    opts.sessionFile,
+    opts.agentId,
+  )) {
+    const candidatePath = canonicalizePathForComparison(candidate);
+    const directory = path.dirname(candidatePath);
+    const baseName = path.basename(candidatePath);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+    for (const entry of entries) {
+      const isMatch =
+        entry.name === baseName ||
+        entry.name.startsWith(`${baseName}.deleted.`) ||
+        entry.name.startsWith(`${baseName}.reset.`);
+      if (!isMatch || !entry.isFile()) {
+        continue;
+      }
+      const filePath = path.resolve(directory, entry.name);
+      if (visited.has(filePath)) {
+        continue;
+      }
+      visited.add(filePath);
+      matches.push(filePath);
+    }
+  }
+  return matches;
+}
+
+/** Permanently remove and verify absence of all known transcript variants. */
+export function purgeSessionTranscripts(opts: {
+  sessionId: string;
+  storePath: string | undefined;
+  sessionFile?: string;
+  agentId?: string;
+}): string[] {
+  const purged = listSessionTranscriptVariants(opts);
+  for (const filePath of purged) {
+    fs.unlinkSync(filePath);
+    invalidateSessionTranscriptMutation({ path: filePath, reason: "replace" });
+  }
+  const remaining = listSessionTranscriptVariants(opts);
+  if (remaining.length > 0) {
+    throw new Error(`Transcript purge incomplete: ${remaining.join(", ")}`);
+  }
+  return purged;
+}
+
 export async function cleanupArchivedSessionTranscripts(opts: {
   directories: string[];
   olderThanMs: number;

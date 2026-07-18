@@ -34,6 +34,11 @@ import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { sessionIndexReassignProject } from "./src/session-index.js";
+import {
+  migrateLegacyDeletedChatsToTrash,
+  migrateLegacyTrashChatHierarchy,
+} from "./src/chat-trash-migration.js";
+import { emitSessionIndexUpdated } from "./src/events/publishers.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
@@ -177,6 +182,33 @@ const teamOrchestration = {
     // [orch]/[task-claim]/etc. log lines without threading the logger
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
+
+    // One process-wide, one-time data migration. The schema backfill moves all
+    // former chat tombstones into the shared Trash index; this scan catches deletes
+    // interrupted between archiving the JSONL and writing that tombstone.
+    if (!(globalThis as any).__chatTrashMigrationStarted) {
+      (globalThis as any).__chatTrashMigrationStarted = true;
+      void bootRun("chat-trash:migrate", async () => migrateLegacyDeletedChatsToTrash(stateDir))
+        .then((result) => {
+          const hierarchy = migrateLegacyTrashChatHierarchy(stateDir);
+          const sessionKeys = [...new Set([...result.sessionKeys, ...hierarchy.sessionKeys])];
+          if (sessionKeys.length > 0) {
+            api.logger?.info?.(
+              `[trash] indexed ${sessionKeys.length} legacy deleted chats (${result.migrated} interrupted deletes recovered, ${hierarchy.linked} linked descendants)`,
+            );
+            emitSessionIndexUpdated("*", {
+              action: "trash_bulk",
+              trashType: "chat",
+              sessionKeys,
+            });
+          }
+        })
+        .catch((error) => {
+          api.logger?.warn?.(
+            `[chat-trash] migration failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    }
     bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 
     // --- /trace hidden command ---

@@ -558,12 +558,18 @@ export function createServer(params: {
               return;
             }
             scopeKey = `session:${sessionKey}`;
-            documents = readOpenClawSingleSessionDocuments({
-              configPath: params.config.openclawConfigPath,
-              stateDir: params.config.openclawStateDir,
-              sessionKey,
-              agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
-            });
+            // The typed Trash index is authoritative even if a delayed chat
+            // event races this request. Returning an empty scope keeps trashed
+            // chats out of search; restoring removes the marker before the
+            // normal session_index.updated reingest arrives here.
+            if (!readDeletedSessionKeys(params.config.pluginDbPath).has(sessionKey)) {
+              documents = readOpenClawSingleSessionDocuments({
+                configPath: params.config.openclawConfigPath,
+                stateDir: params.config.openclawStateDir,
+                sessionKey,
+                agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
+              });
+            }
             break;
           }
           case "sessions": {

@@ -63,6 +63,9 @@ import type {
 export {
   archiveFileOnDisk,
   archiveSessionTranscripts,
+  listSessionTranscriptVariants,
+  purgeSessionTranscripts,
+  restoreDeletedSessionTranscript,
   attachOpenClawTranscriptMeta,
   capArrayByJsonBytes,
   readFirstUserMessageFromTranscript,
@@ -1275,8 +1278,10 @@ export function loadGatewaySessionRow(
 
 export interface SessionGroupMember {
   key: string;
+  sessionId?: string;
   agentId: string;
   parentKey?: string;
+  parentRelation?: "spawnedBy" | "parentSessionKey";
   childKeys: string[];
   role: "root" | "child";
   depth: number;
@@ -1296,20 +1301,21 @@ export interface SessionGroupResult {
 
 /** Children of `key`: the forward index on the entry, unioned with the
  *  registry + store-scan backstop (so legacy/raced spawns still resolve). */
-function resolveGroupChildKeys(
-  key: string,
-  store: Record<string, SessionEntry>,
-): string[] {
+function resolveGroupChildKeys(key: string, store: Record<string, SessionEntry>): string[] {
   const set = new Set<string>();
   const entry = store[key];
   if (entry && Array.isArray(entry.childSessionKeys)) {
     for (const ck of entry.childSessionKeys) {
-      if (typeof ck === "string" && ck.trim().length > 0) set.add(ck);
+      if (typeof ck === "string" && ck.trim().length > 0) {
+        set.add(ck);
+      }
     }
   }
   const derived = resolveChildSessionKeys(key, store);
   if (derived) {
-    for (const ck of derived) set.add(ck);
+    for (const ck of derived) {
+      set.add(ck);
+    }
   }
   set.delete(key);
   return Array.from(set);
@@ -1331,8 +1337,16 @@ function buildSessionGroupMember(params: {
   );
   return {
     key,
+    sessionId: entry?.sessionId,
     agentId,
     parentKey,
+    parentRelation: entry?.spawnedBy
+      ? "spawnedBy"
+      : entry?.parentSessionKey
+        ? "parentSessionKey"
+        : run && parentKey
+          ? "spawnedBy"
+          : undefined,
     childKeys,
     role: depth === 0 ? "root" : "child",
     depth,

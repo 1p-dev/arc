@@ -15,6 +15,7 @@ export {
   bulkMembership,
   createProject,
   deleteLinksForEntity,
+  deleteSessionProjectIds,
   deleteGlobalLink,
   deleteProjectLink,
   deleteProject,

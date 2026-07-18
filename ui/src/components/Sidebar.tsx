@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
@@ -18,6 +19,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { useSidebarRailState } from "@/hooks/useSidebarRailState";
+import { useChatTrashCount } from "@/hooks/useChatTrashCount";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { resolveSidebarAgentId } from "@/lib/sidebar-agent-scope";
 import { BrandMark } from "@/components/BrandMark";
@@ -35,8 +37,10 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
 import { useProject } from "@/contexts/ProjectContext";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
+import { listTrashedChats, moveChatToTrash, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -114,10 +118,10 @@ const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
-type SidebarSession = TaggedSessionRow & { isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
+type SidebarSession = TaggedSessionRow & { sessionId?: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
 
 type SessionIndexListRow = {
-  sessionKey: string; agentId: string | null; title: string | null;
+  sessionKey: string; sessionId?: string | null; agentId: string | null; title: string | null;
   isPinned: boolean; pinLabel: string | null;
   unread?: boolean;
   unreadAgentCount?: number;
@@ -144,6 +148,7 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
   const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
   return {
     key: r.sessionKey,
+    sessionId: r.sessionId ?? undefined,
     kind: r.kind ?? "direct",
     label: r.title ?? undefined,
     lastMessagePreview: r.lastText ?? undefined,
@@ -399,6 +404,7 @@ function useSidebarSessions(
   const initialLoading = loading && !everLoadedRef.current && sessions.length === 0 && pinned.length === 0;
   return { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch: doFetch };
 }
+
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 
 function displayTitle(raw: string): string {
@@ -432,7 +438,7 @@ interface SidebarRecentChatsProps {
 export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { activeSession, continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
+  const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
   const [unreadOnly, setUnreadOnly] = useState(false);
 
@@ -583,17 +589,62 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     });
   };
 
-  const [deleteTarget, setDeleteTarget] = useState<{ key: string; title: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    key: string;
+    title: string;
+    sessionId?: string;
+    agentId?: string;
+  } | null>(null);
 
   const confirmDelete = () => {
     if (!deleteTarget) return;
-    const { key } = deleteTarget;
+    const { key, agentId } = deleteTarget;
     setDeleteTarget(null);
-    // Remove from EasyClaw session store + transcript files, then from plugin index
-    void gw.request("sessions.delete", { key })
-      .catch(() => {}) // session may already be gone from the store
-      .then(() => gw.request("session_index.delete", { sessionKey: key }))
-      .then(() => refetch());
+    setBusyKeys((previous) => new Set(previous).add(key));
+    void moveChatToTrash(gw, key).then(() => {
+      toast.success("Chat moved to Trash");
+      refetch();
+      if (key.toLowerCase() === activeKey) {
+        resetChat(agentId);
+        navigate(agentId && agentId !== "main" ? `/chat/${agentId}` : "/chat", { replace: true });
+        onNavigate?.();
+      }
+    }).catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : "The chat could not be moved to Trash.");
+    }).finally(() => {
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(key);
+        return next;
+      });
+    });
+  };
+
+  const confirmPermanentDelete = () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    setBusyKeys((previous) => new Set(previous).add(target.key));
+    void permanentlyDeleteChat(gw, {
+      sessionKey: target.key,
+      sessionId: target.sessionId,
+    }).then(() => {
+      toast.success("Chat permanently deleted");
+      refetch();
+      if (target.key.toLowerCase() === activeKey) {
+        resetChat(target.agentId);
+        navigate(target.agentId && target.agentId !== "main" ? `/chat/${target.agentId}` : "/chat", { replace: true });
+        onNavigate?.();
+      }
+    }).catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : "The chat could not be permanently deleted.");
+    }).finally(() => {
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(target.key);
+        return next;
+      });
+    });
   };
 
   const handleFork = (key: string) => {
@@ -633,7 +684,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       case "unpin": handleUnpin(key); break;
       case "rename": startRename(key, title); break;
       case "fork": handleFork(key); break;
-      case "delete": setDeleteTarget({ key, title }); break;
+      case "delete": {
+        const session = sessions.find((row) => row.key === key) ?? pinned.find((row) => row.key === key);
+        setDeleteTarget({
+          key,
+          title,
+          sessionId: session?.sessionId,
+          agentId: session?.agentId,
+        });
+        break;
+      }
     }
   };
 
@@ -967,7 +1027,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* Search all chats link */}
       <button
         onClick={() => navigate("/search?scope=sessions")}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
+        className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
@@ -982,18 +1042,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete chat</AlertDialogTitle>
+            <AlertDialogTitle>Delete chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete "{deleteTarget?.title}" and its transcript from disk. This cannot be undone.
+              Move "{deleteTarget?.title}" and every linked child chat to Trash so they can be restored later, or delete the complete chat tree permanently.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={confirmDelete}
+              onClick={confirmPermanentDelete}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete
+              Delete permanently
+            </AlertDialogAction>
+            <AlertDialogAction
+              onClick={confirmDelete}
+            >
+              Move to Trash
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1171,6 +1236,9 @@ export default function Sidebar() {
   const [advancedSubOpen, setAdvancedSubOpen] = useState(false);
   const [systemSubOpen, setSystemSubOpen] = useState(false);
   const gateway = useContext(GatewayContext);
+  const trashCount = useChatTrashCount();
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+  const [emptyingTrash, setEmptyingTrash] = useState(false);
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
@@ -1207,6 +1275,38 @@ export default function Sidebar() {
     ?? (!gravatarFailed ? derivedAvatarUrl : null)
     ?? null;
   const visibleNavItems = navItems;
+
+  const emptyTrash = useCallback(async () => {
+    setEmptyingTrash(true);
+    let removed = 0;
+    const failed = new Set<string>();
+    try {
+      for (;;) {
+        const batch = await listTrashedChats(gateway);
+        const candidates = trashSubtreeRoots(batch.sessions)
+          .filter((chat) => !failed.has(chat.sessionKey));
+        if (candidates.length === 0) break;
+        for (const chat of candidates) {
+          try {
+            removed += await permanentlyDeleteChat(gateway, chat);
+          } catch {
+            failed.add(chat.sessionKey);
+          }
+        }
+        if (batch.sessions.length < 500 && failed.size === 0) break;
+      }
+      if (failed.size > 0) {
+        toast.error(`Removed ${removed} ${removed === 1 ? "chat" : "chats"}; ${failed.size} could not be deleted.`);
+      } else {
+        toast.success(removed === 1 ? "Trash emptied: 1 chat deleted" : `Trash emptied: ${removed} chats deleted`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Trash could not be emptied.");
+    } finally {
+      setEmptyingTrash(false);
+      setEmptyTrashOpen(false);
+    }
+  }, [gateway]);
 
   // Bumped on nav interactions that don't necessarily change the route
   // (menu section toggles, standalone clicks on the current page) so the
@@ -1679,6 +1779,21 @@ export default function Sidebar() {
                 />
 
               </DropdownMenu>
+              {trashCount > 0 && (
+                <TrashIconContextMenu onEmpty={() => setEmptyTrashOpen(true)}>
+                  <button
+                    onClick={() => navigateAfterSidebarReveal("/trash")}
+                    className={`relative shrink-0 w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${location.pathname === "/trash" ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"}`}
+                    title={`Trash (${trashCount})`}
+                    aria-label={`Trash, ${trashCount} ${trashCount === 1 ? "chat" : "chats"}`}
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={2} />
+                    <span className="absolute -right-1 -top-1 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums">
+                      {trashCount > 99 ? "99+" : trashCount}
+                    </span>
+                  </button>
+                </TrashIconContextMenu>
+              )}
               <button
                 onClick={() => navigateAfterSidebarReveal("/settings")}
                 className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
@@ -1697,6 +1812,21 @@ export default function Sidebar() {
           )}
           {collapsed && (
             <>
+            {trashCount > 0 && (
+              <TrashIconContextMenu onEmpty={() => setEmptyTrashOpen(true)}>
+                <button
+                  onClick={() => navigateAfterSidebarReveal("/trash")}
+                  className={`relative shrink-0 w-9 h-9 rounded-md flex items-center justify-center transition-colors ${location.pathname === "/trash" ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"}`}
+                  title={`Trash (${trashCount})`}
+                  aria-label={`Trash, ${trashCount} ${trashCount === 1 ? "chat" : "chats"}`}
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={2} />
+                  <span className="absolute -right-1 -top-1 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums">
+                    {trashCount > 99 ? "99+" : trashCount}
+                  </span>
+                </button>
+              </TrashIconContextMenu>
+            )}
             <button
               onClick={() => navigateAfterSidebarReveal("/settings")}
               className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
@@ -1801,6 +1931,31 @@ export default function Sidebar() {
             : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
         </button>
       )}
+
+      <AlertDialog open={emptyTrashOpen} onOpenChange={(open) => { if (!emptyingTrash) setEmptyTrashOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Empty Trash now?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete {trashCount} {trashCount === 1 ? "chat" : "chats"}, including their session records, links and transcript files. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={emptyingTrash}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={emptyingTrash}
+              onClick={(event) => {
+                event.preventDefault();
+                void emptyTrash();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {emptyingTrash ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {emptyingTrash ? "Emptying Trash…" : "Empty Trash now"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
