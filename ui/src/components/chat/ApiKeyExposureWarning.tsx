@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,10 +38,27 @@ export function ApiKeyExposureWarningDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             This message looks like it contains an API key or private credential. Sending it can
-            place the value in chat history and agent context. Remove it and save it in Vault,
-            then share access from there.
+            place the value in chat history and agent context. Remove it before sending, then use
+            one of these secure options:
           </AlertDialogDescription>
         </AlertDialogHeader>
+
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>
+            <span className="text-foreground">Ask your agent for the key.</span> They&apos;ll give
+            you a secure method.
+          </li>
+          <li>
+            <span className="text-foreground">Add it directly to Vault.</span>{" "}
+            <Link
+              to="/manage/vault"
+              onClick={warning.dismissWarning}
+              className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+            >
+              Open Vault
+            </Link>
+          </li>
+        </ol>
 
         <label
           htmlFor={warningCheckboxId}

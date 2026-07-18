@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
 import { useApiKeyExposureWarning } from "@/hooks/useApiKeyExposureWarning";
@@ -25,6 +26,14 @@ function WarningHarness({ text, onSend }: { text: string; onSend: () => void }) 
       </button>
       <ApiKeyExposureWarningDialog warning={warning} />
     </>
+  );
+}
+
+function renderWarning(text: string, onSend: () => void) {
+  return render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <WarningHarness text={text} onSend={onSend} />
+    </MemoryRouter>,
   );
 }
 
@@ -62,7 +71,7 @@ describe("API key exposure warning", () => {
 
   it("sends ordinary chat text without opening the warning", () => {
     const onSend = vi.fn();
-    render(<WarningHarness text="Please compare the two provider configurations." onSend={onSend} />);
+    renderWarning("Please compare the two provider configurations.", onSend);
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
 
@@ -72,12 +81,15 @@ describe("API key exposure warning", () => {
 
   it("keeps the message unsent while the operator reviews it", () => {
     const onSend = vi.fn();
-    render(<WarningHarness text={prefixedKey()} onSend={onSend} />);
+    renderWarning(prefixedKey(), onSend);
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
 
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog", { name: "Possible API key in this message" })).toBeInTheDocument();
+    expect(screen.getByText("Ask your agent for the key.")).toBeInTheDocument();
+    expect(screen.getByText("Add it directly to Vault.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Vault" })).toHaveAttribute("href", "/manage/vault");
     expect(document.body).not.toHaveTextContent(prefixedKey());
 
     fireEvent.click(screen.getByRole("button", { name: "Review message" }));
@@ -88,7 +100,7 @@ describe("API key exposure warning", () => {
 
   it("offers a muted but enabled send-anyway action", () => {
     const onSend = vi.fn();
-    render(<WarningHarness text={prefixedKey()} onSend={onSend} />);
+    renderWarning(prefixedKey(), onSend);
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
     const sendAnyway = screen.getByRole("button", { name: "Send anyway" });
@@ -103,7 +115,7 @@ describe("API key exposure warning", () => {
 
   it("persists the warning opt-out and bypasses later checks", () => {
     const onSend = vi.fn();
-    render(<WarningHarness text={prefixedKey()} onSend={onSend} />);
+    renderWarning(prefixedKey(), onSend);
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "I understand the risk. Don't warn me again." }));
@@ -119,7 +131,7 @@ describe("API key exposure warning", () => {
 
   it("bypasses detection immediately when the stored opt-out appears", () => {
     const onSend = vi.fn();
-    render(<WarningHarness text={prefixedKey()} onSend={onSend} />);
+    renderWarning(prefixedKey(), onSend);
     window.localStorage.setItem(API_KEY_WARNING_DISABLED_STORAGE_KEY, "1");
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
