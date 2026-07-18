@@ -780,6 +780,53 @@ describe("sessionIndexDelete", () => {
     });
     expect(trashChatCount()).toBe(0);
   });
+
+  it("pages Trash with limit and skip while retaining offset compatibility", async () => {
+    const sessionKeys = [
+      "agent:main:aa:rpc-trash-page-a",
+      "agent:main:aa:rpc-trash-page-b",
+      "agent:main:aa:rpc-trash-page-c",
+    ];
+    for (const [index, sessionKey] of sessionKeys.entries()) {
+      insertRow({ sessionKey, sessionId: `sid-rpc-page-${index}` });
+      sessionIndexDelete(sessionKey);
+      getDb().prepare(
+        "UPDATE trash_index SET deletedAt = ? WHERE entityType = 'chat' AND entityKey = ?",
+      ).run(`2026-07-1${9 - index}T12:00:00.000Z`, sessionKey);
+    }
+
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("trash.list")!({
+      params: { type: "chat", limit: 1, skip: 1 },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        total: 3,
+        items: [expect.objectContaining({ sessionKey: sessionKeys[1] })],
+      },
+    });
+
+    await methods.get("trash.list")!({
+      params: { type: "chat", limit: 1, offset: 2 },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        total: 3,
+        items: [expect.objectContaining({ sessionKey: sessionKeys[2] })],
+      },
+    });
+  });
 });
 
 describe("sessionIndexRepairSessionIds", () => {

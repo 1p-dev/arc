@@ -26,6 +26,8 @@ export type TrashedChatListOptions = {
   excludeSessionKeyContains?: string[];
   allowSessionKeyContains?: string[];
   limit?: number;
+  skip?: number;
+  /** @deprecated Use `skip`. Kept for older gateway callers. */
   offset?: number;
 };
 
@@ -91,7 +93,7 @@ function likeFragment(fragment: string): string {
 function appendChatFilters(
   conditions: string[],
   bindings: unknown[],
-  opts?: Omit<TrashedChatListOptions, "limit" | "offset">,
+  opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offset">,
 ): void {
   conditions.push("trash.entityType = ?");
   bindings.push(CHAT_TRASH_TYPE);
@@ -118,7 +120,7 @@ function appendChatFilters(
   bindings.push(...excluded.map(likeFragment), ...allowed.map(likeFragment));
 }
 
-function chatWhere(opts?: Omit<TrashedChatListOptions, "limit" | "offset">): {
+function chatWhere(opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offset">): {
   sql: string;
   bindings: unknown[];
 } {
@@ -406,8 +408,14 @@ export function trashChatSubtree(rootKeyValue: string): TrashedChatRow[] {
 export function trashChatList(opts?: TrashedChatListOptions): TrashedChatRow[] {
   const db = getDb();
   const { sql, bindings } = chatWhere(opts);
-  const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
-  const offset = Math.max(0, opts?.offset ?? 0);
+  const requestedLimit = opts?.limit;
+  const requestedSkip = opts?.skip ?? opts?.offset;
+  const limit = typeof requestedLimit === "number" && Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(1, Math.floor(requestedLimit)), 500)
+    : 100;
+  const skip = typeof requestedSkip === "number" && Number.isFinite(requestedSkip)
+    ? Math.max(0, Math.floor(requestedSkip))
+    : 0;
   return db.prepare(
     `SELECT trash.entityType AS type,
             trash.entityKey AS key,
@@ -422,13 +430,13 @@ export function trashChatList(opts?: TrashedChatListOptions): TrashedChatRow[] {
        FROM trash_index AS trash
        JOIN session_index AS session ON session.sessionKey = trash.entityKey
        ${sql}
-      ORDER BY trash.deletedAt DESC
+      ORDER BY trash.deletedAt DESC, trash.entityKey ASC
       LIMIT ? OFFSET ?`,
-  ).all(...sqlParams(...bindings, limit, offset)) as TrashedChatRow[];
+  ).all(...sqlParams(...bindings, limit, skip)) as TrashedChatRow[];
 }
 
 export function trashChatCount(
-  opts?: Omit<TrashedChatListOptions, "limit" | "offset">,
+  opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offset">,
 ): number {
   const db = getDb();
   const { sql, bindings } = chatWhere(opts);
@@ -442,7 +450,7 @@ export function trashChatCount(
 }
 
 export function trashChatProjectCounts(
-  opts?: Omit<TrashedChatListOptions, "projectId" | "limit" | "offset">,
+  opts?: Omit<TrashedChatListOptions, "projectId" | "limit" | "skip" | "offset">,
 ): TrashProjectCount[] {
   const db = getDb();
   const { sql, bindings } = chatWhere(opts);
