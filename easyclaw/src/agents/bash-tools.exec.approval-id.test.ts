@@ -27,12 +27,14 @@ vi.mock("../infra/exec-obfuscation-detect.js", () => ({
 
 let callGatewayTool: typeof import("./tools/gateway.js").callGatewayTool;
 let createExecTool: typeof import("./bash-tools.exec.js").createExecTool;
+let processGatewayAllowlist: typeof import("./bash-tools.exec-host-gateway.js").processGatewayAllowlist;
 let detectCommandObfuscation: typeof import("../infra/exec-obfuscation-detect.js").detectCommandObfuscation;
 
 async function loadExecApprovalModules() {
   vi.resetModules();
   ({ callGatewayTool } = await import("./tools/gateway.js"));
   ({ createExecTool } = await import("./bash-tools.exec.js"));
+  ({ processGatewayAllowlist } = await import("./bash-tools.exec-host-gateway.js"));
   ({ detectCommandObfuscation } = await import("../infra/exec-obfuscation-detect.js"));
 }
 
@@ -447,6 +449,42 @@ describe("exec approvals", () => {
     expect(agentCalls[0]?.message).toContain(
       "An async command the user already approved has completed.",
     );
+  });
+
+  it("keeps secure vault execution in-band after command approval", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+      calls.push(method);
+      if (method === "exec.approval.request") {
+        return acceptedApprovalResponse(params);
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision: "allow-once" };
+      }
+      return { ok: true };
+    });
+
+    const result = await processGatewayAllowlist({
+      command: "echo brokered",
+      workdir: process.cwd(),
+      env: { PATH: process.env.PATH ?? "" },
+      pty: false,
+      defaultTimeoutSec: 30,
+      security: "full",
+      ask: "always",
+      safeBins: new Set(),
+      safeBinProfiles: {},
+      agentId: "main",
+      sessionKey: "agent:main:test-vault-approval",
+      warnings: [],
+      approvalRunningNoticeMs: 0,
+      maxOutput: 1_000,
+      pendingMaxOutput: 1_000,
+      waitForApproval: true,
+    });
+
+    expect(result.pendingResult).toBeUndefined();
+    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
   });
 
   it("requires a separate approval for each elevated command after allow-once", async () => {

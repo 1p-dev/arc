@@ -67,6 +67,7 @@ export type ProcessGatewayAllowlistParams = {
   maxOutput: number;
   pendingMaxOutput: number;
   trustedSafeBinDirs?: ReadonlySet<string>;
+  waitForApproval?: boolean;
 };
 
 export type ProcessGatewayAllowlistResult = {
@@ -219,18 +220,14 @@ export async function processGatewayAllowlist(
       turnSourceThreadId: params.turnSourceThreadId,
     });
 
-    void (async () => {
+    const resolveApprovalOutcome = async (onFailure: () => void) => {
       const decision = await resolveApprovalDecisionOrUndefined({
         approvalId,
         preResolvedDecision,
-        onFailure: () =>
-          void sendExecApprovalFollowupResult(
-            followupTarget,
-            `Exec denied (gateway id=${approvalId}, approval-request-failed): ${params.command}`,
-          ),
+        onFailure,
       });
       if (decision === undefined) {
-        return;
+        return { status: "failed" } as const;
       }
 
       const {
@@ -274,10 +271,37 @@ export async function processGatewayAllowlist(
         deniedReason = deniedReason ?? "allowlist-miss";
       }
 
-      if (deniedReason) {
+      return deniedReason
+        ? ({ status: "denied", reason: deniedReason } as const)
+        : ({ status: "approved" } as const);
+    };
+
+    if (params.waitForApproval) {
+      const outcome = await resolveApprovalOutcome(() => {});
+      if (outcome.status === "failed") {
+        throw new Error("Exec approval request failed.");
+      }
+      if (outcome.status === "denied") {
+        throw new Error(`exec denied: ${outcome.reason}`);
+      }
+      recordMatchedAllowlistUse(resolvedPath ?? undefined);
+      return { execCommandOverride: enforcedCommand };
+    }
+
+    void (async () => {
+      const outcome = await resolveApprovalOutcome(() =>
+        void sendExecApprovalFollowupResult(
+          followupTarget,
+          `Exec denied (gateway id=${approvalId}, approval-request-failed): ${params.command}`,
+        ),
+      );
+      if (outcome.status === "failed") {
+        return;
+      }
+      if (outcome.status === "denied") {
         await sendExecApprovalFollowupResult(
           followupTarget,
-          `Exec denied (gateway id=${approvalId}, ${deniedReason}): ${params.command}`,
+          `Exec denied (gateway id=${approvalId}, ${outcome.reason}): ${params.command}`,
         );
         return;
       }
@@ -313,11 +337,13 @@ export async function processGatewayAllowlist(
 
       markBackgrounded(run.session);
 
-      const outcome = await run.promise;
+      const processOutcome = await run.promise;
       const output = normalizeNotifyOutput(
-        tail(outcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
+        tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
       );
-      const exitLabel = outcome.timedOut ? "timeout" : `code ${outcome.exitCode ?? "?"}`;
+      const exitLabel = processOutcome.timedOut
+        ? "timeout"
+        : `code ${processOutcome.exitCode ?? "?"}`;
       const summary = output
         ? `Exec finished (gateway id=${approvalId}, session=${run.session.id}, ${exitLabel})\n${output}`
         : `Exec finished (gateway id=${approvalId}, session=${run.session.id}, ${exitLabel})`;
@@ -348,7 +374,7 @@ export async function processGatewayAllowlist(
     resolveApprovalAuditCandidatePath(
       allowlistEval.segments[0]?.resolution ?? null,
       params.workdir,
-    ),
+    ) ?? undefined,
   );
 
   return { execCommandOverride: enforcedCommand };
