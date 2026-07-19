@@ -586,6 +586,7 @@ export function createExecTool(
           pendingMaxOutput,
           trustedSafeBinDirs,
           waitForApproval: vaultUseRequested,
+          vaultReferenceUse: vaultCommandRefs.length > 0,
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

@@ -9,6 +9,7 @@ import {
   resolveApprovalAuditCandidatePath,
   requiresExecApproval,
   resolveAllowAlwaysPatterns,
+  splitCommandChainWithOperators,
 } from "../infra/exec-approvals.js";
 import {
   describeInterpreterInlineEval,
@@ -68,12 +69,28 @@ export type ProcessGatewayAllowlistParams = {
   pendingMaxOutput: number;
   trustedSafeBinDirs?: ReadonlySet<string>;
   waitForApproval?: boolean;
+  /** Immutable refs were parsed from an explicit easy-vault command. */
+  vaultReferenceUse?: boolean;
 };
 
 export type ProcessGatewayAllowlistResult = {
   execCommandOverride?: string;
   pendingResult?: AgentToolResult<ExecToolDetails>;
 };
+
+function isDirectEasyVaultReferenceCommand(
+  params: ProcessGatewayAllowlistParams,
+  analysis: ReturnType<typeof evaluateShellAllowlist>,
+): boolean {
+  if (!params.vaultReferenceUse || !analysis.analysisOk || analysis.segments.length !== 1) {
+    return false;
+  }
+  if (splitCommandChainWithOperators(params.command)) {
+    return false;
+  }
+  const executable = analysis.segments[0]?.argv[0];
+  return executable === "easy-vault" || executable === "/usr/local/bin/easy-vault";
+}
 
 export async function processGatewayAllowlist(
   params: ProcessGatewayAllowlistParams,
@@ -98,6 +115,7 @@ export async function processGatewayAllowlist(
   const analysisOk = allowlistEval.analysisOk;
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
+  const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, allowlistEval);
   const inlineEvalHit =
     params.strictInlineEval === true
       ? (allowlistEval.segments
@@ -147,15 +165,19 @@ export async function processGatewayAllowlist(
     segment.argv.some((token) => token.startsWith("<<")),
   );
   const requiresHeredocApproval =
-    hostSecurity === "allowlist" && analysisOk && allowlistSatisfied && hasHeredocSegment;
+    hostSecurity === "allowlist" &&
+    analysisOk &&
+    (allowlistSatisfied || directVaultReferenceCommand) &&
+    hasHeredocSegment;
   const requiresInlineEvalApproval = inlineEvalHit !== null;
   const requiresAsk =
-    requiresExecApproval({
-      ask: hostAsk,
-      security: hostSecurity,
-      analysisOk,
-      allowlistSatisfied,
-    }) ||
+    (!directVaultReferenceCommand &&
+      requiresExecApproval({
+        ask: hostAsk,
+        security: hostSecurity,
+        analysisOk,
+        allowlistSatisfied,
+      })) ||
     requiresHeredocApproval ||
     requiresInlineEvalApproval ||
     obfuscation.detected;
@@ -289,11 +311,12 @@ export async function processGatewayAllowlist(
     }
 
     void (async () => {
-      const outcome = await resolveApprovalOutcome(() =>
-        void sendExecApprovalFollowupResult(
-          followupTarget,
-          `Exec denied (gateway id=${approvalId}, approval-request-failed): ${params.command}`,
-        ),
+      const outcome = await resolveApprovalOutcome(
+        () =>
+          void sendExecApprovalFollowupResult(
+            followupTarget,
+            `Exec denied (gateway id=${approvalId}, approval-request-failed): ${params.command}`,
+          ),
       );
       if (outcome.status === "failed") {
         return;
@@ -366,7 +389,11 @@ export async function processGatewayAllowlist(
     };
   }
 
-  if (hostSecurity === "allowlist" && (!analysisOk || !allowlistSatisfied)) {
+  if (
+    !directVaultReferenceCommand &&
+    hostSecurity === "allowlist" &&
+    (!analysisOk || !allowlistSatisfied)
+  ) {
     throw new Error("exec denied: allowlist miss");
   }
 
