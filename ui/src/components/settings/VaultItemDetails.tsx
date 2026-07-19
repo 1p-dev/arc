@@ -344,6 +344,26 @@ export function VaultItemDetails({
   const projectChips = chips.filter((chip) => chip.type === "project");
   const agentChips = chips.filter((chip) => chip.type === "agent");
   const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
+  // Agent chips are grouped by their scope project (home project first, then
+  // alphabetical) instead of repeating "agent in project" on every chip.
+  const unscopedAgentChips = agentChips.filter((chip) => !chip.projectId);
+  const scopedAgentGroups: { projectId: string; chips: ShareChip[] }[] = [];
+  for (const chip of agentChips) {
+    if (!chip.projectId) continue;
+    let group = scopedAgentGroups.find((candidate) => candidate.projectId === chip.projectId);
+    if (!group) {
+      group = { projectId: chip.projectId, chips: [] };
+      scopedAgentGroups.push(group);
+    }
+    group.chips.push(chip);
+  }
+  scopedAgentGroups.sort((a, b) => {
+    if (a.projectId === item.projectId) return -1;
+    if (b.projectId === item.projectId) return 1;
+    const aName = projectNames.get(a.projectId) ?? a.projectId;
+    const bName = projectNames.get(b.projectId) ?? b.projectId;
+    return aName.localeCompare(bName);
+  });
   // Grants not represented by a chip: blocked principals and system actors
   // (main agent, integrations, operator).
   const otherGrants = grants.filter(
@@ -373,6 +393,27 @@ export function VaultItemDetails({
     } finally {
       setBusy(null);
     }
+  }
+
+  function renderAgentChip(chip: ShareChip) {
+    const agent = (agentsData?.agents ?? []).find((candidate) => candidate.id === chip.id);
+    const name = agent?.name || chip.id || "";
+    const avatarSource = agent ?? { id: chip.id ?? "", name };
+    return (
+      <AccessChip
+        key={`${chip.id}:${chip.projectId ?? ""}`}
+        label={name}
+        busy={busy === `chip:agent:${chip.id}:${chip.projectId ?? ""}`}
+        onRemove={() => void removePrincipal(chip)}
+      >
+        <img
+          src={getAgentAvatarUrl(avatarSource)}
+          onError={handleAvatarError(avatarSource)}
+          alt=""
+          className="h-5 w-5 rounded-full object-cover"
+        />
+      </AccessChip>
+    );
   }
 
   function grantLabel(grantRecord: VaultGrant): string {
@@ -525,63 +566,69 @@ export function VaultItemDetails({
               </div>
               <div>
                 <p className="text-xs font-medium text-foreground">Agents</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  {hasTrustedChip ? (
-                    <AccessChip
-                      label="All trusted agents"
-                      busy={busy === "chip:trusted-agents:all:"}
-                      onRemove={() => void removePrincipal({ type: "trusted-agents" })}
-                    >
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                        <Users className="h-3 w-3" aria-hidden="true" />
+                <div className="mt-1.5 space-y-2">
+                  {hasTrustedChip || unscopedAgentChips.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                          <Users className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                        Anywhere
                       </span>
-                    </AccessChip>
+                      {hasTrustedChip ? (
+                        <AccessChip
+                          label="All trusted agents"
+                          busy={busy === "chip:trusted-agents:all:"}
+                          onRemove={() => void removePrincipal({ type: "trusted-agents" })}
+                        >
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                            <Users className="h-3 w-3" aria-hidden="true" />
+                          </span>
+                        </AccessChip>
+                      ) : null}
+                      {unscopedAgentChips.map((chip) => renderAgentChip(chip))}
+                    </div>
                   ) : null}
-                  {agentChips.map((chip) => {
-                    const agent = (agentsData?.agents ?? []).find((candidate) => candidate.id === chip.id);
-                    const baseName = agent?.name || chip.id || "";
-                    const name = chip.projectId
-                      ? `${baseName} in ${projectNames.get(chip.projectId) ?? chip.projectId}`
-                      : baseName;
-                    const avatarSource = agent ?? { id: chip.id ?? "", name: baseName };
+                  {scopedAgentGroups.map((group) => {
+                    const project = projects.find((candidate) => candidate.id === group.projectId);
+                    const name = project?.name ?? group.projectId;
                     return (
-                      <AccessChip
-                        key={`${chip.id}:${chip.projectId ?? ""}`}
-                        label={name}
-                        busy={busy === `chip:agent:${chip.id}:${chip.projectId ?? ""}`}
-                        onRemove={() => void removePrincipal(chip)}
-                      >
-                        <img
-                          src={getAgentAvatarUrl(avatarSource)}
-                          onError={handleAvatarError(avatarSource)}
-                          alt=""
-                          className="h-5 w-5 rounded-full object-cover"
-                        />
-                      </AccessChip>
+                      <div key={group.projectId} className="flex flex-wrap items-center gap-1.5">
+                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0">
+                          <ProjectAvatar
+                            project={project ?? { id: group.projectId, name, avatar: { kind: "default" } }}
+                            size="md"
+                          />
+                          <span className="truncate">{name}</span>
+                        </span>
+                        {group.chips.map((chip) => renderAgentChip(chip))}
+                      </div>
                     );
                   })}
-                  {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? (
-                    <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
-                    </span>
-                  ) : null}
-                  <AgentPicker
-                    agents={grantableAgents}
-                    onChange={(value) =>
-                      void grant(
-                        value === AGENT_PICKER_ALL_TRUSTED ? "trusted-agents" : "agent",
-                        value === AGENT_PICKER_ALL_TRUSTED ? undefined : value,
-                        principalRead,
-                      )
-                    }
-                    includeAllTrusted
-                    excludeIds={[
-                      ...agentChips.map((chip) => chip.id ?? ""),
-                      ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : []),
-                    ]}
-                    disabled={busy !== null}
-                    trigger={addChipTrigger("Add agent")}
-                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? (
+                      <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
+                      </span>
+                    ) : null}
+                    <AgentPicker
+                      agents={grantableAgents}
+                      onChange={(value) =>
+                        void grant(
+                          value === AGENT_PICKER_ALL_TRUSTED ? "trusted-agents" : "agent",
+                          value === AGENT_PICKER_ALL_TRUSTED ? undefined : value,
+                          principalRead,
+                        )
+                      }
+                      includeAllTrusted
+                      excludeIds={[
+                        ...agentChips.map((chip) => chip.id ?? ""),
+                        ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : []),
+                      ]}
+                      disabled={busy !== null}
+                      trigger={addChipTrigger("Add agent")}
+                    />
+                  </div>
                 </div>
                 {canReadValue && (
                   <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
