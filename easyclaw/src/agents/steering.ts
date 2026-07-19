@@ -1,6 +1,11 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
+import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
-import { type EmbeddedRunOrigin, steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
+import {
+  type EmbeddedRunOrigin,
+  steerCustomEmbeddedPiMessage,
+  steerEmbeddedPiAgentMessage,
+} from "./pi-embedded-runner/runs.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
 
 /**
@@ -95,6 +100,38 @@ export function steerIntoActiveRun(
       onLost: opts?.onLost,
     });
   }
+  return true;
+}
+
+/**
+ * Inject a canonical typed system entry into an active run and track it until
+ * pi drains it into the live context. Unlike legacy runtime custom messages,
+ * this preserves the same transcript and UI shape used by an idle system turn.
+ */
+export function steerSystemEntryIntoActiveRun(
+  sessionId: string,
+  input: InputSystemEntry,
+  opts: {
+    steerId?: string;
+    onDrained?: () => void | Promise<void>;
+    onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+    origin?: EmbeddedRunOrigin;
+  } = {},
+): boolean {
+  const entry = buildSystemEntryMessage(input);
+  const ref = steerEmbeddedPiAgentMessage(
+    sessionId,
+    entry,
+    opts.origin ? { origin: opts.origin } : undefined,
+  );
+  if (!ref) return false;
+  registerPendingMidTurnSteer({
+    steerId: opts.steerId ?? generateSecureUuid(),
+    sessionId,
+    ref,
+    onDrained: opts.onDrained,
+    onLost: opts.onLost,
+  });
   return true;
 }
 

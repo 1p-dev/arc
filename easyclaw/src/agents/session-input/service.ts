@@ -1,0 +1,449 @@
+import { randomUUID } from "node:crypto";
+import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
+import type { SessionInputQueueStore } from "./store.js";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  QueuedSessionInput,
+  SessionInput,
+  StoredSessionInputPayload,
+} from "./types.js";
+
+const DEFAULT_LEASE_MS = 30_000;
+const DEFAULT_POLL_MS = 1_000;
+const DEFAULT_MAX_CONCURRENT = 2;
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_RECEIPT_RETENTION_MS = 90 * 24 * 60 * 60_000;
+const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
+const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
+
+type Logger = {
+  debug?: (message: string) => void;
+  info?: (message: string) => void;
+  warn: (message: string) => void;
+};
+
+export type SessionInputSteerCallbacks = {
+  onDrained: () => void;
+  onLost: (reason: "ended" | "aborted") => void;
+};
+
+export type SessionInputDeliveryDeps = {
+  store: SessionInputQueueStore;
+  /** Return true only after the input has entered the durable transcript. */
+  hasPersisted: (item: QueuedSessionInput) => boolean | Promise<boolean>;
+  /** Active-run fast path. The callbacks settle the durable queue lease. */
+  trySteer: (item: QueuedSessionInput, callbacks: SessionInputSteerCallbacks) => boolean;
+  /** Idle/busy fallback. This must wait for the queued agent run to finish. */
+  runTurn: (item: QueuedSessionInput, signal: AbortSignal) => Promise<void>;
+  /** Best-effort visible warning before a terminal item is discarded. */
+  appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  logger: Logger;
+  now?: () => number;
+  leaseMs?: number;
+  pollMs?: number;
+  maxConcurrent?: number;
+  maxAttempts?: number;
+  retryDelayMs?: (attempts: number) => number;
+  receiptRetentionMs?: number;
+  deadLetterTimeoutMs?: number;
+};
+
+export type SessionInputDeliveryService = ReturnType<typeof createSessionInputDeliveryService>;
+
+function cleanRequiredString(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${label} is required`);
+  }
+  return value.trim();
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function assertInput(input: unknown): asserts input is SessionInput {
+  if (!isPlainObject(input)) throw new Error("session input must be an object");
+  if (input.kind === "user") {
+    cleanRequiredString(input.text, "session input text");
+    if (input.inputProvenance !== undefined && !isPlainObject(input.inputProvenance)) {
+      throw new Error("session input provenance must be an object");
+    }
+    return;
+  }
+  if (input.kind !== "system") throw new Error("session input kind must be user or system");
+  cleanRequiredString(input.text, "session input text");
+  if (
+    typeof input.type !== "string" ||
+    !(SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)
+  ) {
+    throw new Error("session system input type is invalid");
+  }
+  if (
+    input.severity !== undefined &&
+    (typeof input.severity !== "string" ||
+      !(SYSTEM_SEVERITY_VALUES as readonly string[]).includes(input.severity))
+  ) {
+    throw new Error("session system input severity is invalid");
+  }
+  if (
+    input.modelContextLimit !== undefined &&
+    (typeof input.modelContextLimit !== "number" ||
+      !Number.isSafeInteger(input.modelContextLimit) ||
+      input.modelContextLimit <= 0)
+  ) {
+    throw new Error("session system input modelContextLimit must be a positive integer");
+  }
+  if (input.data !== undefined && !isPlainObject(input.data)) {
+    throw new Error("session system input data must be an object");
+  }
+}
+
+function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
+  const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+  const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
+  assertInput(params.input);
+  const input = {
+    ...params.input,
+    text: params.input.text.trim(),
+  } as SessionInput;
+  const normalized: DeliverSessionInputParams = {
+    sessionKey,
+    idempotencyKey,
+    input,
+    ...(params.origin ? { origin: params.origin } : {}),
+  };
+  try {
+    JSON.stringify({ version: 1, input, ...(params.origin ? { origin: params.origin } : {}) });
+  } catch (error) {
+    throw new Error(
+      `session input must be JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return normalized;
+}
+
+function validateStoredPayload(payload: unknown): payload is StoredSessionInputPayload {
+  if (!isPlainObject(payload) || payload.version !== 1) return false;
+  try {
+    assertInput(payload.input);
+  } catch {
+    return false;
+  }
+  return payload.origin === undefined || isPlainObject(payload.origin);
+}
+
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.replaceAll(/\s+/g, " ").trim().slice(0, 1_000) || "unknown delivery error";
+}
+
+function defaultRetryDelayMs(attempts: number): number {
+  if (attempts <= 1) return 1_000;
+  if (attempts === 2) return 5_000;
+  return 30_000;
+}
+
+async function withTimeout(promise: Promise<void>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("failure notice timed out")), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps) {
+  const owner = randomUUID();
+  const now = deps.now ?? Date.now;
+  const leaseMs = Math.max(1_000, deps.leaseMs ?? DEFAULT_LEASE_MS);
+  const pollMs = Math.max(50, deps.pollMs ?? DEFAULT_POLL_MS);
+  const maxConcurrent = Math.max(1, deps.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
+  const maxAttempts = Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
+  const retryDelayMs = deps.retryDelayMs ?? defaultRetryDelayMs;
+  const receiptRetentionMs = Math.max(
+    24 * 60 * 60_000,
+    deps.receiptRetentionMs ?? DEFAULT_RECEIPT_RETENTION_MS,
+  );
+  const deadLetterTimeoutMs = Math.max(
+    100,
+    deps.deadLetterTimeoutMs ?? DEFAULT_DEAD_LETTER_TIMEOUT_MS,
+  );
+
+  let started = false;
+  let stopped = false;
+  let draining = false;
+  let pollTimer: NodeJS.Timeout | undefined;
+  let receiptTimer: NodeJS.Timeout | undefined;
+  let kickHandle: NodeJS.Immediate | undefined;
+  const inFlight = new Map<string, Promise<void>>();
+  const heartbeatTimers = new Map<string, NodeJS.Timeout>();
+  const deliveryControllers = new Map<string, AbortController>();
+
+  const finish = (item: QueuedSessionInput, outcome: "processed" | "dropped"): void => {
+    if (stopped) return;
+    const finished = deps.store.finish({
+      deliveryId: item.deliveryId,
+      owner,
+      sessionKey: item.sessionKey,
+      idempotencyKey: item.idempotencyKey,
+      outcome,
+      now: now(),
+    });
+    if (!finished) {
+      deps.logger.debug?.(
+        `session input finish lost its lease: deliveryId=${item.deliveryId} outcome=${outcome}`,
+      );
+    }
+  };
+
+  const deadLetter = async (item: QueuedSessionInput, attempts: number): Promise<void> => {
+    try {
+      await withTimeout(deps.appendFailureNotice(item, attempts), deadLetterTimeoutMs);
+    } catch (error) {
+      deps.logger.warn(
+        `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+    } finally {
+      // A broken notice writer must never wedge this queue. The compact receipt
+      // keeps callback retries idempotent while the raw payload is removed.
+      finish(item, "dropped");
+    }
+  };
+
+  const fail = async (item: QueuedSessionInput, error: unknown): Promise<void> => {
+    if (stopped) return;
+    const nextAttempts = item.attempts + 1;
+    const terminal = nextAttempts >= maxAttempts;
+    const failure = errorText(error);
+    const recordedAttempts = deps.store.recordFailure({
+      deliveryId: item.deliveryId,
+      owner,
+      now: now(),
+      retryAt: now() + (terminal ? 0 : Math.max(1, retryDelayMs(nextAttempts))),
+      error: failure,
+      terminal,
+    });
+    if (recordedAttempts === null) return;
+    if (terminal) {
+      deps.logger.warn(
+        `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey}`,
+      );
+      await deadLetter(
+        { ...item, attempts: recordedAttempts, lastError: failure },
+        recordedAttempts,
+      );
+    }
+  };
+
+  const processOne = async (item: QueuedSessionInput): Promise<void> => {
+    if (!validateStoredPayload(item.payload)) {
+      await fail(item, new Error("stored session input payload is invalid"));
+      return;
+    }
+    if (item.attempts >= maxAttempts) {
+      await deadLetter(item, item.attempts);
+      return;
+    }
+
+    const controller = new AbortController();
+    deliveryControllers.set(item.deliveryId, controller);
+    const heartbeat = setInterval(
+      () => {
+        if (stopped) return;
+        const extended = deps.store.extendLease({
+          deliveryId: item.deliveryId,
+          owner,
+          now: now(),
+          leaseMs,
+        });
+        if (!extended) {
+          deps.logger.debug?.(
+            `session input lease was not extended: deliveryId=${item.deliveryId}`,
+          );
+        }
+      },
+      Math.max(250, Math.floor(leaseMs / 3)),
+    );
+    heartbeat.unref?.();
+    heartbeatTimers.set(item.deliveryId, heartbeat);
+
+    try {
+      try {
+        if (await deps.hasPersisted(item)) {
+          finish(item, "processed");
+          return;
+        }
+      } catch (error) {
+        deps.logger.debug?.(
+          `session input persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+        );
+      }
+
+      const steerOutcome = await new Promise<
+        "not-active" | "drained" | "ended" | "aborted" | "stopped"
+      >((resolve) => {
+        let settled = false;
+        const settle = (value: "not-active" | "drained" | "ended" | "aborted" | "stopped") => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        controller.signal.addEventListener("abort", () => settle("stopped"), { once: true });
+        try {
+          const accepted = deps.trySteer(item, {
+            onDrained: () => settle("drained"),
+            onLost: (reason) => settle(reason),
+          });
+          if (!accepted) settle("not-active");
+        } catch (error) {
+          deps.logger.debug?.(
+            `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+          settle("not-active");
+        }
+      });
+
+      if (stopped || steerOutcome === "stopped") return;
+      if (steerOutcome === "drained") {
+        finish(item, "processed");
+        return;
+      }
+      if (steerOutcome === "ended" || steerOutcome === "aborted") {
+        await fail(item, new Error(`active steer was lost (${steerOutcome})`));
+        return;
+      }
+
+      try {
+        await deps.runTurn(item, controller.signal);
+        finish(item, "processed");
+      } catch (error) {
+        try {
+          if (await deps.hasPersisted(item)) {
+            // The turn entered transcript history, so it was consumed even if
+            // the provider later failed. Retrying would duplicate user input.
+            finish(item, "processed");
+            return;
+          }
+        } catch {
+          // Without durable proof, use the bounded retry path below.
+        }
+        await fail(item, error);
+      }
+    } finally {
+      clearInterval(heartbeat);
+      heartbeatTimers.delete(item.deliveryId);
+      deliveryControllers.delete(item.deliveryId);
+    }
+  };
+
+  const kick = (): void => {
+    if (!started || stopped || kickHandle) return;
+    kickHandle = setImmediate(() => {
+      kickHandle = undefined;
+      void drainNow();
+    });
+    kickHandle.unref?.();
+  };
+
+  const drainNow = async (): Promise<void> => {
+    if (!started || stopped || draining) return;
+    const capacity = maxConcurrent - inFlight.size;
+    if (capacity <= 0) return;
+    draining = true;
+    try {
+      const claimed = deps.store.claimReadyHeads({
+        owner,
+        now: now(),
+        leaseMs,
+        limit: capacity,
+      });
+      for (const item of claimed) {
+        const task = processOne(item)
+          .catch((error) => {
+            deps.logger.warn(
+              `session input worker failed unexpectedly: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+          })
+          .finally(() => {
+            inFlight.delete(item.deliveryId);
+            kick();
+          });
+        inFlight.set(item.deliveryId, task);
+      }
+    } catch (error) {
+      deps.logger.warn(`session input queue drain failed: ${errorText(error)}`);
+    } finally {
+      draining = false;
+    }
+  };
+
+  return {
+    deliver(params: DeliverSessionInputParams): DeliverSessionInputResult {
+      const result = deps.store.enqueue(normalizeDelivery(params), { now: now() });
+      if (result.status === "queued" || result.status === "duplicate") kick();
+      return result;
+    },
+
+    start(): void {
+      if (started && !stopped) return;
+      started = true;
+      stopped = false;
+      try {
+        deps.store.pruneReceipts(now() - receiptRetentionMs);
+      } catch (error) {
+        deps.logger.warn(`session input receipt cleanup failed: ${errorText(error)}`);
+      }
+      pollTimer = setInterval(() => void drainNow(), pollMs);
+      pollTimer.unref?.();
+      receiptTimer = setInterval(() => {
+        try {
+          deps.store.pruneReceipts(now() - receiptRetentionMs);
+        } catch (error) {
+          deps.logger.warn(`session input receipt cleanup failed: ${errorText(error)}`);
+        }
+      }, RECEIPT_PRUNE_INTERVAL_MS);
+      receiptTimer.unref?.();
+      kick();
+    },
+
+    stop(): void {
+      stopped = true;
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = undefined;
+      if (receiptTimer) clearInterval(receiptTimer);
+      receiptTimer = undefined;
+      if (kickHandle) clearImmediate(kickHandle);
+      kickHandle = undefined;
+      for (const timer of heartbeatTimers.values()) clearInterval(timer);
+      heartbeatTimers.clear();
+      for (const controller of deliveryControllers.values()) controller.abort();
+      deliveryControllers.clear();
+    },
+
+    /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
+    async drainNow(): Promise<void> {
+      await drainNow();
+    },
+
+    async waitForIdle(): Promise<void> {
+      while (true) {
+        if (inFlight.size > 0) {
+          await Promise.allSettled([...inFlight.values()]);
+          continue;
+        }
+        if (draining || kickHandle) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          continue;
+        }
+        return;
+      }
+    },
+  };
+}

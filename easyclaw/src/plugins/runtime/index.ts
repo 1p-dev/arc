@@ -130,6 +130,16 @@ function createUnavailableSubagentRuntime(): PluginRuntime["subagent"] {
   };
 }
 
+function createUnavailableSessionInputRuntime(): PluginRuntime["sessionInput"] {
+  return {
+    deliver: async () => {
+      throw new Error(
+        "Plugin runtime session input is only available while the gateway is running.",
+      );
+    },
+  };
+}
+
 // ── Process-global gateway subagent runtime ─────────────────────────
 // The gateway creates a real subagent runtime during startup, but gateway-owned
 // plugin registries may be loaded (and cached) before the gateway path runs.
@@ -143,12 +153,14 @@ const GATEWAY_SUBAGENT_SYMBOL: unique symbol = Symbol.for(
 
 type GatewaySubagentState = {
   subagent: PluginRuntime["subagent"] | undefined;
+  sessionInput: PluginRuntime["sessionInput"] | undefined;
 };
 
 const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
   GATEWAY_SUBAGENT_SYMBOL,
   () => ({
     subagent: undefined,
+    sessionInput: undefined,
   }),
 );
 
@@ -168,6 +180,14 @@ export function setGatewaySubagentRuntime(subagent: PluginRuntime["subagent"]): 
  */
 export function clearGatewaySubagentRuntime(): void {
   gatewaySubagentState.subagent = undefined;
+}
+
+export function setGatewaySessionInputRuntime(sessionInput: PluginRuntime["sessionInput"]): void {
+  gatewaySubagentState.sessionInput = sessionInput;
+}
+
+export function clearGatewaySessionInputRuntime(): void {
+  gatewaySubagentState.sessionInput = undefined;
 }
 
 /**
@@ -197,9 +217,26 @@ function createLateBindingSubagent(
   });
 }
 
+function createLateBindingSessionInput(
+  explicit?: PluginRuntime["sessionInput"],
+  allowGatewayBinding = false,
+): PluginRuntime["sessionInput"] {
+  if (explicit) return explicit;
+  const unavailable = createUnavailableSessionInputRuntime();
+  if (!allowGatewayBinding) return unavailable;
+  return new Proxy(unavailable, {
+    get(_target, prop, _receiver) {
+      const resolved = gatewaySubagentState.sessionInput ?? unavailable;
+      return Reflect.get(resolved, prop, resolved);
+    },
+  });
+}
+
 export type CreatePluginRuntimeOptions = {
   subagent?: PluginRuntime["subagent"];
+  sessionInput?: PluginRuntime["sessionInput"];
   allowGatewaySubagentBinding?: boolean;
+  allowGatewaySessionInputBinding?: boolean;
 };
 
 export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): PluginRuntime {
@@ -211,6 +248,10 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
     subagent: createLateBindingSubagent(
       _options.subagent,
       _options.allowGatewaySubagentBinding === true,
+    ),
+    sessionInput: createLateBindingSessionInput(
+      _options.sessionInput,
+      _options.allowGatewaySessionInputBinding === true,
     ),
     system: createRuntimeSystem(),
     media: createRuntimeMedia(),

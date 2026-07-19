@@ -1,0 +1,87 @@
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type {
+  InputSystemEntry,
+  SystemEntryType,
+  SystemSeverity,
+} from "../../sessions/system-entry.js";
+
+export type SessionInputOrigin = {
+  provider?: string;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
+};
+
+export type SessionUserInput = {
+  kind: "user";
+  text: string;
+  inputProvenance?: InputProvenance;
+};
+
+export type SessionSystemInput = {
+  kind: "system";
+  type: SystemEntryType;
+  text: string;
+  severity?: SystemSeverity;
+  rollupKey?: string;
+  modelContextLimit?: number;
+  data?: Record<string, unknown>;
+  /** Keep an internal continuation in model history without showing its assistant reply. */
+  suppressAssistantDisplay?: boolean;
+};
+
+export type SessionInput = SessionUserInput | SessionSystemInput;
+
+export type DeliverSessionInputParams = {
+  sessionKey: string;
+  /** Stable caller-owned identity. Required so callback retries remain harmless. */
+  idempotencyKey: string;
+  input: SessionInput;
+  /** When supplied, an active run is steered only if its channel origin matches exactly. */
+  origin?: SessionInputOrigin;
+};
+
+export type SessionInputReceiptStatus = "queued" | "duplicate" | "processed" | "dropped";
+
+export type DeliverSessionInputResult = {
+  deliveryId: string;
+  status: SessionInputReceiptStatus;
+};
+
+export type StoredSessionInputPayload = {
+  version: 1;
+  input: SessionInput;
+  origin?: SessionInputOrigin;
+};
+
+export type QueuedSessionInput = {
+  deliveryId: string;
+  sessionKey: string;
+  idempotencyKey: string;
+  inputKind: SessionInput["kind"];
+  payload: StoredSessionInputPayload;
+  attempts: number;
+  availableAt: number;
+  leaseOwner?: string;
+  leaseExpiresAt?: number;
+  lastError?: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export function toInputSystemEntry(
+  input: SessionSystemInput,
+  idempotencyKey: string,
+): InputSystemEntry {
+  return {
+    type: input.type,
+    text: input.text,
+    idempotencyKey,
+    ...(input.severity ? { severity: input.severity } : {}),
+    ...(input.rollupKey ? { rollupKey: input.rollupKey } : {}),
+    ...(input.modelContextLimit !== undefined
+      ? { modelContextLimit: input.modelContextLimit }
+      : {}),
+    ...(input.data ? { data: input.data } : {}),
+  };
+}

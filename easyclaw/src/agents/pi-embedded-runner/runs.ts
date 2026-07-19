@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import {
   diagnosticLogger as diag,
   logMessageQueued,
@@ -33,6 +34,8 @@ type EmbeddedPiQueueHandle = {
    * (see steering-pending.ts).
    */
   steerCustom: (message: EmbeddedSteerCustomMessage) => object;
+  /** Queue an already-canonical agent message and return its drain identity token. */
+  steerMessage?: (message: AgentMessage) => object;
   isStreaming: () => boolean;
   isCompacting: () => boolean;
   abort: () => void;
@@ -127,6 +130,37 @@ export function steerCustomEmbeddedPiMessage(
   }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
   return handle.steerCustom(message);
+}
+
+/**
+ * Inject an already-canonical message into an active run. This is used for
+ * typed system entries, whose provenance and openclawSystem metadata must be
+ * preserved instead of being flattened into a custom runtime message.
+ */
+export function steerEmbeddedPiAgentMessage(
+  sessionId: string,
+  message: AgentMessage,
+  opts?: { origin?: EmbeddedRunOrigin },
+): object | null {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle || !handle.steerMessage) {
+    diag.debug(`steer message failed: sessionId=${sessionId} reason=no_active_run`);
+    return null;
+  }
+  if (!handle.isStreaming()) {
+    diag.debug(`steer message failed: sessionId=${sessionId} reason=not_streaming`);
+    return null;
+  }
+  if (handle.isCompacting()) {
+    diag.debug(`steer message failed: sessionId=${sessionId} reason=compacting`);
+    return null;
+  }
+  if (opts?.origin && !areEmbeddedRunOriginsEqual(handle.origin, opts.origin)) {
+    diag.debug(`steer message failed: sessionId=${sessionId} reason=origin_mismatch`);
+    return null;
+  }
+  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
+  return handle.steerMessage(message);
 }
 
 function normalizeOriginPart(value: string | number | undefined): string | undefined {

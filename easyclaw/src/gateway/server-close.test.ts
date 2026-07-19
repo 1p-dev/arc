@@ -29,6 +29,7 @@ describe("createGatewayCloseHandler", () => {
       governorNoticesUnsub: null,
       governorPostureUnsub: null,
       updateCheckStop: null,
+      sessionInputStop: null,
       nodePresenceTimers: new Map(),
       broadcast: vi.fn(),
       tickInterval: setInterval(() => undefined, 60_000),

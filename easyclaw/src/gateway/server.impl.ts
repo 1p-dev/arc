@@ -6,6 +6,7 @@ import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js"
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
+import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import {
@@ -84,7 +85,11 @@ import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
-import { createPluginRuntime } from "../plugins/runtime/index.js";
+import {
+  clearGatewaySessionInputRuntime,
+  createPluginRuntime,
+  setGatewaySessionInputRuntime,
+} from "../plugins/runtime/index.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
 import { onProjectsChanged } from "../projects/events.js";
@@ -228,6 +233,7 @@ const logHooks = log.child("hooks");
 const logPlugins = log.child("plugins");
 const logWsControl = log.child("ws");
 const logSecrets = log.child("secrets");
+const logSessionInput = log.child("session-input");
 const gatewayRuntime = runtimeForLogger(log);
 const canvasRuntime = runtimeForLogger(logCanvas);
 
@@ -1650,6 +1656,23 @@ export async function startGatewayServer(
   // current gateway context without relying on a startup snapshot.
   setFallbackGatewayContextResolver(() => gatewayRequestContext);
 
+  // Bind the durable session-input runtime before plugin services start. Its
+  // per-chat queue survives restarts; the late-bound subagent runtime supplies
+  // the ordinary queued-turn fallback when no active run can be steered.
+  clearGatewaySessionInputRuntime();
+  const sessionInputService = minimalTestGateway
+    ? null
+    : createGatewaySessionInputDeliveryService({
+        subagent: createPluginRuntime({ allowGatewaySubagentBinding: true }).subagent,
+        logger: logSessionInput,
+      });
+  if (sessionInputService) {
+    setGatewaySessionInputRuntime({
+      deliver: async (params) => sessionInputService.deliver(params),
+    });
+    sessionInputService.start();
+  }
+
   attachGatewayWsHandlers({
     wss,
     clients,
@@ -1837,6 +1860,10 @@ export async function startGatewayServer(
     resourceGovernor,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
     updateCheckStop: stopGatewayUpdateCheck,
+    sessionInputStop: () => {
+      sessionInputService?.stop();
+      clearGatewaySessionInputRuntime();
+    },
     nodePresenceTimers,
     broadcast,
     tickInterval,

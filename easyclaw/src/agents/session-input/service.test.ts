@@ -1,0 +1,256 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { migrateEasyDb } from "../../easy-db/schema.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
+import { createSessionInputQueueStore } from "./store.js";
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function createHarness(
+  overrides: Partial<Parameters<typeof createSessionInputDeliveryService>[0]> = {},
+) {
+  const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+  migrateEasyDb(db);
+  const store = createSessionInputQueueStore(db);
+  let clock = 1_000;
+  const deps: Parameters<typeof createSessionInputDeliveryService>[0] = {
+    store,
+    hasPersisted: vi.fn(() => false),
+    trySteer: vi.fn(() => false),
+    runTurn: vi.fn(async () => {}),
+    appendFailureNotice: vi.fn(async () => {}),
+    logger: { debug: vi.fn(), warn: vi.fn() },
+    now: () => clock,
+    leaseMs: 1_000,
+    pollMs: 60_000,
+    retryDelayMs: () => 1,
+    ...overrides,
+  };
+  const service = createSessionInputDeliveryService(deps);
+  service.start();
+  return {
+    db,
+    store,
+    deps,
+    service,
+    advance(ms: number) {
+      clock += ms;
+    },
+  };
+}
+
+const harnesses: Array<ReturnType<typeof createHarness>> = [];
+
+afterEach(() => {
+  for (const harness of harnesses.splice(0)) {
+    harness.service.stop();
+    harness.db.close();
+  }
+});
+
+describe("session input delivery service", () => {
+  it("consumes an active-run steer only when its drain callback fires", async () => {
+    let callbacks: SessionInputSteerCallbacks | undefined;
+    const harness = createHarness({
+      trySteer: vi.fn((_item, nextCallbacks) => {
+        callbacks = nextCallbacks;
+        return true;
+      }),
+    });
+    harnesses.push(harness);
+    const request = {
+      sessionKey: "agent:main:active",
+      idempotencyKey: "active-1",
+      input: { kind: "system" as const, type: "connection-status" as const, text: "Connected" },
+    };
+    harness.service.deliver(request);
+    await harness.service.drainNow();
+
+    await vi.waitFor(() => expect(callbacks).toBeDefined());
+    expect(harness.store.countQueued()).toBe(1);
+    callbacks?.onDrained();
+    await harness.service.waitForIdle();
+
+    expect(harness.store.countQueued()).toBe(0);
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.service.deliver(request).status).toBe("processed");
+  });
+
+  it("runs idle input as a queued turn", async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:idle",
+      idempotencyKey: "idle-1",
+      input: { kind: "user", text: "Please continue" },
+    });
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("drops one repeatedly failing head and continues the same chat queue", async () => {
+    const runTurn = vi.fn(async (item: { payload: { input: { text: string } } }) => {
+      if (item.payload.input.text === "bad") throw new Error("permanent adapter failure");
+    });
+    const appendFailureNotice = vi.fn(async () => {});
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+      appendFailureNotice,
+    });
+    harnesses.push(harness);
+    const bad = {
+      sessionKey: "agent:main:ordered",
+      idempotencyKey: "bad-1",
+      input: { kind: "user" as const, text: "bad" },
+    };
+    const good = {
+      sessionKey: "agent:main:ordered",
+      idempotencyKey: "good-1",
+      input: { kind: "user" as const, text: "good" },
+    };
+    harness.service.deliver(bad);
+    harness.advance(1);
+    harness.service.deliver(good);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      harness.advance(2);
+      await harness.service.drainNow();
+      await harness.service.waitForIdle();
+    }
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(appendFailureNotice).toHaveBeenCalledOnce();
+    expect(runTurn.mock.calls.map(([item]) => item.payload.input.text)).toEqual([
+      "bad",
+      "bad",
+      "bad",
+      "good",
+    ]);
+    expect(harness.store.countQueued()).toBe(0);
+    expect(harness.service.deliver(bad).status).toBe("dropped");
+    expect(harness.service.deliver(good).status).toBe("processed");
+  });
+
+  it("does not let a blocked chat prevent another chat from completing", async () => {
+    const blocked = deferred();
+    const runTurn = vi.fn(async (item: { sessionKey: string }) => {
+      if (item.sessionKey.endsWith("slow")) await blocked.promise;
+    });
+    const harness = createHarness({
+      maxConcurrent: 2,
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:slow",
+      idempotencyKey: "slow-1",
+      input: { kind: "user", text: "wait" },
+    });
+    harness.advance(1);
+    harness.service.deliver({
+      sessionKey: "agent:main:fast",
+      idempotencyKey: "fast-1",
+      input: { kind: "user", text: "go" },
+    });
+
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(harness.store.countQueued("agent:main:fast")).toBe(0));
+    expect(harness.store.countQueued("agent:main:slow")).toBe(1);
+    blocked.resolve();
+    await harness.service.waitForIdle();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("advances at most two chat queues concurrently by default", async () => {
+    const gates = new Map([
+      ["agent:main:one", deferred()],
+      ["agent:main:two", deferred()],
+      ["agent:main:three", deferred()],
+    ]);
+    const started: string[] = [];
+    const runTurn = vi.fn(async (item: { sessionKey: string }) => {
+      started.push(item.sessionKey);
+      await gates.get(item.sessionKey)?.promise;
+    });
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    for (const [index, sessionKey] of [...gates.keys()].entries()) {
+      harness.advance(1);
+      harness.service.deliver({
+        sessionKey,
+        idempotencyKey: `delivery-${index}`,
+        input: { kind: "user", text: `message ${index}` },
+      });
+    }
+
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started).toEqual(["agent:main:one", "agent:main:two"]);
+
+    gates.get("agent:main:one")?.resolve();
+    await vi.waitFor(() => expect(started).toHaveLength(3));
+    expect(started[2]).toBe("agent:main:three");
+    gates.get("agent:main:two")?.resolve();
+    gates.get("agent:main:three")?.resolve();
+    await harness.service.waitForIdle();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("resumes an in-flight chat queue after the old gateway lease expires", async () => {
+    const first = createHarness({
+      runTurn: vi.fn(
+        async (_item, signal) =>
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          ),
+      ),
+    });
+    harnesses.push(first);
+    first.service.deliver({
+      sessionKey: "agent:main:restart-service",
+      idempotencyKey: "restart-service-1",
+      input: { kind: "user", text: "resume after restart" },
+    });
+    await first.service.drainNow();
+    await vi.waitFor(() => expect(first.deps.runTurn).toHaveBeenCalledOnce());
+    first.service.stop();
+    await first.service.waitForIdle();
+
+    let secondClock = 1_999;
+    const secondRunTurn = vi.fn(async () => {});
+    const second = createSessionInputDeliveryService({
+      store: first.store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: secondRunTurn,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), warn: vi.fn() },
+      now: () => secondClock,
+      leaseMs: 1_000,
+      pollMs: 60_000,
+    });
+    second.start();
+    await second.drainNow();
+    expect(secondRunTurn).not.toHaveBeenCalled();
+
+    secondClock = 2_000;
+    await second.drainNow();
+    await second.waitForIdle();
+    expect(secondRunTurn).toHaveBeenCalledOnce();
+    expect(first.store.countQueued()).toBe(0);
+    second.stop();
+  });
+});

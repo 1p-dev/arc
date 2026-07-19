@@ -492,6 +492,7 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
           ...(params.extraSystemPrompt && { extraSystemPrompt: params.extraSystemPrompt }),
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
+          ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
           ...(params.routing && { routing: params.routing }),
           ...(params.inputSystemEntry && { inputSystemEntry: params.inputSystemEntry }),
           ...(params.suppressAssistantDisplay !== undefined && {
@@ -503,7 +504,9 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         {
           allowSyntheticModelOverride,
           allowInternalSystemEntry:
-            params.inputSystemEntry !== undefined || params.suppressAssistantDisplay !== undefined,
+            params.inputSystemEntry !== undefined ||
+            params.suppressAssistantDisplay !== undefined ||
+            params.clientMessageId !== undefined,
         },
       );
       const runId = payload?.runId;
@@ -594,6 +597,7 @@ export function loadGatewayPlugins(params: {
     coreGatewayHandlers: params.coreGatewayHandlers,
     runtimeOptions: {
       allowGatewaySubagentBinding: true,
+      allowGatewaySessionInputBinding: true,
     },
     preferSetupRuntimeForChannelPlugins: params.preferSetupRuntimeForChannelPlugins,
   });

@@ -27,6 +27,7 @@ export function createGatewayCloseHandler(params: {
    *  covers embedders that bypass the run loop. */
   noteCleanShutdown: () => void;
   updateCheckStop?: (() => void) | null;
+  sessionInputStop?: (() => void) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
   tickInterval: ReturnType<typeof setInterval>;
@@ -64,6 +65,11 @@ export function createGatewayCloseHandler(params: {
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
           ? Math.max(0, Math.floor(opts.restartExpectedMs))
           : null;
+      try {
+        params.sessionInputStop?.();
+      } catch {
+        /* ignore */
+      }
       if (params.bonjourStop) {
         try {
           await params.bonjourStop();

@@ -5,8 +5,10 @@ import { requestSentryNow } from "../../infra/sentry-wake.js";
 import * as execModule from "../../process/exec.js";
 import { onSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import {
+  clearGatewaySessionInputRuntime,
   clearGatewaySubagentRuntime,
   createPluginRuntime,
+  setGatewaySessionInputRuntime,
   setGatewaySubagentRuntime,
 } from "./index.js";
 
@@ -14,6 +16,7 @@ describe("plugin runtime command execution", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     clearGatewaySubagentRuntime();
+    clearGatewaySessionInputRuntime();
   });
 
   it("exposes runtime.system.runCommandWithTimeout by default", async () => {
@@ -165,5 +168,26 @@ describe("plugin runtime command execution", () => {
       targetSessionKey: "s-3",
       message: "wake now",
     });
+  });
+
+  it("late-binds durable session input only when explicitly enabled", async () => {
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
+    const ordinary = createPluginRuntime();
+    const gatewayBound = createPluginRuntime({ allowGatewaySessionInputBinding: true });
+    setGatewaySessionInputRuntime({ deliver });
+    const request = {
+      sessionKey: "agent:main:chat",
+      idempotencyKey: "callback-1",
+      input: { kind: "user" as const, text: "Connected" },
+    };
+
+    await expect(ordinary.sessionInput.deliver(request)).rejects.toThrow(
+      "Plugin runtime session input is only available while the gateway is running.",
+    );
+    await expect(gatewayBound.sessionInput.deliver(request)).resolves.toEqual({
+      deliveryId: "delivery-1",
+      status: "queued",
+    });
+    expect(deliver).toHaveBeenCalledWith(request);
   });
 });

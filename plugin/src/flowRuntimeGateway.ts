@@ -822,14 +822,10 @@ export function createFlowRuntimeHandlers(
     return callAgent(api, params);
   });
 
-  // Inject a message into another agent session and wake it. This is the
-  // Concierge primitive: a partner reply caught by the flow is formatted as an
-  // [[e:inbound-flow-message]] turn and delivered into the operator's session.
-  // Rides the same per-session lane as the orchestrator's job-completion nudge
-  // (api.runtime.subagent.run), which serialises concurrent injects (no drop)
-  // for an existing session. The flow's own await gives restart durability; the
-  // lane gives in-process ordering. The artifact builds the marker + body; this
-  // delivers verbatim.
+  // Inject a message into another agent session and wake it. The shared durable
+  // session-input service owns per-chat ordering, restart recovery, active-run
+  // steering and bounded failure handling. The flow only needs to supply a
+  // stable callback identity and the user entry to deliver.
   handlers.set("flow.runtime.injectIntoSession", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.injectIntoSession", params);
     const run = requireRun(params);
@@ -857,46 +853,37 @@ export function createFlowRuntimeHandlers(
  * Shared by the `injectIntoSession` runtime verb and by askHuman's session-inject
  * delivery mode (the conductor injecting a step into the driver's session).
  *
- * deliver:false matches callAgent: the turn is recorded and the agent runs, but
- * its reply is NOT pushed to an outbound channel (injecting into a session must
- * not route a channel send; with multiple channels deliver:true throws). The
- * agent decides what to do via its own tools/flow actions. subagent.run is only
- * request-scoped and the local runtime bridge has no scope, so mirror callAgent:
- * try the in-process backend, then fall back to a loopback gateway connection
- * that re-enters with a request scope. That call rides the same per-session lane
- * the orchestrator nudges use, so concurrent injects serialise (no drop).
+ * The durable acknowledgement means the payload is stored, not merely that a
+ * run was attempted. The service steers an active turn when safe and otherwise
+ * queues a normal turn with deliver:false.
  */
 export async function injectMessageIntoSession(
   api: OpenClawPluginApi,
   args: { runId: string; sessionKey: string; message: string; idempotencyKey: string },
-): Promise<{ ok: true; deliveredRunId: string | null; sessionKey: string }> {
+): Promise<{
+  ok: true;
+  deliveredRunId: null;
+  deliveryId: string;
+  status: "queued" | "duplicate" | "processed" | "dropped";
+  sessionKey: string;
+}> {
   appendRuntimeEvent(args.runId, "session_inject", {
     sessionKey: args.sessionKey,
     chars: args.message.length,
     idempotencyKey: args.idempotencyKey,
   });
-  const runRequest = {
+  const receipt = await api.runtime.sessionInput.deliver({
     sessionKey: args.sessionKey,
-    message: args.message,
-    deliver: false,
     idempotencyKey: args.idempotencyKey,
+    input: { kind: "user", text: args.message },
+  });
+  return {
+    ok: true,
+    deliveredRunId: null,
+    deliveryId: receipt.deliveryId,
+    status: receipt.status,
+    sessionKey: args.sessionKey,
   };
-  let backend = createPluginSubagentBackend(
-    api as Parameters<typeof createPluginSubagentBackend>[0],
-  );
-  try {
-    let started;
-    try {
-      started = await backend.run(runRequest);
-    } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
-      backend = await createLoopbackGatewaySubagentBackend();
-      started = await backend.run(runRequest);
-    }
-    return { ok: true, deliveredRunId: started?.runId ?? null, sessionKey: args.sessionKey };
-  } finally {
-    await backend.close().catch(() => undefined);
-  }
 }
 
 interface AcceptanceSmokeResult {

@@ -1,0 +1,300 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  QueuedSessionInput,
+  StoredSessionInputPayload,
+} from "./types.js";
+
+type QueueRow = {
+  delivery_id: string;
+  session_key: string;
+  idempotency_key: string;
+  input_kind: "user" | "system";
+  payload_json: string;
+  attempts: number;
+  available_at: number;
+  lease_owner: string | null;
+  lease_expires_at: number | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+type ReceiptRow = {
+  delivery_id: string;
+  outcome: "processed" | "dropped";
+};
+
+export type SessionInputQueueStore = ReturnType<typeof createSessionInputQueueStore>;
+
+function fromRow(row: QueueRow): QueuedSessionInput {
+  const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+  return {
+    deliveryId: row.delivery_id,
+    sessionKey: row.session_key,
+    idempotencyKey: row.idempotency_key,
+    inputKind: row.input_kind,
+    payload,
+    attempts: Number(row.attempts),
+    availableAt: Number(row.available_at),
+    ...(row.lease_owner ? { leaseOwner: row.lease_owner } : {}),
+    ...(row.lease_expires_at !== null ? { leaseExpiresAt: Number(row.lease_expires_at) } : {}),
+    ...(row.last_error ? { lastError: row.last_error } : {}),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rollback(db: DatabaseSync, error: unknown): never {
+  try {
+    db.exec("ROLLBACK");
+  } catch {
+    // Preserve the original transaction failure.
+  }
+  throw error;
+}
+
+export function createSessionInputQueueStore(db: DatabaseSync) {
+  const findReceipt = db.prepare(
+    `SELECT delivery_id, outcome
+       FROM session_input_receipts
+      WHERE session_key = ? AND idempotency_key = ?`,
+  );
+  const findQueued = db.prepare(
+    `SELECT * FROM session_input_queue
+      WHERE session_key = ? AND idempotency_key = ?`,
+  );
+  const insertQueued = db.prepare(
+    `INSERT OR IGNORE INTO session_input_queue (
+       delivery_id, session_key, idempotency_key, input_kind, payload_json,
+       attempts, available_at, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+  );
+
+  return {
+    enqueue(
+      params: DeliverSessionInputParams,
+      options: { now?: number; deliveryId?: string } = {},
+    ): DeliverSessionInputResult {
+      const now = options.now ?? Date.now();
+      const deliveryId = options.deliveryId ?? randomUUID();
+      const payload: StoredSessionInputPayload = {
+        version: 1,
+        input: params.input,
+        ...(params.origin ? { origin: params.origin } : {}),
+      };
+      const payloadJson = JSON.stringify(payload);
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as
+          | ReceiptRow
+          | undefined;
+        if (receipt) {
+          db.exec("COMMIT");
+          return { deliveryId: receipt.delivery_id, status: receipt.outcome };
+        }
+
+        const inserted = insertQueued.run(
+          deliveryId,
+          params.sessionKey,
+          params.idempotencyKey,
+          params.input.kind,
+          payloadJson,
+          now,
+          now,
+          now,
+        );
+        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as
+          | QueueRow
+          | undefined;
+        if (!queued) {
+          throw new Error("Session input enqueue completed without a queue row");
+        }
+        db.exec("COMMIT");
+        return {
+          deliveryId: queued.delivery_id,
+          status: Number(inserted.changes ?? 0) === 1 ? "queued" : "duplicate",
+        };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    claimReadyHeads(params: {
+      owner: string;
+      now: number;
+      leaseMs: number;
+      limit: number;
+    }): QueuedSessionInput[] {
+      if (params.limit <= 0) return [];
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const candidates = db
+          .prepare(
+            `SELECT current.delivery_id
+               FROM session_input_queue current
+              WHERE current.available_at <= ?
+                AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM session_input_queue earlier
+                   WHERE earlier.session_key = current.session_key
+                     AND earlier.rowid < current.rowid
+                )
+              ORDER BY current.rowid
+              LIMIT ?`,
+          )
+          .all(params.now, params.now, params.limit) as Array<{ delivery_id: string }>;
+        const claim = db.prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = ?, lease_expires_at = ?, updated_at = ?
+            WHERE delivery_id = ?
+              AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
+        );
+        const read = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?");
+        const claimed: QueuedSessionInput[] = [];
+        for (const candidate of candidates) {
+          const result = claim.run(
+            params.owner,
+            params.now + params.leaseMs,
+            params.now,
+            candidate.delivery_id,
+            params.now,
+          );
+          if (Number(result.changes ?? 0) !== 1) continue;
+          const row = read.get(candidate.delivery_id) as QueueRow | undefined;
+          if (row) claimed.push(fromRow(row));
+        }
+        db.exec("COMMIT");
+        return claimed;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    extendLease(params: {
+      deliveryId: string;
+      owner: string;
+      now: number;
+      leaseMs: number;
+    }): boolean {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET lease_expires_at = ?, updated_at = ?
+            WHERE delivery_id = ? AND lease_owner = ?`,
+        )
+        .run(params.now + params.leaseMs, params.now, params.deliveryId, params.owner);
+      return Number(result.changes ?? 0) === 1;
+    },
+
+    recordFailure(params: {
+      deliveryId: string;
+      owner: string;
+      now: number;
+      retryAt: number;
+      error: string;
+      terminal: boolean;
+    }): number | null {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET attempts = attempts + 1,
+                  available_at = ?,
+                  lease_owner = CASE WHEN ? THEN lease_owner ELSE NULL END,
+                  lease_expires_at = CASE WHEN ? THEN lease_expires_at ELSE NULL END,
+                  last_error = ?,
+                  updated_at = ?
+            WHERE delivery_id = ? AND lease_owner = ?`,
+        )
+        .run(
+          params.retryAt,
+          params.terminal ? 1 : 0,
+          params.terminal ? 1 : 0,
+          params.error,
+          params.now,
+          params.deliveryId,
+          params.owner,
+        );
+      if (Number(result.changes ?? 0) !== 1) return null;
+      const row = db
+        .prepare("SELECT attempts FROM session_input_queue WHERE delivery_id = ?")
+        .get(params.deliveryId) as { attempts: number } | undefined;
+      return row ? Number(row.attempts) : null;
+    },
+
+    finish(params: {
+      deliveryId: string;
+      owner: string;
+      sessionKey: string;
+      idempotencyKey: string;
+      outcome: "processed" | "dropped";
+      now: number;
+    }): boolean {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const row = db
+          .prepare(
+            `SELECT 1 FROM session_input_queue
+              WHERE delivery_id = ? AND lease_owner = ?`,
+          )
+          .get(params.deliveryId, params.owner);
+        if (!row) {
+          db.exec("COMMIT");
+          return false;
+        }
+        db.prepare(
+          `INSERT INTO session_input_receipts (
+             session_key, idempotency_key, delivery_id, outcome, completed_at
+           ) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(session_key, idempotency_key) DO UPDATE SET
+             delivery_id = excluded.delivery_id,
+             outcome = excluded.outcome,
+             completed_at = excluded.completed_at`,
+        ).run(
+          params.sessionKey,
+          params.idempotencyKey,
+          params.deliveryId,
+          params.outcome,
+          params.now,
+        );
+        db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?").run(
+          params.deliveryId,
+          params.owner,
+        );
+        db.exec("COMMIT");
+        return true;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    pruneReceipts(before: number): number {
+      const result = db
+        .prepare("DELETE FROM session_input_receipts WHERE completed_at < ?")
+        .run(before);
+      return Number(result.changes ?? 0);
+    },
+
+    get(deliveryId: string): QueuedSessionInput | undefined {
+      const row = db
+        .prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?")
+        .get(deliveryId) as QueueRow | undefined;
+      return row ? fromRow(row) : undefined;
+    },
+
+    countQueued(sessionKey?: string): number {
+      const row = sessionKey
+        ? (db
+            .prepare("SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ?")
+            .get(sessionKey) as { count: number })
+        : (db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get() as {
+            count: number;
+          });
+      return Number(row.count);
+    },
+  };
+}

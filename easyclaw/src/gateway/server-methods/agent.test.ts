@@ -1340,6 +1340,7 @@ describe("gateway agent handler", () => {
           idempotencyKey: "voice-start:attempt-1",
         },
         suppressAssistantDisplay: true,
+        clientMessageId: "delivery:voice-start:attempt-1",
         idempotencyKey: "voice-prime:attempt-1",
       },
       {
@@ -1373,6 +1374,7 @@ describe("gateway agent handler", () => {
           idempotencyKey: "voice-start:attempt-1",
         },
         suppressAssistantDisplay: true,
+        clientMessageId: "delivery:voice-start:attempt-1",
         idempotencyKey: "voice-prime:attempt-1",
       },
       {
@@ -1390,6 +1392,7 @@ describe("gateway agent handler", () => {
           idempotencyKey: "voice-start:attempt-1",
         }),
         suppressAssistantDisplay: true,
+        clientMessageId: "delivery:voice-start:attempt-1",
       }),
     );
   });

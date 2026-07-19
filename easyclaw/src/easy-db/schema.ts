@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 15;
+const EASY_DB_SCHEMA_VERSION = 16;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -562,6 +562,40 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_chat_history_index_path
       ON chat_history_index(transcriptPath);
+
+    CREATE TABLE IF NOT EXISTS session_input_queue (
+      delivery_id TEXT PRIMARY KEY,
+      session_key TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      input_kind TEXT NOT NULL CHECK (input_kind IN ('user', 'system')),
+      payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      available_at INTEGER NOT NULL,
+      lease_owner TEXT,
+      lease_expires_at INTEGER,
+      last_error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (session_key, idempotency_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_session_input_queue_ready
+      ON session_input_queue(available_at, created_at, delivery_id);
+
+    CREATE INDEX IF NOT EXISTS idx_session_input_queue_session_order
+      ON session_input_queue(session_key, created_at, delivery_id);
+
+    CREATE TABLE IF NOT EXISTS session_input_receipts (
+      session_key TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      delivery_id TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK (outcome IN ('processed', 'dropped')),
+      completed_at INTEGER NOT NULL,
+      PRIMARY KEY (session_key, idempotency_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
+      ON session_input_receipts(completed_at);
   `);
 
   ensureProjectAvatarColumns(db);

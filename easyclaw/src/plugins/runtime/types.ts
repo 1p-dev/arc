@@ -1,3 +1,7 @@
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+} from "../../agents/session-input/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type {
@@ -35,6 +39,8 @@ export type SubagentRunParams = {
   to?: string;
   threadId?: string | number;
   idempotencyKey?: string;
+  /** Trusted delivery identity stamped on the persisted user turn. */
+  clientMessageId?: string;
   /** Explicit per-run Model Router context. Never infer live state from a session key. */
   routing?: {
     surface?: string;
@@ -162,6 +168,10 @@ export type SubagentDeleteSessionParams = {
 
 /** Trusted in-process runtime surface injected into native plugins. */
 export type PluginRuntime = PluginRuntimeCore & {
+  sessionInput: {
+    /** Durably queue input for a chat, steering an active turn or starting one when idle. */
+    deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+  };
   subagent: {
     run: (params: SubagentRunParams) => Promise<SubagentRunResult>;
     spawn: (params: SubagentSpawnParams) => Promise<SubagentSpawnResult>;

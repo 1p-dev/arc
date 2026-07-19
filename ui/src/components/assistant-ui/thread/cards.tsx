@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Link2,
   ShieldCheck,
   Square,
   Terminal,
@@ -846,6 +847,64 @@ const GuardedNoticeCard = ({
   );
 };
 
+const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "error"]);
+
+/** A calm adapter/account status card. OAuth callbacks use this typed entry so
+ *  connection state is visible without pretending that the system was a user. */
+const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
+  const provider =
+    typeof data?.provider === "string" && data.provider.trim()
+      ? data.provider.trim()
+      : typeof data?.service === "string" && data.service.trim()
+        ? data.service.trim()
+        : "Connection";
+  const status =
+    typeof data?.status === "string" && data.status.trim()
+      ? data.status.trim().toLowerCase()
+      : "updated";
+  const connected = status === "connected";
+  const waiting = status === "pending" || status === "waiting" || status === "authorising";
+  const failed = CONNECTION_FAILURE_STATUSES.has(status);
+  const headline = connected
+    ? `${provider} connected`
+    : waiting
+      ? `Connecting ${provider}`
+      : failed
+        ? `${provider} connection failed`
+        : `${provider} connection updated`;
+  const showDetail = text.trim().toLowerCase() !== headline.toLowerCase();
+
+  return (
+    <div
+      className={cn(
+        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 border-l-4",
+        connected && "border-l-[hsl(var(--status-done))]",
+        waiting && "border-l-blue-400 dark:border-l-blue-500",
+        failed && "border-l-amber-400 dark:border-l-amber-500",
+        !connected && !waiting && !failed && "border-l-border",
+      )}
+      role="status"
+      data-connection-status={status}
+    >
+      {connected ? (
+        <CheckCircle className="w-4 h-4 shrink-0 mt-0.5 text-[hsl(var(--status-done))]" />
+      ) : waiting ? (
+        <Clock className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
+      ) : failed ? (
+        <WarningSign className="w-5 h-5 shrink-0" />
+      ) : (
+        <Link2 className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
+      )}
+      <div className="min-w-0">
+        <div className="font-medium text-foreground/90">{headline}</div>
+        {showDetail && (
+          <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">{text}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 /** Render a structured system entry (gateway `__openclaw.kind:"system"`) only
  *  when that type has an explicit UI treatment. Model-only and unknown entries
  *  stay in transcript context without appearing in the chat. */
@@ -865,6 +924,20 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         severity="warn"
         text={DISK_SAFEGUARD_NOTICE_TITLE}
         detail={DISK_SAFEGUARD_NOTICE_BODY}
+        headline
+        role="status"
+      />
+    );
+  }
+  if (system.type === "connection-status") {
+    return <ConnectionStatusCard text={text} data={system.data} />;
+  }
+  if (system.type === "session-input-failed") {
+    return (
+      <SystemNoticeStrip
+        severity="warn"
+        text="Automatic update skipped"
+        detail={text}
         headline
         role="status"
       />

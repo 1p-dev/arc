@@ -576,11 +576,13 @@ describe("loadGatewayPlugins", () => {
         idempotencyKey: "voice-start:attempt-1",
       },
       suppressAssistantDisplay: true,
+      clientMessageId: "delivery:voice-start:attempt-1",
     });
 
     expect(getLastDispatchedParams()).toMatchObject({
       inputSystemEntry: { idempotencyKey: "voice-start:attempt-1" },
       suppressAssistantDisplay: true,
+      clientMessageId: "delivery:voice-start:attempt-1",
     });
     expect(getLastDispatchedClientInternal()).toMatchObject({
       allowInternalSystemEntry: true,

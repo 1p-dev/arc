@@ -170,6 +170,8 @@ export const AgentParamsSchema = Type.Object(
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
     inputSystemEntry: Type.Optional(InputSystemEntrySchema),
     suppressAssistantDisplay: Type.Optional(Type.Boolean()),
+    // Trusted internal callers use this stable identity for crash-safe replay.
+    clientMessageId: Type.Optional(NonEmptyString),
     inputProvenance: Type.Optional(InputProvenanceSchema),
     teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,

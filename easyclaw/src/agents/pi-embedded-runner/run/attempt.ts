@@ -2986,6 +2986,10 @@ export async function runEmbeddedAttempt(
           activeSession.agent.steer(msg);
           return msg;
         },
+        steerMessage: (message) => {
+          activeSession.agent.steer(message);
+          return message;
+        },
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,

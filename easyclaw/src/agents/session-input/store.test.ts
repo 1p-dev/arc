@@ -1,0 +1,146 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { migrateEasyDb } from "../../easy-db/schema.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { createSessionInputQueueStore } from "./store.js";
+
+function createStore() {
+  const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+  migrateEasyDb(db);
+  return { db, store: createSessionInputQueueStore(db) };
+}
+
+const openDatabases: Array<{ close(): void }> = [];
+
+afterEach(() => {
+  for (const db of openDatabases.splice(0)) db.close();
+});
+
+describe("session input queue store", () => {
+  it("claims one FIFO head per chat while allowing different chats concurrently", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      {
+        sessionKey: "agent:main:chat-a",
+        idempotencyKey: "a-1",
+        input: { kind: "user", text: "first a" },
+      },
+      { now: 1, deliveryId: "delivery-a-1" },
+    );
+    store.enqueue(
+      {
+        sessionKey: "agent:main:chat-a",
+        idempotencyKey: "a-2",
+        input: { kind: "user", text: "second a" },
+      },
+      { now: 2, deliveryId: "delivery-a-2" },
+    );
+    store.enqueue(
+      {
+        sessionKey: "agent:main:chat-b",
+        idempotencyKey: "b-1",
+        input: { kind: "user", text: "first b" },
+      },
+      { now: 3, deliveryId: "delivery-b-1" },
+    );
+
+    const firstClaims = store.claimReadyHeads({ owner: "worker", now: 10, leaseMs: 50, limit: 4 });
+    expect(firstClaims.map((item) => item.deliveryId)).toEqual(["delivery-a-1", "delivery-b-1"]);
+    expect(
+      store.finish({
+        deliveryId: "delivery-a-1",
+        owner: "worker",
+        sessionKey: "agent:main:chat-a",
+        idempotencyKey: "a-1",
+        outcome: "processed",
+        now: 11,
+      }),
+    ).toBe(true);
+
+    expect(
+      store
+        .claimReadyHeads({ owner: "worker", now: 12, leaseMs: 50, limit: 4 })
+        .map((item) => item.deliveryId),
+    ).toEqual(["delivery-a-2"]);
+  });
+
+  it("preserves insertion order when two inputs have the same timestamp", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    for (const [deliveryId, idempotencyKey, text] of [
+      ["z-delivery", "same-time-1", "first"],
+      ["a-delivery", "same-time-2", "second"],
+    ] as const) {
+      store.enqueue(
+        {
+          sessionKey: "agent:main:same-time",
+          idempotencyKey,
+          input: { kind: "user", text },
+        },
+        { now: 1, deliveryId },
+      );
+    }
+
+    expect(
+      store
+        .claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 2 })
+        .map((item) => item.deliveryId),
+    ).toEqual(["z-delivery"]);
+  });
+
+  it("reclaims an expired lease after a worker restart", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      {
+        sessionKey: "agent:main:restart",
+        idempotencyKey: "restart-1",
+        input: { kind: "system", type: "system-notice", text: "Resume me" },
+      },
+      { now: 1, deliveryId: "delivery-restart" },
+    );
+
+    expect(
+      store.claimReadyHeads({ owner: "old-worker", now: 2, leaseMs: 50, limit: 1 }),
+    ).toHaveLength(1);
+    expect(
+      store.claimReadyHeads({ owner: "new-worker", now: 51, leaseMs: 50, limit: 1 }),
+    ).toHaveLength(0);
+    expect(
+      store
+        .claimReadyHeads({ owner: "new-worker", now: 52, leaseMs: 50, limit: 1 })
+        .map((item) => item.deliveryId),
+    ).toEqual(["delivery-restart"]);
+  });
+
+  it("removes consumed payloads and keeps a compact idempotency receipt", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const request = {
+      sessionKey: "agent:main:cleanup",
+      idempotencyKey: "cleanup-1",
+      input: { kind: "user" as const, text: "Sensitive callback body" },
+    };
+    expect(store.enqueue(request, { now: 1, deliveryId: "delivery-cleanup" }).status).toBe(
+      "queued",
+    );
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 1 });
+    expect(
+      store.finish({
+        deliveryId: "delivery-cleanup",
+        owner: "worker",
+        sessionKey: request.sessionKey,
+        idempotencyKey: request.idempotencyKey,
+        outcome: "processed",
+        now: 3,
+      }),
+    ).toBe(true);
+
+    expect(store.countQueued()).toBe(0);
+    expect(db.prepare("SELECT payload_json FROM session_input_queue").all()).toEqual([]);
+    expect(store.enqueue(request, { now: 4, deliveryId: "new-id" })).toEqual({
+      deliveryId: "delivery-cleanup",
+      status: "processed",
+    });
+  });
+});

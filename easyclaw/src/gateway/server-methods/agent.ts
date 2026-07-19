@@ -357,6 +357,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       internalEvents?: AgentInternalEvent[];
       inputSystemEntry?: InputSystemEntry;
       suppressAssistantDisplay?: boolean;
+      clientMessageId?: string;
       idempotencyKey: string;
       timeout?: number;
       bestEffortDeliver?: boolean;
@@ -383,7 +384,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     const providerOverride = allowModelOverride ? request.provider : undefined;
     const modelOverride = allowModelOverride ? request.model : undefined;
     const requestedInternalSystemEntry =
-      request.inputSystemEntry !== undefined || request.suppressAssistantDisplay !== undefined;
+      request.inputSystemEntry !== undefined ||
+      request.suppressAssistantDisplay !== undefined ||
+      request.clientMessageId !== undefined;
     if (requestedInternalSystemEntry && !allowInternalSystemEntry) {
       respond(
         false,
@@ -430,7 +433,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
-    const clientMessageId = isChatUiClient(client?.connect?.client) ? idem : undefined;
+    const clientMessageId = isChatUiClient(client?.connect?.client)
+      ? idem
+      : request.clientMessageId?.trim() || undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
       clientId: idem,

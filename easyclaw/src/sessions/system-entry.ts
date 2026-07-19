@@ -55,6 +55,8 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
   "disk-safeguard", // final-capacity disk latch stopped agent-owned work
+  "connection-status", // an adapter/account connection changed state
+  "session-input-failed", // durable automatic input was dropped after bounded retries
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

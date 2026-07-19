@@ -18,8 +18,34 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "15",
+      value: "16",
     });
+    db.close();
+  });
+
+  it("creates the durable per-session input queue and compact receipts", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare(
+        `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name LIKE 'session_input_%'
+          ORDER BY name`,
+      )
+      .all();
+    expect(tables).toEqual([{ name: "session_input_queue" }, { name: "session_input_receipts" }]);
+    expect(db.prepare("PRAGMA table_info(session_input_queue)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "session_key", notnull: 1 }),
+        expect.objectContaining({ name: "payload_json", notnull: 1 }),
+        expect.objectContaining({ name: "lease_expires_at" }),
+        expect.objectContaining({ name: "attempts", dflt_value: "0" }),
+      ]),
+    );
     db.close();
   });
 
@@ -479,7 +505,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "15",
+      value: "16",
     });
     db.close();
   });

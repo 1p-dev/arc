@@ -8,6 +8,7 @@ import {
   MID_TURN_RUNTIME_HEADER,
   MID_TURN_USER_HEADER,
   steerIntoActiveRun,
+  steerSystemEntryIntoActiveRun,
 } from "./steering.js";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
@@ -18,6 +19,7 @@ function createRunHandle(overrides: Partial<RunHandle> = {}): RunHandle {
     // Default: return a distinct object per call so identity-based drain
     // tracking has a real ref to match.
     steerCustom: (message) => ({ role: "custom", ...message }),
+    steerMessage: (message) => message,
     isStreaming: () => true,
     isCompacting: () => false,
     abort: () => {},
@@ -90,6 +92,39 @@ describe("mid-turn steering", () => {
     });
     expect(message.content.startsWith(MID_TURN_RUNTIME_HEADER)).toBe(true);
     expect(__testingPendingSteers.size()).toBe(0);
+  });
+
+  it("steers a typed system entry without losing its transcript metadata", () => {
+    const steerMessage = vi.fn((message) => message);
+    setActiveEmbeddedRun("session-system", createRunHandle({ steerMessage }));
+    const onDrained = vi.fn();
+
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "session-system",
+        {
+          type: "connection-status",
+          text: "Google Workspace connected",
+          severity: "info",
+          data: { provider: "Google Workspace", status: "connected" },
+          idempotencyKey: "oauth-connected-1",
+        },
+        { steerId: "delivery-1", onDrained },
+      ),
+    ).toBe(true);
+    const message = steerMessage.mock.calls[0]?.[0];
+    expect(message).toMatchObject({
+      role: "user",
+      content: "[system] Google Workspace connected",
+      provenance: { kind: "internal_system" },
+      idempotencyKey: "oauth-connected-1",
+      openclawSystem: {
+        type: "connection-status",
+        data: { provider: "Google Workspace", status: "connected" },
+      },
+    });
+    expect(notifyMidTurnSteerDrained(message)).toBe(true);
+    expect(onDrained).toHaveBeenCalledOnce();
   });
 
   it("returns false and registers nothing when there is no active run", () => {
