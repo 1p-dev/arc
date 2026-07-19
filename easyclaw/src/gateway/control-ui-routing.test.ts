@@ -41,6 +41,24 @@ describe("classifyControlUiRequest", () => {
         expected: { kind: "not-control-ui" as const },
       },
       {
+        name: "keeps the OAuth namespace outside the SPA catch-all",
+        pathname: "/oauth",
+        method: "HEAD",
+        expected: { kind: "not-control-ui" as const },
+      },
+      {
+        name: "keeps OAuth callbacks outside the SPA catch-all",
+        pathname: "/oauth/google-workspace/callback",
+        method: "GET",
+        expected: { kind: "not-control-ui" as const },
+      },
+      {
+        name: "does not reserve lookalike OAuth paths",
+        pathname: "/oauth-settings",
+        method: "GET",
+        expected: { kind: "serve" as const },
+      },
+      {
         name: "returns not-found for legacy ui routes",
         pathname: "/ui/settings",
         method: "GET",

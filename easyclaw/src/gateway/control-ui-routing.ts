@@ -7,6 +7,13 @@ export type ControlUiRequestClassification =
   | { kind: "serve" };
 
 const ROOT_MOUNTED_GATEWAY_PROBE_PATHS = new Set(["/health", "/healthz", "/ready", "/readyz"]);
+const ROOT_MOUNTED_NON_UI_PREFIXES = ["/api", "/oauth", "/plugins"] as const;
+
+function isRootMountedNonUiPath(pathname: string): boolean {
+  return ROOT_MOUNTED_NON_UI_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 export function classifyControlUiRequest(params: {
   basePath: string;
@@ -24,12 +31,9 @@ export function classifyControlUiRequest(params: {
     if (ROOT_MOUNTED_GATEWAY_PROBE_PATHS.has(pathname)) {
       return { kind: "not-control-ui" };
     }
-    // Keep plugin-owned HTTP routes outside the root-mounted Control UI SPA
-    // fallback so untrusted plugins cannot claim arbitrary UI paths.
-    if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
-      return { kind: "not-control-ui" };
-    }
-    if (pathname === "/api" || pathname.startsWith("/api/")) {
+    // Keep non-UI HTTP namespaces outside the root-mounted Control UI SPA
+    // fallback so unmatched endpoints retain the gateway's plain 404 response.
+    if (isRootMountedNonUiPath(pathname)) {
       return { kind: "not-control-ui" };
     }
     if (!isReadHttpMethod(method)) {
