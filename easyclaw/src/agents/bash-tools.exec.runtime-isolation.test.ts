@@ -88,6 +88,30 @@ describe("exec agent runtime isolation", () => {
     );
   });
 
+  it("defaults an approved binding to the isolated local gateway runtime", async () => {
+    const tool = createExecTool({
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-default-host",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(
+      tool.execute("runtime-vault-default-host", {
+        command: "printf 'brokered command'",
+        vaultBinding: "binding-1",
+      }),
+    ).rejects.toThrow("isolation sentinel");
+    expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: expect.stringMatching(/^vault-secure:/u),
+        legacyCredentialAccess: false,
+      }),
+    );
+  });
+
   it("does not bypass the agent runtime boundary for elevated gateway execution", async () => {
     const tool = createExecTool({
       host: "gateway",

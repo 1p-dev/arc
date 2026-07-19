@@ -7,8 +7,10 @@ describe("vault-bound exec results", () => {
       outcome: {
         status: "completed",
         exitCode: 0,
+        exitSignal: null,
         durationMs: 12,
         aggregated: '{"ok":true}',
+        timedOut: false,
       },
       vaultUse: {
         bindingId: "binding-1",
