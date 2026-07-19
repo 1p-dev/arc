@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileKey2,
+  KeyRound,
   Loader2,
   LockKeyhole,
   Pencil,
@@ -390,7 +391,18 @@ function ItemRow({
           onDetails();
         }}
       >
-        <FileKey2 className="h-4 w-4 shrink-0 self-start mt-0.5 text-muted-foreground" aria-hidden="true" />
+        {item.metadata.exposure === "legacy-exposed" ? (
+          <FileKey2
+            className="h-4 w-4 shrink-0 self-start mt-0.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+        ) : (
+          <KeyRound
+            className="h-4 w-4 shrink-0 self-start mt-0.5 text-yellow-500 dark:text-yellow-400"
+            aria-label="Stored natively in the vault"
+            role="img"
+          />
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="truncate text-sm font-medium text-foreground">{item.metadata.title}</span>
