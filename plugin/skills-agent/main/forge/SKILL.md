@@ -63,11 +63,10 @@ in chat and pass them at create time.
 
 ## Creating -- `agent_forge`, once they say go
 
-Browsing a preview is not consent. On an explicit go-ahead ("make it", "yes that
-one"), call `agent_forge({ pack: "<selected id>", name, ownerProfile? })`. It
-routes through the one creation pipeline: mints the agent, installs the pack's
-skills + welcome-pek + avatar, seeds ROLE.md, attaches Fold, and returns
-`{ agentId, chatUrl, agentUrl, installedSkills, welcomeUrl?, pendingTools }`.
+Browsing a preview is not consent. Before asking for the go-ahead, call `project_current({})`, name that Project as the proposed destination, and include the access questions from `create-agent` in the same bundled ask: existing shared Workspaces and Memory Spaces, primary memory, and required saved accounts, API keys or credentials. Offer useful named choices from the current Project, explain that shared connections are Project-wide, and never ask for secret values in chat.
+
+On an explicit go-ahead ("make it", "yes that one"), call `agent_forge({ pack: "<selected id>", name, project_id: "<confirmed Project id>", ownerProfile? })`. It routes through the one creation pipeline: mints the agent, installs the pack's skills + welcome-pek + avatar, seeds ROLE.md, attaches Fold, and returns `{ agentId, chatUrl, agentUrl, installedSkills, welcomeUrl?, pendingTools }`. Verify the returned agent's membership with `project_membership`; repair and re-check it before hand-off if needed. The canonical Workspace and primary Memory Space follow the agent, while agreed shared resources and Vault access are completed through the Project/access steps in `create-agent`.
+
 Relay `chatUrl` / `agentUrl` verbatim (don't hand-write URLs); walk
 `tool-author` for any `pendingTools`. Then finish the one-go build (memory
 system + hydration, agreed follow-ups, and -- for sandboxed agents -- the

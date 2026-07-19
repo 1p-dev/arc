@@ -24,6 +24,8 @@ import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
+import { startAgentForgeSession } from "@/lib/agent-forge-session";
+import { toast } from "sonner";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -258,15 +260,22 @@ export default function Agents() {
   );
 
   const startNewAgent = useCallback(async () => {
-    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
-    resetChat();
     try {
-      await gw.request("forge.session.activate", { sessionKey });
-    } catch {
-      // Best effort. The forge page also retries activation on mount.
+      await startAgentForgeSession({
+        gateway: gw,
+        projectsEnabled,
+        projectId: selectedProjectId,
+        resetChat,
+        navigate,
+      });
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? `Could not start Agent Forge in this Project: ${error.message}`
+          : "Could not start Agent Forge in this Project.",
+      );
     }
-    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?forge=gallery`);
-  }, [gw, navigate, resetChat]);
+  }, [gw, navigate, projectsEnabled, resetChat, selectedProjectId]);
 
   return (
     <PageShell maxWidth="full">

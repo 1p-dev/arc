@@ -1,6 +1,7 @@
 import { AgentForgeInput } from "../tool-schemas.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
+import { assignInitialSessionProject } from "../session-project-change.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 const logger = {
@@ -35,7 +36,7 @@ export function createAgentForgeTool(sessionKey?: string) {
     name: "agent_forge",
     label: "Forge Agent",
     description:
-      "Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). Routes through the one creation pipeline, so the agent gets a real ROLE.md, the pack's skills installed + force-loaded, prompt-config, tags and avatar -- never a generic job-worker shell. Prefer this over agent_create for any new agent. The agent is live immediately, no restart.",
+      "Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). Routes through the one creation pipeline, so the agent gets a real ROLE.md, the pack's skills installed + force-loaded, prompt-config, tags and avatar -- never a generic job-worker shell. It uses the current chat's Project unless `project_id` is supplied; pass the confirmed Project explicitly. Prefer this over agent_create for any new agent. The agent is live immediately, no restart.",
     parameters: AgentForgeInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const p = (params ?? {}) as {
@@ -156,7 +157,18 @@ export function createAgentForgeTool(sessionKey?: string) {
       // kickoff that opens the agent's first meeting. Relay it with the operator
       // copy; do NOT auto-open it -- the operator clicks when ready.
       const welcomeMeeting = !!outcome.applied.welcomeMeeting;
-      const welcomeUrl = welcomeMeeting ? `/chat/agent/${outcome.agentId}/aa/welcome` : undefined;
+      let welcomeUrl: string | undefined;
+      let welcomeProjectWarning: string | undefined;
+      if (welcomeMeeting) {
+        const welcomeSessionKey = `agent:${outcome.agentId}:aa:welcome`;
+        try {
+          assignInitialSessionProject(welcomeSessionKey, projectIds[0]);
+          welcomeUrl = `/chat/${welcomeSessionKey.replaceAll(":", "/")}`;
+        } catch (error) {
+          welcomeProjectWarning = "The agent was created, but its first-meeting chat could not be assigned to the Project. Use the regular chat link instead.";
+          logger.warn(`[agent_forge] ${welcomeProjectWarning} ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       return toolText({
         created: true,
         agentId: outcome.agentId,
@@ -164,13 +176,14 @@ export function createAgentForgeTool(sessionKey?: string) {
         chatUrl,
         agentUrl,
         ...(welcomeUrl ? { welcomeUrl, welcomeMeeting: true } : {}),
+        ...(welcomeProjectWarning ? { warnings: [welcomeProjectWarning] } : {}),
         skillsForceLoaded: outcome.applied.forceLoaded,
         installedSkills: outcome.applied.installedSkills,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         examplePromptsWritten: outcome.applied.examplePromptsWritten,
         pendingTools,
         sandbox: !!spec.sandbox,
-        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${welcomeUrl ? ` First meeting ready -- relay to the operator: "meet your new agent, it has some questions for you" -> ${welcomeUrl}` : ""}${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
+        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${welcomeUrl ? ` First meeting ready -- relay to the operator: "meet your new agent, it has some questions for you" -> ${welcomeUrl}` : ""}${welcomeProjectWarning ? ` Warning: ${welcomeProjectWarning}` : ""}${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
       });
     },
   };
