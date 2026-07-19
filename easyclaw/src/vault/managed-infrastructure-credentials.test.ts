@@ -215,6 +215,111 @@ describe("managed infrastructure credentials", () => {
     });
   });
 
+  it("protects an old config-environment duplicate and relinks its profile", async () => {
+    const value = "managed-groq-existing"; // secret-scan-ok
+    const managed = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        exposure: "secure-only",
+        title: "Easy managed Groq voice key",
+        tags: ["managed", "infrastructure", "groq"],
+        aliases: [MANAGED_GROQ_ENV_NAME],
+        provenance: {
+          sourceType: "managed-infrastructure-env",
+          sourceId: MANAGED_GROQ_SOURCE_ID,
+          sourceName: MANAGED_GROQ_ENV_NAME,
+          provider: "groq",
+          consumers: ["provider:groq"],
+        },
+      },
+      material: Buffer.from(value, "utf8"),
+    });
+    const duplicate = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        exposure: "legacy-exposed",
+        title: "Groq credential from config environment",
+        tags: ["migration", "provider", "groq"],
+        aliases: [MANAGED_GROQ_ENV_NAME],
+        provenance: {
+          sourceType: "config-env",
+          sourceId: `config-env:${MANAGED_GROQ_ENV_NAME}`,
+          sourceName: MANAGED_GROQ_ENV_NAME,
+          provider: "groq",
+          consumers: ["provider:groq"],
+        },
+      },
+      material: Buffer.from(value, "utf8"),
+    });
+    await service.grantItem(operator, {
+      itemId: duplicate.id,
+      principalType: "trusted-agents",
+      actions: ["discover"],
+    });
+    const authStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "groq:vault-config-env-groq-api-key": {
+          type: "api_key",
+          provider: "groq",
+          keyRef: { source: "vault", provider: "easy", id: duplicate.id },
+          metadata: {
+            vaultMigrationSource: `config-env:${MANAGED_GROQ_ENV_NAME}`,
+            legacyEnvironmentName: MANAGED_GROQ_ENV_NAME,
+          },
+        },
+      },
+    };
+
+    const result = await syncManagedGroqCredential(
+      { env: { [MANAGED_GROQ_ENV_NAME]: value } },
+      dependencies(authStore),
+    );
+
+    expect(result).toMatchObject({
+      status: "synced",
+      itemId: managed.id,
+      created: false,
+      rotated: false,
+      adoptedLegacy: false,
+    });
+    expect(await service.getManagedItem(operator, duplicate.id)).toMatchObject({
+      metadata: {
+        exposure: "secure-only",
+        title: "Protected legacy Groq infrastructure key",
+      },
+    });
+    expect(await service.listItemGrants(operator, duplicate.id)).toEqual([
+      expect.objectContaining({
+        principalType: "integration",
+        principalId: "provider:groq",
+        actions: ["use"],
+      }),
+    ]);
+    expect(authStore.profiles["groq:vault-config-env-groq-api-key"]).toMatchObject({
+      type: "api_key",
+      keyRef: { source: "vault", provider: "easy", id: managed.id },
+      metadata: {
+        vaultCutoverMode: "secure",
+        vaultMigrationSource: MANAGED_GROQ_SOURCE_ID,
+        vaultManaged: MANAGED_GROQ_PROFILE_MARKER,
+      },
+    });
+    expect(
+      await service.search(
+        {
+          principalType: "agent",
+          principalId: "worker",
+          agentId: "worker",
+          sessionKey: "agent:worker:test",
+          consumer: "oc_vault",
+          purpose: "search vault metadata",
+        },
+        { query: MANAGED_GROQ_ENV_NAME },
+      ),
+    ).toEqual([]);
+  });
+
   it("does nothing when infrastructure has not supplied the key", async () => {
     const getVaultService = vi.fn(async () => service);
     await expect(

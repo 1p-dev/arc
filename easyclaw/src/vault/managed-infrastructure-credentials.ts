@@ -19,6 +19,11 @@ export const MANAGED_GROQ_PROFILE_ID = "groq:easy-infrastructure";
 export const MANAGED_GROQ_PROFILE_MARKER = "managed-infrastructure-groq-v1";
 
 const LEGACY_GROQ_PROCESS_SOURCE_ID = `process-env:${MANAGED_GROQ_ENV_NAME}`;
+const LEGACY_GROQ_CONFIG_SOURCE_ID = `config-env:${MANAGED_GROQ_ENV_NAME}`;
+const LEGACY_GROQ_SOURCE_IDS = [
+  LEGACY_GROQ_PROCESS_SOURCE_ID,
+  LEGACY_GROQ_CONFIG_SOURCE_ID,
+] as const;
 const GROQ_INTEGRATION = "provider:groq";
 
 const managementContext: VaultAuthorizationContext = {
@@ -201,13 +206,17 @@ export async function syncManagedGroqCredential(
 
   const service = await dependencies.getVaultService();
   let managed = await service.findImportedItem(managementContext, MANAGED_GROQ_SOURCE_ID);
-  const legacy = await service.findImportedItem(managementContext, LEGACY_GROQ_PROCESS_SOURCE_ID);
+  const legacyItems = await Promise.all(
+    LEGACY_GROQ_SOURCE_IDS.map((sourceId) => service.findImportedItem(managementContext, sourceId)),
+  );
   if (managed?.status === "disabled") {
     managed = await service.setItemEnabled(managementContext, managed.id, true);
   }
   const reusableManaged = managed?.status === "active" ? managed : undefined;
-  const reusableLegacy = legacy?.status === "active" ? legacy : undefined;
-  const target = reusableManaged ?? reusableLegacy;
+  const reusableLegacyItems = legacyItems.filter(
+    (item): item is VaultStoredItem => item?.status === "active",
+  );
+  const target = reusableManaged ?? reusableLegacyItems[0];
   const material = Buffer.from(value, "utf8"); // secret-scan-ok
   let item: VaultStoredItem;
   let materialMatches = false;
@@ -235,9 +244,10 @@ export async function syncManagedGroqCredential(
   await restrictToGroqIntegration(service, item.id);
 
   const authStore = dependencies.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
-  const relatedItemIds = new Set(
-    [item.id, reusableLegacy?.id].filter((itemId): itemId is string => Boolean(itemId)),
-  );
+  const relatedItemIds = new Set([
+    item.id,
+    ...reusableLegacyItems.map((legacyItem) => legacyItem.id),
+  ]);
   const profileIds = managedProfileIds(authStore, relatedItemIds);
   const rotated = target !== undefined && !materialMatches;
   for (const profileId of profileIds) {
@@ -254,7 +264,8 @@ export async function syncManagedGroqCredential(
     }
   }
 
-  if (reusableLegacy && reusableLegacy.id !== item.id) {
+  for (const reusableLegacy of reusableLegacyItems) {
+    if (reusableLegacy.id === item.id) continue;
     const metadata = protectedLegacyGroqMetadata(reusableLegacy);
     if (JSON.stringify(metadata) !== JSON.stringify(reusableLegacy.metadata)) {
       await service.updateItemMetadata(managementContext, reusableLegacy.id, metadata);
@@ -268,6 +279,6 @@ export async function syncManagedGroqCredential(
     profileIds,
     created: target === undefined,
     rotated,
-    adoptedLegacy: reusableManaged === undefined && reusableLegacy !== undefined,
+    adoptedLegacy: reusableManaged === undefined && reusableLegacyItems.length > 0,
   };
 }
