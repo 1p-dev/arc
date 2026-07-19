@@ -1,0 +1,235 @@
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { ChevronDown, Search, Users } from "lucide-react";
+
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { cn } from "@/lib/utils";
+import type { AgentEntry } from "@/monitors/agents";
+
+/**
+ * Value reported for the "All trusted agents" row (rendered first when
+ * `includeAllTrusted` is set). Callers map it to their own principal type.
+ */
+export const AGENT_PICKER_ALL_TRUSTED = "trusted-agents";
+
+function displayName(agent: AgentEntry): string {
+  return agent.name || agent.id;
+}
+
+function description(agent: AgentEntry): string {
+  return (
+    agent.profile?.strengths ||
+    agent.profile?.description ||
+    agent.profile?.domain ||
+    agent.heartbeat?.model ||
+    agent.model ||
+    agent.id
+  );
+}
+
+/**
+ * The house agent picker (same look as the homepage composer selector): a
+ * compact trigger showing the chosen agent, opening a nub-anchored popover
+ * with a flush search box and avatar + name + description rows.
+ *
+ * Pass `trigger` to restyle the affordance (e.g. a `+ Add` chip in a
+ * multi-select) and `excludeIds` to hide already-chosen agents.
+ */
+export function AgentPicker({
+  agents,
+  value,
+  onChange,
+  includeAllTrusted = false,
+  placeholder = "Choose an agent",
+  disabled = false,
+  triggerClassName,
+  trigger,
+  excludeIds,
+}: {
+  agents: AgentEntry[];
+  /** Agent id, or `AGENT_PICKER_ALL_TRUSTED` when `includeAllTrusted` is set. */
+  value?: string;
+  onChange: (value: string) => void;
+  includeAllTrusted?: boolean;
+  placeholder?: string;
+  disabled?: boolean;
+  triggerClassName?: string;
+  /** Custom trigger element (rendered asChild) in place of the default box. */
+  trigger?: ReactElement;
+  /** Agent ids (and optionally AGENT_PICKER_ALL_TRUSTED) to hide from the list. */
+  excludeIds?: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [scrolled, setScrolled] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
+
+  const filtered = useMemo(() => {
+    const excluded = new Set(excludeIds ?? []);
+    const needle = search.trim().toLowerCase();
+    return agents.filter(
+      (agent) =>
+        !excluded.has(agent.id) &&
+        (!needle ||
+          displayName(agent).toLowerCase().includes(needle) ||
+          description(agent).toLowerCase().includes(needle)),
+    );
+  }, [agents, search, excludeIds]);
+
+  useEffect(() => {
+    if (!open) {
+      setSearch("");
+      setScrolled(false);
+      return;
+    }
+    // Don't auto-focus search on mobile -- it opens the keyboard.
+    if (isMobile) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 50);
+    return () => window.clearTimeout(timer);
+  }, [open, isMobile]);
+
+  const showAllTrusted =
+    includeAllTrusted && !(excludeIds ?? []).includes(AGENT_PICKER_ALL_TRUSTED);
+  const allTrustedSelected = includeAllTrusted && value === AGENT_PICKER_ALL_TRUSTED;
+  const selectedAgent = allTrustedSelected ? undefined : agents.find((agent) => agent.id === value);
+  const triggerLabel = allTrustedSelected
+    ? "All trusted agents"
+    : selectedAgent
+      ? displayName(selectedAgent)
+      : (value ?? placeholder);
+
+  const pick = (next: string) => {
+    onChange(next);
+    setOpen(false);
+  };
+
+  const defaultTrigger = (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={placeholder}
+      className={cn(
+        "group flex h-11 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
+        triggerClassName,
+      )}
+    >
+      {allTrustedSelected ? (
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Users className="h-3 w-3" aria-hidden="true" />
+        </span>
+      ) : selectedAgent ? (
+        <img
+          src={getAgentAvatarUrl(selectedAgent)}
+          onError={handleAvatarError(selectedAgent)}
+          alt=""
+          className="h-5 w-5 shrink-0 rounded-full object-cover"
+        />
+      ) : null}
+      <span className={cn("min-w-0 flex-1 truncate", !value && "text-muted-foreground")}>
+        {triggerLabel}
+      </span>
+      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+    </button>
+  );
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
+      <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-0">
+        <div
+          className={cn(
+            "relative z-10 rounded-t-xl bg-popover transition-shadow",
+            scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
+          )}
+        >
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            ref={inputRef}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search agents..."
+            aria-label="Search agents"
+            className="w-full rounded-t-xl bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        </div>
+        <div
+          className="max-h-72 overflow-y-auto rounded-b-xl"
+          onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+        >
+          <div className="py-1">
+            {showAllTrusted ? (
+              <button
+                type="button"
+                onClick={() => pick(AGENT_PICKER_ALL_TRUSTED)}
+                className={cn(
+                  "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                  allTrustedSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                    allTrustedSelected ? "bg-white/10 text-white" : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div
+                  className={cn(
+                    "min-w-0 flex-1 text-[11px] leading-snug",
+                    allTrustedSelected ? "text-white/70" : "text-muted-foreground",
+                  )}
+                >
+                  <span className={cn("text-[13px] font-medium", allTrustedSelected ? "text-white" : "text-foreground")}>
+                    All trusted agents
+                  </span>{" "}
+                  Every trusted ordinary agent
+                </div>
+              </button>
+            ) : null}
+            {filtered.map((agent) => {
+              const agentName = displayName(agent);
+              const isSelected = !allTrustedSelected && agent.id === value;
+              return (
+                <button
+                  type="button"
+                  key={agent.id}
+                  onClick={() => pick(agent.id)}
+                  className={cn(
+                    "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                    isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                  )}
+                >
+                  <img
+                    src={getAgentAvatarUrl(agent)}
+                    onError={handleAvatarError(agent)}
+                    alt={agentName}
+                    className="h-7 w-7 shrink-0 rounded-full object-cover"
+                  />
+                  <div
+                    className={cn(
+                      "line-clamp-2 min-w-0 flex-1 text-[11px] leading-snug",
+                      isSelected ? "text-white/70" : "text-muted-foreground",
+                    )}
+                  >
+                    <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
+                      {agentName}
+                    </span>{" "}
+                    {description(agent)}
+                  </div>
+                </button>
+              );
+            })}
+            {filtered.length === 0 && (
+              <div className="px-3 py-4 text-center text-xs text-muted-foreground">
+                {agents.length === 0 ? "No agents available" : "No agents found"}
+              </div>
+            )}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

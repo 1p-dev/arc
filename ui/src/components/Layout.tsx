@@ -1339,7 +1339,7 @@ export default function Layout() {
   const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
   const { stats } = useHeaderStats(agentIds);
   const usageSubtitle = usePageSubtitle("/usage");
-  const jobDetailSubtitle = usePageSubtitle(location.pathname);
+  const routeSubtitle = usePageSubtitle(location.pathname);
 
   const [indexedCount, setIndexedCount] = useState<number | null>(null);
   useEffect(() => {
@@ -1496,9 +1496,9 @@ export default function Layout() {
   const info = location.pathname.startsWith("/agents/")
     ? { title: "Agent Detail" }
     : location.pathname.startsWith("/jobs/")
-    ? { title: "Job Detail", subtitle: jobDetailSubtitle }
+    ? { title: "Job Detail", subtitle: routeSubtitle }
     : location.pathname.startsWith("/workspaces/")
-    ? { title: "Workspace", subtitle: jobDetailSubtitle }
+    ? { title: "Workspace", subtitle: routeSubtitle }
     : location.pathname.startsWith("/chat/")
     ? { title: "Chat" }
     : location.pathname === "/search"
@@ -1510,7 +1510,7 @@ export default function Layout() {
     : location.pathname.startsWith("/manage/active-agents/by-project/")
     ? pageInfo["/manage/active-agents/by-project"]
     : location.pathname.startsWith("/manage/vault/")
-    ? { title: "Vault item", subtitle: "Metadata and access grants" }
+    ? { title: "Vault item", subtitle: routeSubtitle ?? "Metadata and access grants" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showJobsBackButton = location.pathname.startsWith("/jobs/");
