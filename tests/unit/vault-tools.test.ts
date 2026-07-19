@@ -355,6 +355,7 @@ describe("secure vault agent tools", () => {
       items: [
         expect.objectContaining({
           ref: { source: "vault", provider: "easy", id: migratedItem.id },
+          commandRef: `vault:{${migratedItem.id}}`,
           provenance: expect.objectContaining({ provider: "elevenlabs" }),
           match: expect.objectContaining({ fields: expect.arrayContaining(["alias"]) }),
         }),

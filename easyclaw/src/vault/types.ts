@@ -92,7 +92,7 @@ export interface VaultGrant {
   expiresAt?: number;
 }
 
-export const VAULT_USE_PROTOCOLS = ["http", "ssh-sign"] as const;
+export const VAULT_USE_PROTOCOLS = ["command", "http", "ssh-sign"] as const;
 export type VaultUseProtocol = (typeof VAULT_USE_PROTOCOLS)[number];
 
 export const VAULT_HTTP_TRANSPORTS = ["structured", "proxy"] as const;
@@ -133,7 +133,12 @@ export interface VaultSshSignUsePolicy {
   hostKeyFingerprints: string[];
 }
 
-export type VaultUsePolicy = VaultHttpUsePolicy | VaultSshSignUsePolicy;
+/** Permit just-in-time replacement of this item's immutable ref in child argv. */
+export interface VaultCommandUsePolicy {
+  protocol: "command";
+}
+
+export type VaultUsePolicy = VaultCommandUsePolicy | VaultHttpUsePolicy | VaultSshSignUsePolicy;
 
 export interface VaultUseLimits {
   maxRequests?: number;

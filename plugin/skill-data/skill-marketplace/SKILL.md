@@ -41,11 +41,11 @@ Never install to bundled `~/.openclaw/skills/`, which is overwritten on redeploy
 
 | Source | Auth | Search type | Hosting |
 |--------|------|-------------|---------|
-| **SkillsMP** | Approved vault binding | Keyword + AI semantic | GitHub |
+| **SkillsMP** | Easy vault item | Keyword + AI semantic | GitHub |
 | **SkillHub** | None | Keyword only | GitHub |
 | **ClawHub** | None | Semantic (vector) | Direct (no GitHub) |
 
-SkillsMP needs a proxy binding with bearer injection for `https://skillsmp.com/api/v1/` and harmless alias `SKILLSMP_API_KEY`; load `vault-use`. If no matching item or binding is available, default to SkillHub + ClawHub without blocking.
+SkillsMP needs an API key from Easy vault. Load `vault-use` and run its requests through `easy-vault` with the item command reference. If no matching item or permission is available, default to SkillHub + ClawHub without blocking.
 
 ## Install mechanics, do not skip
 

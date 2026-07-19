@@ -66,10 +66,15 @@ export {
   type PreparedAgentExecRuntime,
 } from "../infra/exec-runtime.js";
 export {
+  findVaultCommandRefs,
+  prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
   type AgentExecVaultUse,
+  type AgentExecVaultReferenceUseHandler,
+  type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseHandler,
   type AgentExecVaultUseInput,
 } from "../vault/agent-exec-use.js";
@@ -116,6 +121,7 @@ export type {
   VaultAction,
   VaultAuditRecord,
   VaultAuthorizationContext,
+  VaultCommandUsePolicy,
   VaultGrant,
   VaultItemKind,
   VaultItemExposure,

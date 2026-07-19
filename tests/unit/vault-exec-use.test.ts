@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { prepareVaultExecUse } from "../../plugin/src/vault-exec-use";
+import {
+  prepareVaultExecReferenceUse,
+  prepareVaultExecUse,
+} from "../../plugin/src/vault-exec-use";
 
 const binding = {
   id: "binding-1",
@@ -110,5 +113,99 @@ describe("trusted vault exec bridge", () => {
       expect.objectContaining({ runtimeIdentity: "uid:22001" }),
       "session-1",
     );
+  });
+
+  it("opens command-use bindings by immutable item ref and prepares an internal capability map", async () => {
+    const commandBinding = {
+      ...binding,
+      id: "command-binding-1",
+      consumer: "exec",
+      purpose: "run agent-authored commands with vault references",
+      policy: { protocol: "command" as const },
+    };
+    const service = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: true,
+        item: { id: "item-1", title: "Example password", kind: "password", tags: [], aliases: [] },
+      })),
+      requestUse: vi.fn(async () => ({ status: "already-granted", binding: commandBinding })),
+      openUseSession: vi.fn(async () => ({
+        capability: "opaque-command-capability", // secret-scan-ok: synthetic authority
+        binding: commandBinding,
+        session: { id: "command-session-1", itemId: "item-1" },
+      })),
+      releaseUseSession: vi.fn(() => true),
+    };
+    const broker = {
+      register: vi.fn(async () => undefined),
+      revoke: vi.fn(async () => 1),
+    };
+    const notifyMain = vi.fn(async () => ({ requestId: "notice-1", deduplicated: false }));
+
+    const prepared = await prepareVaultExecReferenceUse(
+      {
+        itemIds: ["item-1"],
+        command: "easy-vault tool --password vault:{item-1}",
+        agentId: "worker-a",
+        mainAgentId: "main",
+        sessionKey: "agent:worker-a:test:vault-command",
+        workspaceRoot: "/workspace/worker-a",
+        workdir: "/workspace/worker-a",
+        runtimeIdentity: "uid:22001",
+      },
+      { getService: async () => service as any, broker: broker as any, notifyMain: notifyMain as any },
+    );
+
+    expect(service.requestUse).toHaveBeenCalledWith(
+      expect.objectContaining({ consumer: "exec", principalId: "worker-a" }),
+      { itemId: "item-1", policy: { protocol: "command" } },
+    );
+    expect(notifyMain).not.toHaveBeenCalled();
+    expect(broker.register).toHaveBeenCalledOnce();
+    expect(JSON.parse(prepared.environment.EASY_VAULT_REF_CAPABILITIES)).toEqual({
+      "item-1": "opaque-command-capability",
+    });
+    expect(prepared).toMatchObject({
+      bindingIds: ["command-binding-1"],
+      sessionIds: ["command-session-1"],
+    });
+  });
+
+  it("requests main approval when command use is not already granted", async () => {
+    const service = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: false,
+        item: { id: "item-1", title: "Example password", kind: "password", tags: [], aliases: [] },
+      })),
+      requestUse: vi.fn(async () => ({
+        status: "pending",
+        request: { id: "request-1" },
+      })),
+      openUseSession: vi.fn(),
+    };
+    const broker = { register: vi.fn(), revoke: vi.fn() };
+    const notifyMain = vi.fn(async () => ({ requestId: "notice-1", deduplicated: false }));
+
+    await expect(
+      prepareVaultExecReferenceUse(
+        {
+          itemIds: ["item-1"],
+          command: "easy-vault tool --password vault:{item-1}",
+          agentId: "worker-a",
+          mainAgentId: "owner",
+          sessionKey: "agent:worker-a:test:vault-command-pending",
+          workspaceRoot: "/workspace/worker-a",
+          workdir: "/workspace/worker-a",
+          runtimeIdentity: "uid:22001",
+        },
+        {
+          getService: async () => service as any,
+          broker: broker as any,
+          notifyMain: notifyMain as any,
+        },
+      ),
+    ).rejects.toThrow(/awaiting main approval/i);
+    expect(notifyMain).toHaveBeenCalledWith(expect.objectContaining({ agentId: "owner" }));
+    expect(service.openUseSession).not.toHaveBeenCalled();
   });
 });

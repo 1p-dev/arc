@@ -34,9 +34,9 @@ Install
 
 Credential use
 
-- Load `vault-use`. For search, nearby, autocomplete, details, photo and resolve, request a proxy binding to `https://places.googleapis.com/v1/` with `X-Goog-Api-Key` header injection and harmless alias `GOOGLE_PLACES_API_KEY`.
-- Route and directions calls also need a separately scoped binding for the Routes API host. Run each command through `exec` with the matching binding ID.
-- Do not use `--api-key`, a key file or a persistent environment variable. Keep API restrictions and quota limits enabled because these calls may be billed.
+- Load `vault-use`, find the Google Places item, then run commands as `easy-vault env GOOGLE_PLACES_API_KEY='vault:{item-id}' goplaces ...`.
+- First use asks `main` for permission automatically. Reuse the grant for route and directions calls only when it is the intended key.
+- Do not use a key file or persistent environment variable. Keep API restrictions and quota limits enabled because these calls may be billed.
 
 Common commands
 

@@ -154,3 +154,26 @@ func TestSessionRegistrationCannotOutliveBindingLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionAcceptsMinimalCommandReplacementPolicy(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	value := registration(now)
+	value.Binding.Policy = contract.HTTPPolicy{Protocol: contract.CommandProtocol}
+	capability := opaque.New([]byte("vault-session:command-capability"))
+	defer capability.Destroy()
+	store := NewStore(Options{Now: func() time.Time { return now }})
+	if err := store.RegisterBroker(value, capability); err != nil {
+		t.Fatalf("register command policy: %v", err)
+	}
+
+	invalid := registration(now)
+	invalid.Session.ID = "session-invalid-command"
+	invalid.Binding.ID = "binding-invalid-command"
+	invalid.Session.BindingID = invalid.Binding.ID
+	invalid.Binding.Policy = contract.HTTPPolicy{Protocol: contract.CommandProtocol, Host: "unexpected.example"}
+	otherCapability := opaque.New([]byte("vault-session:invalid-command-capability"))
+	defer otherCapability.Destroy()
+	if err := store.RegisterBroker(invalid, otherCapability); err == nil {
+		t.Fatal("command policy with HTTP fields was accepted")
+	}
+}

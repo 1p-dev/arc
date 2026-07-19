@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Fold API: search and read
 
-Run every protected request below through the approved Fold binding described by `fold-api`, using `easy request` or `easy use`. In compatibility commands, `$FOLD_TOKEN` is only the broker-supplied harmless marker; never set it to the credential value.
+For every protected example below, prefix `curl` with `easy-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
 
 The winning pattern is **search to find files, then read the files**. Search gives you summaries and paths; the answer lives in the source you then fetch. Don't try to reason off summaries alone.
 

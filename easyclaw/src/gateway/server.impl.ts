@@ -568,7 +568,7 @@ export async function startGatewayServer(
             principalType: "operator",
             principalId: "system:gateway-boot",
             consumer: "vault-migration",
-            purpose: "automatic one-time legacy agent credential-file mirror",
+            purpose: "automatic one-time retired credential-file cleanup",
             operator: true,
           },
           ...legacyAgentCredentialFileInput,
@@ -579,16 +579,16 @@ export async function startGatewayServer(
         });
         if (retiredFileMigration.status === "completed") {
           log.info(
-            `gateway: legacy agent credential-file mirror completed (imported=${retiredFileMigration.imported} retained=${retiredFileMigration.retained} restored=${retiredFileMigration.restored})`,
+            `gateway: retired credential-file cleanup completed (imported=${retiredFileMigration.imported} removed=${retiredFileMigration.removed})`,
           );
         } else if (retiredFileMigration.status === "deferred") {
           log.warn(
-            `gateway: legacy agent credential-file mirror deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
+            `gateway: retired credential-file cleanup deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
           );
         }
       } catch (err) {
         log.warn(
-          `gateway: legacy agent credential-file mirror deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
+          `gateway: retired credential-file cleanup deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
         );
       }
     }

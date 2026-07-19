@@ -10,13 +10,16 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
 	"github.com/agency-agent/easy/native/easy-vault/internal/dataclient"
 	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
+	"github.com/agency-agent/easy/native/easy-vault/internal/platformsignal"
 	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
+	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
 	"github.com/agency-agent/easy/native/easy-vault/internal/runtimehelper"
 	"github.com/agency-agent/easy/native/easy-vault/internal/wire"
 )
@@ -35,8 +38,12 @@ const (
 	defaultMetadataFD   = 2
 	noBodyFD            = -1
 	capabilityEnv       = "EASY_VAULT_CAPABILITY"
+	refCapabilitiesEnv  = "EASY_VAULT_REF_CAPABILITIES"
 	bindingEnv          = "EASY_VAULT_BINDING_ID"
+	maxCommandVaultRefs = 32
 )
+
+var vaultCommandRefPattern = regexp.MustCompile(`vault:\{([^{}\x00\r\n]{1,200})\}`)
 
 func runHelper(ctx context.Context, arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(arguments) == 0 {
@@ -59,11 +66,156 @@ func runHelper(ctx context.Context, arguments []string, stdin io.Reader, stdout,
 	case "ssh", "sign":
 		return runHelperSign(ctx, arguments[1:], stdin, stdout, stderr)
 	default:
-		if err := runtimehelper.Run(arguments); err != nil {
-			return errors.New("easy-vault helper could not start the command")
-		}
-		return nil
+		return runAssistedCommand(ctx, arguments, stdout, stderr)
 	}
+}
+
+func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	arguments, err := runtimehelper.Parse(arguments)
+	if err != nil {
+		return err
+	}
+	references := commandVaultRefs(arguments[1:])
+	if len(references) == 0 {
+		return runtimehelper.Run(arguments)
+	}
+	capabilities, err := readRefCapabilities()
+	if err != nil {
+		return err
+	}
+	client := dataclient.New(defaultDataSocket, protocol.DefaultLimits())
+	materials := make(map[string][]byte, len(references))
+	defer func() {
+		for _, material := range materials {
+			clear(material)
+		}
+	}()
+	for _, itemID := range references {
+		capabilityText, found := capabilities[itemID]
+		if !found {
+			return errors.New("easy-vault command reference is not approved")
+		}
+		capability := opaque.Take([]byte(capabilityText))
+		secret, resolveErr := client.ResolveSecret(ctx, capability, itemID)
+		capability.Destroy()
+		if resolveErr != nil {
+			return resolveErr
+		}
+		resolveErr = secret.Use(func(value []byte) error {
+			if len(value) == 0 || bytes.IndexByte(value, 0) >= 0 {
+				return errors.New("easy-vault command value cannot be represented in argv")
+			}
+			materials[itemID] = append([]byte(nil), value...)
+			return nil
+		})
+		secret.Destroy()
+		if resolveErr != nil {
+			return resolveErr
+		}
+	}
+	resolved := append([]string(nil), arguments...)
+	for index := 1; index < len(resolved); index++ {
+		resolved[index] = replaceCommandRefs(resolved[index], materials)
+	}
+	patterns := make([][]byte, 0, len(materials))
+	for _, material := range materials {
+		patterns = append(patterns, material)
+	}
+	redactedStdout := redact.NewWriter(stdout, patterns)
+	redactedStderr := redact.NewWriter(stderr, patterns)
+	defer redactedStdout.Destroy()
+	defer redactedStderr.Destroy()
+	command := exec.Command(resolved[0], resolved[1:]...)
+	command.Args = resolved
+	command.Env = os.Environ()
+	command.Stdin = os.Stdin
+	command.Stdout = redactedStdout
+	command.Stderr = redactedStderr
+	if err := command.Start(); err != nil {
+		return errors.New("easy-vault could not start the command")
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- command.Wait() }()
+	var runErr error
+	select {
+	case runErr = <-waited:
+	case <-ctx.Done():
+		if signal, found := platformsignal.FromContext(ctx); found {
+			_ = command.Process.Signal(signal)
+		} else {
+			_ = command.Process.Kill()
+		}
+		select {
+		case runErr = <-waited:
+		case <-time.After(5 * time.Second):
+			_ = command.Process.Kill()
+			runErr = <-waited
+		}
+	}
+	stdoutErr := redactedStdout.Flush()
+	stderrErr := redactedStderr.Flush()
+	if runErr != nil {
+		return runErr
+	}
+	if stdoutErr != nil {
+		return stdoutErr
+	}
+	return stderrErr
+}
+
+func commandVaultRefs(arguments []string) []string {
+	seen := make(map[string]struct{})
+	values := make([]string, 0)
+	for _, argument := range arguments {
+		for _, match := range vaultCommandRefPattern.FindAllStringSubmatch(argument, -1) {
+			itemID := match[1]
+			if _, found := seen[itemID]; found {
+				continue
+			}
+			seen[itemID] = struct{}{}
+			values = append(values, itemID)
+			if len(values) > maxCommandVaultRefs {
+				return values
+			}
+		}
+	}
+	return values
+}
+
+func readRefCapabilities() (map[string]string, error) {
+	encoded, found := os.LookupEnv(refCapabilitiesEnv)
+	_ = os.Unsetenv(refCapabilitiesEnv)
+	if !found || encoded == "" || len(encoded) > maxCommandVaultRefs*2048 {
+		return nil, errors.New("easy-vault command references are not prepared")
+	}
+	capabilities := make(map[string]string)
+	if json.Unmarshal([]byte(encoded), &capabilities) != nil || len(capabilities) == 0 || len(capabilities) > maxCommandVaultRefs {
+		return nil, errors.New("easy-vault command reference capabilities are invalid")
+	}
+	for itemID, capability := range capabilities {
+		if !validCommandItemID(itemID) || len(capability) < 16 || len(capability) > int(protocol.DefaultLimits().Capability) {
+			return nil, errors.New("easy-vault command reference capabilities are invalid")
+		}
+	}
+	return capabilities, nil
+}
+
+func validCommandItemID(value string) bool {
+	return value != "" && len(value) <= 200 && !strings.ContainsAny(value, "{}\r\n\x00")
+}
+
+func replaceCommandRefs(argument string, materials map[string][]byte) string {
+	return vaultCommandRefPattern.ReplaceAllStringFunc(argument, func(reference string) string {
+		match := vaultCommandRefPattern.FindStringSubmatch(reference)
+		if len(match) != 2 {
+			return reference
+		}
+		material, found := materials[match[1]]
+		if !found {
+			return reference
+		}
+		return string(material)
+	})
 }
 
 func runHelperUse(arguments []string) error {

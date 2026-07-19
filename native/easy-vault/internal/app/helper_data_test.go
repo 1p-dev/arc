@@ -77,3 +77,36 @@ func TestHelperUseRejectsAnotherBinding(t *testing.T) {
 		t.Fatalf("unexpected binding result: %v", err)
 	}
 }
+
+func TestCommandReferenceDiscoveryAndReplacement(t *testing.T) {
+	arguments := []string{
+		"tool",
+		"--password=vault:{item-1}",
+		"vault:{item-2}",
+		"again:vault:{item-1}",
+	}
+	if got := commandVaultRefs(arguments[1:]); len(got) != 2 || got[0] != "item-1" || got[1] != "item-2" {
+		t.Fatalf("references = %#v", got)
+	}
+	materials := map[string][]byte{"item-1": []byte("secret-one"), "item-2": []byte("secret-two")}
+	if got, want := replaceCommandRefs(arguments[1], materials), "--password=secret-one"; got != want {
+		t.Fatalf("replacement = %q, want %q", got, want)
+	}
+	if got, want := replaceCommandRefs(arguments[2], materials), "secret-two"; got != want {
+		t.Fatalf("replacement = %q, want %q", got, want)
+	}
+}
+
+func TestReadRefCapabilitiesClearsPreparedEnvironment(t *testing.T) {
+	t.Setenv(refCapabilitiesEnv, `{"item-1":"opaque-command-capability"}`)
+	capabilities, err := readRefCapabilities()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capabilities["item-1"] != "opaque-command-capability" {
+		t.Fatalf("capabilities = %#v", capabilities)
+	}
+	if _, found := os.LookupEnv(refCapabilitiesEnv); found {
+		t.Fatal("prepared reference capabilities remained in the helper environment")
+	}
+}

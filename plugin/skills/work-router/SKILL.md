@@ -122,7 +122,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
-**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the returned native reference; agent-controlled processes use an approved broker binding. See `vault-use`.
+**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-use`.
 
 **When to ask the operator first:** for skill / agent / flow authoring, propose the workshop first ("I'll walk through this with you -- ready?") and let them green-light. For one-shot mechanics (run an install, refresh the index), just do it.
 

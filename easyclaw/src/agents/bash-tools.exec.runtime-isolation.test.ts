@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtimeMocks = vi.hoisted(() => ({
   prepareAgentExecRuntime: vi.fn(),
+  prepareAgentExecVaultReferenceUse: vi.fn(),
   prepareAgentExecVaultUse: vi.fn(),
+  findVaultCommandRefs: vi.fn((): string[] => []),
 }));
 
 vi.mock("../infra/exec-runtime.js", () => ({
@@ -10,6 +12,8 @@ vi.mock("../infra/exec-runtime.js", () => ({
 }));
 
 vi.mock("../vault/agent-exec-use.js", () => ({
+  findVaultCommandRefs: runtimeMocks.findVaultCommandRefs,
+  prepareAgentExecVaultReferenceUse: runtimeMocks.prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse: runtimeMocks.prepareAgentExecVaultUse,
 }));
 
@@ -19,7 +23,10 @@ describe("exec agent runtime isolation", () => {
   beforeEach(async () => {
     vi.resetModules();
     runtimeMocks.prepareAgentExecRuntime.mockReset();
+    runtimeMocks.prepareAgentExecVaultReferenceUse.mockReset();
     runtimeMocks.prepareAgentExecVaultUse.mockReset();
+    runtimeMocks.findVaultCommandRefs.mockReset();
+    runtimeMocks.findVaultCommandRefs.mockReturnValue([]);
     runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("isolation sentinel"));
     ({ createExecTool } = await import("./bash-tools.exec.js"));
   });
@@ -110,6 +117,57 @@ describe("exec agent runtime isolation", () => {
         legacyCredentialAccess: false,
       }),
     );
+  });
+
+  it("prepares immutable command refs without a model-supplied binding ID", async () => {
+    const command = "easy-vault tool --password vault:{item-1}";
+    runtimeMocks.findVaultCommandRefs.mockReturnValue(["item-1"]);
+    runtimeMocks.prepareAgentExecVaultReferenceUse.mockResolvedValue({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      bindingIds: ["binding-1"],
+      sessionIds: ["session-1"],
+      environment: { EASY_VAULT_REF_CAPABILITIES: "opaque-map" },
+    });
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      const env = await input.augmentEnvironment({
+        env: input.env,
+        runtimeIdentity: "uid:22001",
+        principal: { runtimeIdentity: "uid:22001" },
+      });
+      expect(env.EASY_VAULT_REF_CAPABILITIES).toBe("opaque-map");
+      throw new Error("prepared command refs sentinel");
+    });
+    const tool = createExecTool({
+      host: "gateway",
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-refs",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(tool.execute("runtime-vault-refs", { command })).rejects.toThrow(
+      "prepared command refs sentinel",
+    );
+    expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command,
+        agentId: expect.stringMatching(/^vault-secure:/u),
+        legacyCredentialAccess: false,
+        shell: expect.not.objectContaining({ command: "/usr/local/bin/easy-vault" }),
+      }),
+    );
+    expect(runtimeMocks.prepareAgentExecVaultReferenceUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemIds: ["item-1"],
+        command,
+        agentId: "worker-a",
+        runtimeIdentity: "uid:22001",
+      }),
+    );
+    expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
   });
 
   it("does not bypass the agent runtime boundary for elevated gateway execution", async () => {

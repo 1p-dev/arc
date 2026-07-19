@@ -46,6 +46,8 @@ export type ExecToolDetails =
       tail?: string;
       vaultBindingId?: string;
       vaultSessionId?: string;
+      vaultBindingIds?: string[];
+      vaultSessionIds?: string[];
     }
   | {
       status: "completed" | "failed";
@@ -55,6 +57,8 @@ export type ExecToolDetails =
       cwd?: string;
       vaultBindingId?: string;
       vaultSessionId?: string;
+      vaultBindingIds?: string[];
+      vaultSessionIds?: string[];
     }
   | {
       status: "approval-pending";

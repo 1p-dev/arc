@@ -54,7 +54,7 @@ if [[ -z "$INPUT" ]]; then
   usage
 fi
 
-# Optional harmless marker supplied only by an approved easy-vault proxy binding.
+# Optional value supplied only to this child by an approved easy-vault command.
 API_KEY="${JINA_API_KEY:-}"
 
 # Build headers array

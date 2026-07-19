@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Fold API: writing memories
 
-Run every protected request below through the approved Fold binding described by `fold-api`, using `easy request` or `easy use`. In compatibility commands, `$FOLD_TOKEN` is only the broker-supplied harmless marker; never set it to the credential value.
+For every protected example below, prefix `curl` with `easy-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
 
 You write to capture **why** and **what was decided**, the things that aren't recoverable from the code itself: an architectural decision, a spec, a gotcha, a session summary. These become `source: agent` memories. Future searches surface them alongside the indexed code, so write them the way you'd want to find them.
 

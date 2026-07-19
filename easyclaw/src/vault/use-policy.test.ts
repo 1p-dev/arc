@@ -20,6 +20,15 @@ const base: VaultHttpUsePolicy = {
 };
 
 describe("normalizeVaultUsePolicy", () => {
+  it("normalizes command reference replacement without agent-supplied policy fields", () => {
+    expect(
+      normalizeVaultUsePolicy({
+        protocol: "command",
+        ignored: "value",
+      } as never),
+    ).toEqual({ protocol: "command" });
+  });
+
   it("normalizes an exact HTTP authority and allowlist", () => {
     expect(normalizeVaultUsePolicy(base)).toMatchObject({
       host: "api.example.test",

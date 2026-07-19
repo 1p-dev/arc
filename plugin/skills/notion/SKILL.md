@@ -18,16 +18,16 @@ Use the Notion API to create/read/update pages, data sources (databases), and bl
 
 1. Create an integration at https://notion.so/my-integrations
 2. Share target pages/databases with your integration (click "..." → "Connect to" → your integration name).
-3. Load `vault-use`. Search for the Notion item, or collect the token through a `user_prompt` secret field. Request a proxy binding for the required methods under `https://api.notion.com/v1/`, with bearer injection and harmless alias `NOTION_API_KEY`.
-4. Run each command through `exec` with that binding ID. The alias contains only the broker marker; never write a token to a file or command argument.
+3. Load `vault-use`. Search for the Notion item, or collect the token through a `user_prompt` secret field.
+4. Run each request through `easy-vault`, using the returned command reference in the bearer header. First use asks `main` for permission automatically.
 
 ## API Basics
 
 All requests need:
 
 ```bash
-curl -X GET "https://api.notion.com/v1/..." \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X GET "https://api.notion.com/v1/..." \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json"
 ```
@@ -39,8 +39,8 @@ curl -X GET "https://api.notion.com/v1/..." \
 **Search for pages and data sources:**
 
 ```bash
-curl -X POST "https://api.notion.com/v1/search" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X POST "https://api.notion.com/v1/search" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{"query": "page title"}'
@@ -49,24 +49,24 @@ curl -X POST "https://api.notion.com/v1/search" \
 **Get page:**
 
 ```bash
-curl "https://api.notion.com/v1/pages/{page_id}" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl "https://api.notion.com/v1/pages/{page_id}" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03"
 ```
 
 **Get page content (blocks):**
 
 ```bash
-curl "https://api.notion.com/v1/blocks/{page_id}/children" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl "https://api.notion.com/v1/blocks/{page_id}/children" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03"
 ```
 
 **Create page in a data source:**
 
 ```bash
-curl -X POST "https://api.notion.com/v1/pages" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X POST "https://api.notion.com/v1/pages" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{
@@ -81,8 +81,8 @@ curl -X POST "https://api.notion.com/v1/pages" \
 **Query a data source (database):**
 
 ```bash
-curl -X POST "https://api.notion.com/v1/data_sources/{data_source_id}/query" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X POST "https://api.notion.com/v1/data_sources/{data_source_id}/query" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{
@@ -94,8 +94,8 @@ curl -X POST "https://api.notion.com/v1/data_sources/{data_source_id}/query" \
 **Create a data source (database):**
 
 ```bash
-curl -X POST "https://api.notion.com/v1/data_sources" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X POST "https://api.notion.com/v1/data_sources" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{
@@ -112,8 +112,8 @@ curl -X POST "https://api.notion.com/v1/data_sources" \
 **Update page properties:**
 
 ```bash
-curl -X PATCH "https://api.notion.com/v1/pages/{page_id}" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X PATCH "https://api.notion.com/v1/pages/{page_id}" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{"properties": {"Status": {"select": {"name": "Done"}}}}'
@@ -122,8 +122,8 @@ curl -X PATCH "https://api.notion.com/v1/pages/{page_id}" \
 **Add blocks to page:**
 
 ```bash
-curl -X PATCH "https://api.notion.com/v1/blocks/{page_id}/children" \
-  -H "Authorization: Bearer $NOTION_API_KEY" \
+easy-vault curl -X PATCH "https://api.notion.com/v1/blocks/{page_id}/children" \
+  -H 'Authorization: Bearer vault:{item-id}' \
   -H "Notion-Version: 2025-09-03" \
   -H "Content-Type: application/json" \
   -d '{

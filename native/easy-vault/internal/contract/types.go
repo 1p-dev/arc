@@ -32,6 +32,7 @@ const (
 	HTTPResponseFull         = "full"
 	HTTPResponseMetadata     = "metadata"
 	HTTPResponseNone         = "none"
+	CommandProtocol          = "command"
 	SSHProtocol              = "ssh-sign"
 )
 
@@ -213,6 +214,16 @@ func (p HTTPPolicy) Validate() error {
 	return nil
 }
 
+func (p HTTPPolicy) ValidateCommand() error {
+	if p.Protocol != CommandProtocol || p.Transport != "" || p.Scheme != "" || p.Host != "" ||
+		p.Port != 0 || len(p.Methods) != 0 || len(p.PathPrefixes) != 0 || p.Injection != (HTTPInjection{}) ||
+		len(p.EnvAliases) != 0 || p.AllowPrivateNetwork || p.AllowSameOriginRedirects ||
+		p.MaxRequestBytes != 0 || p.MaxResponseBytes != 0 || p.ResponseMode != "" {
+		return errors.New("command vault use policy is invalid")
+	}
+	return nil
+}
+
 func (p SSHPolicy) Validate() error {
 	if err := validateHost(p.Host); err != nil || p.Port == 0 || invalidRequiredText(p.User, 256) ||
 		len(p.HostKeySHA256) < 16 || len(p.HostKeySHA256) > 256 || strings.ContainsAny(p.HostKeySHA256, "\r\n\x00 ") ||
@@ -342,6 +353,13 @@ func (r BrokerSessionRegistration) Validate(now time.Time) error {
 			return errors.New("vault SSH signing policy is missing")
 		}
 		if err := r.Binding.SSH.Validate(); err != nil {
+			return err
+		}
+	} else if r.Binding.Policy.Protocol == CommandProtocol {
+		if r.Binding.SSH != nil {
+			return errors.New("command vault use binding cannot include SSH policy")
+		}
+		if err := r.Binding.Policy.ValidateCommand(); err != nil {
 			return err
 		}
 	} else {

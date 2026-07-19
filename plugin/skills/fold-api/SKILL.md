@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Fold indexes source files (and agent notes, and git history) into a semantic store: each chunk gets an LLM summary and an embedding. You ask in natural language, it returns the chunks that mean what you asked, with their file paths and scores. You then read the actual files.
 
-These are the skills for driving Fold **directly over its HTTP API**. Protected calls use an approved Fold broker binding, never a token held by the agent or its shell. Pick one child and stop reading; each is self-contained.
+These are the skills for driving Fold **directly over its HTTP API**. Protected calls use the Fold item's immutable command reference through `easy-vault`, so the token stays out of model context and shell text. Pick one child and stop reading; each is self-contained.
 
 ## First, decide: context_search or the raw API?
 
@@ -43,17 +43,17 @@ If a request straddles two (e.g. "search is empty because the project never inde
 
 ## The three values every child assumes
 
-These skills need two non-secret values and one approved authority:
+These skills need two non-secret values and one vault item:
 
 1. **`$FOLD_URL`** -- the instance base URL, no `/api` prefix, routes sit on root (default `http://localhost:8765`). Public probe: `GET $FOLD_URL/health` (no auth).
-2. **A Fold broker binding** -- exact project, destination, methods and path scope approved for this principal. Use `easy request` for structured calls or `easy use <binding> -- <command>` for the compatibility examples in the children.
+2. **A Fold vault reference** -- find the item with `oc_vault` and use its `vault:{item-id}` command form. First use asks `main` for permission automatically.
 3. **`$PROJECT`** -- the project slug (preferred, e.g. `fold-example`) or UUID. Almost every route is scoped: `/projects/$PROJECT/...`. If you don't know it, list projects (`fold-api-projects`).
 
 ### Where the values come from on Easy
 
-Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item and binding; if the exact authority is absent, request it from main through `oc_vault`. Never inspect gateway ENV, `openclaw.json` or a process environment for the bearer value.
+Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect gateway ENV, `openclaw.json` or a process environment for the bearer value.
 
-Some child examples retain `$FOLD_TOKEN` only as the conventional harmless marker supplied inside `easy use`. Never set or expand it outside the brokered command. If Fold is not configured, say so rather than trying to mint or recover a token in an agent process.
+Child examples use `$FOLD_TOKEN` as a visual placeholder. Execute them by prefixing `curl` with `easy-vault` and replacing the whole bearer value with the literal `vault:{item-id}` reference. If Fold is not configured, say so rather than trying to mint or recover a token.
 
 ## Quirks that bite, stated once
 

@@ -78,6 +78,9 @@ function policySummary(policy: VaultUsePolicy): string {
   if (policy.protocol === "ssh-sign") {
     return `SSH signing · ${policy.users.join(", ")} @ ${policy.hosts.join(", ")}`;
   }
+  if (policy.protocol === "command") {
+    return "Command reference replacement";
+  }
   return `${policy.methods.join(", ")} · ${policy.scheme}://${policy.host}:${policy.port}${policy.pathPrefixes.join(", ")}`;
 }
 
@@ -322,7 +325,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
             <p className="mt-1 text-sm text-muted-foreground">
               {item.metadata.exposure === "legacy-exposed"
                 ? "This item has a vault copy, but an older ENV or file source remains readable to its legacy consumers. Convert and test every consumer before retiring that source."
-                : "Agents can search names and descriptions in their project. Credentials are never returned to an agent; use requires main-agent approval for an exact destination policy. Sandboxed and passthrough agents cannot access this vault surface."}
+                : "Agents can find this item by name or description. An approved command receives the value only when it starts; structured access can be limited to an exact destination."}
             </p>
           </div>
         </div>
@@ -339,8 +342,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           )}
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Approving creates a broker permission for exactly the destination, purpose and limits
-          shown. It does not reveal the stored value.
+          Approving allows the policy shown below. Command access supplies the value to the approved child process; structured access can enforce an exact destination.
         </p>
         <div className="mt-4 space-y-3">
           {requests.length === 0 ? (

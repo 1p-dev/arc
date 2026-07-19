@@ -66,13 +66,7 @@ Extract clean web content via Jina AI — without exposing your server IP.
 
 ## API key
 
-The script works without authentication on Jina's free tier. For a stored key,
-load `vault-use` and run the same command through `exec` with an approved
-compatibility-proxy binding in the separate `vaultBinding` field. The binding
-must allow the relevant `r.jina.ai`, `s.jina.ai` or `g.jina.ai` destination,
-inject `Authorization: Bearer ...`, and declare `JINA_API_KEY` as its harmless
-marker alias. Never export the real key or put it in the command. Existing
-`JINA_API_KEY` setups that stopped working should load `heal-vault-migration`.
+The script works without authentication on Jina's free tier. For a stored key, load `vault-use`, find its command reference, and run `easy-vault env JINA_API_KEY='vault:{item-id}' {baseDir}/scripts/reader.sh ...`. First use asks `main` for permission automatically. Existing `JINA_API_KEY` setups that stopped working should load `heal-vault-migration`.
 
 Get a key at https://jina.ai/reader/.
 

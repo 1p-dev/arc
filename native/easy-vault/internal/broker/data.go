@@ -40,6 +40,9 @@ func (s *Server) handleData(ctx context.Context, connection net.Conn) {
 	case protocol.KindSignSSH:
 		s.handleDataSignSSH(ctx, connection, identity, frame)
 		return
+	case protocol.KindResolveSecret:
+		s.handleDataResolveSecret(ctx, connection, identity, frame)
+		return
 	case protocol.KindExecuteHTTPRequest:
 	default:
 		s.writeDataError(connection, frame.StreamID, "protocol_invalid", "the data frame kind is not allowed")
@@ -133,6 +136,57 @@ func (s *Server) handleData(ctx context.Context, connection net.Conn) {
 		_ = protocol.WriteFrame(connection, protocol.Frame{
 			Kind: protocol.KindBody, StreamID: frame.StreamID, Payload: response.Body,
 		}, s.config.ProtocolLimits)
+	}
+}
+
+func (s *Server) handleDataResolveSecret(
+	ctx context.Context,
+	connection net.Conn,
+	identity peer.Identity,
+	frame protocol.Frame,
+) {
+	var request wire.ResolveSecretRequest
+	if protocol.DecodeJSON(frame, &request) != nil || request.ItemID == "" || len(request.ItemID) > 200 {
+		s.writeDataError(connection, frame.StreamID, "request_invalid", "the vault reference is invalid")
+		return
+	}
+	capability, err := s.readDataOpaque(connection, protocol.KindCapability, frame.StreamID, s.config.ProtocolLimits)
+	if err != nil {
+		s.writeDataError(connection, frame.StreamID, "protocol_invalid", "the session capability frame is invalid")
+		return
+	}
+	defer capability.Destroy()
+	lease, err := s.sessions.AcquireOpaque(capability, identity.UID)
+	if err != nil {
+		s.writeSessionError(connection, frame.StreamID, err)
+		return
+	}
+	defer lease.Release()
+	registration, ok := lease.BrokerRegistration()
+	if !ok || registration.Binding.Policy.Protocol != contract.CommandProtocol ||
+		registration.Session.ItemID != request.ItemID ||
+		peer.ValidateRuntime(identity, registration.RuntimeUID) != nil {
+		s.writeDataError(connection, frame.StreamID, "session_denied", "the vault use session does not permit command replacement")
+		return
+	}
+	authorizationContext, cancel := context.WithTimeout(ctx, s.config.AuthorizationTimeout)
+	secret, err := s.controls.authorize(authorizationContext, lease, capability)
+	cancel()
+	if err != nil || secret == nil || !lease.StillValid() {
+		if secret != nil {
+			secret.Destroy()
+		}
+		s.writeDataError(connection, frame.StreamID, "authorisation_failed", "the gateway did not authorise this operation")
+		return
+	}
+	defer secret.Destroy()
+	err = secret.Use(func(value []byte) error {
+		return protocol.WriteFrame(connection, protocol.Frame{
+			Kind: protocol.KindSecret, StreamID: frame.StreamID, Payload: value,
+		}, s.config.ProtocolLimits)
+	})
+	if err != nil {
+		return
 	}
 }
 

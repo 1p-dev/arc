@@ -143,3 +143,64 @@ func TestReleaseUsesCapabilityFrameAndRequiresAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestResolveSecretKeepsCapabilitySeparateAndReturnsOpaqueMaterial(t *testing.T) {
+	limits := protocol.DefaultLimits()
+	clientSide, brokerSide := net.Pipe()
+	defer brokerSide.Close()
+	client := New("test-data-socket", limits)
+	client.dialContext = func(context.Context, string, string) (net.Conn, error) {
+		return clientSide, nil
+	}
+	capabilityBytes := []byte("opaque-resolve-capability-for-test")
+	capability := opaque.New(capabilityBytes)
+	defer capability.Destroy()
+	secretBytes := []byte("resolved-command-secret")
+	serverResult := make(chan error, 1)
+	go func() {
+		metadata, err := protocol.ReadFrame(brokerSide, limits)
+		if err != nil {
+			serverResult <- err
+			return
+		}
+		defer metadata.Clear()
+		var request wire.ResolveSecretRequest
+		if metadata.Kind != protocol.KindResolveSecret || bytes.Contains(metadata.Payload, capabilityBytes) ||
+			protocol.DecodeJSON(metadata, &request) != nil || request.ItemID != "item-1" {
+			serverResult <- fmt.Errorf("resolve metadata is invalid")
+			return
+		}
+		capabilityFrame, err := protocol.ReadFrame(brokerSide, limits)
+		if err != nil {
+			serverResult <- err
+			return
+		}
+		defer capabilityFrame.Clear()
+		if capabilityFrame.Kind != protocol.KindCapability || !bytes.Equal(capabilityFrame.Payload, capabilityBytes) {
+			serverResult <- fmt.Errorf("resolve capability frame is invalid")
+			return
+		}
+		serverResult <- protocol.WriteFrame(brokerSide, protocol.Frame{
+			Kind: protocol.KindSecret, StreamID: metadata.StreamID, Payload: secretBytes,
+		}, limits)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	material, err := client.ResolveSecret(ctx, capability, "item-1")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	defer material.Destroy()
+	if err := material.Use(func(value []byte) error {
+		if !bytes.Equal(value, secretBytes) {
+			return fmt.Errorf("resolved material mismatch")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serverResult; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"time"
 
 	"github.com/agency-agent/easy/native/easy-vault/internal/broker"
@@ -16,7 +17,7 @@ import (
 	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
 )
 
-const usage = "usage: easy-vault <broker|request|release|use|proxy|ssh|sign|helper|health> [options]"
+const usage = "usage: easy-vault <command> [arguments...]"
 
 func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
@@ -31,17 +32,9 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		}
 		return 0
 	case "helper":
-		if err := runHelper(ctx, arguments[1:], os.Stdin, stdout, stderr); err != nil {
-			_, _ = fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 0
+		return reportRunResult(runHelper(ctx, arguments[1:], os.Stdin, stdout, stderr), stderr)
 	case "request", "release", "use", "proxy", "ssh", "sign":
-		if err := runHelper(ctx, arguments, os.Stdin, stdout, stderr); err != nil {
-			_, _ = fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 0
+		return reportRunResult(runHelper(ctx, arguments, os.Stdin, stdout, stderr), stderr)
 	case "health":
 		if err := runHealth(ctx, arguments[1:], stdout, stderr); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -49,9 +42,22 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		}
 		return 0
 	default:
-		_, _ = fmt.Fprintln(stderr, usage)
-		return 2
+		return reportRunResult(runHelper(ctx, arguments, os.Stdin, stdout, stderr), stderr)
 	}
+}
+
+func reportRunResult(err error, stderr io.Writer) int {
+	if err == nil {
+		return 0
+	}
+	_, _ = fmt.Fprintln(stderr, err)
+	var exitError *exec.ExitError
+	if errors.As(err, &exitError) {
+		if code := childExitCode(exitError.ProcessState); code > 0 {
+			return code
+		}
+	}
+	return 1
 }
 
 func runBroker(ctx context.Context, arguments []string, stderr io.Writer) error {

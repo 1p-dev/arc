@@ -16,11 +16,7 @@ webhook endpoint so signature, CIDR, replay and rate-limit checks remain
 outside generated code. Use polling only when webhooks are unavailable or
 the operator chooses it for a recorded reason.
 
-Authenticated setup and polling must use an approved, exact vault broker
-binding. Give the compile worker the normal command plus its separate
-`vaultBinding`; give a provider only a `credentialBindings` name and expiry.
-Never put a credential, broker capability, environment variable or credential
-file in generated code, shell, notes, logs or emitted events.
+Authenticated setup commands use `easy-vault` with literal `vault:{item-id}` references. Providers and generated artefacts receive only a `credentialBindings` name and expiry, then use `rt.credentials`. Never put a credential, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
 
 For programmatic registration:
 

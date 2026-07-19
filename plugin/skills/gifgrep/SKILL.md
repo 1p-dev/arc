@@ -68,7 +68,7 @@ Providers
 
 - `--source auto|tenor|giphy`
 - Tenor can use its built-in demo access for low-volume searches.
-- Giphy and private Tenor credentials require `vault-use`: request an exact provider-host proxy binding, then run `gifgrep` through `exec` with that binding. The CLI receives only the broker marker in `GIPHY_API_KEY` or `TENOR_API_KEY`; never set the real value.
+- Giphy and private Tenor credentials require `vault-use`. Run `easy-vault env GIPHY_API_KEY='vault:{item-id}' gifgrep ...` or the equivalent `TENOR_API_KEY` form; first use asks `main` for permission. Never persist the value in `.env` or a shell profile.
 
 Output
 

@@ -101,13 +101,16 @@ const DEFAULT_APPROVAL_RUNNING_NOTICE_MS = 10_000;
 const APPROVAL_SLUG_LENGTH = 8;
 
 export const execSchema = Type.Object({
-  command: Type.String({ description: "Shell command to execute" }),
+  command: Type.String({
+    description:
+      "Shell command to execute. To use an approved secret, wrap the command with easy-vault and pass immutable placeholders such as vault:{item-id}; the gateway handles permission and replacement.",
+  }),
   workdir: Type.Optional(Type.String({ description: "Working directory (defaults to cwd)" })),
   env: Type.Optional(Type.Record(Type.String(), Type.String())),
   vaultBinding: Type.Optional(
     Type.String({
       description:
-        "Approved vault binding ID for this command. The command stays unchanged; the runtime receives only a scoped broker session and harmless credential markers.",
+        "Legacy/internal approved vault binding ID. Agent-authored commands should use easy-vault with vault:{item-id} placeholders instead.",
     }),
   ),
   yieldMs: Type.Optional(

@@ -217,6 +217,45 @@ func (c *Client) SignSSH(ctx context.Context, capability *opaque.Bytes, request 
 	return signature, nil
 }
 
+func (c *Client) ResolveSecret(
+	ctx context.Context,
+	capability *opaque.Bytes,
+	itemID string,
+) (*opaque.Bytes, error) {
+	if !validCapability(capability) || !validItemID(itemID) {
+		return nil, ErrInvalidRequest
+	}
+	connection, err := c.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer connection.Close()
+	const streamID uint64 = 1
+	if protocol.WriteJSON(connection, protocol.KindResolveSecret, streamID, wire.ResolveSecretRequest{ItemID: itemID}, c.limits) != nil ||
+		writeCapability(connection, streamID, capability, c.limits) != nil {
+		return nil, ErrUnavailable
+	}
+	frame, err := protocol.ReadFrame(connection, c.limits)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if frame.StreamID != streamID {
+		frame.Clear()
+		return nil, ErrProtocol
+	}
+	if frame.Kind == protocol.KindError {
+		defer frame.Clear()
+		return nil, decodeRemoteError(frame)
+	}
+	if frame.Kind != protocol.KindSecret || len(frame.Payload) == 0 {
+		frame.Clear()
+		return nil, ErrProtocol
+	}
+	value := opaque.Take(frame.Payload)
+	frame.Payload = nil
+	return value, nil
+}
+
 func (c *Client) connect(ctx context.Context) (net.Conn, error) {
 	if c == nil || c.socket == "" || c.dialContext == nil {
 		return nil, ErrInvalidRequest
@@ -276,4 +315,8 @@ func validCapability(capability *opaque.Bytes) bool {
 
 func validSessionID(value string) bool {
 	return value != "" && len(value) <= 500 && !strings.ContainsAny(value, "\r\n\x00")
+}
+
+func validItemID(value string) bool {
+	return value != "" && len(value) <= 200 && !strings.ContainsAny(value, "{}\r\n\x00")
 }

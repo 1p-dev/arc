@@ -27,9 +27,9 @@ Infrastructure-managed credentials are native, not legacy. For example, the gate
 
 ## Convert one consumer
 
-1. Produce a short impact list. Ask `main` for the narrow binding required by that consumer.
-2. Update both the active consumer and any template or generator that recreates it. Use a native vault reference for trusted platform integrations, an approved binding through `vault-use` for supported commands and HTTP clients, or `rt.credentials.request/use/release` for Flowdown.
-3. Test the real operation through its approved binding. Vault-bound CLI and Flowdown executions automatically use a separate clean runtime identity; unsupported consumers need a named adapter before conversion. Include the normal schedule or trigger and a restart where relevant.
+1. Produce a short impact list and identify the immutable vault reference for each value.
+2. Update both the active consumer and any template or generator that recreates it. Trusted platform integrations store native references; shell and CLI consumers run through `easy-vault` with literal `vault:{item-id}` arguments; Flowdown artefacts use `rt.credentials.request/use/release`.
+3. Test the real operation. First command use asks `main` automatically when permission is missing, then succeeds when retried after approval. Vault-backed CLI and Flowdown executions use a separate clean runtime identity. Include the normal schedule or trigger and a restart where relevant.
 4. Re-run the usage search and repeat for every consumer.
 
 Retire the old source only after the final scan is clear, all consumers pass securely, and the operator explicitly approves binding-aware deletion. There is no global cutover action. `migration_import` may make a non-destructive copy only when the item is missing and the operator has confirmed the source.
@@ -41,4 +41,4 @@ Retire the old source only after the final scan is clear, all consumers pass sec
 - Preserve collisions instead of guessing which key is correct.
 - An existing vault with a missing encryption key stays locked. Restore its original key source and call `reload_keys`; never initialise over it.
 
-Recovery is complete when every affected consumer works through minimum authority after restart, the legacy source remains available unless explicitly retired, and no secret reached chat, logs or an agent process.
+Recovery is complete when every affected consumer works after restart, the legacy source remains available unless explicitly retired, and no secret reached chat, logs or storage outside the intended child process.

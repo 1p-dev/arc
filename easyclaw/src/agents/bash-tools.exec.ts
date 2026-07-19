@@ -5,7 +5,6 @@ import { loadConfig } from "../config/config.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
-import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -25,8 +24,15 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
-import { prepareAgentExecVaultUse, type AgentExecVaultUse } from "../vault/agent-exec-use.js";
+import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
+import {
+  findVaultCommandRefs,
+  prepareAgentExecVaultReferenceUse,
+  prepareAgentExecVaultUse,
+  type AgentExecVaultUse,
+} from "../vault/agent-exec-use.js";
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
+import { resolveDefaultAgentId } from "./agent-scope.js";
 import { markBackgrounded } from "./bash-process-registry.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
@@ -68,11 +74,19 @@ export type {
 
 function vaultSessionReleaseNotice(vaultUse?: AgentExecVaultUse): string {
   if (!vaultUse) return "";
+  const sessionIds = vaultUse.sessionIds?.length ? vaultUse.sessionIds : [vaultUse.sessionId];
+  if (sessionIds.length === 1) {
+    return (
+      "\n\nSecure Vault session " +
+      sessionIds[0] +
+      " is still active. When this approved use is finished, call oc_vault with " +
+      `action: "release" and sessionId: "${sessionIds[0]}".`
+    );
+  }
+  const rendered = sessionIds.map((sessionId) => `"${sessionId}"`).join(", ");
   return (
-    "\n\nSecure Vault session " +
-    vaultUse.sessionId +
-    " is still active. When this approved use is finished, call oc_vault with " +
-    `action: "release" and sessionId: "${vaultUse.sessionId}".`
+    `\n\nSecure Vault session${sessionIds.length === 1 ? "" : "s"} ${rendered} ` +
+    "remain active. When this approved use is finished, release each session with oc_vault."
   );
 }
 
@@ -93,6 +107,8 @@ export function buildExecForegroundResult(params: {
       cwd: params.cwd,
       vaultBindingId: params.vaultUse?.bindingId,
       vaultSessionId: params.vaultUse?.sessionId,
+      vaultBindingIds: params.vaultUse?.bindingIds,
+      vaultSessionIds: params.vaultUse?.sessionIds,
     });
   }
   return textResult(
@@ -105,6 +121,8 @@ export function buildExecForegroundResult(params: {
       cwd: params.cwd,
       vaultBindingId: params.vaultUse?.bindingId,
       vaultSessionId: params.vaultUse?.sessionId,
+      vaultBindingIds: params.vaultUse?.bindingIds,
+      vaultSessionIds: params.vaultUse?.sessionIds,
     },
   );
 }
@@ -284,6 +302,16 @@ export function createExecTool(
         throw new Error("Provide a command to start.");
       }
       const vaultBindingId = params.vaultBinding?.trim();
+      const vaultCommandRefs = findVaultCommandRefs(params.command);
+      if (vaultBindingId && vaultCommandRefs.length > 0) {
+        throw new Error(
+          "Use either easy-vault refs or the legacy vaultBinding field for one command, not both.",
+        );
+      }
+      const vaultUseRequested = Boolean(vaultBindingId || vaultCommandRefs.length > 0);
+      if (vaultUseRequested && !agentId) {
+        throw new Error("Secure vault use requires an agent runtime identity.");
+      }
 
       const maxOutput = DEFAULT_MAX_OUTPUT;
       const pendingMaxOutput = DEFAULT_PENDING_MAX_OUTPUT;
@@ -363,7 +391,7 @@ export function createExecTool(
       if (elevatedRequested) {
         logInfo(`exec: elevated command ${truncateMiddle(params.command, 120)}`);
       }
-      const configuredHost = defaults?.host ?? (vaultBindingId ? "gateway" : "sandbox");
+      const configuredHost = defaults?.host ?? (vaultUseRequested ? "gateway" : "sandbox");
       const sandboxHostConfigured = defaults?.host === "sandbox";
       const requestedHost = normalizeExecHost(params.host) ?? null;
       let host: ExecHost = requestedHost ?? configuredHost;
@@ -424,9 +452,9 @@ export function createExecTool(
       const inheritedBaseEnv = buildAgentRuntimeBaseEnv({
         sourceEnv: process.env,
         platform: process.platform,
-        // Supplying an approved binding is the explicit per-invocation cutover.
-        // Legacy commands without one retain their compatibility environment.
-        installationProfile: vaultBindingId ? "vault-native" : installationProfile,
+        // A binding or immutable command ref is the explicit per-invocation cutover.
+        // Legacy commands without either retain their compatibility environment.
+        installationProfile: vaultUseRequested ? "vault-native" : installationProfile,
       });
       const hostEnvResult =
         host === "sandbox"
@@ -500,7 +528,7 @@ export function createExecTool(
       }
 
       if (host === "node") {
-        if (vaultBindingId) {
+        if (vaultUseRequested) {
           throw new Error(
             "Secure vault use is local-only; remote node and SSH commands need a separately trusted remote broker.",
           );
@@ -557,7 +585,7 @@ export function createExecTool(
           maxOutput,
           pendingMaxOutput,
           trustedSafeBinDirs,
-          waitForApproval: Boolean(vaultBindingId),
+          waitForApproval: vaultUseRequested,
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;
@@ -615,7 +643,7 @@ export function createExecTool(
       let runtimeExecCommand = execCommandOverride;
       let preparedVaultUse: AgentExecVaultUse | undefined;
       const trustedWorkspaceRoot = defaults?.cwd?.trim();
-      if (vaultBindingId && (sandbox || host !== "gateway" || elevatedRequested)) {
+      if (vaultUseRequested && (sandbox || host !== "gateway" || elevatedRequested)) {
         throw new Error(
           "Secure vault use requires an ordinary local gateway command under an isolated runtime identity.",
         );
@@ -635,7 +663,7 @@ export function createExecTool(
               }
             : { command: shell.shell, args: shell.args };
           const runtime = await prepareAgentExecRuntime({
-            agentId: vaultBindingId ? secureAgentRuntimePrincipalId(agentId) : agentId,
+            agentId: vaultUseRequested ? secureAgentRuntimePrincipalId(agentId) : agentId,
             command: execCommandOverride ?? params.command,
             workdir,
             workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
@@ -643,17 +671,28 @@ export function createExecTool(
             usePty,
             shell: runtimeShell,
             legacyCredentialAccess:
-              !vaultBindingId && installationProfile === "legacy-compatible",
-            augmentEnvironment: vaultBindingId
+              !vaultUseRequested && installationProfile === "legacy-compatible",
+            augmentEnvironment: vaultUseRequested
               ? async ({ env: isolatedEnv, runtimeIdentity }) => {
-                  preparedVaultUse = await prepareAgentExecVaultUse({
-                    bindingId: vaultBindingId,
-                    agentId,
-                    sessionKey: defaults?.sessionKey,
-                    workspaceRoot: path.resolve(trustedWorkspaceRoot!),
-                    workdir,
-                    runtimeIdentity,
-                  });
+                  preparedVaultUse = vaultBindingId
+                    ? await prepareAgentExecVaultUse({
+                        bindingId: vaultBindingId,
+                        agentId,
+                        sessionKey: defaults?.sessionKey,
+                        workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+                        workdir,
+                        runtimeIdentity,
+                      })
+                    : await prepareAgentExecVaultReferenceUse({
+                        itemIds: vaultCommandRefs,
+                        command: params.command,
+                        agentId,
+                        mainAgentId: resolveDefaultAgentId(loadConfig()),
+                        sessionKey: defaults?.sessionKey,
+                        workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+                        workdir,
+                        runtimeIdentity,
+                      });
                   return { ...isolatedEnv, ...preparedVaultUse.environment };
                 }
               : undefined,
@@ -661,7 +700,7 @@ export function createExecTool(
           env = runtime.transportEnv;
           runtimeExecCommand = runtime.execCommand;
           if (runtime.mode === "direct") {
-            if (vaultBindingId) {
+            if (vaultUseRequested) {
               throw new Error(
                 "Secure vault use is denied because OS identity separation is unavailable.",
               );
@@ -763,6 +802,8 @@ export function createExecTool(
               tail: run.session.tail,
               vaultBindingId: preparedVaultUse?.bindingId,
               vaultSessionId: preparedVaultUse?.sessionId,
+              vaultBindingIds: preparedVaultUse?.bindingIds,
+              vaultSessionIds: preparedVaultUse?.sessionIds,
             },
           });
 

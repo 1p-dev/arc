@@ -3,6 +3,7 @@ import { domainToASCII } from "node:url";
 import {
   VAULT_HTTP_RESPONSE_MODES,
   VAULT_HTTP_TRANSPORTS,
+  type VaultCommandUsePolicy,
   type VaultHttpInjection,
   type VaultHttpUsePolicy,
   type VaultSshSignUsePolicy,
@@ -162,14 +163,20 @@ function normalizeSshPolicy(policy: VaultSshSignUsePolicy): VaultSshSignUsePolic
   return { protocol: "ssh-sign", hosts, users, hostKeyFingerprints };
 }
 
+function normalizeCommandPolicy(_policy: VaultCommandUsePolicy): VaultCommandUsePolicy {
+  return { protocol: "command" };
+}
+
 /** Validate and normalize a policy before persisting or comparing it. */
 export function normalizeVaultUsePolicy(policy: VaultUsePolicy): VaultUsePolicy {
   const normalized =
-    policy.protocol === "http"
-      ? normalizeHttpPolicy(policy)
-      : policy.protocol === "ssh-sign"
-        ? normalizeSshPolicy(policy)
-        : undefined;
+    policy.protocol === "command"
+      ? normalizeCommandPolicy(policy)
+      : policy.protocol === "http"
+        ? normalizeHttpPolicy(policy)
+        : policy.protocol === "ssh-sign"
+          ? normalizeSshPolicy(policy)
+          : undefined;
   if (!normalized) throw new Error("Vault use policy protocol is invalid");
   if (Buffer.byteLength(JSON.stringify(normalized), "utf8") > MAX_POLICY_BYTES) {
     throw new Error("Vault use policy exceeds the size limit");

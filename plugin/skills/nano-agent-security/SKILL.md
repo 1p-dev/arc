@@ -8,4 +8,4 @@ metadata:
 disable-model-invocation: true
 ---
 
-Keep vault-native secrets outside agent context and use approved bindings; legacy ENV/files remain available until explicitly converted. Load `vault-router`.
+Find vault items by metadata with `oc_vault`, then run `easy-vault <command> ... 'vault:{item-id}'`; Easy asks `main` on first use, replaces approved refs only for the child and keeps repeated use active until release or timeout. Existing ENV/files remain for unconverted previous-version consumers. Load `vault-router` for details.

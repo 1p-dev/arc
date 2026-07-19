@@ -103,6 +103,9 @@ export type VaultHttpInjection =
 
 export type VaultUsePolicy =
   | {
+      protocol: "command";
+    }
+  | {
       protocol: "http";
       transport: "structured" | "proxy";
       scheme: "http" | "https";

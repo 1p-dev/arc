@@ -24,7 +24,8 @@ import { notifyOpenChat } from "../operatorChannel.js";
 
 const VAULT_USE_HELP = {
   skill: "vault-router",
-  instruction: "Load vault-router for candidate selection, permission, use and migration guidance.",
+  instruction:
+    "Load vault-router for candidate selection, easy-vault command use, permission and migration guidance.",
 } as const;
 
 const VAULT_REF_SCHEMA = {
@@ -44,7 +45,7 @@ function vaultRef(id: string): VaultRef {
 
 function publicItem(item: VaultSearchResult) {
   const { id, ...metadata } = item;
-  return { ref: vaultRef(id), ...metadata };
+  return { ref: vaultRef(id), commandRef: `vault:{${id}}`, ...metadata };
 }
 
 function parseRef(value: unknown): VaultRef | undefined {
@@ -86,6 +87,7 @@ function positiveInteger(value: unknown, fallback: number): number {
 function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const policy = value as Record<string, unknown>;
+  if (policy.protocol === "command") return { protocol: "command" };
   if (policy.protocol === "http") {
     const host = text(policy.host);
     const methods = stringArray(policy.methods);
@@ -168,7 +170,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-router for selection, use and migration guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
+      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, obtain immutable easy-vault command refs, request main-agent approval, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-router for selection, use and migration guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -211,9 +213,9 @@ export function createOcVaultTool(
         policy: {
           type: "object",
           description:
-            "Exact broker policy. HTTP requests name protocol, host, methods, pathPrefixes and injection; SSH signing names hosts and users.",
+            "Broker policy. Use command for easy-vault argv replacement; HTTP requests name host, methods, pathPrefixes and injection; SSH signing names hosts and users.",
           properties: {
-            protocol: { type: "string", enum: ["http", "ssh-sign"] },
+            protocol: { type: "string", enum: ["command", "http", "ssh-sign"] },
             transport: { type: "string", enum: ["structured", "proxy"] },
             scheme: { type: "string", enum: ["http", "https"] },
             host: { type: "string" },

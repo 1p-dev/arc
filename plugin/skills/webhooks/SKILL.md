@@ -127,11 +127,7 @@ gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
 
 ### 2. Test the endpoint
 
-Ask the operator or configured external service to send the test request. If an
-agent must test it, load `vault-use`, request an exact localhost/HTTPS binding
-for the hook item, and run the unchanged client command through that binding.
-Never obtain or place the token in the command. A successful wake returns `200`
-and triggers the main session.
+Ask the operator or configured external service to send the test request. If an agent must test it, load `vault-use` and run `easy-vault curl` with the hook item's literal reference in the bearer header. First use asks `main` for permission. A successful wake returns `200` and triggers the main session.
 
 ---
 
@@ -196,8 +192,7 @@ Every request **must** include the hook token:
 - `x-openclaw-token: <token>` (alternative)
 - Query-string tokens (`?token=...`) are **rejected** (returns `400`)
 
-These are caller-side protocol details. Agents configure only the native vault
-reference and must not read, print or paste the token into a client command.
+These are caller-side protocol details. Agents use only the native vault reference or its `vault:{item-id}` command form, never the token itself.
 
 **Security:**
 - `401` on auth failure
@@ -507,8 +502,7 @@ gateway({ action: "config.get", path: "hooks" })
 
 ### Test wake endpoint locally
 
-Use an operator-owned client or an approved `vault-use` HTTP binding. Do not
-copy the hook token into `curl`, shell history, logs or model context.
+Use an operator-owned client or `easy-vault curl -H 'Authorization: Bearer vault:{item-id}' ...`. Do not copy the hook token into shell history, logs or model context.
 
 ### Check gateway logs for hook activity
 

@@ -60,7 +60,7 @@ disable-model-invocation: true
 
 ## Per-skill credentials
 
-Store long-lived material in the encrypted Easy vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted gateway. An agent-controlled CLI, SDK, MCP server or other child process must use an approved broker binding from `vault-use`; never project the value through `skills.entries.<name>.env`.
+Store long-lived material in the encrypted Easy vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted gateway. For an agent-controlled CLI, SDK or MCP server, load `vault-use` and launch it through `easy-vault` with literal `vault:{item-id}` references; never persist the value through `skills.entries.<name>.env`.
 
 ```
 site_admin({ action: "update_config", section: "skills", updates: {
@@ -72,7 +72,7 @@ site_admin({ action: "update_config", section: "skills", updates: {
 } })
 ```
 
-Create or replace material through a persistent `user_prompt` secret field or the operator vault UI. Grant the integration principal `skill:<skill-name>` the minimum use authority, then bind the returned native reference or exact broker policy. Reusing an existing provider item is valid: add a narrow grant and binding instead of copying its value.
+Create or replace material through a persistent `user_prompt` secret field or the operator vault UI. Grant a trusted integration principal `skill:<skill-name>` the minimum use authority and store its native reference. Reusing an existing provider item is valid: grant the additional consumer rather than copying its value.
 
 If an active skill still depends on `entries.env`, a credential file or agent-readable resolution, leave its existing source intact and load `heal-vault-migration` to inventory, convert and test every consumer before retirement.
 

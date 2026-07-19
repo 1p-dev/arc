@@ -77,6 +77,12 @@ type SSHSignature struct {
 	Signature []byte `json:"signature"`
 }
 
+// ResolveSecretRequest identifies the immutable item ref being replaced in
+// child argv. The separate opaque capability selects and authorises the use.
+type ResolveSecretRequest struct {
+	ItemID string `json:"itemId"`
+}
+
 // ReleaseSessionRequest is sent by an untrusted runtime over the data socket.
 // The capability remains in its own opaque frame.
 type ReleaseSessionRequest struct {

@@ -43,7 +43,7 @@ Follow the official CLI get-started steps. Don't guess install commands.
 6. Verify access inside tmux: `op whoami`.
 7. If multiple accounts: use `--account` or `OP_ACCOUNT`.
 
-Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Easy vault, or configure 1Password as a trusted gateway-side external adapter. Then use the native reference or `vault-use`; the agent never receives the value.
+Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Easy vault, or configure 1Password as a trusted gateway-side external adapter. Then use the native reference through a trusted integration or `easy-vault` as described by `vault-use`.
 
 ## REQUIRED tmux session (T-Max)
 
@@ -68,7 +68,7 @@ tmux -S "$SOCKET" kill-session -t "$SESSION"
 ## Guardrails
 
 - Never paste secrets into logs, chat, or code.
-- Never resolve or project a 1Password item into an agent-controlled process.
+- Never resolve or project a 1Password item directly. Capture it into Easy vault before approved command use.
 - If sign-in without app integration is needed, use `op account add`.
 - If a command returns "account is not signed in", re-run `op signin` inside tmux and authorize in the app.
 - Do not run `op` outside tmux; stop and ask if tmux is unavailable.

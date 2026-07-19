@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  findVaultCommandRefs,
+  prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
 } from "./agent-exec-use.js";
@@ -45,5 +48,39 @@ describe("agent exec vault-use bridge", () => {
     expect(handler).toHaveBeenCalledWith(input);
     unregister();
     await expect(prepareAgentExecVaultUse(input)).rejects.toThrow(/not registered/i);
+  });
+
+  it("finds deduplicated refs only in explicit easy-vault commands", () => {
+    expect(
+      findVaultCommandRefs(
+        "easy-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}",
+      ),
+    ).toEqual(["item-1", "item-2"]);
+    expect(findVaultCommandRefs("printf '%s' 'vault:{item-1}'")).toEqual([]);
+  });
+
+  it("prepares command references through a separate trusted bridge", async () => {
+    const handler = vi.fn(async () => ({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      bindingIds: ["binding-1", "binding-2"],
+      sessionIds: ["session-1", "session-2"],
+      environment: { EASY_VAULT_REF_CAPABILITIES: "opaque-map" },
+    }));
+    registerAgentExecVaultReferenceUseHandler(handler);
+    const input = {
+      itemIds: ["item-1", "item-2"],
+      command: "easy-vault tool vault:{item-1} vault:{item-2}",
+      agentId: "worker-a",
+      mainAgentId: "main",
+      sessionKey: "agent:worker-a:test:vault-ref",
+      workspaceRoot: "/workspace/worker-a",
+      workdir: "/workspace/worker-a",
+      runtimeIdentity: "uid:22001",
+    };
+    await expect(prepareAgentExecVaultReferenceUse(input)).resolves.toMatchObject({
+      sessionIds: ["session-1", "session-2"],
+    });
+    expect(handler).toHaveBeenCalledWith(input);
   });
 });
