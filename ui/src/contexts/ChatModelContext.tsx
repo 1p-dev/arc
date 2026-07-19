@@ -13,12 +13,12 @@ import { useGateway } from "@/gateway/hooks";
  *   fast-mode flag (server value from chat.activity, corrected by every patch
  *   response — the gateway clamps levels to the model's catalogue effort spec)
  *
- * Idle live sessions apply changes through sessions.patch. During a run or an
- * existing FIFO queue, changes become typed turn-boundary controls so later
- * messages cannot overtake them. The gateway announces applied changes to the
- * agent and the transcript grows a divider when the new setting takes effect.
- * Not-yet-started chats defer picks into a SessionOverridesDraft that the first
- * `agent` call carries as sessionOverrides.
+ * Live sessions represent changes as one typed turn-boundary control, including
+ * while idle. The control stays visible until the next message consumes it, so
+ * later messages cannot overtake the selected model or settings. The gateway
+ * announces applied changes to the agent and the transcript grows a divider
+ * when the new setting takes effect. Not-yet-started chats defer picks into a
+ * SessionOverridesDraft that the first `agent` call carries as sessionOverrides.
  */
 
 type SendFn = (text: string, displayText?: string) => void;
@@ -426,9 +426,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       // clears the notice fields); drop the local notice optimistically too.
       setModelFallback(null);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        // An active run or existing FIFO queue gets a typed turn-boundary
-        // control. An idle chat patches directly. Both paths use the same
-        // gateway guard and transcript announcement.
+        // Every live-chat change gets the same visible turn-boundary control.
+        // Repeated selections update that one row before the next message.
         queueOrApplyLivePatch({ model: modelId ?? null });
       } else if (modelId) {
         // New chat with no session yet: record it; the first message carries it

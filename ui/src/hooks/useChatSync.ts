@@ -1565,6 +1565,58 @@ function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
   return pending.kind === "message";
 }
 
+function sameSessionSettingsPatch(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return leftKeys.length === rightKeys.length && leftKeys.every(
+    (key) => Object.hasOwn(right, key) && Object.is(left[key], right[key]),
+  );
+}
+
+/** Keep one settings boundary per session and place it immediately before the
+ *  first message that has not already entered the active turn. Later patches
+ *  replace fields on that boundary, so the row always describes the next turn. */
+function upsertSessionSettingsControl(
+  pending: PendingQueueItem[],
+  sessionKey: string,
+  patch: Record<string, unknown>,
+  createId: () => string,
+): PendingQueueItem[] {
+  const controls = pending.filter(
+    (item): item is PendingSessionSettingsChange =>
+      item.kind === "session-settings" && item.sessionKey === sessionKey,
+  );
+  const mergedPatch = controls.reduce<Record<string, unknown>>(
+    (merged, control) => ({ ...merged, ...control.patch }),
+    {},
+  );
+  Object.assign(mergedPatch, patch);
+
+  const first = controls[0];
+  const control: PendingSessionSettingsChange = {
+    kind: "session-settings",
+    id: first?.id ?? createId(),
+    sessionKey,
+    patch: mergedPatch,
+    status: controls.some((item) => item.status === "applying") ? "applying" : undefined,
+  };
+  const withoutControls = pending.filter(
+    (item) => item.kind !== "session-settings" || item.sessionKey !== sessionKey,
+  );
+  const nextTurnIndex = withoutControls.findIndex(
+    (item) => item.sessionKey === sessionKey && item.status !== "delivering",
+  );
+  const insertAt = nextTurnIndex >= 0 ? nextTurnIndex : withoutControls.length;
+  return [
+    ...withoutControls.slice(0, insertAt),
+    control,
+    ...withoutControls.slice(insertAt),
+  ];
+}
+
 function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueueItem {
   if (pending.kind === "session-settings") {
     return {
@@ -2229,9 +2281,14 @@ export function useChatSync(
     // Restored rows never carry a "delivering" status (it isn't persisted), so
     // a row that was mid-send at reload comes back as a plain queued row and
     // re-sends -- idempotency-deduped, so exactly-once rather than lost.
-    syncPendingSends(
-      restored?.pending.map((stored) => deserializePendingQueueItem(stored, sessionKey)) ?? [],
+    const restoredPending =
+      restored?.pending.map((stored) => deserializePendingQueueItem(stored, sessionKey)) ?? [];
+    const hasSettingsControl = restoredPending.some(
+      (item) => item.kind === "session-settings" && item.sessionKey === sessionKey,
     );
+    syncPendingSends(hasSettingsControl
+      ? upsertSessionSettingsControl(restoredPending, sessionKey, {}, () => crypto.randomUUID())
+      : restoredPending);
     setQueuePaused(restored?.paused ?? false);
     // Restore editing state -- composer text is now persisted in localStorage
     // so the user can continue editing after a reload.
@@ -4390,10 +4447,29 @@ export function useChatSync(
       if (!next) return;
 
       if (next.kind === "session-settings") {
+        // Keep a lone control visible until there is a turn to consume it.
+        // This makes the selected next-turn model explicit even while idle.
+        if (!rest.some((pending) =>
+          pending.sessionKey === next.sessionKey && isPendingSend(pending),
+        )) return;
+        const appliedPatch = next.patch;
         syncPendingSends(pendingSendsRef.current.map((pending) =>
           pending.id === next.id ? { ...pending, status: "applying" as const } : pending,
         ));
-        const applied = await applyQueuedSessionSettings?.(next.sessionKey, next.patch) ?? false;
+        const applied = await applyQueuedSessionSettings?.(next.sessionKey, appliedPatch) ?? false;
+        const current = pendingSendsRef.current.find((pending) => pending.id === next.id);
+        if (
+          current?.kind === "session-settings" &&
+          !sameSessionSettingsPatch(current.patch, appliedPatch)
+        ) {
+          // The picker changed while the patch was in flight. Keep the same row
+          // and immediately apply its newest value before releasing the message.
+          syncPendingSends(pendingSendsRef.current.map((pending) =>
+            pending.id === next.id ? { ...pending, status: undefined } : pending,
+          ));
+          dequeued = true;
+          return;
+        }
         if (!applied) {
           syncPendingSends(pendingSendsRef.current.map((pending) =>
             pending.id === next.id ? { ...pending, status: undefined } : pending,
@@ -4487,44 +4563,17 @@ export function useChatSync(
   const enqueueSessionSettingsChange = useCallback((patch: Record<string, unknown>): boolean => {
     const key = sessionKeyRef.current;
     if (!key || Object.keys(patch).length === 0) return false;
-    const shouldQueue =
-      isRunningRef.current ||
-      sendBusyRef.current ||
-      pendingSendsRef.current.length > 0 ||
-      Boolean(getActiveAutoContinuationPending());
-    if (!shouldQueue) return false;
-
-    // Consecutive picker changes describe one boundary. Merge only with the
-    // tail control so a message inserted between two changes retains its
-    // original model/effort semantics.
-    const tail = pendingSendsRef.current.at(-1);
-    if (
-      tail?.kind === "session-settings" &&
-      tail.sessionKey === key &&
-      tail.status !== "applying"
-    ) {
-      syncPendingSends(pendingSendsRef.current.map((pending) =>
-        pending.id === tail.id
-          ? { ...tail, patch: { ...tail.patch, ...patch } }
-          : pending,
-      ));
-      return true;
-    }
-
-    syncPendingSends([
-      ...pendingSendsRef.current,
-      {
-        kind: "session-settings",
-        id: crypto.randomUUID(),
-        sessionKey: key,
-        patch: { ...patch },
-      },
-    ]);
+    syncPendingSends(upsertSessionSettingsControl(
+      pendingSendsRef.current,
+      key,
+      patch,
+      () => crypto.randomUUID(),
+    ));
     queueMicrotask(() => {
       void pumpSendQueueRef.current?.();
     });
     return true;
-  }, [getActiveAutoContinuationPending, syncPendingSends]);
+  }, [syncPendingSends]);
 
   // A "delivering" row was already steered into the running turn; there is no
   // server-side retraction, so remove/edit/reorder on it would be a false

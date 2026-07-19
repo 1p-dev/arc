@@ -1293,7 +1293,7 @@ describe("useChatSync", () => {
     });
   });
 
-  it("restores and applies a persisted session-settings boundary", async () => {
+  it("restores a persisted session-settings boundary until the next message", async () => {
     const sessionKey = "agent:test:aa:persisted-settings-boundary";
     window.localStorage.setItem(
       `agency-agent:chat-queue:${sessionKey}`,
@@ -1324,6 +1324,15 @@ describe("useChatSync", () => {
 
     act(() => {
       result.current.resumeQueue();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(applyQueuedSessionSettings).not.toHaveBeenCalled();
+    expect(result.current.queuedCount).toBe(1);
+
+    await act(async () => {
+      await result.current.sendMessage("continue with the restored model");
     });
 
     await waitFor(() => {
@@ -3306,6 +3315,180 @@ describe("useChatSync", () => {
       );
     });
     expect(order).toEqual(["settings", "message"]);
+  });
+
+  it("places the single settings boundary ahead of messages waiting for the next turn", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:settings-before-waiting-message";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, {
+        agentId: "test",
+        applyQueuedSessionSettings: async () => true,
+      }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-before-model-change",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage(
+        "use the selected model for this image",
+        undefined,
+        [{ mimeType: "image/png", content: "aW1hZ2U=", fileName: "image.png" }],
+      );
+    });
+    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual(["message"]);
+
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" });
+      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
+    });
+
+    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual([
+      "session-settings",
+      "message",
+    ]);
+    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings"))
+      .toEqual([expect.objectContaining({
+        patch: { model: "anthropic/claude-sonnet-4-6" },
+      })]);
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.send", expect.anything());
+  });
+
+  it("keeps one idle settings boundary and updates it until the next message", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:idle-session-settings-boundary";
+    const order: string[] = [];
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") order.push("message");
+      return await originalRequest(method, params);
+    });
+    const applyQueuedSessionSettings = vi.fn(async () => {
+      order.push("settings");
+      return true;
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      expect(result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" })).toBe(true);
+    });
+    const firstId = result.current.queuedMessages[0]?.id;
+    expect(firstId).toBeDefined();
+    expect(result.current.queuedMessages).toEqual([{
+      kind: "session-settings",
+      id: firstId,
+      patch: { model: "openai/gpt-5.4" },
+      status: undefined,
+    }]);
+
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
+      result.current.enqueueSessionSettingsChange({ thinkingLevel: "high" });
+    });
+    expect(result.current.queuedMessages).toEqual([{
+      kind: "session-settings",
+      id: firstId,
+      patch: {
+        model: "anthropic/claude-sonnet-4-6",
+        thinkingLevel: "high",
+      },
+      status: undefined,
+    }]);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(applyQueuedSessionSettings).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.sendMessage("use the pending model");
+    });
+
+    expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(1);
+    expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
+      model: "anthropic/claude-sonnet-4-6",
+      thinkingLevel: "high",
+    });
+    expect(gateway.request).toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: "use the pending model" }),
+    );
+    expect(order).toEqual(["settings", "message"]);
+  });
+
+  it("reuses the settings boundary when the picker changes while it is applying", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:applying-session-settings-boundary";
+    const order: string[] = [];
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") order.push("message");
+      return await originalRequest(method, params);
+    });
+    let resolveFirst!: (applied: boolean) => void;
+    let firstApply = true;
+    const applyQueuedSessionSettings = vi.fn(async (
+      _key: string,
+      patch: Record<string, unknown>,
+    ) => {
+      order.push(`settings:${String(patch.model)}`);
+      if (!firstApply) return true;
+      firstApply = false;
+      return await new Promise<boolean>((resolve) => {
+        resolveFirst = resolve;
+      });
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" });
+    });
+    const settingsId = result.current.queuedMessages[0]?.id;
+    let sending!: Promise<void>;
+    act(() => {
+      sending = result.current.sendMessage("wait for the latest model");
+    });
+    await waitFor(() => expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
+    });
+    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings"))
+      .toEqual([{
+        kind: "session-settings",
+        id: settingsId,
+        patch: { model: "anthropic/claude-sonnet-4-6" },
+        status: "applying",
+      }]);
+
+    await act(async () => {
+      resolveFirst(true);
+      await sending;
+    });
+    await waitFor(() => {
+      expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(2);
+      expect(gateway.request).toHaveBeenCalledWith(
+        "agent",
+        expect.objectContaining({ message: "wait for the latest model" }),
+      );
+    });
+    expect(order).toEqual([
+      "settings:openai/gpt-5.4",
+      "settings:anthropic/claude-sonnet-4-6",
+      "message",
+    ]);
   });
 
   it("fires onToolComplete for a tool whose result arrives without a start event", async () => {

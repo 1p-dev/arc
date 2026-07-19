@@ -349,6 +349,28 @@ describe("ChatModelProvider voice-first session", () => {
     });
   });
 
+  it("queues an idle live-chat model change instead of applying it immediately", () => {
+    const queueSessionSettings = vi.fn(() => true);
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe
+          liveSessionKey="agent:main:aa:idle-queued-model-change"
+          queueSessionSettings={queueSessionSettings}
+        />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.selectModel("openai/gpt-5.4");
+    });
+
+    expect(queueSessionSettings).toHaveBeenCalledWith({ model: "openai/gpt-5.4" });
+    expect(state.request).not.toHaveBeenCalledWith("sessions.patch", expect.anything());
+    expect(modelContext?.pendingApply).toBe(true);
+  });
+
   it("leaves model-fit refusal feedback to the durable transcript entry", async () => {
     const refusalMessage =
       "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k.";
