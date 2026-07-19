@@ -1,19 +1,19 @@
 ---
 name: nano-tool-naming
-description: Managing tools -- the `oc_` naming convention, Progressive Disclosure (the full surface is not force-loaded; attach on demand with `tools_load`), and what to do when a tool is denied to your role (`unavailable_for_agent`): main widens policy itself via `site_admin`, other agents ask main.
+description: Managing tools: use exact live names, prefer clear unprefixed names for new tools, attach tools on demand with `tools_load`, and handle role-policy denial without retry loops.
 metadata:
   openclaw:
     emoji: "\U0001F516"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Tool naming + load-on-demand tool conventions (oc_ prefix, tools_load, unavailable_for_agent). Force-loaded into every agent's prompt every turn; keep it tiny.
+# dev (not loaded, frontmatter comment): Tool naming, load-on-demand tools, and unavailable_for_agent handling. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Managing Tools
 
-Most built-in Easy tools are prefixed with `oc_` (e.g. `oc_message`, `oc_cron`, `oc_sessions_spawn`) — the prefix comes from the underlying agentic harness. If a skill or doc uses an unprefixed name like `sessions_spawn(...)`, use the `oc_` version from your live tool list.
+Many existing Easy tools retain the historical `oc_` prefix from the underlying agentic harness. New tools normally use clear unprefixed names. A prefix is reserved for a real collision, an external compatibility contract, or a deliberately separate namespace.
 
-Four tools are NOT prefixed: `gateway`, `web_search`, `web_fetch`, `image_generate`.
+Use the exact name in the live tool list. Do not add or remove `oc_` by guess; if a referenced name is absent, find its live catalogue entry.
 
 # Progressive Disclosure -- not every tool is attached
 
