@@ -1089,18 +1089,24 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           });
         }}
       />
-      <QueuedMessagesPanel compact={compact} />
-      {/*
-       * Chat composer — indigo halo applied DIRECTLY via box-shadow on
-       * the ComposerPrimitive.Root (not via a wrapper). The earlier
-       * wrapper approach with `composer-border-glow` used a `::after`
-       * conic-gradient that, in some browsers, rendered on top of the
-       * input itself and made the typing area invisible (operator
-       * report: "where do i type now"). The safer pattern here is just
-       * a static indigo glow + slightly thicker indigo border, no
-       * pseudo-elements involved.
-       */}
-      <ComposerPrimitive.Root
+      <div
+        className={cn(
+          !flat && queuedCount > 0 && cn(
+            "overflow-hidden rounded-t-2xl rounded-b-[40px] border border-border/80 bg-card shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] transition-[border-color,box-shadow] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+            recorderOpen &&
+              "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+          ),
+        )}
+      >
+        <QueuedMessagesPanel compact={compact} insideComposerFrame={!flat} />
+        {/*
+         * The active indigo frame is a static box-shadow with no pseudo-elements.
+         * A lone composer owns it directly. When the queue is present, the shared
+         * wrapper above owns it so the queue and input read as one focused control.
+         * The old `composer-border-glow` pseudo-element is deliberately not used:
+         * some browsers rendered it over the typing surface.
+         */}
+        <ComposerPrimitive.Root
         ref={composerRef}
         onSubmit={handleComposerSubmit}
         className={cn(
@@ -1109,7 +1115,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           flat
             // Phones / sidebar-hidden embed: flat bar, top border only.
             ? "border-t border-border"
-            : cn(
+            : queuedCount > 0
+              // The shared queue/composer wrapper owns the complete frame.
+              ? "rounded-none border-0 shadow-none"
+              : cn(
                 // On focus the static border goes transparent so only the
                 // focus ring shows (otherwise the 1px border + ring read as a
                 // doubled border). The border width stays reserved → no shift.
@@ -1119,14 +1128,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 // open instead of letting its thick halo disappear.
                 recorderOpen &&
                   "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
-                // Floating pill -- fully rounded. When messages are queued the
-                // panel sits directly above, so square the TOP to butt against
-                // it. Docked mobile chats take the `flat` branch above; this
-                // non-flat path is the not-started homepage composer, which
-                // floats and should stay a clean pill on mobile too.
-                queuedCount > 0
-                  ? "rounded-b-[40px] rounded-t-none"
-                  : "rounded-[40px]",
+                // Standalone floating composer: keep the complete pill curve.
+                "rounded-[40px]",
               ),
         )}
       >
@@ -1385,7 +1388,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             )}
           </div>
         </div>
-      </ComposerPrimitive.Root>
+        </ComposerPrimitive.Root>
+      </div>
       </div>
 
     </div>
