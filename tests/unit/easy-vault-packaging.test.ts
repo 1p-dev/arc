@@ -109,6 +109,8 @@ describe("easy-vault packaging contract", () => {
     expect(start).not.toMatch(/sshd[^\n]*\|\s*sed/);
     expect(helper).toContain("sshd -t");
     expect(helper).toContain("pkill -HUP sshd");
+    expect(helper).toContain('read -r derived_type derived_key _ <<<"$derived_public"');
+    expect(helper).toContain('[ "$derived_type $derived_key" = "$public_type $public_key" ]');
     expect(helper).toContain('"helper request"|"helper release"');
     expect(helper).toContain("--no-new-privs");
     expect(helper).toContain('/usr/local/bin/easy-vault "$@"');
