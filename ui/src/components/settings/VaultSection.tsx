@@ -57,7 +57,7 @@ import {
   GrantHistoryPanel,
   PendingBadge,
   useAccessRequests,
-  useVaultTab,
+  useTabNavigate,
 } from "@/components/settings/VaultAccessPanels";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useProject } from "@/contexts/ProjectContext";
@@ -549,7 +549,13 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
   );
 }
 
-export function VaultSection({ assistSurface = "tab" }: { assistSurface?: AssistSurface }) {
+export function VaultSection({
+  assistSurface = "tab",
+  tab,
+}: {
+  assistSurface?: AssistSurface;
+  tab: "items" | "requests" | "activity";
+}) {
   useAssistDefinition(VAULT_ASSIST_DEF, assistSurface);
   const gateway = useGateway();
   const navigate = useNavigate();
@@ -580,7 +586,7 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
   const debouncedQuery = useDebouncedValue(query.trim());
   const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
-  const [tab, setTab] = useVaultTab("items", ["items", "requests", "activity"]);
+  const setTab = useTabNavigate("/manage/vault", "items");
   const access = useAccessRequests({ allProjects, highlightId: highlightRequestId });
 
   const deleteReferencesQuery = useQuery({

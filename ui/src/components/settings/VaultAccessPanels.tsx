@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -125,31 +125,19 @@ export function useAccessRequests({
   return { requests, isPending: query.isPending, busyId, decide };
 }
 
-/** URL-synced page tabs: `?tab=<name>` (default tab omitted), `?request=` forces the requests tab. */
-export function useVaultTab(defaultTab: string, tabs: string[]) {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const requested = searchParams.get("tab");
-  const tab =
-    requested && tabs.includes(requested)
-      ? requested
-      : searchParams.get("request") && tabs.includes("requests")
-        ? "requests"
-        : defaultTab;
-  const setTab = useCallback(
+/**
+ * Path-driven tab switch: navigates to the tab's route. Tab state lives in the
+ * URL path, so any `?request=` highlight param is dropped on tab switch (it
+ * only applies to the requests tab it deep-linked to).
+ */
+export function useTabNavigate(basePath: string, defaultTab: string) {
+  const navigate = useNavigate();
+  return useCallback(
     (next: string) => {
-      setSearchParams(
-        (previous) => {
-          const params = new URLSearchParams(previous);
-          if (next === defaultTab) params.delete("tab");
-          else params.set("tab", next);
-          return params;
-        },
-        { replace: true },
-      );
+      navigate(next === defaultTab ? basePath : `${basePath}/${next}`);
     },
-    [defaultTab, setSearchParams],
+    [basePath, defaultTab, navigate],
   );
-  return [tab, setTab] as const;
 }
 
 /** Flat pending-request rows with approve/deny. Used on both vault pages. */

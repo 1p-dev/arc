@@ -77,6 +77,9 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
   "/manage/vault": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
+  "/manage/vault/items": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
+  "/manage/vault/requests": { title: "Vault", subtitle: "Access requests" },
+  "/manage/vault/activity": { title: "Vault", subtitle: "Sharing history and audit" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
@@ -1340,6 +1343,7 @@ export default function Layout() {
   const { stats } = useHeaderStats(agentIds);
   const usageSubtitle = usePageSubtitle("/usage");
   const routeSubtitle = usePageSubtitle(location.pathname);
+  const vaultItemSubtitle = usePageSubtitle(location.pathname.replace(/\/(requests|activity)$/, ""));
 
   const [indexedCount, setIndexedCount] = useState<number | null>(null);
   useEffect(() => {
@@ -1509,8 +1513,9 @@ export default function Layout() {
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : location.pathname.startsWith("/manage/active-agents/by-project/")
     ? pageInfo["/manage/active-agents/by-project"]
-    : location.pathname.startsWith("/manage/vault/")
-    ? { title: "Vault item", subtitle: routeSubtitle ?? "Metadata and access grants" }
+    : location.pathname.startsWith("/manage/vault/") &&
+        !["/manage/vault/items", "/manage/vault/requests", "/manage/vault/activity"].includes(location.pathname)
+    ? { title: "Vault item", subtitle: vaultItemSubtitle ?? "Metadata and access grants" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showJobsBackButton = location.pathname.startsWith("/jobs/");

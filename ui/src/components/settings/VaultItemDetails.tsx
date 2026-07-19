@@ -25,7 +25,7 @@ import {
   GrantHistoryPanel,
   PendingBadge,
   useAccessRequests,
-  useVaultTab,
+  useTabNavigate,
 } from "@/components/settings/VaultAccessPanels";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -159,7 +159,13 @@ type ShareChip = {
   projectId?: string;
 };
 
-export function VaultItemDetails({ itemId }: { itemId: string }) {
+export function VaultItemDetails({
+  itemId,
+  tab,
+}: {
+  itemId: string;
+  tab: "overview" | "requests" | "activity";
+}) {
   useAssistDefinition(VAULT_ITEM_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const gateway = useGateway();
@@ -183,7 +189,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
   );
   const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
-  const [tab, setTab] = useVaultTab("overview", ["overview", "requests", "activity"]);
+  const setTab = useTabNavigate(`/manage/vault/${itemId}`, "overview");
   const access = useAccessRequests({ ref, highlightId: highlightRequestId });
 
   const setPageSubtitle = useSetPageSubtitle(`/manage/vault/${itemId}`);
@@ -299,7 +305,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
             variant="outline"
             size="sm"
             className="h-9 px-3 text-xs sm:h-8"
-            onClick={() => navigate("/manage/vault")}
+            onClick={() => navigate("/manage/vault/items")}
           >
             <ArrowLeft /> Back to vault
           </Button>
@@ -389,7 +395,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           size="sm"
           variant="ghost"
           className="h-9 px-2.5 text-xs sm:h-8"
-          onClick={() => navigate("/manage/vault")}
+          onClick={() => navigate("/manage/vault/items")}
         >
           <ArrowLeft /> Back to vault
         </Button>
