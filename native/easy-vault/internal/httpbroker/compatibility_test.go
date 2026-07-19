@@ -21,6 +21,10 @@ import (
 func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 	const secretText = "broker-only-secret"
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Proxy-Connection") != "" || request.Header.Get("X-Client-Hop") != "" {
+			http.Error(writer, "proxy transport header forwarded", http.StatusBadRequest)
+			return
+		}
 		if request.Header.Get("Authorization") != "Bearer "+secretText {
 			http.Error(writer, "missing credential", http.StatusUnauthorized)
 			return
@@ -65,6 +69,9 @@ func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 
 	request, _ := http.NewRequest(http.MethodGet, upstream.URL+"/v1/items", nil)
 	request.Header.Set("Authorization", "Bearer easy-vault:session")
+	request.Header.Set("Proxy-Connection", "Keep-Alive")
+	request.Header.Set("Connection", "X-Client-Hop")
+	request.Header.Set("X-Client-Hop", "remove-me")
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +80,28 @@ func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK || bytes.Contains(body, []byte(secretText)) || !bytes.Contains(body, redactionMarker) {
 		t.Fatalf("compatibility request leaked or failed: status=%d body=%q", response.StatusCode, body)
+	}
+}
+
+func TestCompatibilityHeadersConsumeOnlyProxyTransportFields(t *testing.T) {
+	headers := http.Header{
+		"Connection":          {"X-Client-Hop"},
+		"Proxy-Connection":    {"Keep-Alive"},
+		"X-Client-Hop":        {"remove-me"},
+		"Authorization":       {"Bearer easy-vault:session"},
+		"X-Application-Value": {"preserve-me"},
+	}
+
+	prepared := compatibilityRequestHeaders(headers)
+	values := make(http.Header)
+	for _, header := range prepared {
+		values.Add(header.Name, header.Value)
+	}
+	if values.Get("Connection") != "" || values.Get("Proxy-Connection") != "" || values.Get("X-Client-Hop") != "" {
+		t.Fatalf("proxy transport fields were retained: %#v", values)
+	}
+	if values.Get("Authorization") != "Bearer easy-vault:session" || values.Get("X-Application-Value") != "preserve-me" {
+		t.Fatalf("application fields were removed: %#v", values)
 	}
 }
 

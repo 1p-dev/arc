@@ -228,12 +228,7 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 		return
 	}
 	defer clear(body)
-	headers := make([]contract.Header, 0, len(request.Header))
-	for name, values := range request.Header {
-		for _, value := range values {
-			headers = append(headers, contract.Header{Name: name, Value: value})
-		}
-	}
+	headers := compatibilityRequestHeaders(request.Header)
 	prepared, err := prepareCompatibilityRequest(p.policy, p.marker, Request{Method: request.Method, URL: target.String(), Headers: headers, Body: body, TimeoutMs: defaultTimeout})
 	if err != nil {
 		p.writePublicError(writer, err)
@@ -256,6 +251,38 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 	writer.WriteHeader(response.StatusCode)
 	_, _ = writer.Write(response.Body)
 	clear(response.Body)
+}
+
+// An HTTP proxy owns hop-by-hop transport headers. Consume them at the proxy
+// boundary before the request enters the stricter structured broker lane. This
+// includes non-standard Proxy-Connection, which curl sends to HTTP proxies, and
+// any extension headers named by Connection or Proxy-Connection.
+func compatibilityRequestHeaders(input http.Header) []contract.Header {
+	consumed := make(map[string]struct{}, len(forbiddenRequestHeaders))
+	for name := range forbiddenRequestHeaders {
+		consumed[name] = struct{}{}
+	}
+	for _, connectionHeader := range []string{"Connection", "Proxy-Connection"} {
+		for _, value := range input.Values(connectionHeader) {
+			for _, token := range strings.Split(value, ",") {
+				name := strings.ToLower(strings.TrimSpace(token))
+				if validToken(name) {
+					consumed[name] = struct{}{}
+				}
+			}
+		}
+	}
+
+	headers := make([]contract.Header, 0, len(input))
+	for name, values := range input {
+		if _, owned := consumed[strings.ToLower(name)]; owned {
+			continue
+		}
+		for _, value := range values {
+			headers = append(headers, contract.Header{Name: name, Value: value})
+		}
+	}
+	return headers
 }
 
 type responseWriter interface {
