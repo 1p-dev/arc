@@ -1,7 +1,7 @@
 // Queued-message draft handling and the queue panel shown above the composer.
 
 import { useCallback, useRef, useState, type PointerEvent } from "react";
-import { Clock, GripVertical, Pause, Pencil, Play, Square, Trash2, X } from "lucide-react";
+import { Clock, GripVertical, Pause, Pencil, Play, Settings2, Square, Trash2, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +51,23 @@ function countQueuedPreviewAttachments(message: RawChatMessage): number {
   ).length;
 }
 
+function describeSessionSettingsPatch(patch: Record<string, unknown>): string {
+  const changes: string[] = [];
+  if (Object.hasOwn(patch, "model")) {
+    const model = typeof patch.model === "string" && patch.model.trim()
+      ? patch.model.trim()
+      : "routed default";
+    changes.push(`Model: ${model}`);
+  }
+  if (typeof patch.thinkingLevel === "string" && patch.thinkingLevel.trim()) {
+    changes.push(`Effort: ${patch.thinkingLevel.trim()}`);
+  }
+  if (typeof patch.fastMode === "boolean") {
+    changes.push(`Fast mode: ${patch.fastMode ? "on" : "off"}`);
+  }
+  return changes.length > 0 ? changes.join(" · ") : "Update chat settings";
+}
+
 export function useQueueComposerDraft() {
   const aui = useAui();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
@@ -94,10 +111,13 @@ export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
   } | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
+  const hasClearableMessages = queuedMessages.some(
+    (queued) => queued.kind === "message" && queued.status !== "delivering",
+  );
 
   const doEdit = useCallback((id: string) => {
     const queued = queuedMessages.find((q) => q.id === id);
-    if (!queued) return;
+    if (!queued || queued.kind !== "message") return;
     const text = extractQueuedPreviewText(queued.preview) ?? "";
     startEditingQueued(id);
     aui.composer().setText(text);
@@ -167,8 +187,12 @@ export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
         <button
           type="button"
           onClick={handleClearQueue}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          title="Clear queue"
+          disabled={!hasClearableMessages}
+          className={cn(
+            "inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+            !hasClearableMessages && "pointer-events-none opacity-35",
+          )}
+          title={hasClearableMessages ? "Clear queued messages" : "No queued messages to clear"}
         >
           <Trash2 className="h-2.5 w-2.5" />
         </button>
@@ -176,11 +200,16 @@ export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
       {/* Queue items */}
       <div className="relative">
       {queuedMessages.map((queued, index) => {
-        const text = extractQueuedPreviewText(queued.preview);
-        const attachments = countQueuedPreviewAttachments(queued.preview);
-        const summary = text
-          ? text.split(/\r?\n/, 1)[0]?.trim() || text
-          : "Attachment-only message";
+        const isSettingsChange = queued.kind === "session-settings";
+        const text = queued.kind === "message" ? extractQueuedPreviewText(queued.preview) : "";
+        const attachments = queued.kind === "message"
+          ? countQueuedPreviewAttachments(queued.preview)
+          : 0;
+        const summary = isSettingsChange
+          ? describeSessionSettingsPatch(queued.patch)
+          : text
+            ? text.split(/\r?\n/, 1)[0]?.trim() || text
+            : "Attachment-only message";
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -243,49 +272,71 @@ export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
               className={cn(
                 "flex items-center justify-center text-muted-foreground/50 cursor-grab active:cursor-grabbing touch-none",
                 isDragging && "cursor-grabbing",
-                queued.status === "delivering" && "pointer-events-none opacity-30 cursor-default",
+                (queued.status === "delivering" || isSettingsChange) && "pointer-events-none cursor-default",
+                queued.status === "delivering" && "opacity-30",
               )}
-              title={queued.status === "delivering" ? "Delivering into the current run" : "Drag to reorder"}
-              onPointerDown={queued.status === "delivering" ? undefined : handleGripPointerDown}
-              onPointerMove={queued.status === "delivering" ? undefined : handleGripPointerMove}
-              onPointerUp={queued.status === "delivering" ? undefined : handleGripPointerUp}
+              title={isSettingsChange
+                ? "Applies at the next turn boundary"
+                : queued.status === "delivering"
+                  ? "Delivering into the current run"
+                  : "Drag to reorder"}
+              onPointerDown={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerDown}
+              onPointerMove={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerMove}
+              onPointerUp={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerUp}
               onPointerCancel={() => setDragState(null)}
             >
-              <GripVertical className="h-3 w-3" />
+              {isSettingsChange
+                ? <Settings2 className="h-3 w-3 text-primary/70" />
+                : <GripVertical className="h-3 w-3" />}
             </div>
-            <p className="min-w-0 truncate text-xs text-foreground/80">{summary}</p>
+            <p className={cn(
+              "min-w-0 truncate text-xs text-foreground/80",
+              isSettingsChange && "font-medium text-primary/90",
+            )}>{summary}</p>
             <div className="text-right text-[10px] text-muted-foreground">
               {queued.status === "delivering"
                 ? "Delivering…"
+                : queued.status === "applying"
+                  ? "Applying…"
+                  : isSettingsChange && isRunning
+                    ? "After this turn"
+                    : isSettingsChange
+                      ? "Next turn"
                 : attachments > 0
                   ? `${attachments} file${attachments === 1 ? "" : "s"}`
                   : ""}
             </div>
-            <button
-              type="button"
-              onClick={() => handleEdit(queued.id)}
-              disabled={queued.status === "delivering"}
-              className={cn(
-                "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
-                editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
-                queued.status === "delivering" && "pointer-events-none opacity-40",
-              )}
-              title={queued.status === "delivering" ? "Already delivering into the current run" : "Edit"}
-            >
-              <Pencil className="h-2.5 w-2.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => removeQueuedMessage(queued.id)}
-              disabled={queued.status === "delivering"}
-              className={cn(
-                "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                queued.status === "delivering" && "pointer-events-none opacity-40",
-              )}
-              title={queued.status === "delivering" ? "Already delivering into the current run" : "Remove"}
-            >
-              <X className="h-3 w-3" />
-            </button>
+            {isSettingsChange ? (
+              <><span aria-hidden="true" /><span aria-hidden="true" /></>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleEdit(queued.id)}
+                  disabled={queued.status === "delivering"}
+                  className={cn(
+                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
+                    editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
+                    queued.status === "delivering" && "pointer-events-none opacity-40",
+                  )}
+                  title={queued.status === "delivering" ? "Already delivering into the current run" : "Edit"}
+                >
+                  <Pencil className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeQueuedMessage(queued.id)}
+                  disabled={queued.status === "delivering"}
+                  className={cn(
+                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
+                    queued.status === "delivering" && "pointer-events-none opacity-40",
+                  )}
+                  title={queued.status === "delivering" ? "Already delivering into the current run" : "Remove"}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </>
+            )}
           </div>
         );
       })}

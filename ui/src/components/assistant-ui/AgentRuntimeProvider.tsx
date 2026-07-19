@@ -36,6 +36,7 @@ import {
   useChatModelSendRef,
   useChatModel,
   useChatModelChatStartedRef,
+  useChatModelSessionSettingsQueueRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
@@ -329,6 +330,7 @@ export function AgentRuntimeProvider({
 
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
+  const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
     restoreModel,
@@ -338,6 +340,7 @@ export function AgentRuntimeProvider({
     activeModel,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
+    applyQueuedSessionSettings,
   } = useChatModel();
 
   // An explicitly-passed sessionKey means an existing (committed) session, so
@@ -378,6 +381,7 @@ export function AgentRuntimeProvider({
     hasMoreOlder,
     loadOlder,
     sendMessage,
+    enqueueSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,
@@ -396,7 +400,15 @@ export function AgentRuntimeProvider({
     stripAssistantText,
     onToolComplete,
     onRunComplete: handleRunComplete,
+    applyQueuedSessionSettings,
   });
+
+  useEffect(() => {
+    chatSessionSettingsQueueRef.current = enqueueSessionSettingsChange;
+    return () => {
+      chatSessionSettingsQueueRef.current = null;
+    };
+  }, [chatSessionSettingsQueueRef, enqueueSessionSettingsChange]);
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
   // and sleep mid-run, which suspends the tab and cut off long responses.
@@ -457,7 +469,7 @@ export function AgentRuntimeProvider({
     return () => clearTimeout(timer);
   }, [autoSendMessage, runAutoSend, isLoadingHistory]);
 
-  // Wire model selector send function so it can send /model commands directly
+  // Wire system-card actions that submit /reset or continue through this chat.
   useEffect(() => {
     chatModelSendRef.current = (text: string, displayText?: string) => {
       void sendMessage(text, undefined, undefined, displayText);

@@ -24,19 +24,28 @@ import {
   ChatModelProvider,
   useChatModel,
   useChatModelChatStartedRef,
+  useChatModelSessionSettingsQueueRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 
 let modelContext: ReturnType<typeof useChatModel> | null = null;
 
-function Probe({ liveSessionKey }: { liveSessionKey?: string }) {
+function Probe({
+  liveSessionKey,
+  queueSessionSettings,
+}: {
+  liveSessionKey?: string;
+  queueSessionSettings?: (patch: Record<string, unknown>) => boolean;
+}) {
   modelContext = useChatModel();
   const chatStartedRef = useChatModelChatStartedRef();
+  const sessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
   const sessionKeyRef = useChatModelSessionKeyRef();
   if (liveSessionKey) {
     chatStartedRef.current = true;
     sessionKeyRef.current = liveSessionKey;
   }
+  sessionSettingsQueueRef.current = queueSessionSettings ?? null;
   return null;
 }
 
@@ -305,6 +314,39 @@ describe("ChatModelProvider voice-first session", () => {
 
     expect(applied).toBe(true);
     expect(modelContext?.activeModel).toBe("anthropic/claude-sonnet-4-6");
+  });
+
+  it("queues a live model change at the turn boundary instead of patching mid-run", async () => {
+    const queueSessionSettings = vi.fn(() => true);
+    const sessionKey = "agent:main:aa:queued-model-change";
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey={sessionKey} queueSessionSettings={queueSessionSettings} />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.notifyRunState(true);
+      context.selectModel("anthropic/claude-sonnet-4-6");
+    });
+
+    expect(queueSessionSettings).toHaveBeenCalledWith({
+      model: "anthropic/claude-sonnet-4-6",
+    });
+    expect(state.request).not.toHaveBeenCalledWith("sessions.patch", expect.anything());
+    expect(modelContext?.pendingApply).toBe(true);
+
+    await act(async () => {
+      await context.applyQueuedSessionSettings(sessionKey, {
+        model: "anthropic/claude-sonnet-4-6",
+      });
+    });
+    expect(state.request).toHaveBeenCalledWith("sessions.patch", {
+      key: sessionKey,
+      model: "anthropic/claude-sonnet-4-6",
+    });
   });
 
   it("leaves model-fit refusal feedback to the durable transcript entry", async () => {

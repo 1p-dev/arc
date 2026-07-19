@@ -119,6 +119,12 @@ export interface UseChatSyncOptions {
   onToolComplete?: (info: ToolEventInfo) => void;
   /** Fires when a run completes (lifecycle:end). */
   onRunComplete?: (info: RunCompleteInfo) => void;
+  /** Applies a typed settings control after the active run has ended and
+   *  before the queue dispatches the following message. */
+  applyQueuedSessionSettings?: (
+    sessionKey: string,
+    patch: Record<string, unknown>,
+  ) => Promise<boolean>;
 }
 
 export interface RpcAttachment {
@@ -133,7 +139,7 @@ export interface RpcAttachment {
   origin?: "voice-recorder";
 }
 
-interface PendingSend {
+interface PendingQueueItemBase {
   id: string;
   /** ORIGIN session key -- the chat this message was composed in. Every flush
    *  path must send to THIS key (or re-home the item to its origin's stored
@@ -141,6 +147,12 @@ interface PendingSend {
    *  key at flush time let a message queued in a not-ready chat be delivered
    *  into whatever chat the user switched to (#119). */
   sessionKey: string;
+  /** Transient queue-pump state. It is deliberately not persisted. */
+  status?: "delivering" | "applying";
+}
+
+interface PendingSend extends PendingQueueItemBase {
+  kind: "message";
   text: string;
   extraSystemPrompt?: string;
   attachments?: RpcAttachment[];
@@ -155,17 +167,31 @@ interface PendingSend {
   /** "delivering" = steered into the running turn via chat.send and awaiting
    *  its sequenced transcript row. Routing and run-end events are not delivery
    *  receipts. Absent/undefined = waiting in the local queue. */
-  status?: "delivering";
 }
 
-export interface QueuedChatMessagePreview {
+interface PendingSessionSettingsChange extends PendingQueueItemBase {
+  kind: "session-settings";
+  patch: Record<string, unknown>;
+}
+
+type PendingQueueItem = PendingSend | PendingSessionSettingsChange;
+
+export type QueuedChatMessagePreview = {
+  kind: "message";
   id: string;
   preview: RawChatMessage;
   /** "delivering" = steered into the running turn, awaiting the drain seam. */
   status?: "delivering";
-}
+} | {
+  kind: "session-settings";
+  id: string;
+  patch: Record<string, unknown>;
+  /** "applying" = the turn ended and sessions.patch is in flight. */
+  status?: "applying";
+};
 
 interface StoredPendingSend {
+  kind?: "message";
   id: string;
   /** Origin session key. Optional for payloads stored before the field existed;
    *  those deserialize with the storage key they were read from, which IS their
@@ -179,6 +205,15 @@ interface StoredPendingSend {
   sessionOverrides?: Record<string, unknown>;
 }
 
+interface StoredPendingSessionSettingsChange {
+  kind: "session-settings";
+  id: string;
+  sessionKey?: string;
+  patch: Record<string, unknown>;
+}
+
+type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsChange;
+
 export interface SendMessageOptions {
   suppressPreview?: boolean;
   /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
@@ -188,7 +223,7 @@ export interface SendMessageOptions {
 interface StoredQueueState {
   version: 1;
   paused: boolean;
-  pending: StoredPendingSend[];
+  pending: StoredPendingQueueItem[];
   editingId?: string | null;
 }
 
@@ -227,6 +262,9 @@ export interface UseChatSyncResult {
     displayText?: string,
     options?: SendMessageOptions,
   ) => Promise<void>;
+  /** Insert a settings boundary when a run or queue is active. Returns false
+   *  when the chat is idle and the caller should patch immediately. */
+  enqueueSessionSettingsChange: (patch: Record<string, unknown>) => boolean;
   removeQueuedMessage: (id: string) => void;
   updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
   moveQueuedMessage: (id: string, targetId: string) => void;
@@ -1523,8 +1561,21 @@ function queueStorageKey(sessionKey: string): string {
   return `agency-agent:chat-queue:${sessionKey}`;
 }
 
-function serializePendingSend(pending: PendingSend): StoredPendingSend {
+function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
+  return pending.kind === "message";
+}
+
+function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueueItem {
+  if (pending.kind === "session-settings") {
+    return {
+      kind: pending.kind,
+      id: pending.id,
+      sessionKey: pending.sessionKey,
+      patch: pending.patch,
+    };
+  }
   return {
+    kind: pending.kind,
     id: pending.id,
     sessionKey: pending.sessionKey,
     text: pending.text,
@@ -1543,7 +1594,18 @@ function serializePendingSend(pending: PendingSend): StoredPendingSend {
 
 /** `contextSessionKey` is the storage key the entry was read from -- the
  *  correct origin for legacy payloads stored before sessionKey existed. */
-function deserializePendingSend(stored: StoredPendingSend, contextSessionKey: string): PendingSend {
+function deserializePendingQueueItem(
+  stored: StoredPendingQueueItem,
+  contextSessionKey: string,
+): PendingQueueItem {
+  if (stored.kind === "session-settings") {
+    return {
+      kind: stored.kind,
+      id: stored.id,
+      sessionKey: stored.sessionKey ?? contextSessionKey,
+      patch: stored.patch,
+    };
+  }
   const preview = stored.suppressPreview
     ? undefined
     : buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
@@ -1551,6 +1613,7 @@ function deserializePendingSend(stored: StoredPendingSend, contextSessionKey: st
     preview.messageId = `client:${stored.id}`;
   }
   return {
+    kind: "message",
     id: stored.id,
     sessionKey: stored.sessionKey ?? contextSessionKey,
     text: stored.text,
@@ -1574,11 +1637,13 @@ function readStoredQueueState(sessionKey: string): StoredQueueState | null {
     return {
       version: QUEUE_STORAGE_VERSION,
       paused: Boolean(parsed.paused),
-      pending: parsed.pending.filter((entry): entry is StoredPendingSend =>
-        Boolean(entry) &&
-        typeof entry.id === "string" &&
-        typeof entry.text === "string",
-      ),
+      pending: parsed.pending.filter((entry): entry is StoredPendingQueueItem => {
+        if (!entry || typeof entry.id !== "string") return false;
+        if (entry.kind === "session-settings") {
+          return Boolean(entry.patch) && typeof entry.patch === "object" && !Array.isArray(entry.patch);
+        }
+        return typeof entry.text === "string";
+      }),
       editingId: typeof parsed.editingId === "string" ? parsed.editingId : null,
     };
   } catch {
@@ -1588,7 +1653,7 @@ function readStoredQueueState(sessionKey: string): StoredQueueState | null {
 
 function writeStoredQueueState(
   sessionKey: string,
-  pending: PendingSend[],
+  pending: PendingQueueItem[],
   paused: boolean,
   editingId?: string | null,
 ): void {
@@ -1601,7 +1666,7 @@ function writeStoredQueueState(
   const payload: StoredQueueState = {
     version: QUEUE_STORAGE_VERSION,
     paused,
-    pending: pending.map(serializePendingSend),
+    pending: pending.map(serializePendingQueueItem),
     editingId: editingId ?? undefined,
   };
   try {
@@ -1619,13 +1684,13 @@ function writeStoredQueueState(
  * (the restore effect pumps non-empty restored queues). Appends without
  * disturbing the origin queue's paused/editing state; dedupes by id.
  */
-function rehomePendingToOrigin(pending: PendingSend): void {
+function rehomePendingToOrigin(pending: PendingQueueItem): void {
   if (typeof window === "undefined" || !pending.sessionKey) return;
   try {
     const existing = readStoredQueueState(pending.sessionKey);
     const entries = existing?.pending ?? [];
     if (!entries.some((entry) => entry.id === pending.id)) {
-      entries.push(serializePendingSend(pending));
+      entries.push(serializePendingQueueItem(pending));
     }
     const payload: StoredQueueState = {
       version: QUEUE_STORAGE_VERSION,
@@ -1698,6 +1763,7 @@ export function useChatSync(
   onToolCompleteRef.current = options?.onToolComplete;
   const onRunCompleteRef = useRef(options?.onRunComplete);
   onRunCompleteRef.current = options?.onRunComplete;
+  const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
 
   // Canonical messages from server
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
@@ -1797,8 +1863,8 @@ export function useChatSync(
   const lastMsgCountRef = useRef(0);
   const forceNextFetchRef = useRef(false);
   const isMountedRef = useRef(true);
-  const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
-  const pendingSendsRef = useRef<PendingSend[]>([]);
+  const [pendingSends, setPendingSends] = useState<PendingQueueItem[]>([]);
+  const pendingSendsRef = useRef<PendingQueueItem[]>([]);
   const sendBusyRef = useRef(false);
   const steerSendBusyRef = useRef(false);
   const pumpSendQueueRef = useRef<(() => Promise<void>) | null>(null);
@@ -1813,7 +1879,7 @@ export function useChatSync(
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
-  const syncPendingSends = useCallback((next: PendingSend[]) => {
+  const syncPendingSends = useCallback((next: PendingQueueItem[]) => {
     pendingSendsRef.current = next;
     setPendingSends(next);
   }, []);
@@ -2164,7 +2230,7 @@ export function useChatSync(
     // a row that was mid-send at reload comes back as a plain queued row and
     // re-sends -- idempotency-deduped, so exactly-once rather than lost.
     syncPendingSends(
-      restored?.pending.map((stored) => deserializePendingSend(stored, sessionKey)) ?? [],
+      restored?.pending.map((stored) => deserializePendingQueueItem(stored, sessionKey)) ?? [],
     );
     setQueuePaused(restored?.paused ?? false);
     // Restore editing state -- composer text is now persisted in localStorage
@@ -4180,7 +4246,9 @@ export function useChatSync(
     const head = pendingSendsRef.current.find(
       (p) => p.sessionKey === activeKey && p.status !== "delivering",
     );
-    if (!head) return;
+    // A settings control is a hard turn boundary. Do not inspect or steer a
+    // later message past it; the control applies after this run ends.
+    if (!head || !isPendingSend(head)) return;
     const text = head.text.trim();
     // A mid-run steer can only carry TEXT into the running turn. Commands need
     // the command layer (sendSlashCommand) and attachments/images need the
@@ -4321,9 +4389,25 @@ export function useChatSync(
       const [next, ...rest] = pendingSendsRef.current;
       if (!next) return;
 
-      syncPendingSends(rest);
-      dequeued = true;
-      await performSendMessageNow(next);
+      if (next.kind === "session-settings") {
+        syncPendingSends(pendingSendsRef.current.map((pending) =>
+          pending.id === next.id ? { ...pending, status: "applying" as const } : pending,
+        ));
+        const applied = await applyQueuedSessionSettings?.(next.sessionKey, next.patch) ?? false;
+        if (!applied) {
+          syncPendingSends(pendingSendsRef.current.map((pending) =>
+            pending.id === next.id ? { ...pending, status: undefined } : pending,
+          ));
+          setQueuePaused(true);
+          return;
+        }
+        syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== next.id));
+        dequeued = true;
+      } else {
+        syncPendingSends(rest);
+        dequeued = true;
+        await performSendMessageNow(next);
+      }
     } finally {
       sendBusyRef.current = false;
       if (dequeued && isMountedRef.current) {
@@ -4337,6 +4421,8 @@ export function useChatSync(
     gateway,
     getActiveAutoContinuationPending,
     performSendMessageNow,
+    applyQueuedSessionSettings,
+    setQueuePaused,
     steerSendMidRun,
     syncPendingSends,
     syncTranscriptDelta,
@@ -4363,6 +4449,7 @@ export function useChatSync(
     syncPendingSends([
       ...pendingSendsRef.current,
       {
+        kind: "message",
         id: pendingId,
         // Bind to the session it was composed in (#119): flush paths send to
         // THIS key, never to whatever chat is active when the queue drains.
@@ -4397,6 +4484,48 @@ export function useChatSync(
     await pumpSendQueue();
   }, [pumpSendQueue, syncPendingSends, setQueuePaused]);
 
+  const enqueueSessionSettingsChange = useCallback((patch: Record<string, unknown>): boolean => {
+    const key = sessionKeyRef.current;
+    if (!key || Object.keys(patch).length === 0) return false;
+    const shouldQueue =
+      isRunningRef.current ||
+      sendBusyRef.current ||
+      pendingSendsRef.current.length > 0 ||
+      Boolean(getActiveAutoContinuationPending());
+    if (!shouldQueue) return false;
+
+    // Consecutive picker changes describe one boundary. Merge only with the
+    // tail control so a message inserted between two changes retains its
+    // original model/effort semantics.
+    const tail = pendingSendsRef.current.at(-1);
+    if (
+      tail?.kind === "session-settings" &&
+      tail.sessionKey === key &&
+      tail.status !== "applying"
+    ) {
+      syncPendingSends(pendingSendsRef.current.map((pending) =>
+        pending.id === tail.id
+          ? { ...tail, patch: { ...tail.patch, ...patch } }
+          : pending,
+      ));
+      return true;
+    }
+
+    syncPendingSends([
+      ...pendingSendsRef.current,
+      {
+        kind: "session-settings",
+        id: crypto.randomUUID(),
+        sessionKey: key,
+        patch: { ...patch },
+      },
+    ]);
+    queueMicrotask(() => {
+      void pumpSendQueueRef.current?.();
+    });
+    return true;
+  }, [getActiveAutoContinuationPending, syncPendingSends]);
+
   // A "delivering" row was already steered into the running turn; there is no
   // server-side retraction, so remove/edit/reorder on it would be a false
   // cancel (the message still injects). Guard every mutation at the source.
@@ -4404,7 +4533,8 @@ export function useChatSync(
     pendingSendsRef.current.find((pending) => pending.id === id)?.status === "delivering";
 
   const removeQueuedMessage = useCallback((id: string) => {
-    if (!id || isDelivering(id)) return;
+    const item = pendingSendsRef.current.find((pending) => pending.id === id);
+    if (!item || !isPendingSend(item) || isDelivering(id)) return;
     syncPendingSends(
       pendingSendsRef.current.filter((pending) => pending.id !== id),
     );
@@ -4414,7 +4544,7 @@ export function useChatSync(
     if (!id || isDelivering(id)) return;
     syncPendingSends(
       pendingSendsRef.current.map((pending) => {
-        if (pending.id !== id) return pending;
+        if (pending.id !== id || !isPendingSend(pending)) return pending;
         const preview = buildOptimisticUserMessage(displayText ?? text, pending.attachments);
         preview.messageId = `client:${pending.id}`;
         return { ...pending, text, displayText, preview };
@@ -4429,6 +4559,13 @@ export function useChatSync(
     const fromIndex = next.findIndex((pending) => pending.id === id);
     const toIndex = next.findIndex((pending) => pending.id === targetId);
     if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    if (!isPendingSend(next[fromIndex]!) || !isPendingSend(next[toIndex]!)) return;
+    // Settings controls are semantic barriers. A message can be reordered only
+    // inside the segment bounded by adjacent controls.
+    const crossesSettingsBoundary = next
+      .slice(Math.min(fromIndex, toIndex), Math.max(fromIndex, toIndex) + 1)
+      .some((pending) => pending.kind === "session-settings");
+    if (crossesSettingsBoundary) return;
     const [moved] = next.splice(fromIndex, 1);
     if (!moved) return;
     next.splice(toIndex, 0, moved);
@@ -4436,14 +4573,17 @@ export function useChatSync(
   }, [syncPendingSends]);
 
   const clearQueuedMessages = useCallback(() => {
-    // Keep delivering rows: they are already in flight and clear on their own
-    // "steered" event.
-    syncPendingSends(pendingSendsRef.current.filter((pending) => pending.status === "delivering"));
+    // Keep in-flight messages and settings boundaries. The trash action clears
+    // editable queued messages without silently cancelling a picker change.
+    syncPendingSends(pendingSendsRef.current.filter((pending) =>
+      pending.status === "delivering" || pending.kind === "session-settings",
+    ));
     setEditingQueuedId(null);
   }, [syncPendingSends, setEditingQueuedId]);
 
   const startEditingQueued = useCallback((id: string) => {
-    if (isDelivering(id)) return;
+    const item = pendingSendsRef.current.find((pending) => pending.id === id);
+    if (!item || !isPendingSend(item) || isDelivering(id)) return;
     setEditingQueuedId(id);
   }, [setEditingQueuedId]);
 
@@ -4470,7 +4610,7 @@ export function useChatSync(
 
   const sendNowFromQueue = useCallback(async (id: string) => {
     const item = pendingSendsRef.current.find((p) => p.id === id);
-    if (!item) return;
+    if (!item || !isPendingSend(item)) return;
     // Origin-bound (#119): "send now" delivers to the chat the message was
     // composed in. A foreign item (stale queue during a chat switch) is
     // re-homed to its origin's stored queue rather than sent anywhere.
@@ -4738,9 +4878,23 @@ export function useChatSync(
   }, [transformedServer, streamingMessage]);
 
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
-    () => pendingSends
-      .filter((pending) => Boolean(pending.preview))
-      .map((pending) => ({ id: pending.id, preview: pending.preview!, status: pending.status })),
+    () => pendingSends.flatMap((pending): QueuedChatMessagePreview[] => {
+      if (pending.kind === "session-settings") {
+        return [{
+          kind: pending.kind,
+          id: pending.id,
+          patch: pending.patch,
+          status: pending.status === "applying" ? "applying" : undefined,
+        }];
+      }
+      if (!pending.preview) return [];
+      return [{
+        kind: pending.kind,
+        id: pending.id,
+        preview: pending.preview,
+        status: pending.status === "delivering" ? "delivering" : undefined,
+      }];
+    }),
     [pendingSends],
   );
   const queuedCount = queuedMessages.length;
@@ -4892,8 +5046,11 @@ export function useChatSync(
     const queue = queuedMessages.map((message, index) => ({
       index,
       clientId: message.id,
+      kind: message.kind,
       status: message.status ?? "queued",
-      preview: chatTraceMessage(message.preview),
+      ...(message.kind === "message"
+        ? { preview: chatTraceMessage(message.preview) }
+        : { settings: message.patch }),
     }));
     const fingerprint = JSON.stringify({ visibleOrder, queue });
     if (fingerprint === visibleTimelineFingerprintRef.current) return;
@@ -4953,6 +5110,7 @@ export function useChatSync(
     hasMoreOlder,
     loadOlder,
     sendMessage,
+    enqueueSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,

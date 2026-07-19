@@ -13,14 +13,16 @@ import { useGateway } from "@/gateway/hooks";
  *   fast-mode flag (server value from chat.activity, corrected by every patch
  *   response — the gateway clamps levels to the model's catalogue effort spec)
  *
- * Live sessions apply changes DIRECTLY via the sessions.patch RPC — no
- * /model・/think・/fast command turns, no chat bubbles (the gateway announces
- * the change to the agent and the transcript grows a wavy divider when the
- * new level takes effect). Not-yet-started chats defer picks into a
- * SessionOverridesDraft that the first `agent` call carries as sessionOverrides.
+ * Idle live sessions apply changes through sessions.patch. During a run or an
+ * existing FIFO queue, changes become typed turn-boundary controls so later
+ * messages cannot overtake them. The gateway announces applied changes to the
+ * agent and the transcript grows a divider when the new setting takes effect.
+ * Not-yet-started chats defer picks into a SessionOverridesDraft that the first
+ * `agent` call carries as sessionOverrides.
  */
 
 type SendFn = (text: string, displayText?: string) => void;
+type QueueSessionSettingsFn = (patch: SessionOverridesDraft) => boolean;
 
 /**
  * Session-mode overrides deferred until the first message of a brand-new chat.
@@ -91,10 +93,9 @@ interface ChatModelContextValue {
   activeEffort: string | null;
   /** Session fast-mode flag (null = not set / unknown). */
   activeFast: boolean | null;
-  /** True while a settings change awaits the NEXT turn (it landed during an
-   *  active run — run params freeze at turn start, so the streaming run and
-   *  already-queued turns keep the old settings). Drives the chip hourglass;
-   *  clears when the next run starts. */
+  /** True while a settings change awaits the next turn. Run params freeze at
+   *  turn start, so the queue inserts a settings boundary and clears this when
+   *  the first run with the new settings starts. */
   pendingApply: boolean;
   /** Last sessions.patch failure (e.g. the model context-fit refusal), or null. */
   applyError: string | null;
@@ -112,6 +113,11 @@ interface ChatModelContextValue {
   selectFast: (on: boolean) => void;
   /** Wait until live settings patches settle before sending. */
   awaitPendingSessionSettings: () => Promise<boolean>;
+  /** Apply a typed settings control once the chat queue reaches its turn boundary. */
+  applyQueuedSessionSettings: (
+    sessionKey: string,
+    patch: SessionOverridesDraft,
+  ) => Promise<boolean>;
   /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
   /** Restore effort/fast from the server (chat.activity) without applying. */
@@ -145,6 +151,15 @@ const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
 const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ current: null });
 
 /**
+ * Internal bridge into the chat queue. Settings chosen during a live run are
+ * inserted as typed FIFO controls, so later messages cannot steer past the
+ * model/effort boundary into the old turn.
+ */
+const SessionSettingsQueueRefCtx = createContext<
+  React.MutableRefObject<QueueSessionSettingsFn | null>
+>({ current: null });
+
+/**
  * Internal context flagging whether the chat has a live (committed) session.
  * The runtime layer sets this true for an existing session and once the first
  * message of a new chat is sent. Until then, picker selections defer instead of
@@ -175,6 +190,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [applyError, setApplyError] = useState<string | null>(null);
   const [modelFallback, setModelFallback] = useState<ModelFallbackNotice | null>(null);
   const sendRef = useRef<SendFn | null>(null);
+  const sessionSettingsQueueRef = useRef<QueueSessionSettingsFn | null>(null);
   // Whether the chat has a live session yet. Wired by AgentRuntimeProvider.
   const chatStartedRef = useRef(false);
   // The live session key for sessions.patch. Wired by AgentRuntimeProvider.
@@ -340,8 +356,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       }
       // A context-fit refusal is a successful patch response with the kept
       // model in `entry`; its explanation is a durable in-thread system entry.
-      // Run params freeze at turn start: a change landing mid-run (or with
-      // turns queued) only takes effect on the NEXT turn.
+      // Run params freeze at turn start: a direct change landing mid-run only
+      // takes effect on the next turn.
       if (runActiveRef.current) setPendingApply(true);
       return true;
     },
@@ -382,6 +398,27 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     }
   }, []);
 
+  const applyQueuedSessionSettings = useCallback(
+    async (sessionKey: string, patch: SessionOverridesDraft): Promise<boolean> =>
+      await applyPatch(patch, {
+        keyOverride: sessionKey,
+        isSuperseded: () => sessionKeyRef.current !== sessionKey,
+        treatSupersededFailureAsApplied: true,
+      }),
+    [applyPatch],
+  );
+
+  const queueOrApplyLivePatch = useCallback(
+    (patch: SessionOverridesDraft) => {
+      if (sessionSettingsQueueRef.current?.(patch)) {
+        setPendingApply(true);
+        return;
+      }
+      queueLivePatch(patch);
+    },
+    [queueLivePatch],
+  );
+
   const selectModel = useCallback(
     (modelId: string | null) => {
       setActiveModel(modelId);
@@ -389,10 +426,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       // clears the notice fields); drop the local notice optimistically too.
       setModelFallback(null);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        // Live chat: apply directly (the gateway runs the context-fit guard,
-        // reconciles the session effort onto the new model's spec, announces
-        // the switch to the agent, and the divider marks it in the timeline).
-        queueLivePatch({ model: modelId ?? null });
+        // An active run or existing FIFO queue gets a typed turn-boundary
+        // control. An idle chat patches directly. Both paths use the same
+        // gateway guard and transcript announcement.
+        queueOrApplyLivePatch({ model: modelId ?? null });
       } else if (modelId) {
         // New chat with no session yet: record it; the first message carries it
         // in the agent call's sessionOverrides so no command turn fires up front.
@@ -401,31 +438,31 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         delete pendingRef.current.model;
       }
     },
-    [queueLivePatch],
+    [queueOrApplyLivePatch],
   );
 
   const selectEffort = useCallback(
     (level: string) => {
       setActiveEffort(level);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        queueLivePatch({ thinkingLevel: level });
+        queueOrApplyLivePatch({ thinkingLevel: level });
       } else {
         pendingRef.current.thinkingLevel = level;
       }
     },
-    [queueLivePatch],
+    [queueOrApplyLivePatch],
   );
 
   const selectFast = useCallback(
     (on: boolean) => {
       setActiveFast(on);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        queueLivePatch({ fastMode: on });
+        queueOrApplyLivePatch({ fastMode: on });
       } else {
         pendingRef.current.fastMode = on;
       }
     },
-    [queueLivePatch],
+    [queueOrApplyLivePatch],
   );
 
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
@@ -513,34 +550,37 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   return (
     <ChatStartedRefCtx.Provider value={chatStartedRef}>
       <SessionKeyRefCtx.Provider value={sessionKeyRef}>
-        <SendRefCtx.Provider value={sendRef}>
-          <ChatModelCtx.Provider
-            value={{
-              activeModel,
-              effectiveModel,
-              defaultModel,
-              modelReady,
-              activeEffort,
-              activeFast,
-              pendingApply,
-              applyError,
-              modelFallback,
-              selectModel,
-              selectEffort,
-              selectFast,
-              awaitPendingSessionSettings,
-              restoreModel,
-              restoreSettings,
-              restoreFallback,
-              notifyRunState,
-              consumePendingSessionSettings,
-              applyPendingSessionSettings,
-              confirmPendingSessionSettings,
-            }}
-          >
-            {children}
-          </ChatModelCtx.Provider>
-        </SendRefCtx.Provider>
+        <SessionSettingsQueueRefCtx.Provider value={sessionSettingsQueueRef}>
+          <SendRefCtx.Provider value={sendRef}>
+            <ChatModelCtx.Provider
+              value={{
+                activeModel,
+                effectiveModel,
+                defaultModel,
+                modelReady,
+                activeEffort,
+                activeFast,
+                pendingApply,
+                applyError,
+                modelFallback,
+                selectModel,
+                selectEffort,
+                selectFast,
+                awaitPendingSessionSettings,
+                applyQueuedSessionSettings,
+                restoreModel,
+                restoreSettings,
+                restoreFallback,
+                notifyRunState,
+                consumePendingSessionSettings,
+                applyPendingSessionSettings,
+                confirmPendingSessionSettings,
+              }}
+            >
+              {children}
+            </ChatModelCtx.Provider>
+          </SendRefCtx.Provider>
+        </SessionSettingsQueueRefCtx.Provider>
       </SessionKeyRefCtx.Provider>
     </ChatStartedRefCtx.Provider>
   );
@@ -566,6 +606,13 @@ export function useChatModelOptional(): ChatModelContextValue | null {
 /** Used by the runtime layer to wire the send function. */
 export function useChatModelSendRef(): React.MutableRefObject<SendFn | null> {
   return useContext(SendRefCtx);
+}
+
+/** Used by the runtime layer to wire typed turn-boundary settings controls. */
+export function useChatModelSessionSettingsQueueRef(): React.MutableRefObject<
+  QueueSessionSettingsFn | null
+> {
+  return useContext(SessionSettingsQueueRefCtx);
 }
 
 /** Used by the runtime layer to flag when the chat has a live session, so the

@@ -1293,6 +1293,47 @@ describe("useChatSync", () => {
     });
   });
 
+  it("restores and applies a persisted session-settings boundary", async () => {
+    const sessionKey = "agent:test:aa:persisted-settings-boundary";
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "session-settings",
+          id: "persisted-settings-row",
+          sessionKey,
+          patch: { model: "anthropic/claude-sonnet-4-6" },
+        }],
+      }),
+    );
+    const applyQueuedSessionSettings = vi.fn(async () => true);
+    const gateway = new MockGatewayClient();
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    expect(result.current.queuedMessages).toEqual([{
+      kind: "session-settings",
+      id: "persisted-settings-row",
+      patch: { model: "anthropic/claude-sonnet-4-6" },
+      status: undefined,
+    }]);
+
+    act(() => {
+      result.current.resumeQueue();
+    });
+
+    await waitFor(() => {
+      expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
+        model: "anthropic/claude-sonnet-4-6",
+      });
+      expect(result.current.queuedCount).toBe(0);
+    });
+  });
+
   it("keeps the thread active after tools_load while the automatic continuation is pending", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-tools-load";
@@ -3200,6 +3241,71 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("second") }),
     );
+  });
+
+  it("applies a queued settings boundary before dispatching the following message", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-settings-boundary";
+    const order: string[] = [];
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") order.push("message");
+      return await originalRequest(method, params);
+    });
+    const applyQueuedSessionSettings = vi.fn(async () => {
+      order.push("settings");
+      return true;
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "old-model-run",
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+
+    act(() => {
+      expect(result.current.enqueueSessionSettingsChange({
+        model: "anthropic/claude-sonnet-4-6",
+      })).toBe(true);
+    });
+    await act(async () => {
+      await result.current.sendMessage("answer this on the selected model");
+    });
+
+    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual([
+      "session-settings",
+      "message",
+    ]);
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({ message: "answer this on the selected model" }),
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "end",
+        runId: "old-model-run",
+      });
+    });
+
+    await waitFor(() => {
+      expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
+        model: "anthropic/claude-sonnet-4-6",
+      });
+      expect(gateway.request).toHaveBeenCalledWith(
+        "agent",
+        expect.objectContaining({ message: "answer this on the selected model" }),
+      );
+    });
+    expect(order).toEqual(["settings", "message"]);
   });
 
   it("fires onToolComplete for a tool whose result arrives without a start event", async () => {
