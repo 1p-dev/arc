@@ -59,6 +59,7 @@ describe("easy-vault gateway control client", () => {
 
   it("registers a UID-bound session and answers live authorisation without logging material", async () => {
     const material = "broker-only-secret"; // secret-scan-ok
+    const projectedMaterial = "projected-broker-secret"; // secret-scan-ok
     const opened = {
       capability: "vault-session:test-capability", // secret-scan-ok
       session: {
@@ -119,6 +120,10 @@ describe("easy-vault gateway control client", () => {
     }));
     const releaseUseSession = vi.fn(() => true);
     const service = { authorizeUseSession, releaseUseSession } as any;
+    const projectMaterial = vi.fn(async ({ material: raw }: { material: Buffer }) => {
+      expect(raw.toString("utf8")).toBe(material);
+      return Buffer.from(projectedMaterial);
+    });
     const context = {
       principalType: "agent" as const,
       principalId: "worker-a",
@@ -208,6 +213,7 @@ describe("easy-vault gateway control client", () => {
     const client = new VaultBrokerControlClient({
       platform: "linux",
       service,
+      projectMaterial,
       connect: () => net.createConnection({ host: "127.0.0.1", port }),
     });
     closers.push(() => {
@@ -217,8 +223,14 @@ describe("easy-vault gateway control client", () => {
 
     await client.start();
     await client.register(opened, context);
-    await expect(receivedSecret).resolves.toBe(material);
+    await expect(receivedSecret).resolves.toBe(projectedMaterial);
     expect(registeredCapability).toBe(opened.capability);
     expect(authorizeUseSession).toHaveBeenCalledWith(opened.capability, context);
+    expect(projectMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        binding: opened.binding,
+        session: opened.session,
+      }),
+    );
   });
 });

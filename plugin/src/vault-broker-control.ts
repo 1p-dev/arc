@@ -79,7 +79,19 @@ type VaultBrokerControlOptions = {
   connect?: (socketPath: string) => Socket;
   service?: VaultService;
   logger?: BrokerControlLogger;
+  projectMaterial?: VaultBrokerMaterialProjector;
 };
+
+export type VaultBrokerMaterialProjectionInput = {
+  material: Buffer; // secret-scan-ok
+  binding: VaultUseBinding;
+  session: VaultUseSession;
+  context: VaultAuthorizationContext;
+};
+
+export type VaultBrokerMaterialProjector = (
+  input: VaultBrokerMaterialProjectionInput,
+) => Promise<Buffer>;
 
 function parseJson<T>(payload: Buffer): T {
   return JSON.parse(payload.toString("utf8")) as T;
@@ -153,6 +165,7 @@ export class VaultBrokerControlClient {
   readonly #platform: NodeJS.Platform;
   readonly #connect: (socketPath: string) => Socket;
   readonly #logger?: BrokerControlLogger;
+  readonly #projectMaterial?: VaultBrokerMaterialProjector;
   readonly #servicePromise: Promise<VaultService>;
   readonly #pending = new Map<bigint, PendingReply>();
   readonly #registered = new Map<string, RegisteredContext>();
@@ -170,6 +183,7 @@ export class VaultBrokerControlClient {
     this.#connect = options.connect ?? ((socketPath) => net.createConnection(socketPath));
     this.#servicePromise = options.service ? Promise.resolve(options.service) : getVaultService();
     this.#logger = options.logger;
+    this.#projectMaterial = options.projectMaterial;
   }
 
   async start(): Promise<void> {
@@ -423,6 +437,21 @@ export class VaultBrokerControlClient {
         throw new Error("Vault broker authorization session changed");
       }
       material = authorized.material;
+      if (this.#projectMaterial) {
+        const projected = await this.#projectMaterial({
+          material,
+          binding: authorized.binding,
+          session: authorized.session,
+          context: registered.context,
+        });
+        if (projected !== material) {
+          material.fill(0);
+          material = projected;
+        }
+      }
+      if (material.byteLength === 0) {
+        throw new Error("Vault broker authorization material is empty");
+      }
       await this.#writeFrames([
         encodeJsonFrame(KIND.authorizeResult, streamId, {
           allowed: true,

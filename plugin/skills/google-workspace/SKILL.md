@@ -12,25 +12,25 @@ This is a router skill. When the user's request involves Google Workspace, find 
 
 > **IMPORTANT:** Use `skills_load` (by name) for every GWS child below. Do NOT pass the `~/.openclaw/skill-data/...` path to the file-reading tool -- the GWS skills live in hidden `skill-data/` and have accumulated `NOTES.md` lessons that only `skills_load` attaches. Reading the path directly returns a stale, partial skill.
 
-## ⛔ Before you route here — two checks, every time
+## Before routing here
 
 **1. Is this actually a Google Workspace job?**
-"Send me an email", "email me X", "notify me", "remind me" means the operator wants to *receive* a message — that is the platform's **own email**, NOT this skill. Use **`email-connect`** (connect their inbox, then send through it) or the **`communication`** skill / `operator_message` for notifications. Only continue here when the operator wants to act *on a Google Workspace account they have already connected* — read their Gmail, edit a Doc/Sheet, manage Drive/Calendar/Admin.
+"Send me an email", "notify me" or "remind me" normally means the platform's own email or notification path. Use `email-connect`, `communication` or `operator_message`. Continue here when the operator explicitly wants to act through a Google Workspace account they have connected, including Gmail, Drive, Docs, Sheets, Calendar or Admin.
 
-**2. Is `gws` set up?** Run the preflight:
+**2. Is `gws` available and Workspace connected?** Run only the installation preflight here:
 
 ```bash
-command -v gws || npm i -g @googleworkspace/cli   # not pre-installed; installing it now PERSISTS
-gws auth status                                    # auth_method != "none" ⇒ authenticated
+command -v gws || npm install -g @googleworkspace/cli
+gws --version
 ```
 
-- **Installing `gws` on demand is fine** — the tools area is on the PVC, so it survives restarts. What you must **NOT** do: run interactive `gws auth login` / `gws auth setup` / `gcloud auth login` on the instance, install the gcloud SDK, or ask the operator to paste verification codes / set GCP projects / make OAuth clients. That browser-OAuth dance cannot complete on a headless pod and has burned 170+ turns.
-- If `auth_status` is `"none"`, the Google account isn't connected yet. Connecting is a one-time, mostly **off-pod** step — a service-account key for Drive/Sheets/Docs/Calendar (on resources shared with it), or an off-pod user-OAuth token for Gmail **read**. See `gws-shared` → Authentication.
-- For **sending email**, don't connect gws at all — gws cannot send Gmail as a user. Use the native email path from check 1.
+- Installing `gws` on demand is correct because the tools area persists. Do not install `gcloud` or run interactive Google authentication on the instance.
+- Check connection through vault metadata as described in `gws-shared`, not with `gws auth status`. If there is no connected Google Workspace item, stop and direct the operator to connect it through Easy.
+- Every API call uses the approved Easy vault proxy binding described in `gws-shared`. Never pass a credential file or token to `gws`.
 
 ## Prerequisites
 
-1. `gws` installed (install on demand — it persists) and **authenticated** for the use case (check 2). Gmail **send** is not a gws job — route it to `email-connect`.
+1. `gws` installed on demand and the intended Google Workspace account connected through Easy.
 2. `skills_load skill="gws-shared"` before any other GWS skill (covers install, auth, global flags, output formatting).
 
 ## Service Skills
@@ -39,8 +39,9 @@ Match the user's request to one of these skills and load it:
 
 | Request involves | Load (by name) | Covers |
 |-----------------|----------------|--------|
-| Gmail **read** / search / labels / filters | `gws-gmail` | Gmail API (read side; **send is not a gws job** — see below) |
-| **Sending** an email | `email-connect` (native SMTP) | gws cannot send Gmail as a user; use the connected inbox |
+| Gmail read / search / labels / filters | `gws-gmail` | Gmail API through the explicitly connected account |
+| Send through the explicitly connected Gmail account | `gws-gmail-send` | Gmail user OAuth; confirm recipients and content first |
+| Generic email or operator notification | `email-connect` or `communication` | Platform-native delivery rather than a Workspace action |
 | Email triage / inbox management | `gws-gmail-triage` | Bulk label, archive, filter |
 | Calendar (events, scheduling) | `gws-calendar` | Full Calendar API |
 | Checking agenda / free-busy | `gws-calendar-agenda` | Agenda views, availability |
