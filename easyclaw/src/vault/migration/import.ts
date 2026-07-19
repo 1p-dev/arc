@@ -1,3 +1,8 @@
+import {
+  listVaultProvenanceSources,
+  mergeVaultProvenanceSources,
+  removeVaultProvenanceSource,
+} from "../provenance.js";
 import type { VaultService } from "../service.js";
 import type {
   VaultAction,
@@ -25,6 +30,36 @@ type MigrationRuntime = ProviderCredentialDiscoveryInput & {
   now?: () => number;
 };
 
+const ENVIRONMENT_SOURCE_TYPES = new Set(["process-env", "config-env"]);
+
+function candidateSource(candidate: VaultMigrationCandidate) {
+  return {
+    sourceType: candidate.sourceType,
+    sourceId: candidate.sourceId,
+    sourceName: candidate.sourceName,
+  };
+}
+
+function isSameEnvironmentKey(
+  item: VaultStoredItem,
+  candidate: VaultMigrationCandidate,
+  projectId: string | undefined,
+): boolean {
+  if (!ENVIRONMENT_SOURCE_TYPES.has(candidate.sourceType)) return false;
+  if (
+    item.projectId !== projectId ||
+    item.accessMode !== "owner-managed" ||
+    item.metadata.kind !== candidate.kind ||
+    item.metadata.exposure !== "legacy-exposed"
+  ) {
+    return false;
+  }
+  return listVaultProvenanceSources(item.metadata.provenance).some(
+    (source) =>
+      ENVIRONMENT_SOURCE_TYPES.has(source.sourceType) && source.sourceName === candidate.sourceName,
+  );
+}
+
 function desiredMetadata(
   candidate: VaultMigrationCandidate,
   now: number,
@@ -41,6 +76,7 @@ function desiredMetadata(
       sourceType: candidate.sourceType,
       sourceId: candidate.sourceId,
       sourceName: candidate.sourceName,
+      sources: [candidateSource(candidate)],
       provider: candidate.providers[0],
       consumers: [...candidate.consumers],
       precedence: candidate.precedence,
@@ -55,13 +91,28 @@ function mergeLegacyMetadata(
   existing: VaultStoredItem,
   desired: VaultItemMetadata,
 ): VaultItemMetadata {
-  const provenance = desired.provenance
+  const existingProvenance = existing.metadata.provenance;
+  const desiredProvenance = desired.provenance;
+  const provenance = desiredProvenance
     ? {
-        ...existing.metadata.provenance,
-        ...desired.provenance,
-        sourceType: desired.provenance.sourceType,
+        ...desiredProvenance,
+        ...existingProvenance,
+        sourceType: existingProvenance?.sourceType ?? desiredProvenance.sourceType,
+        sourceId: existingProvenance?.sourceId ?? desiredProvenance.sourceId,
+        sourceName: existingProvenance?.sourceName ?? desiredProvenance.sourceName,
+        consumers: [
+          ...new Set([
+            ...(existingProvenance?.consumers ?? []),
+            ...(desiredProvenance.consumers ?? []),
+          ]),
+        ],
+        importedAt: existingProvenance?.importedAt ?? desiredProvenance.importedAt,
+        sources: mergeVaultProvenanceSources(
+          listVaultProvenanceSources(existingProvenance),
+          listVaultProvenanceSources(desiredProvenance),
+        ),
       }
-    : existing.metadata.provenance;
+    : existingProvenance;
   return {
     ...existing.metadata,
     exposure: "legacy-exposed",
@@ -161,7 +212,14 @@ export async function importVaultMigrationCandidate(
       runtime.context,
       candidate.material,
     );
-    const duplicate = sameMaterial.find((item) => item.id !== existing?.id);
+    const sameKeyCanonical = sameMaterial.find((item) =>
+      isSameEnvironmentKey(item, candidate, runtime.context.projectId),
+    );
+    const duplicate = sameMaterial.find(
+      (item) =>
+        item.id !== existing?.id &&
+        !isSameEnvironmentKey(item, candidate, runtime.context.projectId),
+    );
     const metadata = desiredMetadata(candidate, (runtime.now ?? Date.now)(), duplicate?.id);
     let item: VaultStoredItem;
     let status: VaultMigrationImportRecord["status"];
@@ -172,11 +230,54 @@ export async function importVaultMigrationCandidate(
           ? existing
           : await runtime.service.updateItemMetadata(runtime.context, existing.id, mergedMetadata);
       status = "already-imported";
+    } else if (sameKeyCanonical) {
+      if (existing) {
+        const rotated = await runtime.service.replaceItem(runtime.context, existing.id, {
+          metadata: mergeLegacyMetadata(existing, metadata),
+          material: candidate.material,
+        });
+        item = await runtime.service.mergeImportedDuplicateItem(runtime.context, {
+          sourceItemId: sameKeyCanonical.id,
+          targetItemId: rotated.id,
+          targetMetadata: mergeLegacyMetadata(rotated, sameKeyCanonical.metadata),
+        });
+        status = "rotated";
+      } else {
+        const mergedMetadata = mergeLegacyMetadata(sameKeyCanonical, metadata);
+        item =
+          JSON.stringify(mergedMetadata) === JSON.stringify(sameKeyCanonical.metadata)
+            ? sameKeyCanonical
+            : await runtime.service.updateItemMetadata(
+                runtime.context,
+                sameKeyCanonical.id,
+                mergedMetadata,
+              );
+        status = "imported";
+      }
     } else if (existing) {
-      item = await runtime.service.replaceItem(runtime.context, existing.id, {
-        metadata,
-        material: candidate.material,
-      });
+      const sources = listVaultProvenanceSources(existing.metadata.provenance);
+      if (sources.length > 1) {
+        await runtime.service.updateItemMetadata(
+          runtime.context,
+          existing.id,
+          removeVaultProvenanceSource(existing.metadata, candidate.sourceId),
+        );
+        item = await runtime.service.createItem(runtime.context, {
+          metadata,
+          material: candidate.material,
+          creator: {
+            principalType: "agent",
+            principalId: "main",
+            projectId: runtime.context.projectId,
+          },
+          initialAccess: "creator",
+        });
+      } else {
+        item = await runtime.service.replaceItem(runtime.context, existing.id, {
+          metadata: mergeLegacyMetadata(existing, metadata),
+          material: candidate.material,
+        });
+      }
       status = "rotated";
     } else {
       item = await runtime.service.createItem(runtime.context, {
@@ -205,7 +306,10 @@ export async function importVaultMigrationCandidate(
       ref: { source: "vault", provider: "easy", id: item.id },
       status,
       conflictGroupId: candidate.conflictGroupId,
-      duplicateOf: duplicate ? { source: "vault", provider: "easy", id: duplicate.id } : undefined,
+      duplicateOf:
+        duplicate && duplicate.id !== item.id
+          ? { source: "vault", provider: "easy", id: duplicate.id }
+          : undefined,
     };
   } catch {
     return {
@@ -218,6 +322,93 @@ export async function importVaultMigrationCandidate(
       error: "vault_unavailable",
     };
   }
+}
+
+function importedEnvironmentKeyName(item: VaultStoredItem): string | undefined {
+  const names = new Set(
+    listVaultProvenanceSources(item.metadata.provenance)
+      .filter((source) => ENVIRONMENT_SOURCE_TYPES.has(source.sourceType))
+      .map((source) => source.sourceName)
+      .filter((name): name is string => Boolean(name)),
+  );
+  return names.size === 1 ? [...names][0] : undefined;
+}
+
+function migrationGrantSignature(grants: readonly VaultGrant[]): string {
+  return JSON.stringify(
+    grants
+      .map((grant) => [
+        grant.principalType,
+        grant.principalId ?? "",
+        grant.projectId ?? "",
+        grant.effect,
+        [...grant.actions].sort(),
+        grant.expiresAt ?? null,
+      ])
+      .toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+  );
+}
+
+function preferredCanonicalOrder(left: VaultStoredItem, right: VaultStoredItem): number {
+  const rank = (item: VaultStoredItem) =>
+    listVaultProvenanceSources(item.metadata.provenance).some(
+      (source) => source.sourceType === "process-env",
+    )
+      ? 0
+      : 1;
+  return (
+    rank(left) - rank(right) || left.createdAt - right.createdAt || left.id.localeCompare(right.id)
+  );
+}
+
+/** Retires exact process/config ENV duplicates created by older migration builds. */
+export async function deduplicateProviderEnvironmentMigrationItems(runtime: {
+  service: VaultService;
+  context: VaultAuthorizationContext;
+}): Promise<{ merged: number }> {
+  const items = await runtime.service.listItems(runtime.context);
+  const groups = new Map<string, VaultStoredItem[]>();
+  await Promise.all(
+    items.map(async (item) => {
+      const sourceName = importedEnvironmentKeyName(item);
+      if (!sourceName || item.status !== "active" || item.metadata.exposure !== "legacy-exposed") {
+        return;
+      }
+      const grants = await runtime.service.listItemGrants(runtime.context, item.id);
+      const key = JSON.stringify([
+        sourceName,
+        item.materialFingerprint,
+        item.projectId ?? "",
+        item.accessMode,
+        item.metadata.kind,
+        item.expiresAt ?? null,
+        item.policyEpoch,
+        item.creator.principalType,
+        item.creator.principalId ?? "",
+        item.creator.projectId ?? "",
+        migrationGrantSignature(grants),
+      ]);
+      const group = groups.get(key) ?? [];
+      group.push(item);
+      groups.set(key, group);
+    }),
+  );
+
+  let merged = 0;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const [first, ...duplicates] = group.toSorted(preferredCanonicalOrder);
+    let canonical = first;
+    for (const duplicate of duplicates) {
+      canonical = await runtime.service.mergeImportedDuplicateItem(runtime.context, {
+        sourceItemId: duplicate.id,
+        targetItemId: canonical.id,
+        targetMetadata: mergeLegacyMetadata(canonical, duplicate.metadata),
+      });
+      merged += 1;
+    }
+  }
+  return { merged };
 }
 
 export async function importProviderEnvironmentMigration(

@@ -75,6 +75,35 @@ describe("binding-aware vault deletion", () => {
     await expect(store.getItem(item.id)).resolves.toBeUndefined();
   });
 
+  it("checks retired UUID aliases before deleting their canonical item", async () => {
+    let retiredId = "";
+    const service = new VaultService({
+      store,
+      referenceResolver: async (item) =>
+        item.id === retiredId
+          ? [
+              {
+                referenceId: `config:${item.id}`,
+                kind: "native-ref",
+                source: "gateway-config",
+                location: "models.providers.example.apiKey",
+              },
+            ]
+          : [],
+    });
+    const canonical = await createItem(service);
+    const duplicate = await createItem(service);
+    retiredId = duplicate.id;
+    expect(store.mergeItemInto(duplicate.id, canonical.id)).toBe(true);
+
+    await expect(service.listItemReferences(context, canonical.id)).resolves.toEqual([
+      expect.objectContaining({ referenceId: `config:${duplicate.id}` }),
+    ]);
+    await expect(service.deleteItem(context, canonical.id)).rejects.toBeInstanceOf(
+      VaultItemInUseError,
+    );
+  });
+
   it("treats active broker permissions as bindings and allows deletion after revocation", async () => {
     const service = new VaultService({ store });
     const item = await createItem(service);

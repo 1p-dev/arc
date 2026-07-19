@@ -124,6 +124,29 @@ describe("vault store", () => {
     });
   });
 
+  it("persists retired item UUID redirects across restart", async () => {
+    const first = open();
+    const create = (title: string) =>
+      first.createItem({
+        metadata: { kind: "api-key", title, tags: [], aliases: [] },
+        material: Buffer.from("redirected-material"),
+      });
+    const canonical = await create("Canonical key");
+    const duplicate = await create("Duplicate key");
+
+    expect(first.mergeItemInto(duplicate.id, canonical.id)).toBe(true);
+    expect(first.countItems()).toBe(1);
+    await expect(first.getItem(duplicate.id)).resolves.toMatchObject({ id: canonical.id });
+    first.close();
+
+    const reopened = open();
+    await expect(reopened.getItem(duplicate.id)).resolves.toMatchObject({ id: canonical.id });
+    await expect(reopened.getMaterial(duplicate.id)).resolves.toEqual(
+      Buffer.from("redirected-material"),
+    );
+    expect(reopened.listRedirectSourceIds(canonical.id)).toEqual([duplicate.id]);
+  });
+
   it("persists versioned one-time migration completion markers", () => {
     const first = open();
     expect(first.isMigrationComplete("legacy-credentials-core-v1")).toBe(false);

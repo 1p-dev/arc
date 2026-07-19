@@ -6,7 +6,11 @@ import { StaticVaultKeyProvider } from "../key-provider.js";
 import { VaultService } from "../service.js";
 import { VaultStore } from "../store.js";
 import type { VaultAuthorizationContext } from "../types.js";
-import { importProviderEnvironmentMigration, scanProviderEnvironmentMigration } from "./import.js";
+import {
+  deduplicateProviderEnvironmentMigrationItems,
+  importProviderEnvironmentMigration,
+  scanProviderEnvironmentMigration,
+} from "./import.js";
 
 const mainContext: VaultAuthorizationContext = {
   principalType: "operator",
@@ -47,16 +51,20 @@ describe("provider environment migration import", () => {
       GOOGLE_API_KEY: "shared-google-value", // secret-scan-ok
     };
     const authStore = { version: 1, profiles: {} };
-    const runtime = { service, context: mainContext, env, authStore };
+    const config = { env: { vars: { OPENAI_API_KEY: "first-openai-value" } } }; // secret-scan-ok
+    const runtime = { service, context: mainContext, env, config, authStore };
     const scan = await scanProviderEnvironmentMigration(runtime);
-    expect(scan.summary).toMatchObject({ ready: 3, duplicates: 1 });
+    expect(scan.summary).toMatchObject({ ready: 4, duplicates: 2 });
     expect(JSON.stringify(scan)).not.toContain("first-openai-value");
     expect(JSON.stringify(scan)).not.toContain("shared-google-value");
 
     const first = await importProviderEnvironmentMigration(runtime);
-    expect(first.summary).toMatchObject({ imported: 3, failed: 0 });
+    expect(first.summary).toMatchObject({ imported: 4, failed: 0 });
     expect(JSON.stringify(first)).not.toContain("first-openai-value");
-    const openai = first.records.find((record) => record.sourceName === "OPENAI_API_KEY");
+    const openaiRecords = first.records.filter((record) => record.sourceName === "OPENAI_API_KEY");
+    expect(openaiRecords).toHaveLength(2);
+    expect(new Set(openaiRecords.map((record) => record.ref?.id))).toHaveProperty("size", 1);
+    const openai = openaiRecords[0];
     expect(openai?.ref).toBeDefined();
     const googleDuplicate = first.records.find((record) => record.sourceName === "GOOGLE_API_KEY");
     expect(googleDuplicate?.duplicateOf).toBeDefined();
@@ -87,13 +95,14 @@ describe("provider environment migration import", () => {
     expect(workerSearch).toEqual([expect.objectContaining({ id: openai!.ref!.id })]);
 
     const second = await importProviderEnvironmentMigration(runtime);
-    expect(second.summary).toMatchObject({ "already-imported": 3, imported: 0, failed: 0 });
+    expect(second.summary).toMatchObject({ "already-imported": 4, imported: 0, failed: 0 });
     expect(store.countItems()).toBe(3);
 
     const rotated = await importProviderEnvironmentMigration({
       service,
       context: mainContext,
       env: { ...env, OPENAI_API_KEY: "rotated-openai-value" }, // secret-scan-ok
+      config: { env: { vars: { OPENAI_API_KEY: "rotated-openai-value" } } }, // secret-scan-ok
       authStore,
     });
     expect(rotated.records.find((record) => record.sourceName === "OPENAI_API_KEY")?.status).toBe(
@@ -106,6 +115,65 @@ describe("provider environment migration import", () => {
     await expect(store.getMaterial(openai!.ref!.id)).resolves.toEqual(
       Buffer.from("rotated-openai-value"),
     );
+  });
+
+  it("retires exact legacy duplicates and keeps old UUID references resolving", async () => {
+    const material = Buffer.from("same-legacy-value");
+    const createLegacyItem = async (sourceType: "process-env" | "config-env") => {
+      const item = await service.createItem(mainContext, {
+        metadata: {
+          kind: "api-key",
+          exposure: "legacy-exposed",
+          title: `${sourceType} OpenAI key`,
+          tags: ["migration", "provider", "openai"],
+          aliases: ["OPENAI_API_KEY", "openai"],
+          provenance: {
+            sourceType,
+            sourceId: `${sourceType}:OPENAI_API_KEY`,
+            sourceName: "OPENAI_API_KEY",
+            sources: [
+              {
+                sourceType,
+                sourceId: `${sourceType}:OPENAI_API_KEY`,
+                sourceName: "OPENAI_API_KEY",
+              },
+            ],
+          },
+        },
+        material,
+        creator: { principalType: "agent", principalId: "main" },
+        initialAccess: "creator",
+      });
+      await service.grantItem(mainContext, {
+        itemId: item.id,
+        principalType: "integration",
+        principalId: "provider:openai",
+        actions: ["use"],
+      });
+      return item;
+    };
+    const processItem = await createLegacyItem("process-env");
+    const configItem = await createLegacyItem("config-env");
+
+    await expect(
+      deduplicateProviderEnvironmentMigrationItems({ service, context: mainContext }),
+    ).resolves.toEqual({ merged: 1 });
+    expect(store.countItems()).toBe(1);
+    expect(store.listRedirectSourceIds(processItem.id)).toEqual([configItem.id]);
+    await expect(
+      service.resolveForIntegration(
+        {
+          principalType: "integration",
+          principalId: "provider:openai",
+          consumer: "provider:openai",
+          purpose: "verify redirected legacy reference",
+        },
+        configItem.id,
+      ),
+    ).resolves.toEqual(material);
+    await expect(
+      service.findImportedItem(mainContext, "config-env:OPENAI_API_KEY"),
+    ).resolves.toMatchObject({ id: processItem.id });
   });
 
   it("imports every key from list and numbered rotation variables", async () => {

@@ -1,5 +1,5 @@
-import type { VaultProtectionTier } from "./key-provider.js";
 import type { AccessEffect } from "../access-control/types.js";
+import type { VaultProtectionTier } from "./key-provider.js";
 
 export const VAULT_ITEM_KINDS = [
   "secret-text",
@@ -41,6 +41,7 @@ export interface VaultItemProvenance {
   sourceType: string;
   sourceId?: string;
   sourceName?: string;
+  sources?: VaultItemProvenanceSource[];
   provider?: string;
   accountHint?: string;
   consumers?: string[];
@@ -49,7 +50,6 @@ export interface VaultItemProvenance {
   conflictGroupId?: string;
   duplicateOf?: string;
 }
-
 export interface VaultItemMetadata {
   kind: VaultItemKind;
   exposure?: VaultItemExposure;
@@ -293,3 +293,10 @@ export type VaultStoreStatus =
       itemCount: number;
       reason: "key_provider_unavailable" | "key_unwrap_failed" | "integrity_failure";
     };
+
+/** One observed legacy source represented by a canonical vault item. */
+export interface VaultItemProvenanceSource {
+  sourceType: string;
+  sourceId: string;
+  sourceName?: string;
+}

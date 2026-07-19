@@ -425,11 +425,11 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     const current = await this.#itemOrDeny(itemId, context, "replace");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
-    const item = await this.#store.replaceItem(itemId, input);
+    const item = await this.#store.replaceItem(current.id, input);
     this.#indexItem(item);
-    this.#leases.invalidateItem(itemId);
-    this.#useSessions.invalidateItem(itemId);
-    this.#audit(context, "replace", "allowed", itemId);
+    this.#leases.invalidateItem(current.id);
+    this.#useSessions.invalidateItem(current.id);
+    this.#audit(context, "replace", "allowed", current.id);
     return item;
   }
 
@@ -442,12 +442,12 @@ export class VaultService {
     if (!current || current.status === "deleted") {
       this.#deny(context, enabled ? "enable" : "disable", undefined, "not_visible");
     }
-    this.#requireManagement(context, "manage", this.#store.listGrants(itemId), itemId);
-    const item = await this.#store.setItemStatus(itemId, enabled ? "active" : "disabled");
+    this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    const item = await this.#store.setItemStatus(current.id, enabled ? "active" : "disabled");
     this.#indexItem(item);
-    this.#leases.invalidateItem(itemId);
-    this.#useSessions.invalidateItem(itemId);
-    this.#audit(context, enabled ? "enable" : "disable", "allowed", itemId);
+    this.#leases.invalidateItem(current.id);
+    this.#useSessions.invalidateItem(current.id);
+    this.#audit(context, enabled ? "enable" : "disable", "allowed", current.id);
     return item;
   }
 
@@ -460,36 +460,42 @@ export class VaultService {
     if (!current) {
       this.#deny(context, "delete", undefined, "not_visible");
     }
-    this.#requireManagement(context, "delete", this.#store.listGrants(itemId), itemId);
+    const canonicalItemId = current.id;
+    this.#requireManagement(
+      context,
+      "delete",
+      this.#store.listGrants(canonicalItemId),
+      canonicalItemId,
+    );
     if (options.force !== true) {
       let references: VaultItemReference[];
       try {
         references = await this.#collectItemReferences(current);
       } catch (error) {
-        this.#audit(context, "delete", "error", itemId, "reference_check_failed");
+        this.#audit(context, "delete", "error", canonicalItemId, "reference_check_failed");
         throw error;
       }
       if (references.length > 0) {
-        this.#audit(context, "delete", "denied", itemId, "item_in_use");
-        throw new VaultItemInUseError(itemId, references);
+        this.#audit(context, "delete", "denied", canonicalItemId, "item_in_use");
+        throw new VaultItemInUseError(canonicalItemId, references);
       }
-      const lateBindings = this.#useBindingReferences(itemId);
+      const lateBindings = this.#useBindingReferences(canonicalItemId);
       if (lateBindings.length > 0) {
-        this.#audit(context, "delete", "denied", itemId, "item_in_use");
-        throw new VaultItemInUseError(itemId, lateBindings);
+        this.#audit(context, "delete", "denied", canonicalItemId, "item_in_use");
+        throw new VaultItemInUseError(canonicalItemId, lateBindings);
       }
     }
-    if (!(await this.#store.deleteItem(itemId))) {
+    if (!(await this.#store.deleteItem(canonicalItemId))) {
       this.#deny(context, "delete", undefined, "not_visible");
     }
-    this.#index.delete(itemId);
-    this.#leases.invalidateItem(itemId);
-    this.#useSessions.invalidateItem(itemId);
+    this.#index.delete(canonicalItemId);
+    this.#leases.invalidateItem(canonicalItemId);
+    this.#useSessions.invalidateItem(canonicalItemId);
     this.#audit(
       context,
       "delete",
       "allowed",
-      itemId,
+      canonicalItemId,
       options.force === true ? "forced" : undefined,
     );
   }
@@ -516,17 +522,22 @@ export class VaultService {
       itemId: string;
       principalType: VaultPrincipalType;
       principalId?: string;
-      projectId?: string;
+      /**
+       * Grant scope. `undefined` keeps the default (agent grants land in the
+       * item's home project); `null` is the operator-only explicit global
+       * scope — the grant applies in every project, including future ones.
+       */
+      projectId?: string | null;
       effect?: "allow" | "deny";
       actions: VaultAction[];
       expiresAt?: number;
     },
   ): Promise<VaultGrant> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "grant");
-    const grants = this.#store.listGrants(input.itemId);
+    const grants = this.#store.listGrants(item.id);
     const operator = isOperatorContext(context);
     if (!operator) {
-      this.#requireManagement(context, "share", grants, input.itemId);
+      this.#requireManagement(context, "share", grants, item.id);
       if (item.accessMode !== "owner-managed") {
         this.#deny(context, "grant", item.id, "operator_controlled");
       }
@@ -554,7 +565,11 @@ export class VaultService {
     if (effect === "allow" && actions.includes("read") && item.metadata.kind !== "secure-note") {
       throw new Error("Only secure-note items may receive a read grant");
     }
-    let projectId = input.projectId?.trim() || undefined;
+    // `null` is the operator-only explicit global scope (every project,
+    // including future ones). A missing projectId keeps the old default:
+    // agent grants land in the item's home project.
+    const globalScope = input.projectId === null;
+    let projectId = globalScope ? undefined : input.projectId?.trim() || undefined;
     if (input.principalType === "project") {
       projectId = input.principalId?.trim() || projectId;
     } else if (
@@ -562,7 +577,7 @@ export class VaultService {
       input.principalType === "agent" ||
       input.principalType === "main-agent"
     ) {
-      projectId ??= item.projectId;
+      if (!globalScope) projectId ??= item.projectId;
     }
     if (!operator && projectId !== item.projectId) {
       this.#deny(context, "grant", item.id, "cross_project_operator_required");
@@ -586,6 +601,7 @@ export class VaultService {
     if (existing) return existing;
     const grant = this.#store.addGrant({
       ...input,
+      itemId: item.id,
       actions,
       projectId,
       effect,
@@ -593,7 +609,7 @@ export class VaultService {
     });
     await this.#refreshIndexedItem(item.id);
     this.#useSessions.invalidateItem(item.id);
-    this.#audit(context, "grant", "allowed", input.itemId);
+    this.#audit(context, "grant", "allowed", item.id);
     return grant;
   }
 
@@ -853,7 +869,7 @@ export class VaultService {
   ): Promise<VaultUseBinding> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "binding_create");
     this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
-    const binding = this.#store.addUseBinding(input);
+    const binding = this.#store.addUseBinding({ ...input, itemId: item.id });
     await this.#refreshIndexedItem(item.id);
     this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "binding_create", "allowed", item.id, binding.id);
@@ -1298,11 +1314,17 @@ export class VaultService {
     metadata: VaultItemMetadata,
   ): Promise<VaultStoredItem> {
     const current = await this.#itemOrDeny(itemId, context, "metadata_update");
-    this.#requireManagement(context, "manage", this.#store.listGrants(itemId), itemId);
-    const material = await this.#store.getMaterial(itemId);
+    const canonicalItemId = current.id;
+    this.#requireManagement(
+      context,
+      "manage",
+      this.#store.listGrants(canonicalItemId),
+      canonicalItemId,
+    );
+    const material = await this.#store.getMaterial(canonicalItemId);
     let item: VaultStoredItem;
     try {
-      item = await this.#store.replaceItem(itemId, {
+      item = await this.#store.replaceItem(canonicalItemId, {
         metadata,
         material,
         expiresAt: current.expiresAt,
@@ -1311,9 +1333,9 @@ export class VaultService {
       material.fill(0);
     }
     this.#indexItem(item);
-    this.#leases.invalidateItem(itemId);
-    this.#useSessions.invalidateItem(itemId);
-    this.#audit(context, "metadata_update", "allowed", itemId);
+    this.#leases.invalidateItem(canonicalItemId);
+    this.#useSessions.invalidateItem(canonicalItemId);
+    this.#audit(context, "metadata_update", "allowed", canonicalItemId);
     return item;
   }
 
@@ -1325,6 +1347,54 @@ export class VaultService {
     return count;
   }
 
+  async mergeImportedDuplicateItem(
+    context: VaultAuthorizationContext,
+    input: { sourceItemId: string; targetItemId: string; targetMetadata: VaultItemMetadata },
+  ): Promise<VaultStoredItem> {
+    const source = await this.#managedItemOrDeny(
+      input.sourceItemId,
+      context,
+      "migration_deduplicate",
+    );
+    const target = await this.#managedItemOrDeny(
+      input.targetItemId,
+      context,
+      "migration_deduplicate",
+    );
+    if (source.id === target.id) return target;
+    const sourceGrants = this.#store.listGrants(source.id);
+    const targetGrants = this.#store.listGrants(target.id);
+    this.#requireManagement(context, "manage", sourceGrants, source.id);
+    this.#requireManagement(context, "manage", targetGrants, target.id);
+    const compatible =
+      source.status === "active" &&
+      target.status === "active" &&
+      source.materialFingerprint === target.materialFingerprint &&
+      source.projectId === target.projectId &&
+      source.accessMode === target.accessMode &&
+      source.metadata.kind === target.metadata.kind &&
+      source.metadata.exposure === "legacy-exposed" &&
+      target.metadata.exposure === "legacy-exposed" &&
+      source.expiresAt === target.expiresAt &&
+      source.policyEpoch === target.policyEpoch &&
+      actorSignature(source.creator) === actorSignature(target.creator) &&
+      grantPolicySignature(sourceGrants) === grantPolicySignature(targetGrants);
+    if (!compatible) {
+      throw new Error("Vault migration duplicates do not have identical access policy");
+    }
+    const updatedTarget = await this.updateItemMetadata(context, target.id, input.targetMetadata);
+    if (!this.#store.mergeItemInto(source.id, updatedTarget.id)) {
+      throw new Error("Vault migration duplicate could not be retired");
+    }
+    this.#index.delete(source.id);
+    this.#leases.invalidateItem(source.id);
+    this.#leases.invalidateItem(updatedTarget.id);
+    this.#useSessions.invalidateItem(source.id);
+    this.#useSessions.invalidateItem(updatedTarget.id);
+    this.#audit(context, "migration_deduplicate", "allowed", source.id, updatedTarget.id);
+    return updatedTarget;
+  }
+
   async findImportedItem(
     context: VaultAuthorizationContext,
     sourceId: string,
@@ -1334,7 +1404,7 @@ export class VaultService {
     const normalizedSourceId = sourceId.trim();
     if (!normalizedSourceId) return undefined;
     for (const indexed of this.#index.values()) {
-      if (indexed.item.metadata.provenance?.sourceId === normalizedSourceId) {
+      if (hasVaultProvenanceSource(indexed.item.metadata, normalizedSourceId)) {
         return indexed.item;
       }
     }
@@ -1539,8 +1609,8 @@ export class VaultService {
     await this.#ensureInitialized();
     const normalizedSourceId = sourceId.trim();
     if (!normalizedSourceId) return undefined;
-    const item = [...this.#index.values()].find(
-      (entry) => entry.item.metadata.provenance?.sourceId === normalizedSourceId,
+    const item = [...this.#index.values()].find((entry) =>
+      hasVaultProvenanceSource(entry.item.metadata, normalizedSourceId),
     )?.item;
     if (!item) return undefined;
     return await this.resolveForIntegration(context, item.id);
@@ -1559,8 +1629,7 @@ export class VaultService {
     const item = [...this.#index.values()].find(
       (entry) =>
         entry.item.status === "active" &&
-        entry.item.metadata.provenance?.sourceId === sourceId &&
-        entry.item.metadata.provenance?.sourceType === sourceType,
+        hasVaultProvenanceSource(entry.item.metadata, sourceId, sourceType),
     )?.item;
     if (!item) return undefined;
     const value = await this.#store.getMaterial(item.id);
@@ -1578,18 +1647,19 @@ export class VaultService {
       this.#deny(context, "integration_replace", undefined, "integration_required");
     }
     const current = await this.#itemOrDeny(itemId, context, "integration_replace");
-    if (!authorizeVaultAction(this.#store.listGrants(itemId), "use", context)) {
-      this.#deny(context, "integration_replace", itemId, "policy_denied");
+    const canonicalItemId = current.id;
+    if (!authorizeVaultAction(this.#store.listGrants(canonicalItemId), "use", context)) {
+      this.#deny(context, "integration_replace", canonicalItemId, "policy_denied");
     }
-    const item = await this.#store.replaceItem(itemId, {
+    const item = await this.#store.replaceItem(canonicalItemId, {
       metadata: current.metadata,
       material,
       expiresAt: current.expiresAt,
     });
     this.#indexItem(item);
-    this.#leases.invalidateItem(itemId);
-    this.#useSessions.invalidateItem(itemId);
-    this.#audit(context, "integration_replace", "allowed", itemId);
+    this.#leases.invalidateItem(canonicalItemId);
+    this.#useSessions.invalidateItem(canonicalItemId);
+    this.#audit(context, "integration_replace", "allowed", canonicalItemId);
     return item;
   }
 
@@ -1711,10 +1781,15 @@ export class VaultService {
 
   async #collectItemReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
     const references: VaultItemReference[] = [];
+    const itemIds = [item.id, ...this.#store.listRedirectSourceIds(item.id)];
     if (this.#referenceResolver) {
-      references.push(...(await this.#referenceResolver(item)));
+      for (const itemId of itemIds) {
+        references.push(...(await this.#referenceResolver({ ...item, id: itemId })));
+      }
     }
-    references.push(...this.#useBindingReferences(item.id));
+    for (const itemId of itemIds) {
+      references.push(...this.#useBindingReferences(itemId));
+    }
     const unique = new Map<string, VaultItemReference>();
     for (const reference of references) {
       unique.set(`${reference.source}:${reference.referenceId}`, reference);
@@ -1761,6 +1836,7 @@ export class VaultService {
       provenance: item.metadata.provenance
         ? {
             ...item.metadata.provenance,
+            sources: item.metadata.provenance.sources?.map((source) => ({ ...source })),
             consumers: item.metadata.provenance.consumers
               ? [...item.metadata.provenance.consumers]
               : undefined,
@@ -1790,4 +1866,48 @@ export class VaultService {
     this.#audit(context, action, "denied", itemId, detailCode);
     throw new VaultAccessDeniedError();
   }
+}
+
+function actorSignature(actor: VaultActorRef): string {
+  return JSON.stringify([actor.principalType, actor.principalId ?? "", actor.projectId ?? ""]);
+}
+
+function grantPolicySignature(grants: readonly VaultGrant[]): string {
+  return JSON.stringify(
+    grants
+      .map((grant) => [
+        grant.principalType,
+        grant.principalId ?? "",
+        grant.projectId ?? "",
+        grant.effect,
+        [...grant.actions].sort(),
+        grant.expiresAt ?? null,
+      ])
+      .toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+  );
+}
+
+function hasVaultProvenanceSource(
+  metadata: VaultItemMetadata,
+  sourceId: string,
+  sourceType?: string,
+): boolean {
+  const provenance = metadata.provenance;
+  if (!provenance) return false;
+  const sources = [
+    ...(provenance.sourceId
+      ? [
+          {
+            sourceId: provenance.sourceId,
+            sourceType: provenance.sourceType,
+          },
+        ]
+      : []),
+    ...(provenance.sources ?? []),
+  ];
+  return sources.some(
+    (source) =>
+      source.sourceId === sourceId &&
+      (sourceType === undefined || source.sourceType === sourceType),
+  );
 }

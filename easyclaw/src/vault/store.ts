@@ -39,7 +39,7 @@ import {
   normalizeVaultUseTimeouts,
 } from "./use-policy.js";
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -374,6 +374,12 @@ function migrate(db: DatabaseSync): void {
         timestamp INTEGER NOT NULL,
         detail TEXT NOT NULL DEFAULT ''
       );
+      CREATE TABLE IF NOT EXISTS vault_item_redirects (
+        source_item_id TEXT PRIMARY KEY,
+        target_item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        CHECK (source_item_id != target_item_id)
+      );
       CREATE TABLE IF NOT EXISTS vault_migrations (
         id TEXT PRIMARY KEY,
         status TEXT NOT NULL,
@@ -396,6 +402,8 @@ function migrate(db: DatabaseSync): void {
         ON vault_access_requests(status, requester_project_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_access_events_item
         ON vault_access_events(item_id, timestamp DESC);
+      CREATE INDEX IF NOT EXISTS idx_vault_item_redirects_target
+        ON vault_item_redirects(target_item_id);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
     const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
@@ -703,6 +711,93 @@ export class VaultStore {
     ).count;
   }
 
+  resolveItemId(value: string): string | undefined {
+    let itemId = value.trim();
+    if (!itemId) return undefined;
+    const visited = new Set<string>();
+    for (let depth = 0; depth < 32; depth += 1) {
+      if (this.#getItemRow(itemId)) return itemId;
+      if (visited.has(itemId)) {
+        throw new VaultIntegrityError("Vault item redirect cycle detected");
+      }
+      visited.add(itemId);
+      const redirect = this.#db
+        .prepare("SELECT target_item_id FROM vault_item_redirects WHERE source_item_id = ?")
+        .get(itemId) as { target_item_id: string } | undefined;
+      if (!redirect) return undefined;
+      itemId = redirect.target_item_id;
+    }
+    throw new VaultIntegrityError("Vault item redirect depth exceeded");
+  }
+
+  listRedirectSourceIds(targetItemId: string): string[] {
+    const target = this.resolveItemId(targetItemId);
+    if (!target) return [];
+    return (
+      this.#db
+        .prepare(
+          `SELECT source_item_id FROM vault_item_redirects
+           WHERE target_item_id = ? ORDER BY source_item_id`,
+        )
+        .all(target) as Array<{ source_item_id: string }>
+    ).map((row) => row.source_item_id);
+  }
+
+  /**
+   * Retires an exact duplicate while preserving its UUID as a durable alias.
+   * Callers must verify material, scope and effective policy before merging.
+   */
+  mergeItemInto(sourceItemId: string, targetItemId: string): boolean {
+    const sourceId = sourceItemId.trim();
+    const targetId = this.resolveItemId(targetItemId);
+    if (!sourceId || !targetId || sourceId === targetId) return false;
+    const source = this.#getItemRow(sourceId);
+    const target = this.#getItemRow(targetId);
+    if (!source || !target) return false;
+    const now = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#db
+        .prepare(
+          `UPDATE vault_use_bindings
+           SET item_id = ?, created_item_version = ?, policy_epoch = ?,
+               revision = revision + 1, revoked_at = COALESCE(revoked_at, ?)
+           WHERE item_id = ?`,
+        )
+        .run(targetId, target.current_version, target.policy_epoch, now, sourceId);
+      this.#db
+        .prepare("UPDATE vault_use_requests SET item_id = ? WHERE item_id = ?")
+        .run(targetId, sourceId);
+      this.#db
+        .prepare("UPDATE vault_access_requests SET item_id = ? WHERE item_id = ?")
+        .run(targetId, sourceId);
+      this.#db
+        .prepare("UPDATE vault_access_events SET item_id = ? WHERE item_id = ?")
+        .run(targetId, sourceId);
+      this.#db
+        .prepare("UPDATE vault_item_redirects SET target_item_id = ? WHERE target_item_id = ?")
+        .run(targetId, sourceId);
+      this.#db
+        .prepare(
+          `INSERT INTO vault_item_redirects (source_item_id, target_item_id, created_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(source_item_id) DO UPDATE SET
+             target_item_id = excluded.target_item_id,
+             created_at = excluded.created_at`,
+        )
+        .run(sourceId, targetId, now);
+      const deleted = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(sourceId);
+      if (Number(deleted.changes) !== 1) throw new Error("Vault duplicate item disappeared");
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    hardenDatabaseFiles(this.#dbPath);
+    return true;
+  }
+
   isMigrationComplete(id: string): boolean {
     const migrationId = this.#migrationId(id);
     return Boolean(
@@ -878,17 +973,18 @@ export class VaultStore {
     const material = this.#validateMaterial(input.material);
     const version = current.currentVersion + 1;
     const now = this.#now();
-    const encrypted = await this.#encryptItem(id, version, metadata, material);
+    const itemId = current.id;
+    const encrypted = await this.#encryptItem(itemId, version, metadata, material);
     const fingerprint = await this.fingerprintMaterial(material);
     this.#db.exec("BEGIN IMMEDIATE");
     try {
-      this.#insertVersion(id, version, encrypted, fingerprint, now);
+      this.#insertVersion(itemId, version, encrypted, fingerprint, now);
       const result = this.#db
         .prepare(
           `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
            WHERE id = ? AND current_version = ?`,
         )
-        .run(version, now, input.expiresAt ?? null, id, current.currentVersion);
+        .run(version, now, input.expiresAt ?? null, itemId, current.currentVersion);
       if (result.changes !== 1) {
         throw new Error("Vault item changed during replacement");
       }
@@ -915,7 +1011,7 @@ export class VaultStore {
     const now = this.#now();
     const result = this.#db
       .prepare("UPDATE vault_items SET status = ?, updated_at = ? WHERE id = ?")
-      .run(status, now, id);
+      .run(status, now, current.id);
     if (result.changes !== 1) {
       throw new Error("Vault item not found");
     }
@@ -933,6 +1029,7 @@ export class VaultStore {
       throw new Error("Vault access mode is invalid");
     }
     if (current.accessMode === accessMode) return current;
+    const itemId = current.id;
     const now = this.#now();
     this.#db.exec("BEGIN IMMEDIATE");
     try {
@@ -940,10 +1037,10 @@ export class VaultStore {
         .prepare(
           "UPDATE vault_items SET access_mode = ?, policy_epoch = policy_epoch + 1, updated_at = ? WHERE id = ?",
         )
-        .run(accessMode, now, id);
+        .run(accessMode, now, itemId);
       if (result.changes !== 1) throw new Error("Vault item not found");
       this.#appendAccessEvent({
-        itemId: id,
+        itemId,
         type: "access-mode-changed",
         actor: normalizeActor(actor ?? { principalType: "agent", principalId: "main" }),
         detail: accessMode,
@@ -962,7 +1059,9 @@ export class VaultStore {
   }
 
   async deleteItem(id: string): Promise<boolean> {
-    const result = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(id);
+    const itemId = this.resolveItemId(id);
+    if (!itemId) return false;
+    const result = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(itemId);
     if (result.changes === 0) return false;
     // Values are encrypted, and secure_delete clears deleted SQLite cells.
     // Truncate the WAL so an old encrypted row and wrapped DEK do not linger
@@ -973,12 +1072,14 @@ export class VaultStore {
   }
 
   async getItem(id: string): Promise<VaultStoredItem | undefined> {
-    const row = this.#getItemRow(id);
+    const itemId = this.resolveItemId(id);
+    if (!itemId) return undefined;
+    const row = this.#getItemRow(itemId);
     if (!row) {
       return undefined;
     }
     await this.#requireUnlocked();
-    const payload = await this.#readPayload(id, row.current_version);
+    const payload = await this.#readPayload(itemId, row.current_version);
     return this.#storedItem(row, payload.metadata, payload.fingerprint);
   }
 
@@ -988,10 +1089,7 @@ export class VaultStore {
     }
     await this.#requireUnlocked();
     const rows = this.#db
-      .prepare(
-        `SELECT id, project_id, status, current_version, policy_epoch, created_at, updated_at, expires_at
-         FROM vault_items WHERE status != 'deleted' ORDER BY created_at, id`,
-      )
+      .prepare(`SELECT * FROM vault_items WHERE status != 'deleted' ORDER BY created_at, id`)
       .all() as ItemRow[];
     return Promise.all(
       rows.map(async (row) => {
@@ -1002,12 +1100,14 @@ export class VaultStore {
   }
 
   async getMaterial(id: string, version?: number): Promise<Buffer> {
-    const item = this.#getItemRow(id);
+    const itemId = this.resolveItemId(id);
+    if (!itemId) throw new Error("Vault item not found");
+    const item = this.#getItemRow(itemId);
     if (!item) {
       throw new Error("Vault item not found");
     }
     await this.#requireUnlocked();
-    return (await this.#readPayload(id, version ?? item.current_version)).material;
+    return (await this.#readPayload(itemId, version ?? item.current_version)).material;
   }
 
   async fingerprintMaterial(material: Uint8Array): Promise<string> {
@@ -1106,7 +1206,8 @@ export class VaultStore {
     createdBy?: VaultActorRef;
     expiresAt?: number;
   }): VaultGrant {
-    if (!this.#getItemRow(input.itemId)) {
+    const itemId = this.resolveItemId(input.itemId);
+    if (!itemId) {
       throw new Error("Vault item not found");
     }
     const actions = [...new Set(input.actions)];
@@ -1127,7 +1228,7 @@ export class VaultStore {
     }
     const grant: VaultGrant = {
       id: randomUUID(),
-      itemId: input.itemId,
+      itemId,
       principalType: principal.principalType,
       principalId: principal.principalId,
       projectId: principal.projectId,
@@ -1186,9 +1287,11 @@ export class VaultStore {
   }
 
   listGrants(itemId: string): VaultGrant[] {
+    const resolvedItemId = this.resolveItemId(itemId);
+    if (!resolvedItemId) return [];
     const rows = this.#db
       .prepare("SELECT * FROM vault_grants WHERE item_id = ? ORDER BY created_at, id")
-      .all(itemId) as GrantRow[];
+      .all(resolvedItemId) as GrantRow[];
     return rows.map((row) => this.#grantFromRow(row));
   }
 
