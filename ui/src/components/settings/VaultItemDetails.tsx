@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   FileKey2,
   Loader2,
   Plus,
@@ -181,6 +182,7 @@ export function VaultItemDetails({
   );
   const [projectRead, setProjectRead] = useState(false);
   const [principalRead, setPrincipalRead] = useState(false);
+  const [agentScope, setAgentScope] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
   const { data: agentsData } = useAgentsMonitor();
   const grantableAgents = useMemo(
@@ -219,13 +221,19 @@ export function VaultItemDetails({
     if (itemTitle) setPageSubtitle(itemTitle);
   }, [itemTitle, setPageSubtitle]);
 
-  async function grant(type: VaultPrincipalType, id: string | undefined, allowRead: boolean) {
+  async function grant(type: VaultPrincipalType, id: string | undefined, allowRead: boolean, scopeProjectId?: string) {
     const actions: VaultAction[] = allowRead ? ["discover", "read"] : ["discover"];
     setBusy(`grant:${type}:${id ?? "all"}`);
     try {
-      await api.grant(ref, type, actions, id);
+      await api.grant(ref, type, actions, id, scopeProjectId ? { projectId: scopeProjectId } : {});
       await details.refetch();
-      toast.success(type === "project" ? "Shared with project" : "Shared");
+      toast.success(
+        type === "project"
+          ? "Shared with project"
+          : scopeProjectId
+            ? `Shared in ${projectNames.get(scopeProjectId) ?? scopeProjectId}`
+            : "Shared",
+      );
     } catch (error) {
       toast.error(`Couldn't share the item: ${errorMessage(error)}`);
     } finally {
@@ -344,6 +352,9 @@ export function VaultItemDetails({
   const projectChips = chips.filter((chip) => chip.type === "project");
   const agentChips = chips.filter((chip) => chip.type === "agent");
   const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
+  // Scope for newly added agents: defaults to the item's home project, but an
+  // operator can share an agent into any project.
+  const scopeProjectId = agentScope ?? item.projectId ?? selectedProjectId;
   // Agent chips are grouped by their scope project (home project first, then
   // alphabetical) instead of repeating "agent in project" on every chip.
   const unscopedAgentChips = agentChips.filter((chip) => !chip.projectId);
@@ -618,15 +629,36 @@ export function VaultItemDetails({
                           value === AGENT_PICKER_ALL_TRUSTED ? "trusted-agents" : "agent",
                           value === AGENT_PICKER_ALL_TRUSTED ? undefined : value,
                           principalRead,
+                          value === AGENT_PICKER_ALL_TRUSTED ? undefined : scopeProjectId,
                         )
                       }
                       includeAllTrusted
                       excludeIds={[
-                        ...agentChips.map((chip) => chip.id ?? ""),
+                        ...agentChips
+                          .filter((chip) => (chip.projectId ?? item.projectId) === scopeProjectId)
+                          .map((chip) => chip.id ?? ""),
                         ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : []),
                       ]}
                       disabled={busy !== null}
                       trigger={addChipTrigger("Add agent")}
+                    />
+                    <ProjectPicker
+                      projects={projects}
+                      value={scopeProjectId}
+                      onChange={(id) =>
+                        setAgentScope(id === (item.projectId ?? selectedProjectId) ? undefined : id)
+                      }
+                      disabled={busy !== null}
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label="Project scope for newly added agents"
+                          className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          in <span className="font-medium text-foreground">{projectNames.get(scopeProjectId) ?? scopeProjectId}</span>
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      }
                     />
                   </div>
                 </div>
