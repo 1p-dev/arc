@@ -533,7 +533,7 @@ export function VaultItemDetails({
               </label>
             }
           >
-            <div className="space-y-3">
+            <div className="mt-3 space-y-4 border-t border-border/40 pt-4">
               <div>
                 <p className="text-xs font-medium text-foreground">Projects</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
