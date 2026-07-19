@@ -493,7 +493,7 @@ export async function prepareAcpClientRuntime(
     command,
     args,
     cwd: params.cwd,
-    env: runtime.env,
+    env: runtime.transportEnv,
     capabilityId,
     revokeCapability,
   };

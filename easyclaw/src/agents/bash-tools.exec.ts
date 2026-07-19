@@ -658,7 +658,7 @@ export function createExecTool(
                 }
               : undefined,
           });
-          env = runtime.env;
+          env = runtime.transportEnv;
           runtimeExecCommand = runtime.execCommand;
           if (runtime.mode === "direct") {
             if (vaultBindingId) {

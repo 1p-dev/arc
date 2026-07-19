@@ -23,7 +23,14 @@ function baseParams() {
     command: "printf '%s\\n' hello",
     workdir: "/workspace/worker-a",
     workspaceRoot: "/workspace/worker-a",
-    env: { PATH: "/usr/bin", LANG: "C.UTF-8", OPENCLAW_SHELL: "exec" },
+    env: {
+      PATH: "/usr/bin",
+      HOME: "/home/gateway",
+      USER: "gateway",
+      LOGNAME: "gateway",
+      LANG: "C.UTF-8",
+      OPENCLAW_SHELL: "exec",
+    },
     usePty: false,
     shell: { command: "/bin/bash", args: ["-c"] },
     platform: "linux" as NodeJS.Platform,
@@ -65,6 +72,11 @@ describe("agent exec runtime", () => {
       LOGNAME: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
       SHELL: "/bin/bash",
     });
+    expect(result.transportEnv).toMatchObject({
+      HOME: "/home/gateway",
+      USER: "gateway",
+      LOGNAME: "gateway",
+    });
     expect(requireSecureRuntimeIdentity(result)).toBe("uid:22001");
   });
 
@@ -80,6 +92,21 @@ describe("agent exec runtime", () => {
     expect(result.command).toBe("bash -il");
     expect(result.transportArgv).toContain("-tt");
     expect(result.transportArgv).not.toContain("-T");
+  });
+
+  it("keeps remote capabilities out of the local SSH transport environment", async () => {
+    const result = await prepareAgentExecRuntime({
+      ...baseParams(),
+      resolvePrincipal: async () => isolatedPrincipal,
+      augmentEnvironment: async ({ env }) => ({
+        ...env,
+        EASY_RUNTIME_GATEWAY_CAPABILITY: "opaque-capability",
+      }),
+    });
+
+    expect(result.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("opaque-capability");
+    expect(result.transportEnv.EASY_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
+    expect(result.transportArgv?.at(-1)).toContain("opaque-capability");
   });
 
   it("passes ordinary sh commands as one unchanged shell argument", async () => {

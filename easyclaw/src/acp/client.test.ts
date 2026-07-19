@@ -156,6 +156,7 @@ describe("ACP runtime capability boundary", () => {
         command: input.command,
         execCommand: "exec ssh",
         workdir: input.workdir,
+        transportEnv: input.env,
         env,
         usePty: false,
         runtimeIdentity: principal.runtimeIdentity,
@@ -209,17 +210,10 @@ describe("ACP runtime capability boundary", () => {
       command: "ssh",
       args: ["easy_acp@127.0.0.1", "remote-command"],
       capabilityId: "acp-capability-1",
-      env: expect.objectContaining({
-        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
-        EASY_RUNTIME_GATEWAY_URL: "ws://127.0.0.1:18789",
-      }),
     });
     expect(prepared.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
     expect(prepared.env.OPENAI_API_KEY).toBeUndefined();
-    expect(readAcpRuntimeGatewayCapability(prepared.env)).toEqual({
-      token: "elrc_acp_test",
-      url: "ws://127.0.0.1:18789",
-    });
+    expect(readAcpRuntimeGatewayCapability(prepared.env)).toBeUndefined();
 
     const child = new EventEmitter();
     attachAcpRuntimeCapabilityLifecycle(
@@ -240,6 +234,7 @@ describe("ACP runtime capability boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,

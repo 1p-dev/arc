@@ -405,7 +405,7 @@ export async function runCliAgent(params: {
             timeoutMs: params.timeoutMs,
             noOutputTimeoutMs,
             cwd: runtime.workdir,
-            env: runtime.env,
+            env: runtime.transportEnv,
             input: stdinPayload,
           });
           const cancelOnAbort = () => managedRun.cancel("manual-cancel");

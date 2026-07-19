@@ -56,6 +56,7 @@ describe("MCP child-process boundary", () => {
       command: input.command,
       execCommand: "exec ssh",
       workdir: input.workdir,
+      transportEnv: input.env,
       env: {
         ...input.env,
         HOME: "/data/agent-runtime/alpha",
@@ -120,6 +121,7 @@ describe("MCP child-process boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,
@@ -151,6 +153,7 @@ describe("MCP child-process boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,

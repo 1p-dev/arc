@@ -193,7 +193,7 @@ export async function prepareStdioMcpServerLaunch(
   return {
     command,
     args,
-    env: runtime.env,
+    env: runtime.transportEnv,
     cwd,
     identityStatus: "isolated",
     runtimeIdentity: runtime.runtimeIdentity,

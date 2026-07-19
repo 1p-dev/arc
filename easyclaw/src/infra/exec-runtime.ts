@@ -43,6 +43,9 @@ export type PreparedAgentExecRuntime =
       command: string;
       execCommand: string;
       workdir: string;
+      /** Environment for the local SSH transport process. */
+      transportEnv: Record<string, string>;
+      /** Environment embedded in the isolated remote command. */
       env: Record<string, string>;
       usePty: boolean;
       runtimeIdentity: string;
@@ -56,6 +59,8 @@ export type PreparedAgentExecRuntime =
       command: string;
       execCommand: string;
       workdir: string;
+      /** Environment for the local command process. */
+      transportEnv: Record<string, string>;
       env: Record<string, string>;
       usePty: boolean;
       runtimeIdentity: undefined;
@@ -100,6 +105,7 @@ function directResult(
   status: "unsupported" | "unavailable",
   reason: string,
 ): PreparedAgentExecRuntime {
+  const env = { ...params.env };
   return {
     mode: "direct",
     identityStatus: status,
@@ -107,7 +113,8 @@ function directResult(
     command: params.command,
     execCommand: params.command,
     workdir: params.workdir,
-    env: { ...params.env },
+    transportEnv: { ...env },
+    env,
     usePty: params.usePty,
     runtimeIdentity: undefined,
   };
@@ -163,6 +170,7 @@ export async function prepareAgentExecRuntime(
   }
 
   const principal = resolution.principal;
+  const transportEnv = { ...params.env };
   let env = applyAgentRuntimePrincipalEnv(params.env, principal);
   if (params.augmentEnvironment) {
     env = await params.augmentEnvironment({
@@ -214,6 +222,7 @@ export async function prepareAgentExecRuntime(
     command: params.command,
     execCommand: `exec ${renderArgv(transportArgv)}`,
     workdir: params.workdir,
+    transportEnv,
     env,
     usePty: params.usePty,
     runtimeIdentity: principal.runtimeIdentity,
