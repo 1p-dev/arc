@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, Globe, Search } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
@@ -38,6 +38,7 @@ export function ProjectPicker({
   triggerClassName,
   trigger,
   excludeIds,
+  specialOption,
 }: {
   projects: ProjectPickerItem[];
   value?: string;
@@ -49,6 +50,8 @@ export function ProjectPicker({
   trigger?: ReactElement;
   /** Project ids to hide from the list. */
   excludeIds?: string[];
+  /** Extra first row above the projects (e.g. an "all projects" scope). */
+  specialOption?: { value: string; label: string; hint?: string };
 }) {
   const { pinnedProjectIds } = useProject();
   const recentProjectUsage = useRecentProjects();
@@ -131,6 +134,37 @@ export function ProjectPicker({
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         >
           <div className="py-1">
+            {specialOption ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(specialOption.value);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                  value === specialOption.value ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                )}
+              >
+                <Globe
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    value === specialOption.value ? "text-white" : "text-brand-icon",
+                  )}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className={cn("truncate text-[13px] font-medium", value === specialOption.value ? "text-white" : "text-foreground")}>
+                    {specialOption.label}
+                  </div>
+                  {specialOption.hint ? (
+                    <div className={cn("truncate text-[11px]", value === specialOption.value ? "text-white/70" : "text-muted-foreground")}>
+                      {specialOption.hint}
+                    </div>
+                  ) : null}
+                </div>
+              </button>
+            ) : null}
             {filtered.map((project) => {
               const isSelected = project.id === value;
               return (

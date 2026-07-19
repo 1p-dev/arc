@@ -167,6 +167,45 @@ describe("vault service", () => {
     ]);
   });
 
+  it("lets an operator share an agent across all projects, including future ones", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Shared everywhere key"),
+      material: Buffer.from("everywhere-secret"),
+    });
+
+    const globalGrant = await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: null,
+      actions: ["discover", "use"],
+    });
+    expect(globalGrant.projectId).toBeUndefined();
+    await expect(service.search(workerContext(), { query: "Shared everywhere" })).resolves.toHaveLength(1);
+    await expect(
+      service.search(workerContext({ projectId: "project-b" }), { query: "Shared everywhere" }),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("denies a global agent grant from a non-operator", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Home scoped key"),
+      material: Buffer.from("home-secret"),
+    });
+
+    await expect(
+      service.grantItem(main, {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: "worker-a",
+        projectId: null,
+        actions: ["discover"],
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
   it("fuzzy-ranks generic migrated candidates and pages through the full discoverable list", async () => {
     const main = mainContext();
     const migrated = await service.createItem(main, {

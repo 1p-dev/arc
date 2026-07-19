@@ -258,7 +258,7 @@ export function createOcVaultManageTool(
         grantProjectId: {
           type: "string",
           description:
-            "Project scope for an agent or project grant. Omit only for all-project access.",
+            'Project scope for an agent or project grant. Omit for the item\'s home project; pass "all" for every project including future ones (operator only).',
         },
         effect: { type: "string", enum: ["allow", "deny"] },
         accessMode: { type: "string", enum: ["owner-managed", "operator-managed"] },
@@ -505,7 +505,7 @@ export function createOcVaultManageTool(
             itemId: ref.id,
             principalType: principalType as VaultPrincipalType,
             principalId,
-            projectId: grantProjectId,
+            projectId: grantProjectId === "all" ? null : grantProjectId,
             effect: raw.effect === "deny" ? "deny" : "allow",
             actions,
             expiresAt: typeof raw.expiresAt === "number" ? raw.expiresAt : undefined,

@@ -230,9 +230,11 @@ export function VaultItemDetails({
       toast.success(
         type === "project"
           ? "Shared with project"
-          : scopeProjectId
-            ? `Shared in ${projectNames.get(scopeProjectId) ?? scopeProjectId}`
-            : "Shared",
+          : scopeProjectId === "all"
+            ? "Shared in all projects"
+            : scopeProjectId
+              ? `Shared in ${projectNames.get(scopeProjectId) ?? scopeProjectId}`
+              : "Shared",
       );
     } catch (error) {
       toast.error(`Couldn't share the item: ${errorMessage(error)}`);
@@ -353,8 +355,8 @@ export function VaultItemDetails({
   const agentChips = chips.filter((chip) => chip.type === "agent");
   const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
   // Scope for newly added agents: defaults to the item's home project, but an
-  // operator can share an agent into any project.
-  const scopeProjectId = agentScope ?? item.projectId ?? selectedProjectId;
+  // operator can share an agent into any project — or every project ("all").
+  const scopeProjectId = agentScope === "all" ? "all" : (agentScope ?? item.projectId ?? selectedProjectId);
   // Agent chips are grouped by their scope project (home project first, then
   // alphabetical) instead of repeating "agent in project" on every chip.
   const unscopedAgentChips = agentChips.filter((chip) => !chip.projectId);
@@ -635,7 +637,11 @@ export function VaultItemDetails({
                       includeAllTrusted
                       excludeIds={[
                         ...agentChips
-                          .filter((chip) => (chip.projectId ?? item.projectId) === scopeProjectId)
+                          .filter((chip) =>
+                            scopeProjectId === "all"
+                              ? !chip.projectId
+                              : (chip.projectId ?? item.projectId) === scopeProjectId,
+                          )
                           .map((chip) => chip.id ?? ""),
                         ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : []),
                       ]}
@@ -646,8 +652,11 @@ export function VaultItemDetails({
                       projects={projects}
                       value={scopeProjectId}
                       onChange={(id) =>
-                        setAgentScope(id === (item.projectId ?? selectedProjectId) ? undefined : id)
+                        setAgentScope(
+                          id === "all" ? "all" : id === (item.projectId ?? selectedProjectId) ? undefined : id,
+                        )
                       }
+                      specialOption={{ value: "all", label: "All projects", hint: "Including projects created later" }}
                       disabled={busy !== null}
                       trigger={
                         <button
@@ -655,7 +664,7 @@ export function VaultItemDetails({
                           aria-label="Project scope for newly added agents"
                           className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
                         >
-                          in <span className="font-medium text-foreground">{projectNames.get(scopeProjectId) ?? scopeProjectId}</span>
+                          in <span className="font-medium text-foreground">{agentScope === "all" ? "all projects" : (projectNames.get(scopeProjectId) ?? scopeProjectId)}</span>
                           <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       }
