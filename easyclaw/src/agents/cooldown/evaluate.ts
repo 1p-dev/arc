@@ -1,10 +1,12 @@
 import type { OpenClawConfig } from "../../config/config.js";
-import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
 import { genericStrategy } from "./strategies/generic.js";
-import { usageMeterStrategy } from "./strategies/usage-meter.js";
+import {
+  usageMeterStrategy,
+  usageSnapshotShowsAvailableCapacity,
+} from "./strategies/usage-meter.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
 
 /**
@@ -21,8 +23,8 @@ import type { RateLimitEvent, UsageProvider } from "./types.js";
  *    that window resets. A read that PROVES the account is under limit is
  *    healthy and stops here (it must not fall through to the burst path). An
  *    UNREADABLE read (no creds / timeout / no bounded window) falls through to
- *    the generic burst path. Recovery needs no explicit lift: the cooldown
- *    expires with its own window, and a later successful use resets it.
+ *    the generic burst path. Recovery follows either the recorded deadline or
+ *    a later live usage summary proving that capacity returned early.
  *  - Non-meter account: cool on a genuine rate-limit burst.
  *
  * Per operator decision B the write is NOT bypassed for the aggregators
@@ -44,19 +46,6 @@ export interface ProviderCooldownInput {
   cfg?: OpenClawConfig;
 }
 
-/** Positive proof from a fresh snapshot that the account is NOT at a limit: a
- *  window with a future reset and usedPercent < 100. An empty/error snapshot is
- *  inconclusive -- it never clears a cooldown and never blocks the generic
- *  fallback. */
-function showsUnderLimit(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
-  if (!snapshot) {
-    return false;
-  }
-  return snapshot.windows.some(
-    (w) => typeof w.resetAt === "number" && w.resetAt > now && w.usedPercent < 100,
-  );
-}
-
 async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
   const { provider, profileId, store, now, agentDir } = input;
   const decision = genericStrategy.evaluate({
@@ -75,7 +64,13 @@ async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
     reason: decision.reason,
     agentDir,
   });
-  emitCooldownEvent({ type: "set", profileId, provider, until: decision.until, reason: decision.reason });
+  emitCooldownEvent({
+    type: "set",
+    profileId,
+    provider,
+    until: decision.until,
+    reason: decision.reason,
+  });
   return true;
 }
 
@@ -132,7 +127,7 @@ export async function applyProviderCooldownOnFailure(
     }
     // A fresh, authoritative read that PROVES the account is under limit is
     // healthy: stop here, do not fall through to the burst path.
-    if (showsUnderLimit(snapshot, now)) {
+    if (usageSnapshotShowsAvailableCapacity(snapshot, now)) {
       return false;
     }
     // Unreadable meter (null / empty / no bounded window) -> generic burst path.

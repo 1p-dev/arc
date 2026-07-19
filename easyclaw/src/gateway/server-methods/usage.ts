@@ -1,11 +1,11 @@
 import fs from "node:fs";
+import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { loadConfig } from "../../config/config.js";
 import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
 } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { getClientUsageStats } from "../client-usage-store.js";
 import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
@@ -32,6 +32,7 @@ import type {
   SessionsUsageAggregates,
   SessionsUsageResult,
 } from "../../shared/usage-types.js";
+import { getClientUsageStats } from "../client-usage-store.js";
 import {
   ErrorCodes,
   errorShape,
@@ -350,7 +351,7 @@ export const __test = {
 export type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult };
 
 export const usageHandlers: GatewayRequestHandlers = {
-  "usage.status": async ({ respond, params }) => {
+  "usage.status": async ({ respond, params, context }) => {
     // [G1 patch] Skip on first boot. loadProviderUsageSummary() triggers
     // synchronous Jiti plugin compilation (vertex-sdk, provider plugins)
     // which blocks the event loop for 26-211s. Return empty so the UI
@@ -369,6 +370,13 @@ export const usageHandlers: GatewayRequestHandlers = {
     const summary = await loadProviderUsageSummaryCached({
       force: (params as { force?: boolean } | undefined)?.force === true,
     });
+    try {
+      await reconcileProviderUsageCooldowns(summary);
+    } catch (error) {
+      // Usage reporting must remain available if cooldown persistence fails.
+      // A later usage poll will retry the reconciliation.
+      context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
+    }
     respond(true, summary, undefined);
   },
   "usage.clients": async ({ respond }) => {

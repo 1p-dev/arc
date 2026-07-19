@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UsageSummary, UsageWindow } from "../../infra/provider-usage.types.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { type CooldownEvent, setCooldownEventSink } from "./events.js";
+import { reconcileProviderUsageCooldowns } from "./reconcile.js";
+
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+const mocks = vi.hoisted(() => ({
+  loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
+  clearProfileUsageCooldown: vi.fn(async () => {}),
+}));
+
+vi.mock("../auth-profiles/store.js", () => ({
+  loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
+
+vi.mock("../auth-profiles/usage.js", () => ({
+  clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
+}));
+
+const NOW = 1_700_000_000_000;
+const RESET = NOW + 5 * 60 * 60_000;
+const COOLDOWN = NOW + 7 * 24 * 60 * 60_000;
+const PROFILE_ID = "openai-codex:default";
+
+function makeStore(overrides: AuthProfileStore["usageStats"] = {}): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      [PROFILE_ID]: { type: "token", provider: "openai-codex", token: "token" },
+      "openai-codex:work": { type: "token", provider: "openai-codex", token: "token-2" },
+    },
+    usageStats: {
+      [PROFILE_ID]: {
+        usageCooldownUntil: COOLDOWN,
+        usageCooldownReason: "weekly-limit",
+        lastFailureAt: NOW - 60_000,
+      },
+      ...overrides,
+    },
+  };
+}
+
+function makeSummary(params: {
+  windows: UsageWindow[];
+  profileId?: string;
+  error?: string;
+  updatedAt?: number;
+}): UsageSummary {
+  return {
+    updatedAt: params.updatedAt ?? NOW,
+    providers: [
+      {
+        provider: "openai-codex",
+        displayName: "ChatGPT",
+        profileId: params.profileId ?? PROFILE_ID,
+        windows: params.windows,
+        error: params.error,
+      },
+    ],
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
+});
+
+afterEach(() => setCooldownEventSink(null));
+
+describe("reconcileProviderUsageCooldowns", () => {
+  it("clears an active cooldown when a newer meter read proves an early reset", async () => {
+    const store = makeStore();
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((event) => fired.push(event));
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({ windows: [{ label: "Week", usedPercent: 0, resetAt: RESET }] }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([PROFILE_ID]);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith({ store, profileId: PROFILE_ID });
+    expect(fired).toEqual([{ type: "cleared", profileId: PROFILE_ID, provider: "openai-codex" }]);
+  });
+
+  it("does not clear while any active bounded window is still full", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(makeStore());
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({
+        windows: [
+          { label: "Five hours", usedPercent: 20, resetAt: RESET },
+          { label: "Week", usedPercent: 100, resetAt: RESET + 60_000 },
+        ],
+      }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([]);
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+
+  it("treats errored, unbounded, and provider-only snapshots as inconclusive", async () => {
+    const summaries = [
+      makeSummary({
+        windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }],
+        error: "Timeout",
+      }),
+      makeSummary({ windows: [{ label: "Week", usedPercent: 10 }] }),
+      {
+        ...makeSummary({ windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }] }),
+        providers: [
+          {
+            provider: "openai-codex" as const,
+            displayName: "ChatGPT",
+            windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }],
+          },
+        ],
+      },
+    ];
+
+    for (const summary of summaries) {
+      await expect(reconcileProviderUsageCooldowns(summary, NOW)).resolves.toEqual([]);
+    }
+    expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
+
+  it("cannot clear from a cached reading older than the latest failure", async () => {
+    const store = makeStore({
+      [PROFILE_ID]: {
+        usageCooldownUntil: COOLDOWN,
+        usageCooldownReason: "weekly-limit",
+        lastFailureAt: NOW + 1,
+      },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({
+        windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }],
+        updatedAt: NOW,
+      }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([]);
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
+
+  it("clears only the recovered account", async () => {
+    const otherProfileId = "openai-codex:work";
+    const store = makeStore({
+      [otherProfileId]: {
+        usageCooldownUntil: COOLDOWN,
+        usageCooldownReason: "weekly-limit",
+        lastFailureAt: NOW - 60_000,
+      },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const summary = makeSummary({
+      windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }],
+    });
+    summary.providers.push({
+      provider: "openai-codex",
+      displayName: "ChatGPT",
+      profileId: otherProfileId,
+      windows: [{ label: "Week", usedPercent: 100, resetAt: RESET }],
+    });
+
+    const cleared = await reconcileProviderUsageCooldowns(summary, NOW);
+
+    expect(cleared).toEqual([PROFILE_ID]);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(1);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith({ store, profileId: PROFILE_ID });
+  });
+});
