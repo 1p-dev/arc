@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
-  Check,
   FileKey2,
   Loader2,
   Plus,
@@ -19,6 +18,15 @@ import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AccessRequestsPanel,
+  GrantHistoryPanel,
+  PendingBadge,
+  useAccessRequests,
+  useVaultTab,
+} from "@/components/settings/VaultAccessPanels";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway } from "@/gateway/hooks";
@@ -43,11 +51,11 @@ const VAULT_ITEM_ASSIST_DEF = defineAssist({
     notes: "This page manages metadata and grants, but cannot reveal the stored value.",
   },
   summary:
-    "Vault item details show encrypted-item metadata, project ownership and explicit use/read grants. Trusted agents can discover names and descriptions; secret use still requires a matching grant. Sandboxed and passthrough agents remain excluded.",
+    "Vault item details: metadata and project ownership (Overview tab), sharing with projects and agents via grants, pending operator access requests (Requests tab) and append-only sharing history (Activity tab). Trusted agents can discover names and descriptions; use still requires a matching grant. Sandboxed and passthrough agents remain excluded.",
   skills: ["ui-vault"],
   panel: {
     title: "Vault access",
-    placeholder: "Ask about this item or its grants…",
+    placeholder: "Ask about this item or its access…",
   },
 });
 
@@ -65,6 +73,7 @@ function errorMessage(error: unknown): string {
 }
 
 function accessSummary(grant: VaultGrant): string {
+  if (grant.effect === "deny") return "Blocked";
   if (grant.actions.includes("read")) return "Can find and read the value";
   if (grant.actions.includes("use")) return "Can use the value";
   return "Can find this item";
@@ -116,17 +125,17 @@ function AccessChip({
   children?: ReactNode;
 }) {
   return (
-    <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card pl-1.5 pr-1 text-xs sm:h-7">
+    <span className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-1.5 text-sm transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]">
       {children}
-      <span className="max-w-40 truncate">{label}</span>
+      <span className="max-w-48 truncate">{label}</span>
       <button
         type="button"
         aria-label={`Remove ${label}`}
         disabled={busy}
         onClick={onRemove}
-        className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 sm:h-5 sm:w-5"
+        className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
       >
-        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
       </button>
     </span>
   );
@@ -137,12 +146,18 @@ function addChipTrigger(label: string) {
     <button
       type="button"
       aria-label={label}
-      className="inline-flex h-9 items-center gap-1 rounded-full border border-dashed border-border px-3 text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground sm:h-7"
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
     >
-      <Plus className="h-3 w-3" /> {label}
+      <Plus className="h-3.5 w-3.5" /> {label}
     </button>
   );
 }
+
+type ShareChip = {
+  type: "project" | "agent" | "trusted-agents";
+  id?: string;
+  projectId?: string;
+};
 
 export function VaultItemDetails({ itemId }: { itemId: string }) {
   useAssistDefinition(VAULT_ITEM_ASSIST_DEF, "page");
@@ -166,24 +181,26 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
     () => (agentsData?.agents ?? []).filter((agent) => !agent.sandbox),
     [agentsData],
   );
+  const [searchParams] = useSearchParams();
+  const highlightRequestId = searchParams.get("request");
+  const [tab, setTab] = useVaultTab("overview", ["overview", "requests", "activity"]);
+  const access = useAccessRequests({ ref, highlightId: highlightRequestId });
 
   const setPageSubtitle = useSetPageSubtitle(`/manage/vault/${itemId}`);
 
   const details = useQuery({
     queryKey: ["vault", "item", itemId, selectedProjectId],
     queryFn: async () => {
-      const [item, grants, bindings, requests, sessions] = await Promise.all([
+      const [item, grants, bindings, sessions] = await Promise.all([
         api.item(ref),
         api.grants(ref),
         api.bindings(ref),
-        api.requests(),
         api.sessions(),
       ]);
       return {
         item,
         grants,
         bindings,
-        requests: requests.filter((request) => request.itemId === itemId),
         sessions: sessions.filter((session) => session.itemId === itemId),
       };
     },
@@ -236,19 +253,6 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
     }
   }
 
-  async function decideRequest(requestId: string, decision: "approve" | "deny") {
-    setBusy(`request:${requestId}:${decision}`);
-    try {
-      await api.decideRequest(requestId, decision);
-      await details.refetch();
-      toast.success(decision === "approve" ? "Access approved" : "Request denied");
-    } catch (error) {
-      toast.error(`Couldn't ${decision} the request: ${errorMessage(error)}`);
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function revokeSession(sessionId: string) {
     setBusy(`session:${sessionId}`);
     try {
@@ -257,6 +261,19 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
       toast.success("Session ended");
     } catch (error) {
       toast.error(`Couldn't end the session: ${errorMessage(error)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function changeAccessMode(operatorManaged: boolean) {
+    setBusy("access-mode");
+    try {
+      await api.setAccessMode(ref, operatorManaged ? "operator-managed" : "owner-managed");
+      await details.refetch();
+      toast.success(operatorManaged ? "Only operators can share now" : "Project owners can share now");
+    } catch (error) {
+      toast.error(`Couldn't change the sharing setting: ${errorMessage(error)}`);
     } finally {
       setBusy(null);
     }
@@ -281,12 +298,12 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           <Button
             variant="outline"
             size="sm"
-            className="h-11 px-3 text-xs sm:h-8"
+            className="h-9 px-3 text-xs sm:h-8"
             onClick={() => navigate("/manage/vault")}
           >
             <ArrowLeft /> Back to vault
           </Button>
-          <Button size="sm" className="h-11 px-3 text-xs sm:h-8" onClick={() => void details.refetch()}>
+          <Button size="sm" className="h-9 px-3 text-xs sm:h-8" onClick={() => void details.refetch()}>
             Try again
           </Button>
         </div>
@@ -294,42 +311,53 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
     );
   }
 
-  const { item, grants, bindings, requests, sessions } = details.data;
+  const { item, grants, bindings, sessions } = details.data;
   const ownerProject = item.projectId
     ? (projectNames.get(item.projectId) ?? item.projectId)
     : "No project";
   const canReadValue = item.metadata.kind === "secure-note";
-  const pendingCount = requests.filter((request) => request.status === "pending").length;
 
-  // The share chips are derived straight from the grants, so they always
-  // reflect the real server state — including on first page load.
-  const projectChipIds: string[] = [];
-  const agentChipIds: string[] = [];
-  let hasTrustedChip = false;
+  // The share chips are derived straight from allow-grants, so they always
+  // reflect the real server state — including on first page load. Deny grants
+  // (blocked principals) show in Other access instead.
+  const chips: ShareChip[] = [];
   for (const grantRecord of grants) {
+    if (grantRecord.effect !== "allow") continue;
     if (grantRecord.principalType === "project" && grantRecord.principalId) {
-      if (!projectChipIds.includes(grantRecord.principalId)) projectChipIds.push(grantRecord.principalId);
+      if (!chips.some((chip) => chip.type === "project" && chip.id === grantRecord.principalId)) {
+        chips.push({ type: "project", id: grantRecord.principalId });
+      }
     } else if (grantRecord.principalType === "agent" && grantRecord.principalId) {
-      if (!agentChipIds.includes(grantRecord.principalId)) agentChipIds.push(grantRecord.principalId);
+      if (!chips.some((chip) => chip.type === "agent" && chip.id === grantRecord.principalId && chip.projectId === grantRecord.projectId)) {
+        chips.push({ type: "agent", id: grantRecord.principalId, projectId: grantRecord.projectId });
+      }
     } else if (grantRecord.principalType === "trusted-agents") {
-      hasTrustedChip = true;
+      if (!chips.some((chip) => chip.type === "trusted-agents")) chips.push({ type: "trusted-agents" });
     }
   }
-  // Grants not represented by a chip (main agent, integrations, operator).
+  const projectChips = chips.filter((chip) => chip.type === "project");
+  const agentChips = chips.filter((chip) => chip.type === "agent");
+  const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
+  // Grants not represented by a chip: blocked principals and system actors
+  // (main agent, integrations, operator).
   const otherGrants = grants.filter(
     (grantRecord) =>
+      grantRecord.effect === "deny" ||
       (!(grantRecord.principalType === "project" && grantRecord.principalId) &&
         !(grantRecord.principalType === "agent" && grantRecord.principalId) &&
         grantRecord.principalType !== "trusted-agents"),
   );
 
-  async function removePrincipal(type: "project" | "agent" | "trusted-agents", id?: string) {
+  async function removePrincipal(chip: ShareChip) {
     const matching = grants.filter(
       (grantRecord) =>
-        grantRecord.principalType === type && (type === "trusted-agents" || grantRecord.principalId === id),
+        grantRecord.effect === "allow" &&
+        grantRecord.principalType === chip.type &&
+        (chip.type === "trusted-agents" || grantRecord.principalId === chip.id) &&
+        (chip.type !== "agent" || grantRecord.projectId === chip.projectId),
     );
     if (matching.length === 0) return;
-    setBusy(`chip:${type}:${id ?? "all"}`);
+    setBusy(`chip:${chip.type}:${chip.id ?? "all"}:${chip.projectId ?? ""}`);
     try {
       await Promise.all(matching.map((grantRecord) => api.revoke(grantRecord.id)));
       await details.refetch();
@@ -347,7 +375,10 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
     }
     if (grantRecord.principalType === "trusted-agents") return "All trusted agents";
     if (grantRecord.principalType === "main-agent") return "Main agent";
-    return `${grantRecord.principalType}${grantRecord.principalId ? ` · ${grantRecord.principalId}` : ""}`;
+    const base = `${grantRecord.principalType}${grantRecord.principalId ? ` · ${grantRecord.principalId}` : ""}`;
+    return grantRecord.projectId
+      ? `${base} in ${projectNames.get(grantRecord.projectId) ?? grantRecord.projectId}`
+      : base;
   }
 
   return (
@@ -357,7 +388,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           type="button"
           size="sm"
           variant="ghost"
-          className="h-11 px-2.5 text-xs sm:h-8"
+          className="h-9 px-2.5 text-xs sm:h-8"
           onClick={() => navigate("/manage/vault")}
         >
           <ArrowLeft /> Back to vault
@@ -369,7 +400,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           <FileKey2 className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="break-words text-base font-semibold">{item.metadata.title}</h1>
+              <h1 className="break-words text-lg font-semibold">{item.metadata.title}</h1>
               {item.status !== "active" && <Badge variant="idle">{item.status}</Badge>}
               {item.metadata.exposure === "legacy-exposed" && (
                 <Badge variant="warn">Legacy (agent-readable)</Badge>
@@ -393,7 +424,7 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Reference</dt>
-                <dd className="mt-0.5 break-all font-mono text-xs text-foreground">{item.ref.id}</dd>
+                <dd className="mt-0.5 font-mono text-xs text-foreground" title={item.ref.id}>{item.ref.id.slice(0, 8)}</dd>
               </div>
             </dl>
             {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
@@ -406,338 +437,304 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
                 ))}
               </div>
             )}
-            {item.metadata.exposure === "legacy-exposed" ? (
+            {item.metadata.exposure === "legacy-exposed" && (
               <p className="mt-3 flex gap-2 text-xs text-amber-700 dark:text-amber-300">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>This item is stored in the vault, but an older copy (an environment variable or file) is still readable by older apps. Move and test those apps before removing the old copy.</span>
-              </p>
-            ) : (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Agents can find this item by its name or description, but they never see the value. Using it needs your approval for an exact destination.
               </p>
             )}
           </div>
         </div>
       </section>
 
-      <Section
-        title="Legacy use requests"
-        hint="Older versions created a separate approval for each command destination. New access requests and approvals are managed above."
-        action={pendingCount > 0 ? <Badge variant="warn">{pendingCount} pending</Badge> : undefined}
-      >
-        {requests.length === 0 ? (
-          <p className="py-1 text-xs text-muted-foreground">No requests for this item in the current project.</p>
-        ) : (
-          <div className="divide-y divide-border/40">
-            {requests.map((request) => (
-              <div key={request.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-words text-sm font-medium">
-                      {request.agentId ?? request.principalId ?? request.principalType}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="underline" aria-label="Vault item sections">
+          <TabsTrigger value="overview" variant="underline">Overview</TabsTrigger>
+          <TabsTrigger value="requests" variant="underline">
+            Requests
+            <PendingBadge count={access.requests.length} />
+          </TabsTrigger>
+          <TabsTrigger value="activity" variant="underline">Activity</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-5">
+          <Section
+            title="Share"
+            hint="Projects and agents that can find this item. Using the value still needs an approved access entry below."
+            action={
+              <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  checked={item.accessMode === "operator-managed"}
+                  disabled={busy === "access-mode"}
+                  onCheckedChange={(checked) => void changeAccessMode(checked)}
+                  aria-label="Only operators can share this item"
+                />
+                Only operators can share
+              </label>
+            }
+          >
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs font-medium text-foreground">Projects</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {projectChips.map((chip) => {
+                    const project = projects.find((candidate) => candidate.id === chip.id);
+                    const name = project?.name ?? chip.id ?? "";
+                    return (
+                      <AccessChip
+                        key={chip.id}
+                        label={name}
+                        busy={busy === `chip:project:${chip.id}:`}
+                        onRemove={() => void removePrincipal(chip)}
+                      >
+                        <ProjectAvatar
+                          project={project ?? { id: chip.id ?? "", name, avatar: { kind: "default" } }}
+                          size="md"
+                        />
+                      </AccessChip>
+                    );
+                  })}
+                  {busy?.startsWith("grant:project:") ? (
+                    <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
                     </span>
-                    <Badge
-                      variant={
-                        request.status === "pending"
-                          ? "warn"
-                          : request.status === "approved"
-                            ? "done"
-                            : "idle"
-                      }
-                    >
-                      {request.status}
-                    </Badge>
-                  </div>
-                  <p className="mt-0.5 break-words text-xs text-muted-foreground">{request.purpose}</p>
-                  <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
-                    {policySummary(request.policy)}
-                  </div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    via {request.consumer} · requested {formatDate(request.createdAt)} · expires {formatDate(request.expiresAt)}
-                  </div>
+                  ) : null}
+                  <ProjectPicker
+                    projects={projects}
+                    onChange={(id) => void grant("project", id, projectRead)}
+                    excludeIds={projectChips.map((chip) => chip.id ?? "")}
+                    disabled={busy !== null}
+                    trigger={addChipTrigger("Add project")}
+                  />
                 </div>
-                {request.status === "pending" && (
-                  <div className="flex shrink-0 gap-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-11 px-2.5 text-xs sm:h-8"
-                      disabled={busy !== null}
-                      onClick={() => void decideRequest(request.id, "deny")}
-                    >
-                      {busy === `request:${request.id}:deny` ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <X className="h-3.5 w-3.5" />
-                      )}
-                      Deny
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-11 px-2.5 text-xs sm:h-8"
-                      disabled={busy !== null}
-                      onClick={() => void decideRequest(request.id, "approve")}
-                    >
-                      {busy === `request:${request.id}:approve` ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Check className="h-3.5 w-3.5" />
-                      )}
-                      Approve
-                    </Button>
-                  </div>
+                {canReadValue && (
+                  <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={projectRead}
+                      onCheckedChange={(checked) => setProjectRead(checked === true)}
+                    />
+                    New projects can also read this secure note.
+                  </label>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-      </Section>
-
-      <Section
-        title="Command bindings"
-        hint="Temporary execution bindings created from durable access. Removing one ends that command path without removing the underlying grant."
-      >
-        {bindings.length === 0 ? (
-          <p className="py-1 text-xs text-muted-foreground">Nothing approved yet.</p>
-        ) : (
-          <div className="divide-y divide-border/40">
-            {bindings.map((binding) => {
-              const inactive =
-                binding.revokedAt !== undefined ||
-                (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
-              return (
-                <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="break-words text-sm font-medium">
-                        {binding.principalId ?? binding.principalType}
+              <div>
+                <p className="text-xs font-medium text-foreground">Agents</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {hasTrustedChip ? (
+                    <AccessChip
+                      label="All trusted agents"
+                      busy={busy === "chip:trusted-agents:all:"}
+                      onRemove={() => void removePrincipal({ type: "trusted-agents" })}
+                    >
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <Users className="h-3 w-3" aria-hidden="true" />
                       </span>
-                      <Badge variant={inactive ? "idle" : "done"}>
-                        {inactive ? "inactive" : "active"}
-                      </Badge>
+                    </AccessChip>
+                  ) : null}
+                  {agentChips.map((chip) => {
+                    const agent = (agentsData?.agents ?? []).find((candidate) => candidate.id === chip.id);
+                    const baseName = agent?.name || chip.id || "";
+                    const name = chip.projectId
+                      ? `${baseName} in ${projectNames.get(chip.projectId) ?? chip.projectId}`
+                      : baseName;
+                    const avatarSource = agent ?? { id: chip.id ?? "", name: baseName };
+                    return (
+                      <AccessChip
+                        key={`${chip.id}:${chip.projectId ?? ""}`}
+                        label={name}
+                        busy={busy === `chip:agent:${chip.id}:${chip.projectId ?? ""}`}
+                        onRemove={() => void removePrincipal(chip)}
+                      >
+                        <img
+                          src={getAgentAvatarUrl(avatarSource)}
+                          onError={handleAvatarError(avatarSource)}
+                          alt=""
+                          className="h-5 w-5 rounded-full object-cover"
+                        />
+                      </AccessChip>
+                    );
+                  })}
+                  {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? (
+                    <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
+                    </span>
+                  ) : null}
+                  <AgentPicker
+                    agents={grantableAgents}
+                    onChange={(value) =>
+                      void grant(
+                        value === AGENT_PICKER_ALL_TRUSTED ? "trusted-agents" : "agent",
+                        value === AGENT_PICKER_ALL_TRUSTED ? undefined : value,
+                        principalRead,
+                      )
+                    }
+                    includeAllTrusted
+                    excludeIds={[
+                      ...agentChips.map((chip) => chip.id ?? ""),
+                      ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : []),
+                    ]}
+                    disabled={busy !== null}
+                    trigger={addChipTrigger("Add agent")}
+                  />
+                </div>
+                {canReadValue && (
+                  <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={principalRead}
+                      onCheckedChange={(checked) => setPrincipalRead(checked === true)}
+                    />
+                    New agents can also read this secure note.
+                  </label>
+                )}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="Approved access"
+            hint="These can use the item without asking again, until removed or they expire."
+          >
+            {bindings.length === 0 ? (
+              <p className="py-1 text-sm text-muted-foreground">Nothing approved yet.</p>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {bindings.map((binding) => {
+                  const inactive =
+                    binding.revokedAt !== undefined ||
+                    (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
+                  return (
+                    <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="break-words text-sm font-medium">
+                            {binding.principalId ?? binding.principalType}
+                          </span>
+                          <Badge variant={inactive ? "idle" : "done"}>
+                            {inactive ? "inactive" : "active"}
+                          </Badge>
+                        </div>
+                        <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
+                        <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                          {policySummary(binding.policy)}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          via {binding.consumer} ·{" "}
+                          {binding.projectId
+                            ? (projectNames.get(binding.projectId) ?? binding.projectId)
+                            : "all projects"}{" "}
+                          · approved {formatDate(binding.createdAt)}
+                        </div>
+                      </div>
+                      {!inactive && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={busy !== null}
+                          onClick={() => void revokeBinding(binding.id)}
+                        >
+                          {busy === `binding:${binding.id}` ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          Remove
+                        </Button>
+                      )}
                     </div>
-                    <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
-                    <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
-                      {policySummary(binding.policy)}
+                  );
+                })}
+              </div>
+            )}
+          </Section>
+
+          {sessions.length > 0 && (
+            <Section title="Active sessions">
+              <div className="divide-y divide-border/40">
+                {sessions.map((session) => (
+                  <div key={session.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="break-words text-sm font-medium">
+                        {session.agentId ?? session.principalId} · {session.consumer}
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        Last used {formatDate(session.lastUsedAt)} · expires {formatDate(session.expiresAt)}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      via {binding.consumer} ·{" "}
-                      {binding.projectId
-                        ? (projectNames.get(binding.projectId) ?? binding.projectId)
-                        : "all projects"}{" "}
-                      · approved {formatDate(binding.createdAt)}
-                    </div>
-                  </div>
-                  {!inactive && (
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-11 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
+                      className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={busy !== null}
-                      onClick={() => void revokeBinding(binding.id)}
+                      onClick={() => void revokeSession(session.id)}
                     >
-                      {busy === `binding:${binding.id}` ? (
+                      {busy === `session:${session.id}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      End session
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {otherGrants.length > 0 && (
+            <Section
+              title="Other access"
+              hint="Blocked principals and access granted outside project and agent sharing."
+            >
+              <div className="divide-y divide-border/40">
+                {otherGrants.map((grantRecord) => (
+                  <div key={grantRecord.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="break-words text-sm font-medium">{grantLabel(grantRecord)}</div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {accessSummary(grantRecord)} · added {formatDate(grantRecord.createdAt)}
+                        {grantRecord.expiresAt ? ` · expires ${formatDate(grantRecord.expiresAt)}` : ""}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={busy !== null}
+                      onClick={() => void revoke(grantRecord.id)}
+                    >
+                      {busy === `revoke:${grantRecord.id}` ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Trash2 className="h-3.5 w-3.5" />
                       )}
                       Remove
                     </Button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Section>
-
-      {sessions.length > 0 && (
-        <Section title="Active sessions">
-          <div className="divide-y divide-border/40">
-            {sessions.map((session) => (
-              <div key={session.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <div className="break-words text-sm font-medium">
-                    {session.agentId ?? session.principalId} · {session.consumer}
                   </div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    Last used {formatDate(session.lastUsedAt)} · expires {formatDate(session.expiresAt)}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-11 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
-                  disabled={busy !== null}
-                  onClick={() => void revokeSession(session.id)}
-                >
-                  {busy === `session:${session.id}` ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                  End session
-                </Button>
+                ))}
               </div>
-            ))}
-          </div>
-        </Section>
-      )}
+            </Section>
+          )}
+        </TabsContent>
 
-      <Section
-        title="Share"
-        hint="Projects and agents listed here can find and use this item. Owners can also change sharing inside the item's project."
-      >
-        <div className="space-y-3">
-          <div>
-            <p className="text-xs font-medium text-foreground">Projects</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {projectChipIds.map((id) => {
-                const project = projects.find((candidate) => candidate.id === id);
-                const name = project?.name ?? id;
-                return (
-                  <AccessChip
-                    key={id}
-                    label={name}
-                    busy={busy === `chip:project:${id}`}
-                    onRemove={() => void removePrincipal("project", id)}
-                  >
-                    <ProjectAvatar
-                      project={project ?? { id, name, avatar: { kind: "default" } }}
-                      size="sm"
-                    />
-                  </AccessChip>
-                );
-              })}
-              {busy?.startsWith("grant:project:") ? (
-                <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground sm:h-7" role="status">
-                  <Loader2 className="h-3 w-3 animate-spin" /> Sharing…
-                </span>
-              ) : null}
-              <ProjectPicker
-                projects={projects}
-                onChange={(id) => void grant("project", id, projectRead)}
-                excludeIds={projectChipIds}
-                disabled={busy !== null}
-                trigger={addChipTrigger("Add project")}
-              />
-            </div>
-            {canReadValue && (
-              <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
-                <Checkbox
-                  checked={projectRead}
-                  onCheckedChange={(checked) => setProjectRead(checked === true)}
-                />
-                New projects can also read this secure note.
-              </label>
-            )}
-          </div>
-          <div>
-            <p className="text-xs font-medium text-foreground">Agents</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {hasTrustedChip ? (
-                <AccessChip
-                  label="All trusted agents"
-                  busy={busy === "chip:trusted-agents:all"}
-                  onRemove={() => void removePrincipal("trusted-agents")}
-                >
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                    <Users className="h-2.5 w-2.5" aria-hidden="true" />
-                  </span>
-                </AccessChip>
-              ) : null}
-              {agentChipIds.map((id) => {
-                const agent = (agentsData?.agents ?? []).find((candidate) => candidate.id === id);
-                const name = agent?.name || id;
-                const avatarSource = agent ?? { id, name };
-                return (
-                  <AccessChip
-                    key={id}
-                    label={name}
-                    busy={busy === `chip:agent:${id}`}
-                    onRemove={() => void removePrincipal("agent", id)}
-                  >
-                    <img
-                      src={getAgentAvatarUrl(avatarSource)}
-                      onError={handleAvatarError(avatarSource)}
-                      alt=""
-                      className="h-4 w-4 rounded-full object-cover"
-                    />
-                  </AccessChip>
-                );
-              })}
-              {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? (
-                <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground sm:h-7" role="status">
-                  <Loader2 className="h-3 w-3 animate-spin" /> Sharing…
-                </span>
-              ) : null}
-              <AgentPicker
-                agents={grantableAgents}
-                onChange={(value) =>
-                  void grant(
-                    value === AGENT_PICKER_ALL_TRUSTED ? "trusted-agents" : "agent",
-                    value === AGENT_PICKER_ALL_TRUSTED ? undefined : value,
-                    principalRead,
-                  )
-                }
-                includeAllTrusted
-                excludeIds={[...agentChipIds, ...(hasTrustedChip ? [AGENT_PICKER_ALL_TRUSTED] : [])]}
-                disabled={busy !== null}
-                trigger={addChipTrigger("Add agent")}
-              />
-            </div>
-            {canReadValue && (
-              <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
-                <Checkbox
-                  checked={principalRead}
-                  onCheckedChange={(checked) => setPrincipalRead(checked === true)}
-                />
-                New agents can also read this secure note.
-              </label>
-            )}
-          </div>
-        </div>
-      </Section>
+        <TabsContent value="requests" className="space-y-3">
+          <p className="text-xs text-muted-foreground">Sharing changes for this item waiting for an operator's decision.</p>
+          <AccessRequestsPanel
+            requests={access.requests}
+            isPending={access.isPending}
+            busyId={access.busyId}
+            onDecide={(requestId, decision) => void access.decide(requestId, decision)}
+            highlightId={highlightRequestId}
+          />
+        </TabsContent>
 
-      {otherGrants.length > 0 && (
-        <Section
-          title="Other access"
-          hint="Integration, ownership and other explicit grants that are not shown in the project and agent pickers above."
-        >
-          <div className="divide-y divide-border/40">
-            {otherGrants.map((grantRecord) => (
-              <div key={grantRecord.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <div className="break-words text-sm font-medium">{grantLabel(grantRecord)}</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    {accessSummary(grantRecord)} · added {formatDate(grantRecord.createdAt)}
-                    {grantRecord.expiresAt ? ` · expires ${formatDate(grantRecord.expiresAt)}` : ""}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-11 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
-                  disabled={busy !== null}
-                  onClick={() => void revoke(grantRecord.id)}
-                >
-                  {busy === `revoke:${grantRecord.id}` ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                  Remove
-                </Button>
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
+        <TabsContent value="activity">
+          <GrantHistoryPanel ref={ref} limit={100} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

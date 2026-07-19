@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -49,7 +50,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AccessRequestsPanel,
+  GrantHistoryPanel,
+  PendingBadge,
+  useAccessRequests,
+  useVaultTab,
+} from "@/components/settings/VaultAccessPanels";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useProject } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
@@ -77,7 +86,7 @@ const VAULT_ASSIST_DEF = defineAssist({
       "The page manages encrypted items, access and migration metadata. It deliberately cannot reveal stored values.",
   },
   summary:
-    "Settings → Vault: encrypted credentials and secure notes, searchable metadata, agent and integration access, legacy migration review, key status and redacted audit history. Stored values are never returned to this page.",
+    "Settings → Vault: encrypted credentials and secure notes (Items tab), pending operator access requests (Requests tab), sharing history and redacted audit (Activity tab), plus legacy migration import. Stored values are never returned to this page.",
   skills: ["ui-vault"],
   panel: {
     title: "Vault",
@@ -374,7 +383,7 @@ function ItemRow({
     <RowActionsContextMenu items={actions}>
       <div
         role="listitem"
-        className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5 [content-visibility:auto] [contain-intrinsic-size:0_72px]"
+        className="flex min-h-14 cursor-pointer items-center gap-3 rounded-md py-2.5 transition-colors hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:0_72px]"
         onClick={(event) => {
           const target = event.target as HTMLElement;
           if (target.closest("button, a")) return;
@@ -441,11 +450,7 @@ function MigrationPanel({
   const needsAttention = summary.ready + summary.review + summary.conflicts + summary.failed;
 
   if (profile === "vault-native") {
-    return (
-      <p className="border-t border-border/50 pt-4 text-xs text-muted-foreground">
-        This installation started in the vault, so there's nothing older to import.
-      </p>
-    );
+    return null;
   }
 
   return (
@@ -460,7 +465,7 @@ function MigrationPanel({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-11 px-2.5 text-xs sm:h-8"
+            className="h-9 px-2.5 text-xs sm:h-8"
             onClick={() => void onRefresh()}
             disabled={busy}
           >
@@ -470,7 +475,7 @@ function MigrationPanel({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-11 px-2.5 text-xs sm:h-8"
+            className="h-9 px-2.5 text-xs sm:h-8"
             onClick={() => void onImport()}
             disabled={busy || summary.ready === 0}
           >
@@ -518,7 +523,7 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
             type="button"
             size="sm"
             variant="ghost"
-            className="h-11 shrink-0 px-2.5 text-xs sm:h-8"
+            className="h-9 shrink-0 px-2.5 text-xs sm:h-8"
             onClick={() => setExpanded((value) => !value)}
           >
             {expanded ? "Show less" : `Show all ${records.length}`}
@@ -526,7 +531,7 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
         )}
       </div>
       {visible.length === 0 ? (
-        <p className="mt-2 text-xs text-muted-foreground">No activity yet.</p>
+        <p className="mt-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
         <div className="mt-1 divide-y divide-border/40">
           {visible.map((record) => (
@@ -570,8 +575,13 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
   const [editor, setEditor] = useState<{ mode: ItemEditorMode; item?: VaultItem } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VaultItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [allProjects, setAllProjects] = useState(true);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim());
+  const [searchParams] = useSearchParams();
+  const highlightRequestId = searchParams.get("request");
+  const [tab, setTab] = useVaultTab("items", ["items", "requests", "activity"]);
+  const access = useAccessRequests({ allProjects, highlightId: highlightRequestId });
 
   const deleteReferencesQuery = useQuery({
     queryKey: ["vault", "references", selectedProjectId, deleteTarget?.ref.id],
@@ -718,7 +728,7 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
               type="button"
               size="sm"
               variant="outline"
-              className="mt-3 h-11 px-3 text-xs sm:h-8"
+              className="mt-3 h-9 px-3 text-xs sm:h-8"
               onClick={() => void reloadKeys()}
               disabled={working}
             >
@@ -732,62 +742,6 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative min-w-0 sm:w-72">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            type="search"
-            className="h-11 pl-8 pr-9 text-xs sm:h-8"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label="Search vault items"
-            autoComplete="off"
-            placeholder="Search names, tags, aliases"
-          />
-          {query ? (
-            <button
-              type="button"
-              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground sm:h-6 sm:w-6"
-              aria-label="Clear vault search"
-              onClick={() => setQuery("")}
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
-        </div>
-        <Select value={kindFilter} onValueChange={(value) => setKindFilter(value as "all" | VaultItemKind)}>
-          <SelectTrigger className="h-11 text-xs sm:h-8 sm:w-44" aria-label="Filter by type"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All types</SelectItem>
-            {VAULT_ITEM_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{KIND_LABELS[kind]}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <div className="flex items-center gap-1 sm:ml-auto">
-          <span className="mr-1 text-xs text-muted-foreground" aria-live="polite">
-            {totalItems} matching item{totalItems === 1 ? "" : "s"}
-            {items.length > 0 && totalItems > items.length ? ` · ${items.length} loaded` : ""}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-11 px-2.5 text-xs sm:h-8"
-            onClick={() => void refreshItemsAndOverview()}
-            disabled={loading || itemsQuery.isFetching}
-          >
-            <RefreshCw className={loading || itemsQuery.isFetching ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Refresh
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-11 px-3 text-xs sm:h-8"
-            onClick={() => setEditor({ mode: "create" })}
-          >
-            <Plus /> Add secure item
-          </Button>
-        </div>
-      </div>
-
       {runtimeStatus?.state === "unlocked" && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <Badge variant="done"><CheckCircle2 /> Unlocked</Badge>
@@ -800,66 +754,177 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
       )}
       {loadError && <p className="text-xs text-destructive">{loadError}</p>}
 
-      <MigrationPanel migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} />
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="underline" aria-label="Vault sections">
+          <TabsTrigger value="items" variant="underline">Items</TabsTrigger>
+          <TabsTrigger value="requests" variant="underline">
+            Requests
+            <PendingBadge count={access.requests.length} />
+          </TabsTrigger>
+          <TabsTrigger value="activity" variant="underline">Activity</TabsTrigger>
+        </TabsList>
 
-      <section aria-label="Secure items">
-        {itemsQuery.error ? (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
-            <p className="text-sm text-destructive">{errorMessage(itemsQuery.error)}</p>
-            <Button size="sm" variant="outline" className="h-11 px-3 text-xs sm:h-8" onClick={() => void itemsQuery.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : itemsQuery.isPending ? (
-          <div className="flex min-h-48 items-center justify-center text-muted-foreground" role="status">
-            <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading secure items" />
-          </div>
-        ) : items.length === 0 ? (
-          <div className="flex min-h-48 flex-col items-center justify-center px-4 text-center">
-            <LockKeyhole className="mb-3 h-6 w-6 text-muted-foreground/70" />
-            <p className="text-sm font-medium text-foreground">
-              {runtimeStatus?.itemCount === 0 ? "No secure items yet" : "No matching items"}
-            </p>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              {runtimeStatus?.itemCount === 0 ? "Add an item or import an existing credential." : "Try another name, alias, tag or type."}
-            </p>
-            {runtimeStatus?.itemCount !== 0 && (query || kindFilter !== "all") ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-4 h-11 px-3 text-xs sm:h-8"
-                onClick={() => { setQuery(""); setKindFilter("all"); }}
+        <TabsContent value="items" className="space-y-5">
+          {access.requests.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{access.requests.length} sharing request{access.requests.length === 1 ? "" : "s"} waiting for a decision.</span>
+              <button
+                type="button"
+                className="font-medium underline underline-offset-2"
+                onClick={() => setTab("requests")}
               >
-                Clear filters
-              </Button>
-            ) : null}
-          </div>
-        ) : (
-          <div className="divide-y divide-border/40" role="list" aria-label="Vault secure items">
-            {items.map((item) => (
-              <ItemRow
-                key={item.ref.id}
-                item={item}
-                projectName={item.projectId ? projectNames.get(item.projectId) ?? item.projectId : "Unassigned"}
-                api={api}
-                onChanged={refreshItemsAndOverview}
-                onEdit={() => setEditor({ mode: "edit", item })}
-                onRotate={() => setEditor({ mode: "rotate", item })}
-                onDetails={() => navigate(`/manage/vault/${encodeURIComponent(item.ref.id)}`)}
-                onDelete={() => setDeleteTarget(item)}
-              />
-            ))}
-            <div ref={sentinelRef} className="h-px" aria-hidden="true" />
-            {itemsQuery.isFetchingNextPage ? (
-              <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading more…
-              </div>
-            ) : null}
-          </div>
-        )}
-      </section>
+                Review
+              </button>
+            </div>
+          )}
 
-      <AuditPanel records={audit} />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                type="search"
+                className="h-11 pl-8 pr-9 text-xs sm:h-8"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label="Search vault items"
+                autoComplete="off"
+                placeholder="Search names, tags, aliases"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground sm:h-6 sm:w-6"
+                  aria-label="Clear vault search"
+                  onClick={() => setQuery("")}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <Select value={kindFilter} onValueChange={(value) => setKindFilter(value as "all" | VaultItemKind)}>
+              <SelectTrigger className="h-11 text-xs sm:h-8 sm:w-44" aria-label="Filter by type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {VAULT_ITEM_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{KIND_LABELS[kind]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-1 sm:ml-auto">
+              <span className="mr-1 text-xs text-muted-foreground" aria-live="polite">
+                {totalItems} matching item{totalItems === 1 ? "" : "s"}
+                {items.length > 0 && totalItems > items.length ? ` · ${items.length} loaded` : ""}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-11 px-2.5 text-xs sm:h-8"
+                onClick={() => void refreshItemsAndOverview()}
+                disabled={loading || itemsQuery.isFetching}
+              >
+                <RefreshCw className={loading || itemsQuery.isFetching ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Refresh
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-11 px-3 text-xs sm:h-8"
+                onClick={() => setEditor({ mode: "create" })}
+              >
+                <Plus /> Add secure item
+              </Button>
+            </div>
+          </div>
+
+          <section aria-label="Secure items">
+            {itemsQuery.error ? (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+                <p className="text-sm text-destructive">{errorMessage(itemsQuery.error)}</p>
+                <Button size="sm" variant="outline" className="h-11 px-3 text-xs sm:h-8" onClick={() => void itemsQuery.refetch()}>
+                  Try again
+                </Button>
+              </div>
+            ) : itemsQuery.isPending ? (
+              <div className="flex min-h-48 items-center justify-center text-muted-foreground" role="status">
+                <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading secure items" />
+              </div>
+            ) : items.length === 0 ? (
+              <div className="flex min-h-48 flex-col items-center justify-center px-4 text-center">
+                <LockKeyhole className="mb-3 h-6 w-6 text-muted-foreground/70" />
+                <p className="text-sm font-medium text-foreground">
+                  {runtimeStatus?.itemCount === 0 ? "No secure items yet" : "No matching items"}
+                </p>
+                <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                  {runtimeStatus?.itemCount === 0 ? "Add an item or import an existing credential." : "Try another name, alias, tag or type."}
+                </p>
+                {runtimeStatus?.itemCount !== 0 && (query || kindFilter !== "all") ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-4 h-11 px-3 text-xs sm:h-8"
+                    onClick={() => { setQuery(""); setKindFilter("all"); }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="divide-y divide-border/40" role="list" aria-label="Vault secure items">
+                {items.map((item) => (
+                  <ItemRow
+                    key={item.ref.id}
+                    item={item}
+                    projectName={item.projectId ? projectNames.get(item.projectId) ?? item.projectId : "Unassigned"}
+                    api={api}
+                    onChanged={refreshItemsAndOverview}
+                    onEdit={() => setEditor({ mode: "edit", item })}
+                    onRotate={() => setEditor({ mode: "rotate", item })}
+                    onDetails={() => navigate(`/manage/vault/${encodeURIComponent(item.ref.id)}`)}
+                    onDelete={() => setDeleteTarget(item)}
+                  />
+                ))}
+                <div ref={sentinelRef} className="h-px" aria-hidden="true" />
+                {itemsQuery.isFetchingNextPage ? (
+                  <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading more…
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+
+          <MigrationPanel migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} />
+        </TabsContent>
+
+        <TabsContent value="requests" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Sharing changes waiting for an operator's decision.</p>
+            <label
+              htmlFor="vault-requests-all-projects"
+              className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+            >
+              <Checkbox
+                id="vault-requests-all-projects"
+                checked={allProjects}
+                onCheckedChange={(checked) => setAllProjects(checked === true)}
+              />
+              All projects
+            </label>
+          </div>
+          <AccessRequestsPanel
+            requests={access.requests}
+            isPending={access.isPending}
+            busyId={access.busyId}
+            onDecide={(requestId, decision) => void access.decide(requestId, decision)}
+            showItemLink
+            highlightId={highlightRequestId}
+          />
+        </TabsContent>
+
+        <TabsContent value="activity" className="space-y-5">
+          <GrantHistoryPanel limit={200} />
+          <AuditPanel records={audit} />
+        </TabsContent>
+      </Tabs>
 
       <ItemEditorDialog
         api={api}
