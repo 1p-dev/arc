@@ -60,6 +60,7 @@ describe("probeProviderAccount", () => {
         authProfileId: "zai:default",
         authProfileProbe: true,
         disableTools: true,
+        skillsSnapshot: { prompt: "", skills: [], resolvedSkills: [] },
         provider: "zai",
         model: "glm-5.2",
         streamParams: { maxTokens: 16 },

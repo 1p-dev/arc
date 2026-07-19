@@ -12,9 +12,20 @@ import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.
 import { describeFailoverError } from "../failover-error.js";
 import type { FailoverReason } from "../pi-embedded-helpers/types.js";
 import { runEmbeddedPiAgent } from "../pi-embedded.js";
+import type { SkillSnapshot } from "../skills.js";
 import { resolveDefaultAgentWorkspaceDir } from "../workspace.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
+
+// Provider diagnostics must depend only on the selected provider account. An
+// unrelated disabled skill can legitimately retain an unresolved SecretRef in
+// the runtime snapshot, so do not discover skills or apply their environment
+// overrides during this tool-free probe.
+const PROVIDER_PROBE_SKILLS_SNAPSHOT: SkillSnapshot = {
+  prompt: "",
+  skills: [],
+  resolvedSkills: [],
+};
 
 /** Lowest portable output allowance for provider diagnostic requests. */
 export const MIN_PROVIDER_PROBE_OUTPUT_TOKENS = 16;
@@ -131,6 +142,7 @@ export async function probeProviderAccount(params: {
       config: params.config,
       prompt: PROBE_PROMPT,
       disableTools: true,
+      skillsSnapshot: PROVIDER_PROBE_SKILLS_SNAPSHOT,
       provider: params.provider,
       model: params.model,
       authProfileId: params.profileId,

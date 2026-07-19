@@ -359,7 +359,7 @@ describe("secure vault agent tools", () => {
           match: expect.objectContaining({ fields: expect.arrayContaining(["alias"]) }),
         }),
       ],
-      help: expect.objectContaining({ skill: "vault-use" }),
+      help: expect.objectContaining({ skill: "vault-router" }),
     });
 
     const missingSearch = payload(
@@ -372,7 +372,7 @@ describe("secure vault agent tools", () => {
       ok: true,
       candidateCount: 0,
       next: { action: "search", omit: ["query", "cursor"] },
-      help: expect.objectContaining({ skill: "vault-use" }),
+      help: expect.objectContaining({ skill: "vault-router" }),
     });
 
     const firstBrowse = payload(
@@ -385,7 +385,7 @@ describe("secure vault agent tools", () => {
       total: 3,
       nextCursor: expect.any(String),
       next: { action: "search", cursor: firstBrowse.nextCursor },
-      help: expect.objectContaining({ skill: "vault-use" }),
+      help: expect.objectContaining({ skill: "vault-router" }),
     });
     const staleCursor = payload(
       (await worker.execute("browse-stale-cursor", {
@@ -399,7 +399,7 @@ describe("secure vault agent tools", () => {
       ok: false,
       error: "invalid_request",
       next: { action: "search", omit: ["cursor"] },
-      help: expect.objectContaining({ skill: "vault-use" }),
+      help: expect.objectContaining({ skill: "vault-router" }),
     });
     const secondBrowse = payload(
       (await worker.execute("browse-second", {
@@ -491,6 +491,11 @@ describe("secure vault agent tools", () => {
       })) as ToolResult,
     );
     expect(released).toMatchObject({ ok: true, released: true, brokerRevoked: true });
+    expect(ensureRuntimePrincipal).toHaveBeenCalledWith({
+      agentId: expect.stringMatching(/^vault-secure:/u),
+      workspaceRoot: root,
+      legacyCredentialAccess: false,
+    });
     expect(broker.revoke).toHaveBeenCalledWith("session", opened.session.id);
 
     const operatorOpened = await service.openUseSession(workerAuthorization, {

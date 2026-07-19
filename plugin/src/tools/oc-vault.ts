@@ -4,6 +4,7 @@ import {
   createSensitiveToolResultDetails,
   ensureAgentRuntimePrincipal,
   getVaultService,
+  secureAgentRuntimePrincipalId,
   type VaultItemKind,
   type VaultHttpInjection,
   type VaultRef,
@@ -373,7 +374,11 @@ export function createOcVaultTool(
           if (!sessionId || !agentId || !workspaceRoot) return errorResult("invalid_request");
           const resolution = await (
             dependencies.ensureRuntimePrincipal ?? ensureAgentRuntimePrincipal
-          )({ agentId, workspaceRoot });
+          )({
+            agentId: secureAgentRuntimePrincipalId(agentId),
+            workspaceRoot,
+            legacyCredentialAccess: false,
+          });
           if (resolution.status !== "isolated") {
             return errorResult("vault_unavailable", {
               reason: "runtime_isolation_unavailable",
