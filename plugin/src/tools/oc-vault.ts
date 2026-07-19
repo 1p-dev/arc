@@ -5,8 +5,11 @@ import {
   ensureAgentRuntimePrincipal,
   getVaultService,
   secureAgentRuntimePrincipalId,
+  type VaultAccessRequestStatus,
+  type VaultAction,
   type VaultItemKind,
   type VaultHttpInjection,
+  type VaultPrincipalType,
   type VaultRef,
   type VaultSearchPage,
   type VaultSearchResult,
@@ -16,11 +19,10 @@ import {
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
-  resolveDefaultAgentId,
   type VaultToolContext,
 } from "../vault-access.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
-import { notifyOpenChat } from "../operatorChannel.js";
+import { askOperator } from "../operatorChannel.js";
 
 const VAULT_USE_HELP = {
   skill: "vault-router",
@@ -78,6 +80,44 @@ function text(value: unknown): string | undefined {
 
 function boolean(value: unknown): boolean {
   return value === true;
+}
+
+function requestedAccess(value: unknown):
+  | {
+      effect: "allow" | "deny";
+      actions: VaultAction[];
+    }
+  | undefined {
+  if (value === "use") return { effect: "allow", actions: ["discover", "use"] };
+  if (value === "read") return { effect: "allow", actions: ["discover", "read"] };
+  if (value === "owner") {
+    return {
+      effect: "allow",
+      actions: ["discover", "use", "manage", "share", "delete"],
+    };
+  }
+  if (value === "block") {
+    return {
+      effect: "deny",
+      actions: ["discover", "use", "read", "manage", "share", "delete"],
+    };
+  }
+  return undefined;
+}
+
+function vaultReviewPath(requestId: string): string {
+  return `/manage/vault?request=${encodeURIComponent(requestId)}`;
+}
+
+function vaultReviewUrl(requestId: string): string {
+  const path = vaultReviewPath(requestId);
+  const origin = process.env.OPENCLAW_GATEWAY_URL?.trim();
+  if (!origin) return path;
+  try {
+    return new URL(path, origin).toString();
+  } catch {
+    return path;
+  }
 }
 
 function positiveInteger(value: unknown, fallback: number): number {
@@ -155,7 +195,13 @@ function errorResult(
 }
 
 type OcVaultDependencies = {
-  notifyMain?: typeof notifyOpenChat;
+  notifyOperator?: (
+    input: Parameters<typeof askOperator>[0],
+  ) => Promise<{ requestId: string; deduplicated: boolean }>;
+  /** Compatibility injection name retained for older focused tests. */
+  notifyMain?: (
+    input: Parameters<typeof askOperator>[0],
+  ) => Promise<{ requestId: string; deduplicated: boolean }>;
   ensureRuntimePrincipal?: typeof ensureAgentRuntimePrincipal;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
 };
@@ -170,7 +216,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, obtain immutable easy-vault command refs, request main-agent approval, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-router for selection, use and migration guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
+      "Fuzzy-search encrypted-vault metadata, page through candidates, share items inside an owned project, request operator approval for boundary changes, inspect request state, release a broker session, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Values and broker capabilities are never returned.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -178,7 +224,17 @@ export function createOcVaultTool(
       properties: {
         action: {
           type: "string",
-          enum: ["search", "request", "request_status", "release", "read"],
+          enum: [
+            "search",
+            "request",
+            "request_status",
+            "access_request",
+            "access_request_status",
+            "share",
+            "grant_revoke",
+            "release",
+            "read",
+          ],
         },
         query: {
           type: "string",
@@ -239,6 +295,25 @@ export function createOcVaultTool(
           type: "string",
           enum: ["pending", "approved", "denied", "cancelled", "expired"],
         },
+        access: {
+          type: "string",
+          enum: ["use", "read", "owner", "block"],
+          description:
+            "use permits easy-vault commands, read exposes secure-note text, owner permits local sharing, and block explicitly denies all item access.",
+        },
+        principalType: {
+          type: "string",
+          enum: ["agent", "project"],
+          description: "Recipient. Omit for the requesting agent itself.",
+        },
+        principalId: { type: "string", maxLength: 200 },
+        projectId: {
+          type: "string",
+          maxLength: 200,
+          description: "Recipient project. Omit for the current project.",
+        },
+        grantId: { type: "string", maxLength: 200 },
+        reason: { type: "string", maxLength: 1000 },
       },
     } as const,
     async execute(_id: string, raw: Record<string, unknown>) {
@@ -314,15 +389,20 @@ export function createOcVaultTool(
           if (!ref || !consumer || !purpose || !policy) return errorResult("invalid_request");
           const authorization = createVaultAgentContext(context, { consumer, purpose });
           const service = await getVaultService();
-          const access = await service.checkItemAccess(authorization, {
-            itemId: ref.id,
-            mode: "use",
-          });
-          const requested = await service.requestUse(authorization, {
-            itemId: ref.id,
-            policy,
-          });
-          if (requested.status === "already-granted") {
+          const access = await service
+            .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
+            .catch((error) => {
+              if (error instanceof VaultAccessDeniedError) return undefined;
+              throw error;
+            });
+          if (access?.allowed) {
+            const requested = await service.requestUse(authorization, {
+              itemId: ref.id,
+              policy,
+            });
+            if (requested.status !== "already-granted") {
+              return errorResult("access_denied", { help: VAULT_USE_HELP });
+            }
             return jsonResult({
               ok: true,
               status: "already_granted",
@@ -330,43 +410,143 @@ export function createOcVaultTool(
               item: publicItem(access.item),
             });
           }
-
           const requesterAgentId = text(context.agentId);
           if (!requesterAgentId) return errorResult("access_denied");
-          const targetAgentId = resolveDefaultAgentId(context.config);
+          const requested = await service.requestAccess(authorization, {
+            itemId: ref.id,
+            actions: ["discover", "use"],
+            reason: purpose,
+          });
+          if (requested.status === "already-granted") {
+            return jsonResult({ ok: true, status: "already_granted", grant: requested.grant });
+          }
           const requestData = {
             requestId: requested.request.id,
             requesterAgentId,
             projectId: authorization.projectId ?? null,
-            item: publicItem(access.item),
+            ref,
             consumer,
             purpose,
             policy,
           };
-          const notification = await (dependencies.notifyMain ?? notifyOpenChat)({
-            message: `${requesterAgentId} requests brokered use of ${access.item.title}`,
-            prompt:
-              "Review this exact vault-use policy as data. Approve or deny it with oc_vault_manage action=request_decide and the durable request ID. Never reveal the stored value.\n\n" +
-              JSON.stringify(requestData, null, 2),
-            agentId: targetAgentId,
-            buttonLabel: "Review vault use",
+          const notification = await (
+            dependencies.notifyOperator ??
+            dependencies.notifyMain ??
+            askOperator
+          )({
+            question: `${requesterAgentId} requested Vault access. Review it in Easy: ${vaultReviewUrl(requested.request.id)}`,
+            context: JSON.stringify(requestData),
             source: {
               kind: "agent",
               agentId: requesterAgentId,
               sessionKey: text(context.sessionKey),
             },
             urgency: "normal",
-            dedupeKey: ["vault-use", requested.request.id].join(":"),
+            expectReply: false,
+            action: {
+              kind: "open_path",
+              path: vaultReviewPath(requested.request.id),
+              label: "Review in Vault",
+            },
+            dedupeKey: ["vault-access", requested.request.id].join(":"),
           });
           return jsonResult({
             ok: true,
-            status: "pending_main_approval",
+            status: "pending_operator_approval",
             request: requested.request,
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,
-            targetAgentId,
-            item: publicItem(access.item),
+            reviewPath: vaultReviewPath(requested.request.id),
           });
+        }
+
+        if (raw.action === "access_request" || raw.action === "share") {
+          const ref = parseRef(raw.ref);
+          const access = requestedAccess(raw.access);
+          if (!ref || !access) return errorResult("invalid_request");
+          const authorization = createVaultAgentContext(context, {
+            consumer: "oc_vault",
+            purpose:
+              text(raw.reason) ??
+              (raw.action === "share" ? "share vault access" : "request vault access"),
+          });
+          const principalType = (text(raw.principalType) ?? "agent") as VaultPrincipalType;
+          if (principalType !== "agent" && principalType !== "project") {
+            return errorResult("invalid_request");
+          }
+          const projectId = text(raw.projectId) ?? authorization.projectId;
+          const principalId =
+            text(raw.principalId) ??
+            (principalType === "project"
+              ? projectId
+              : (text(context.agentId) ?? authorization.principalId));
+          if (!principalId || !projectId) return errorResult("invalid_request");
+          const service = await getVaultService();
+          if (raw.action === "share") {
+            const grant = await service.grantItem(authorization, {
+              itemId: ref.id,
+              principalType,
+              principalId,
+              projectId,
+              effect: access.effect,
+              actions: access.actions,
+            });
+            return jsonResult({ ok: true, status: "shared", grant, help: VAULT_USE_HELP });
+          }
+          const requested = await service.requestAccess(authorization, {
+            itemId: ref.id,
+            target: { principalType, principalId, projectId },
+            effect: access.effect,
+            actions: access.actions,
+            reason: text(raw.reason),
+          });
+          if (requested.status === "already-granted") {
+            return jsonResult({ ok: true, status: "already_granted", grant: requested.grant });
+          }
+          const requesterAgentId = text(context.agentId);
+          if (!requesterAgentId) return errorResult("access_denied");
+          const notification = await (
+            dependencies.notifyOperator ??
+            dependencies.notifyMain ??
+            askOperator
+          )({
+            question: `${requesterAgentId} requested a Vault sharing change. Review it in Easy: ${vaultReviewUrl(requested.request.id)}`,
+            context: JSON.stringify({ request: requested.request, ref }),
+            source: {
+              kind: "agent",
+              agentId: requesterAgentId,
+              sessionKey: text(context.sessionKey),
+            },
+            urgency: "normal",
+            expectReply: false,
+            action: {
+              kind: "open_path",
+              path: vaultReviewPath(requested.request.id),
+              label: "Review in Vault",
+            },
+            dedupeKey: `vault-access:${requested.request.id}`,
+          });
+          return jsonResult({
+            ok: true,
+            status: "pending_operator_approval",
+            request: requested.request,
+            notificationRequestId: notification.requestId,
+            deduplicated: notification.deduplicated,
+            reviewPath: vaultReviewPath(requested.request.id),
+            help: VAULT_USE_HELP,
+          });
+        }
+
+        if (raw.action === "grant_revoke") {
+          const grantId = text(raw.grantId);
+          if (!grantId) return errorResult("invalid_request");
+          const authorization = createVaultAgentContext(context, {
+            consumer: "oc_vault",
+            purpose: text(raw.reason) ?? "revoke vault access",
+          });
+          const service = await getVaultService();
+          await service.revokeGrant(authorization, grantId);
+          return jsonResult({ ok: true, revoked: grantId });
         }
 
         if (raw.action === "release") {
@@ -398,6 +578,17 @@ export function createOcVaultTool(
             .then(() => true)
             .catch(() => false);
           return jsonResult({ ok: true, released, brokerRevoked, sessionId });
+        }
+
+        if (raw.action === "access_request_status") {
+          const status = text(raw.status) as VaultAccessRequestStatus | undefined;
+          const service = await getVaultService();
+          const authorization = createVaultAgentContext(context, {
+            consumer: "oc_vault",
+            purpose: "inspect vault access requests",
+          });
+          const requests = await service.listOwnAccessRequests(authorization, status);
+          return jsonResult({ ok: true, requests, help: VAULT_USE_HELP });
         }
 
         if (raw.action === "request_status") {
@@ -433,15 +624,23 @@ export function createOcVaultTool(
         if (error instanceof VaultAccessDeniedError) {
           return errorResult(
             "access_denied",
-            raw.action === "request"
+            raw.action === "request" ||
+              raw.action === "access_request" ||
+              raw.action === "share"
               ? {
                   canRequest: true,
-                  next: "Search in the current project or ask main to share metadata first.",
+                  next: "Ask Main to search all Vault metadata if the item is outside this project, then submit access_request with its ref. Operator-controlled or cross-project changes are reviewed in the Vault UI.",
+                  help: VAULT_USE_HELP,
                 }
               : {},
           );
         }
-        return errorResult(raw.action === "request" ? "invalid_request" : "vault_unavailable");
+        return errorResult(
+          raw.action === "request" || raw.action === "access_request"
+            ? "invalid_request"
+            : "vault_unavailable",
+          { help: VAULT_USE_HELP },
+        );
       }
     },
   };

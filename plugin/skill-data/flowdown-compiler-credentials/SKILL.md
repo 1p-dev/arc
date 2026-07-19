@@ -19,6 +19,8 @@ Artifacts never read credential files, raw key environment variables, vault valu
 { "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }] }
 ```
 
+Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable use grant creates the binding immediately. Missing use returns one pending access request; retry after it is approved in the Vault UI. There is no Main approval step.
+
 Use the named binding only through the runtime. The broker injects authentication and enforces its destination, method and path policy:
 
 ```js

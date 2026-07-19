@@ -265,16 +265,26 @@ export async function handleToolsInvokeHttpRequest(
     return true;
   }
 
-  // Vault tools carry a hard role boundary independent of configurable tool
-  // policy. A stale or wildcard allowlist must never expose secure items to a
-  // sandbox/passthrough caller, and administration belongs only to the default
-  // agent's owner lane.
-  if (toolName === VAULT_TOOL_NAME || toolName === VAULT_MANAGE_TOOL_NAME) {
+  // Operator-only Vault administration is never agent-invokable, including by
+  // the default agent or through a stale explicit allowlist. The authenticated
+  // operator UI uses its own internal route and context.
+  if (toolName === VAULT_MANAGE_TOOL_NAME) {
+    sendJson(res, 403, {
+      ok: false,
+      error: {
+        type: "vault_boundary",
+        message: "Vault administration is available only through the operator UI",
+      },
+    });
+    return true;
+  }
+
+  // The ordinary Vault tool carries a hard role boundary independent of
+  // configurable tool policy. A stale or wildcard allowlist must never expose
+  // secure-item metadata to a sandbox or passthrough caller.
+  if (toolName === VAULT_TOOL_NAME) {
     const vaultAgentId = agentId ?? resolveDefaultAgentId(cfg);
-    const managementDenied =
-      toolName === VAULT_MANAGE_TOOL_NAME &&
-      (vaultAgentId !== resolveDefaultAgentId(cfg) || isSubagentSessionKey(sessionKey));
-    if (isHardExcludedVaultCaller(cfg, vaultAgentId) || managementDenied) {
+    if (isHardExcludedVaultCaller(cfg, vaultAgentId)) {
       sendJson(res, 403, {
         ok: false,
         error: {

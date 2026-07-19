@@ -29,7 +29,6 @@ import {
   TOOLS_TIER_MANAGEMENT,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
-  TOOLS_VAULT_MANAGEMENT,
 } from "../../plugin/src/agent-tool-groups";
 import { getToolset } from "../../plugin/src/toolsets";
 
@@ -109,9 +108,8 @@ describe("agent tool allowlists", () => {
       expect(SANDBOX_BUILTINS).not.toContain("oc_vault");
     });
 
-    it("keeps vault administration on main only", () => {
-      expect(TOOLS_VAULT_MANAGEMENT).toEqual(["oc_vault_manage"]);
-      expect(MAIN_EXTRA_TOOLS).toContain("oc_vault_manage");
+    it("keeps vault administration out of every agent role", () => {
+      expect(MAIN_EXTRA_TOOLS).not.toContain("oc_vault_manage");
       expect(COORDINATOR_TOOLS).not.toContain("oc_vault_manage");
       expect(WORKER_TOOLS).not.toContain("oc_vault_manage");
       expect(SUPPORT_TOOLS).not.toContain("oc_vault_manage");

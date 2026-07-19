@@ -93,6 +93,10 @@
       "types": "./dist/plugin-sdk/chat-catalog.d.ts",
       "default": "./dist/plugin-sdk/chat-catalog.js"
     },
+    "./plugin-sdk/access-control": {
+      "types": "./dist/plugin-sdk/access-control.d.ts",
+      "default": "./dist/plugin-sdk/access-control.js"
+    },
     "./plugin-sdk/vault": {
       "types": "./dist/plugin-sdk/vault.d.ts",
       "default": "./dist/plugin-sdk/vault.js"

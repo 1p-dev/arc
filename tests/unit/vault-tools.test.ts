@@ -19,7 +19,7 @@ import { recordPluginTool } from "../../plugin/src/tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage";
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility";
-import { createVaultAgentContext } from "../../plugin/src/vault-access";
+import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault";
 
 type ToolResult = {
@@ -85,22 +85,26 @@ describe("secure vault agent tools", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  const context = (agentId: string, senderIsOwner = false) => ({
+  const context = (agentId: string, senderIsOwner = false, operatorUi = false) => ({
     agentId,
     sessionKey: `agent:${agentId}:test:vault`,
     workspaceDir: root,
     projectId: "project-a",
     senderIsOwner,
+    operatorUi,
     config: config as any,
   });
 
-  it("hard-excludes sandbox, passthrough and non-default management callers", () => {
+  const operatorContext = () => context("main", true, true);
+
+  it("hard-excludes sandbox, passthrough and every non-operator management caller", () => {
     expect(createOcVaultTool(context("worker-a"))).not.toBeNull();
     expect(createOcVaultTool(context("jailed"))).toBeNull();
     expect(createOcVaultTool(context("passthrough"))).toBeNull();
     expect(createOcVaultManageTool(context("main", false))).toBeNull();
     expect(createOcVaultManageTool(context("worker-a", true))).toBeNull();
-    expect(createOcVaultManageTool(context("main", true))).not.toBeNull();
+    expect(createOcVaultManageTool(context("main", true))).toBeNull();
+    expect(createOcVaultManageTool(operatorContext())).not.toBeNull();
   });
 
   it("keeps trusted temporary transport reusable until explicit invalidation", () => {
@@ -112,7 +116,7 @@ describe("secure vault agent tools", () => {
   });
 
   it("preflights bindings and requires explicit force deletion", async () => {
-    const manage = requireTool(createOcVaultManageTool(context("main", true)));
+    const manage = requireTool(createOcVaultManageTool(operatorContext()));
     const service = await getVaultService();
     const authorization = createVaultAgentContext(context("main", true), {
       consumer: "test-seed",
@@ -205,29 +209,35 @@ describe("secure vault agent tools", () => {
       maxResponseBytes: 4_194_304,
       responseMode: "full" as const,
     };
-    const manage = requireTool(createOcVaultManageTool(context("main", true)));
+    const manage = requireTool(createOcVaultManageTool(operatorContext()));
     const status = payload((await manage.execute("status", { action: "status" })) as ToolResult);
     expect(status.status).toMatchObject({ state: "unlocked", itemCount: 0 });
 
     const service = await getVaultService();
+    const operatorAuthorization = createVaultOperatorContext(operatorContext(), {
+      consumer: "test-operator",
+      purpose: "manage synthetic vault fixtures",
+    });
     const material = Buffer.from(secret, "utf8");
-    const createdItem = await service.createItem(
-      createVaultAgentContext(context("main", true), {
-        consumer: "test-seed",
-        purpose: "seed a synthetic credential without an agent plaintext path",
-      }),
-      {
-      metadata: {
-        kind: "api-key",
-        title: "OpenAI production key",
-        description: "Primary chat provider credential",
-        tags: ["llm", "production"],
-        aliases: ["primary model key"],
-        provenance: { sourceType: "operator" },
-      },
-        material,
-      },
-    ).finally(() => material.fill(0));
+    const createdItem = await service
+      .createItem(
+        createVaultAgentContext(context("main", true), {
+          consumer: "test-seed",
+          purpose: "seed a synthetic credential without an agent plaintext path",
+        }),
+        {
+          metadata: {
+            kind: "api-key",
+            title: "OpenAI production key",
+            description: "Primary chat provider credential",
+            tags: ["llm", "production"],
+            aliases: ["primary model key"],
+            provenance: { sourceType: "operator" },
+          },
+          material,
+        },
+      )
+      .finally(() => material.fill(0));
     const created = {
       item: {
         ref: { source: "vault" as const, provider: "easy" as const, id: createdItem.id },
@@ -235,6 +245,13 @@ describe("secure vault agent tools", () => {
       },
     };
     expect(created.item.projectId).toBe("project-a");
+    await service.grantItem(operatorAuthorization, {
+      itemId: createdItem.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover"],
+    });
 
     const itemPage = payload(
       (await manage.execute("items", {
@@ -257,15 +274,13 @@ describe("secure vault agent tools", () => {
     expect(itemPage.nextCursor).toBeUndefined();
     expect(JSON.stringify(itemPage)).not.toContain(secret);
 
-    const notifyMain = vi.fn(async () => ({
+    const notifyOperator = vi.fn(async () => ({
       requestId: "vault-request-1",
       token: "request-token", // secret-scan-ok
       deduplicated: false,
     }));
     const broker = { revoke: vi.fn(async () => 1) };
-    const operatorManage = requireTool(
-      createOcVaultManageTool(context("main", true), { broker }),
-    );
+    const operatorManage = requireTool(createOcVaultManageTool(operatorContext(), { broker }));
     const ensureRuntimePrincipal = vi.fn(async () => ({
       status: "isolated" as const,
       principal: {
@@ -282,7 +297,7 @@ describe("secure vault agent tools", () => {
     }));
     const worker = requireTool(
       createOcVaultTool(context("worker-a"), {
-        notifyMain,
+        notifyOperator,
         broker,
         ensureRuntimePrincipal,
       }),
@@ -300,45 +315,33 @@ describe("secure vault agent tools", () => {
 
     const migratedMaterial = Buffer.from("synthetic-migrated-voice-value", "utf8"); // secret-scan-ok
     const migratedItem = await service
-      .createItem(
-        createVaultAgentContext(context("main", true), {
-          consumer: "test-seed",
-          purpose: "seed generic migrated metadata",
-        }),
-        {
-          metadata: {
-            kind: "api-key",
-            title: "Migrated legacy user-prompt credential",
-            description: "Imported during the encrypted vault upgrade",
-            tags: ["voice"],
-            aliases: ["ELEVENLABS_API_KEY"],
-            provenance: {
-              sourceType: "user-prompt",
-              provider: "elevenlabs",
-              consumers: ["voice-call"],
-            },
+      .createItem(operatorAuthorization, {
+        metadata: {
+          kind: "api-key",
+          title: "Migrated legacy user-prompt credential",
+          description: "Imported during the encrypted vault upgrade",
+          tags: ["voice"],
+          aliases: ["ELEVENLABS_API_KEY"],
+          provenance: {
+            sourceType: "user-prompt",
+            provider: "elevenlabs",
+            consumers: ["voice-call"],
           },
-          material: migratedMaterial,
         },
-      )
+        material: migratedMaterial,
+      })
       .finally(() => migratedMaterial.fill(0));
     const githubMaterial = Buffer.from("synthetic-github-value", "utf8"); // secret-scan-ok
     const githubItem = await service
-      .createItem(
-        createVaultAgentContext(context("main", true), {
-          consumer: "test-seed",
-          purpose: "seed another browse candidate",
-        }),
-        {
-          metadata: {
-            kind: "api-key",
-            title: "GitHub automation key",
-            tags: ["development"],
-            aliases: ["GITHUB_TOKEN"],
-          },
-          material: githubMaterial,
+      .createItem(operatorAuthorization, {
+        metadata: {
+          kind: "api-key",
+          title: "GitHub automation key",
+          tags: ["development"],
+          aliases: ["GITHUB_TOKEN"],
         },
-      )
+        material: githubMaterial,
+      })
       .finally(() => githubMaterial.fill(0));
 
     const fuzzySearch = payload(
@@ -434,25 +437,32 @@ describe("secure vault agent tools", () => {
     );
     expect(requested).toMatchObject({
       ok: true,
-      status: "pending_main_approval",
-      targetAgentId: "main",
+      status: "pending_operator_approval",
+      reviewPath: expect.stringContaining(requested.request.id),
       request: expect.objectContaining({
         status: "pending",
-        consumer: "provider:test",
-        policy,
+        actions: ["discover", "use"],
+        target: expect.objectContaining({
+          principalType: "agent",
+          principalId: "worker-a",
+          projectId: "project-a",
+        }),
       }),
     });
-    expect(notifyMain).toHaveBeenCalledWith(
+    expect(notifyOperator).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentId: "main",
         source: expect.objectContaining({ agentId: "worker-a" }),
+        action: expect.objectContaining({
+          kind: "open_path",
+          path: expect.stringContaining(requested.request.id),
+        }),
       }),
     );
-    expect(JSON.stringify(notifyMain.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(notifyOperator.mock.calls)).not.toContain(secret);
 
     const approved = payload(
       (await manage.execute("approve-request", {
-        action: "request_decide",
+        action: "access_request_decide",
         requestId: requested.request.id,
         decision: "approve",
       })) as ToolResult,
@@ -460,7 +470,7 @@ describe("secure vault agent tools", () => {
     expect(approved.request).toMatchObject({
       id: requested.request.id,
       status: "approved",
-      bindingId: expect.any(String),
+      grantId: expect.any(String),
     });
 
     const alreadyGranted = payload(
@@ -472,8 +482,13 @@ describe("secure vault agent tools", () => {
         policy,
       })) as ToolResult,
     );
-    expect(alreadyGranted).toMatchObject({ ok: true, status: "already_granted" });
-    expect(notifyMain).toHaveBeenCalledTimes(1);
+    expect(alreadyGranted).toMatchObject({
+      ok: true,
+      status: "already_granted",
+      binding: expect.objectContaining({ id: expect.any(String) }),
+    });
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    const bindingId = alreadyGranted.binding.id as string;
 
     const workerAuthorization = createVaultAgentContext(context("worker-a"), {
       consumer: "provider:test",
@@ -481,7 +496,7 @@ describe("secure vault agent tools", () => {
       runtimeIdentity: "uid:22001",
     });
     const opened = await service.openUseSession(workerAuthorization, {
-      bindingId: approved.request.bindingId,
+      bindingId,
     });
     expect(opened.session).toMatchObject({ runtimeIdentity: "uid:22001" });
 
@@ -500,7 +515,7 @@ describe("secure vault agent tools", () => {
     expect(broker.revoke).toHaveBeenCalledWith("session", opened.session.id);
 
     const operatorOpened = await service.openUseSession(workerAuthorization, {
-      bindingId: approved.request.bindingId,
+      bindingId,
     });
     const activeSessions = payload(
       (await operatorManage.execute("sessions", { action: "sessions" })) as ToolResult,
@@ -548,13 +563,16 @@ describe("secure vault agent tools", () => {
     const grants = payload(
       (await manage.execute("grants", { action: "grants", ref: created.item.ref })) as ToolResult,
     );
-    expect(grants.grants).toEqual([
-      expect.objectContaining({
-        principalType: "agent",
-        principalId: "worker-a",
-        actions: ["discover", "use"],
-      }),
-    ]);
+    expect(grants.grants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "agent",
+          principalId: "worker-a",
+          projectId: "project-a",
+          actions: ["discover", "use"],
+        }),
+      ]),
+    );
     const bindings = payload(
       (await manage.execute("bindings", {
         action: "bindings",
@@ -563,7 +581,7 @@ describe("secure vault agent tools", () => {
     );
     expect(bindings.bindings).toEqual([
       expect.objectContaining({
-        id: approved.request.bindingId,
+        id: bindingId,
         principalId: "worker-a",
         policy,
       }),
@@ -583,8 +601,8 @@ describe("secure vault agent tools", () => {
       expect.arrayContaining([
         expect.objectContaining({ action: "create" }),
         expect.objectContaining({ action: "grant" }),
-        expect.objectContaining({ action: "binding_create" }),
-        expect.objectContaining({ action: "use_request_approve" }),
+        expect.objectContaining({ action: "use_request", detailCode: "auto_bound" }),
+        expect.objectContaining({ action: "access_request_approve" }),
       ]),
     );
     expect(JSON.stringify(audit)).not.toContain(secret);
@@ -622,8 +640,12 @@ describe("secure vault agent tools", () => {
         ...workerVisibility.discoverable,
       ].map((entry) => entry.name),
     ).not.toContain("oc_vault_manage");
-    expect(resolveToolVisibility(empty, "main", "agent:main:test:vault").discoverable).toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: "oc_vault_manage" })]),
-    );
+    expect(
+      [
+        ...resolveToolVisibility(empty, "main", "agent:main:test:vault").forceLoaded,
+        ...resolveToolVisibility(empty, "main", "agent:main:test:vault").hinted,
+        ...resolveToolVisibility(empty, "main", "agent:main:test:vault").discoverable,
+      ].map((entry) => entry.name),
+    ).not.toContain("oc_vault_manage");
   });
 });

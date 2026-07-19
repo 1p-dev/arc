@@ -1,4 +1,5 @@
 import type { VaultProtectionTier } from "./key-provider.js";
+import type { AccessEffect } from "../access-control/types.js";
 
 export const VAULT_ITEM_KINDS = [
   "secret-text",
@@ -14,6 +15,7 @@ export const VAULT_ITEM_KINDS = [
 export type VaultItemKind = (typeof VAULT_ITEM_KINDS)[number];
 export type VaultItemExposure = "secure-only" | "legacy-exposed";
 export type VaultItemStatus = "active" | "disabled" | "deleted";
+export type VaultAccessMode = "owner-managed" | "operator-managed";
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
 export type VaultPrincipalType =
   | "operator"
@@ -27,6 +29,12 @@ export interface VaultRef {
   source: "vault";
   provider: "easy";
   id: string;
+}
+
+export interface VaultActorRef {
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  projectId?: string;
 }
 
 export interface VaultItemProvenance {
@@ -55,6 +63,8 @@ export interface VaultItemMetadata {
 export interface VaultStoredItem {
   id: string;
   projectId?: string;
+  accessMode: VaultAccessMode;
+  creator: VaultActorRef;
   status: VaultItemStatus;
   currentVersion: number;
   /** Opaque equality token that is stable only within this vault instance. */
@@ -87,9 +97,56 @@ export interface VaultGrant {
   itemId: string;
   principalType: VaultPrincipalType;
   principalId?: string;
+  /** Undefined means all projects. Agent grants are normally project-scoped. */
+  projectId?: string;
+  effect: AccessEffect;
   actions: VaultAction[];
+  createdBy: VaultActorRef;
   createdAt: number;
   expiresAt?: number;
+}
+
+export type VaultAccessRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
+
+/** Metadata-only request to change durable access to one item. */
+export interface VaultAccessRequest {
+  id: string;
+  itemId: string;
+  requester: VaultActorRef;
+  target: VaultActorRef;
+  effect: AccessEffect;
+  actions: VaultAction[];
+  reason?: string;
+  status: VaultAccessRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: VaultActorRef;
+  decisionReason?: string;
+  grantId?: string;
+}
+
+export type VaultAccessEventType =
+  | "request-created"
+  | "request-approved"
+  | "request-denied"
+  | "grant-created"
+  | "grant-revoked"
+  | "access-mode-changed";
+
+/** Append-only metadata history for sharing and ownership changes. */
+export interface VaultAccessEvent {
+  id: string;
+  itemId: string;
+  type: VaultAccessEventType;
+  actor: VaultActorRef;
+  target?: VaultActorRef;
+  effect?: AccessEffect;
+  actions?: VaultAction[];
+  requestId?: string;
+  grantId?: string;
+  timestamp: number;
+  detail?: string;
 }
 
 export const VAULT_USE_PROTOCOLS = ["command", "http", "ssh-sign"] as const;

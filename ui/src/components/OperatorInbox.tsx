@@ -31,6 +31,11 @@ function isSiteAssistNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "site_assist";
 }
 
+/** Authenticated in-app navigation, used for operator-only review pages. */
+function isOpenPathNudge(req: OperatorRequest): boolean {
+  return req.action?.kind === "open_path";
+}
+
 const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
 const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
 const UUID_IN_PARENS_REGEX = /\(([0-9a-fA-F-]{36})\)/g;
@@ -571,6 +576,39 @@ export default function OperatorInbox() {
     ],
   );
 
+  const openPathNudge = useCallback(
+    async (req: OperatorRequest) => {
+      const action = req.action;
+      if (
+        action?.kind !== "open_path" ||
+        openingRequestId ||
+        !action.path.startsWith("/") ||
+        action.path.startsWith("//")
+      ) {
+        return;
+      }
+      setOpeningRequestId(req.id);
+      let claimToken: string | undefined;
+      let finalised = false;
+      try {
+        const claim = await claimAction(req.id);
+        claimToken = claim.claimToken; // secret-scan-ok -- short-lived action lease
+        await finaliseAction(req.id, claimToken);
+        finalised = true;
+        setOpen(false);
+        navigate(action.path);
+      } catch (error) {
+        if (claimToken && !finalised) {
+          await releaseAction(req.id, claimToken).catch(() => {});
+        }
+        toast.error(error instanceof Error ? error.message : "Could not open this page.");
+      } finally {
+        setOpeningRequestId(null);
+      }
+    },
+    [claimAction, finaliseAction, navigate, openingRequestId, releaseAction],
+  );
+
   const openAlertChat = useCallback(
     async (msg: MailboxAlert) => {
       if (openingMessageId || startingMessageId) return;
@@ -782,6 +820,40 @@ export default function OperatorInbox() {
                           </div>
                         );
                       }
+                if (isOpenPathNudge(req)) {
+                  const action = req.action!;
+                  return (
+                    <div key={req.id} className="border-b border-border/50 bg-destructive/5 px-4 py-3">
+                      <div className="flex items-start gap-2">
+                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                        <div className="min-w-0 flex-1">
+                          <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
+                            {req.question}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {req.source.kind} · {timeAgo(req.createdAt)}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => { void openPathNudge(req); }}
+                            disabled={openingRequestId === req.id}
+                            className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {action.label || "Open"}
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => { void cancelRequest(req.id); }}
+                          className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                          title="Dismiss"
+                        >
+                          <X className="h-3 w-3 text-muted-foreground" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
                 // Open-chat nudge: a one-click "open a chat and start this
                 // prompt" card (green/positive), no reply box.
                 if (isOpenChatNudge(req)) {

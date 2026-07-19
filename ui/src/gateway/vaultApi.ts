@@ -13,6 +13,7 @@ export const VAULT_ITEM_KINDS = [
 
 export type VaultItemKind = (typeof VAULT_ITEM_KINDS)[number];
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
+export type VaultAccessMode = "owner-managed" | "operator-managed";
 export type VaultPrincipalType =
   | "operator"
   | "main-agent"
@@ -20,6 +21,12 @@ export type VaultPrincipalType =
   | "project"
   | "trusted-agents"
   | "integration";
+
+export interface VaultActorRef {
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  projectId?: string;
+}
 
 export interface VaultRef {
   source: "vault";
@@ -51,6 +58,8 @@ export interface VaultItemMetadata {
 export interface VaultItem {
   ref: VaultRef;
   projectId?: string;
+  accessMode: VaultAccessMode;
+  creator: VaultActorRef;
   status: "active" | "disabled" | "deleted";
   currentVersion: number;
   policyEpoch: number;
@@ -88,9 +97,51 @@ export interface VaultGrant {
   itemId: string;
   principalType: VaultPrincipalType;
   principalId?: string;
+  projectId?: string;
+  effect: "allow" | "deny";
   actions: VaultAction[];
+  createdBy: VaultActorRef;
   createdAt: number;
   expiresAt?: number;
+}
+
+export type VaultAccessRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
+
+export interface VaultAccessRequest {
+  id: string;
+  itemId: string;
+  requester: VaultActorRef;
+  target: VaultActorRef;
+  effect: "allow" | "deny";
+  actions: VaultAction[];
+  reason?: string;
+  status: VaultAccessRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: VaultActorRef;
+  decisionReason?: string;
+  grantId?: string;
+}
+
+export interface VaultAccessEvent {
+  id: string;
+  itemId: string;
+  type:
+    | "request-created"
+    | "request-approved"
+    | "request-denied"
+    | "grant-created"
+    | "grant-revoked"
+    | "access-mode-changed";
+  actor: VaultActorRef;
+  target?: VaultActorRef;
+  effect?: "allow" | "deny";
+  actions?: VaultAction[];
+  requestId?: string;
+  grantId?: string;
+  timestamp: number;
+  detail?: string;
 }
 
 export type VaultHttpInjection =
@@ -421,6 +472,14 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     setEnabled: async (ref: VaultRef, enabled: boolean) =>
       (await manage<{ ok: true; item: VaultItem }>({ action: enabled ? "enable" : "disable", ref }))
         .item,
+    setAccessMode: async (ref: VaultRef, accessMode: VaultAccessMode) =>
+      (
+        await manage<{ ok: true; item: VaultItem }>({
+          action: "access_mode",
+          ref,
+          accessMode,
+        })
+      ).item,
     delete: async (ref: VaultRef, options: { force?: boolean } = {}) =>
       manage<{ ok: true; deleted: VaultRef }>({
         action: "delete",
@@ -435,6 +494,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
       principalType: VaultPrincipalType,
       actions: VaultAction[],
       principalId?: string,
+      options: { projectId?: string; effect?: "allow" | "deny" } = {},
     ) =>
       manage<{ ok: true; grant: VaultGrant }>({
         action: "grant",
@@ -442,9 +502,40 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
         principalType,
         actions,
         ...(principalId ? { principalId } : {}),
+        ...(options.projectId ? { grantProjectId: options.projectId } : {}),
+        ...(options.effect ? { effect: options.effect } : {}),
       }),
     revoke: async (grantId: string) =>
       manage<{ ok: true; revoked: string }>({ action: "revoke", grantId }),
+    accessRequests: async (
+      status?: VaultAccessRequestStatus,
+      options: { allProjects?: boolean; ref?: VaultRef } = { allProjects: true },
+    ) =>
+      (
+        await manage<{ ok: true; requests: VaultAccessRequest[] }>({
+          action: "access_requests",
+          allProjects: options.allProjects !== false,
+          ...(options.ref ? { ref: options.ref } : {}),
+          ...(status ? { status } : {}),
+        })
+      ).requests,
+    decideAccessRequest: async (requestId: string, decision: "approve" | "deny", reason?: string) =>
+      (
+        await manage<{ ok: true; request: VaultAccessRequest }>({
+          action: "access_request_decide",
+          requestId,
+          decision,
+          ...(reason ? { reason } : {}),
+        })
+      ).request,
+    accessHistory: async (ref?: VaultRef, limit = 200) =>
+      (
+        await manage<{ ok: true; events: VaultAccessEvent[] }>({
+          action: "access_history",
+          ...(ref ? { ref } : {}),
+          limit,
+        })
+      ).events,
     bindings: async (ref: VaultRef) =>
       (
         await manage<{ ok: true; bindings: VaultUseBinding[] }>({

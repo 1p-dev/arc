@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 ## Authentication
 
-Keiro expects `apiKey` in the JSON body for most calls. Load `vault-use`, find the item and run authenticated requests through `easy-vault` with its literal `vault:{item-id}` command reference. First use asks `main` for permission. Existing ENV or file-based setups should load `heal-vault-migration`.
+Keiro expects `apiKey` in the JSON body for most calls. Load `vault-use`, find the item and run authenticated requests through `easy-vault` with its literal `vault:{item-id}` command reference. An existing grant works immediately; otherwise request access with `oc_vault`. Existing ENV or file-based setups should load `heal-vault-migration`.
 
 Manage API keys at: https://www.keirolabs.cloud/dashboard/keys
 

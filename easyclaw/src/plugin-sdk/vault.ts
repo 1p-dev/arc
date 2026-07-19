@@ -26,6 +26,7 @@ export {
   VaultItemInUseError,
   VaultService,
   type VaultAccessCheckResult,
+  type VaultAccessRequestResult,
   type VaultAuthorizedUseSession,
   type VaultGetResult,
   type VaultItemListInput,
@@ -118,7 +119,13 @@ export type {
   VaultMigrationScanResult,
 } from "../vault/migration/types.js";
 export type {
+  VaultAccessEvent,
+  VaultAccessEventType,
+  VaultAccessMode,
+  VaultAccessRequest,
+  VaultAccessRequestStatus,
   VaultAction,
+  VaultActorRef,
   VaultAuditRecord,
   VaultAuthorizationContext,
   VaultCommandUsePolicy,

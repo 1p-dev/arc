@@ -175,6 +175,50 @@ describe("vault store", () => {
     });
   });
 
+  it("backfills the ACL owner once for items created by an older vault schema", async () => {
+    const first = open();
+    const item = await first.createItem({
+      projectId: "project-legacy",
+      metadata: { kind: "api-key", title: "Legacy schema item", tags: [], aliases: [] },
+      material: Buffer.from("legacy-schema-value"),
+    });
+    first.close();
+
+    const sqlite = requireNodeSqlite();
+    const legacy = new sqlite.DatabaseSync(dbPath);
+    legacy.prepare("DELETE FROM vault_grants WHERE item_id = ?").run(item.id);
+    legacy.prepare("UPDATE vault_items SET creator_project_id = '' WHERE id = ?").run(item.id);
+    legacy.prepare("DELETE FROM vault_metadata WHERE key = 'acl_v1_backfilled'").run();
+    legacy.close();
+
+    const upgraded = open();
+    expect(upgraded.listGrants(item.id)).toEqual([
+      expect.objectContaining({
+        principalType: "agent",
+        principalId: "main",
+        projectId: "project-legacy",
+        effect: "allow",
+        actions: expect.arrayContaining(["discover", "use", "manage", "share", "delete"]),
+      }),
+    ]);
+    await expect(upgraded.getItem(item.id)).resolves.toMatchObject({
+      accessMode: "owner-managed",
+      creator: {
+        principalType: "agent",
+        principalId: "main",
+        projectId: "project-legacy",
+      },
+    });
+    upgraded.close();
+
+    const missingMarker = new sqlite.DatabaseSync(dbPath);
+    missingMarker.prepare("DELETE FROM vault_metadata WHERE key = 'acl_v1_backfilled'").run();
+    missingMarker.close();
+
+    const reopened = open();
+    expect(reopened.listGrants(item.id)).toHaveLength(1);
+  });
+
   it("does not place values or human metadata in the database files", async () => {
     const store = open();
     await store.createItem({

@@ -33,7 +33,7 @@ disable-model-invocation: true
 
 - Adding/connecting an AI provider with a key the user gave you → collect it with a `user_prompt` secret field and pass the returned native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the gateway for it.
 
-- Vault-native installs skip migration; existing ENV/files remain legacy-exposed until checked conversion. Load `vault-router`.
+- Vault-native installs skip migration; existing ENV/files stay usable and their mirrored Vault items keep legacy-wide access until checked conversion. Load `vault-router`.
 
 - Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
 

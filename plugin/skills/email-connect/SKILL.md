@@ -246,10 +246,9 @@ gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": null } } }
 }) })
 gateway({ action: "channels.reload" })
-oc_vault_manage({ action: "delete", ref: <native-vault-reference>, confirm: "delete:<item-id>" })
 ```
 
-Say: *"Disconnected. Your app password is gone."*
+Tell the operator which native reference is now unused and ask them to delete it from **System → Vault** after the reference check is clear. Say *"Disconnected. The app password is no longer linked; Vault will warn before permanent deletion if anything else still uses it."*
 
 ---
 

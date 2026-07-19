@@ -13,7 +13,13 @@ import {
 } from "./crypto.js";
 import type { VaultKeyProvider } from "./key-provider.js";
 import type {
+  VaultAccessEvent,
+  VaultAccessEventType,
+  VaultAccessMode,
+  VaultAccessRequest,
+  VaultAccessRequestStatus,
   VaultAction,
+  VaultActorRef,
   VaultAuditRecord,
   VaultAuthorizationContext,
   VaultGrant,
@@ -33,7 +39,7 @@ import {
   normalizeVaultUseTimeouts,
 } from "./use-policy.js";
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -47,12 +53,72 @@ type VaultStoreOptions = {
 type ItemRow = {
   id: string;
   project_id: string | null;
+  access_mode: string;
+  creator_type: string;
+  creator_id: string;
+  creator_project_id: string;
   status: string;
   current_version: number;
   policy_epoch: number;
   created_at: number;
   updated_at: number;
   expires_at: number | null;
+};
+
+type GrantRow = {
+  id: string;
+  item_id: string;
+  principal_type: string;
+  principal_id: string;
+  project_id: string;
+  effect: string;
+  actions_json: string;
+  created_by_type: string;
+  created_by_id: string;
+  created_by_project_id: string;
+  created_at: number;
+  expires_at: number | null;
+};
+
+type AccessRequestRow = {
+  id: string;
+  item_id: string;
+  requester_type: string;
+  requester_id: string;
+  requester_project_id: string;
+  target_type: string;
+  target_id: string;
+  target_project_id: string;
+  effect: string;
+  actions_json: string;
+  reason: string;
+  status: string;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  decided_by_type: string;
+  decided_by_id: string;
+  decided_by_project_id: string;
+  decision_reason: string;
+  grant_id: string;
+};
+
+type AccessEventRow = {
+  id: string;
+  item_id: string;
+  event_type: string;
+  actor_type: string;
+  actor_id: string;
+  actor_project_id: string;
+  target_type: string;
+  target_id: string;
+  target_project_id: string;
+  effect: string;
+  actions_json: string;
+  request_id: string;
+  grant_id: string;
+  timestamp: number;
+  detail: string;
 };
 
 type VersionRow = {
@@ -165,6 +231,10 @@ function migrate(db: DatabaseSync): void {
       CREATE TABLE IF NOT EXISTS vault_items (
         id TEXT PRIMARY KEY,
         project_id TEXT,
+        access_mode TEXT NOT NULL DEFAULT 'owner-managed',
+        creator_type TEXT NOT NULL DEFAULT 'agent',
+        creator_id TEXT NOT NULL DEFAULT 'main',
+        creator_project_id TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL,
         current_version INTEGER NOT NULL,
         policy_epoch INTEGER NOT NULL DEFAULT 1,
@@ -205,7 +275,12 @@ function migrate(db: DatabaseSync): void {
         item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
         principal_type TEXT NOT NULL,
         principal_id TEXT NOT NULL,
+        project_id TEXT NOT NULL DEFAULT '',
+        effect TEXT NOT NULL DEFAULT 'allow',
         actions_json TEXT NOT NULL,
+        created_by_type TEXT NOT NULL DEFAULT 'agent',
+        created_by_id TEXT NOT NULL DEFAULT 'main',
+        created_by_project_id TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         expires_at INTEGER
       );
@@ -260,6 +335,45 @@ function migrate(db: DatabaseSync): void {
         decision_reason TEXT NOT NULL DEFAULT '',
         binding_id TEXT NOT NULL DEFAULT ''
       );
+      CREATE TABLE IF NOT EXISTS vault_access_requests (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        requester_type TEXT NOT NULL,
+        requester_id TEXT NOT NULL,
+        requester_project_id TEXT NOT NULL DEFAULT '',
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL DEFAULT '',
+        target_project_id TEXT NOT NULL DEFAULT '',
+        effect TEXT NOT NULL,
+        actions_json TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        decided_at INTEGER,
+        decided_by_type TEXT NOT NULL DEFAULT '',
+        decided_by_id TEXT NOT NULL DEFAULT '',
+        decided_by_project_id TEXT NOT NULL DEFAULT '',
+        decision_reason TEXT NOT NULL DEFAULT '',
+        grant_id TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS vault_access_events (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        actor_type TEXT NOT NULL,
+        actor_id TEXT NOT NULL DEFAULT '',
+        actor_project_id TEXT NOT NULL DEFAULT '',
+        target_type TEXT NOT NULL DEFAULT '',
+        target_id TEXT NOT NULL DEFAULT '',
+        target_project_id TEXT NOT NULL DEFAULT '',
+        effect TEXT NOT NULL DEFAULT '',
+        actions_json TEXT NOT NULL DEFAULT '[]',
+        request_id TEXT NOT NULL DEFAULT '',
+        grant_id TEXT NOT NULL DEFAULT '',
+        timestamp INTEGER NOT NULL,
+        detail TEXT NOT NULL DEFAULT ''
+      );
       CREATE TABLE IF NOT EXISTS vault_migrations (
         id TEXT PRIMARY KEY,
         status TEXT NOT NULL,
@@ -278,6 +392,10 @@ function migrate(db: DatabaseSync): void {
         ON vault_use_requests(item_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_use_requests_status
         ON vault_use_requests(status, project_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vault_access_requests_status
+        ON vault_access_requests(status, requester_project_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vault_access_events_item
+        ON vault_access_events(item_id, timestamp DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
     const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
@@ -288,6 +406,45 @@ function migrate(db: DatabaseSync): void {
     }
     if (!itemColumns.some((column) => column.name === "policy_epoch")) {
       db.exec("ALTER TABLE vault_items ADD COLUMN policy_epoch INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!itemColumns.some((column) => column.name === "access_mode")) {
+      db.exec(
+        "ALTER TABLE vault_items ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'owner-managed'",
+      );
+    }
+    if (!itemColumns.some((column) => column.name === "creator_type")) {
+      db.exec("ALTER TABLE vault_items ADD COLUMN creator_type TEXT NOT NULL DEFAULT 'agent'");
+    }
+    if (!itemColumns.some((column) => column.name === "creator_id")) {
+      db.exec("ALTER TABLE vault_items ADD COLUMN creator_id TEXT NOT NULL DEFAULT 'main'");
+    }
+    if (!itemColumns.some((column) => column.name === "creator_project_id")) {
+      db.exec("ALTER TABLE vault_items ADD COLUMN creator_project_id TEXT NOT NULL DEFAULT ''");
+    }
+    db.exec(`
+      UPDATE vault_items
+      SET creator_project_id = COALESCE(project_id, '')
+      WHERE creator_type = 'agent'
+        AND creator_id = 'main'
+        AND creator_project_id = ''
+    `);
+    const grantColumns = db.prepare("PRAGMA table_info(vault_grants)").all() as Array<{
+      name: string;
+    }>;
+    if (!grantColumns.some((column) => column.name === "project_id")) {
+      db.exec("ALTER TABLE vault_grants ADD COLUMN project_id TEXT NOT NULL DEFAULT ''");
+    }
+    if (!grantColumns.some((column) => column.name === "effect")) {
+      db.exec("ALTER TABLE vault_grants ADD COLUMN effect TEXT NOT NULL DEFAULT 'allow'");
+    }
+    if (!grantColumns.some((column) => column.name === "created_by_type")) {
+      db.exec("ALTER TABLE vault_grants ADD COLUMN created_by_type TEXT NOT NULL DEFAULT 'agent'");
+    }
+    if (!grantColumns.some((column) => column.name === "created_by_id")) {
+      db.exec("ALTER TABLE vault_grants ADD COLUMN created_by_id TEXT NOT NULL DEFAULT 'main'");
+    }
+    if (!grantColumns.some((column) => column.name === "created_by_project_id")) {
+      db.exec("ALTER TABLE vault_grants ADD COLUMN created_by_project_id TEXT NOT NULL DEFAULT ''");
     }
     const bindingColumns = db.prepare("PRAGMA table_info(vault_use_bindings)").all() as Array<{
       name: string;
@@ -313,7 +470,73 @@ function migrate(db: DatabaseSync): void {
         "ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000",
       );
     }
+    db.exec(`
+      UPDATE vault_grants
+      SET project_id = COALESCE(
+        CASE
+          WHEN principal_type = 'project' THEN NULLIF(principal_id, '')
+          WHEN principal_type IN ('agent', 'main-agent')
+            THEN (SELECT project_id FROM vault_items WHERE vault_items.id = vault_grants.item_id)
+          ELSE NULL
+        END,
+        ''
+      )
+      WHERE project_id = '' AND principal_type IN ('project', 'agent', 'main-agent')
+    `);
+    const aclBackfill = db
+      .prepare("SELECT value FROM vault_metadata WHERE key = 'acl_v1_backfilled'")
+      .get() as { value: string } | undefined;
+    if (!aclBackfill) {
+      const existingItems = db.prepare("SELECT id, project_id FROM vault_items").all() as Array<{
+        id: string;
+        project_id: string | null;
+      }>;
+      const insertOwner = db.prepare(
+        `INSERT INTO vault_grants
+          (id, item_id, principal_type, principal_id, project_id, effect, actions_json,
+           created_by_type, created_by_id, created_by_project_id, created_at, expires_at)
+         VALUES (?, ?, 'agent', 'main', ?, 'allow', ?, 'operator', 'schema-migration', '', ?, NULL)`,
+      );
+      const ownerCandidates = db.prepare(
+        `SELECT effect, actions_json FROM vault_grants
+         WHERE item_id = ? AND principal_type = 'agent' AND principal_id = 'main'
+           AND project_id = ?`,
+      );
+      const now = Date.now();
+      for (const item of existingItems) {
+        const ownerActions = ownerCandidates.all(item.id, item.project_id ?? "") as Array<{
+          effect: string;
+          actions_json: string;
+        }>;
+        if (
+          ownerActions.some((candidate) => {
+            if (candidate.effect !== "allow") return false;
+            try {
+              const actions = JSON.parse(candidate.actions_json) as string[];
+              return ["discover", "use", "manage", "share", "delete"].every((action) =>
+                actions.includes(action),
+              );
+            } catch {
+              return false;
+            }
+          })
+        ) {
+          continue;
+        }
+        insertOwner.run(
+          randomUUID(),
+          item.id,
+          item.project_id ?? "",
+          JSON.stringify(["discover", "use", "read", "manage", "share", "delete"]),
+          now,
+        );
+      }
+      db.prepare("INSERT INTO vault_metadata (key, value) VALUES ('acl_v1_backfilled', '1')").run();
+    }
     db.exec("CREATE INDEX IF NOT EXISTS idx_vault_items_project ON vault_items(project_id)");
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS idx_vault_grants_principal ON vault_grants(principal_type, principal_id, project_id, effect)",
+    );
     db.prepare(
       `INSERT INTO vault_metadata (key, value) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -375,6 +598,30 @@ function normalizeMetadata(metadata: VaultItemMetadata): VaultItemMetadata {
     throw new Error("Vault item metadata exceeds the size limit");
   }
   return normalized;
+}
+
+const VAULT_PRINCIPAL_TYPES = new Set<VaultPrincipalType>([
+  "operator",
+  "main-agent",
+  "agent",
+  "project",
+  "trusted-agents",
+  "integration",
+]);
+
+function normalizeActor(actor: VaultActorRef, fallbackProjectId?: string): VaultActorRef {
+  if (!VAULT_PRINCIPAL_TYPES.has(actor.principalType)) {
+    throw new Error("Vault access principal type is invalid");
+  }
+  const principalId = actor.principalId?.trim() || undefined;
+  const projectId = actor.projectId?.trim() || fallbackProjectId?.trim() || undefined;
+  if (principalId && principalId.length > 200) {
+    throw new Error("Vault access principal ID is too long");
+  }
+  if (projectId && projectId.length > 200) {
+    throw new Error("Vault access project ID is too long");
+  }
+  return { principalType: actor.principalType, principalId, projectId };
 }
 
 export class VaultStore {
@@ -551,6 +798,8 @@ export class VaultStore {
 
   async createItem(input: {
     projectId?: string;
+    accessMode?: VaultAccessMode;
+    creator?: VaultActorRef;
     metadata: VaultItemMetadata;
     material: Uint8Array;
     expiresAt?: number;
@@ -563,6 +812,14 @@ export class VaultStore {
     if (projectId && projectId.length > 200) {
       throw new Error("Vault item project ID is too long");
     }
+    const accessMode = input.accessMode ?? "owner-managed";
+    if (accessMode !== "owner-managed" && accessMode !== "operator-managed") {
+      throw new Error("Vault access mode is invalid");
+    }
+    const creator = normalizeActor(
+      input.creator ?? { principalType: "agent", principalId: "main" },
+      projectId,
+    );
     const id = randomUUID();
     const now = this.#now();
     const encrypted = await this.#encryptItem(id, 1, metadata, material);
@@ -571,10 +828,21 @@ export class VaultStore {
       this.#db
         .prepare(
           `INSERT INTO vault_items
-             (id, project_id, status, current_version, policy_epoch, created_at, updated_at, expires_at)
-           VALUES (?, ?, 'active', 1, 1, ?, ?, ?)`,
+             (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
+              current_version, policy_epoch, created_at, updated_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'active', 1, 1, ?, ?, ?)`,
         )
-        .run(id, projectId ?? null, now, now, input.expiresAt ?? null);
+        .run(
+          id,
+          projectId ?? null,
+          accessMode,
+          creator.principalType,
+          creator.principalId ?? "",
+          creator.projectId ?? "",
+          now,
+          now,
+          input.expiresAt ?? null,
+        );
       this.#insertVersion(id, 1, encrypted, fingerprint, now);
       this.#db.exec("COMMIT");
     } catch (error) {
@@ -585,6 +853,8 @@ export class VaultStore {
     return {
       id,
       projectId,
+      accessMode,
+      creator,
       status: "active",
       currentVersion: 1,
       materialFingerprint: fingerprint,
@@ -650,6 +920,45 @@ export class VaultStore {
       throw new Error("Vault item not found");
     }
     return { ...current, status, updatedAt: now };
+  }
+
+  async setItemAccessMode(
+    id: string,
+    accessMode: VaultAccessMode,
+    actor?: VaultActorRef,
+  ): Promise<VaultStoredItem> {
+    const current = await this.getItem(id);
+    if (!current) throw new Error("Vault item not found");
+    if (accessMode !== "owner-managed" && accessMode !== "operator-managed") {
+      throw new Error("Vault access mode is invalid");
+    }
+    if (current.accessMode === accessMode) return current;
+    const now = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db
+        .prepare(
+          "UPDATE vault_items SET access_mode = ?, policy_epoch = policy_epoch + 1, updated_at = ? WHERE id = ?",
+        )
+        .run(accessMode, now, id);
+      if (result.changes !== 1) throw new Error("Vault item not found");
+      this.#appendAccessEvent({
+        itemId: id,
+        type: "access-mode-changed",
+        actor: normalizeActor(actor ?? { principalType: "agent", principalId: "main" }),
+        detail: accessMode,
+      });
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    return {
+      ...current,
+      accessMode,
+      policyEpoch: current.policyEpoch + 1,
+      updatedAt: now,
+    };
   }
 
   async deleteItem(id: string): Promise<boolean> {
@@ -791,7 +1100,10 @@ export class VaultStore {
     itemId: string;
     principalType: VaultPrincipalType;
     principalId?: string;
+    projectId?: string;
+    effect?: "allow" | "deny";
     actions: VaultAction[];
+    createdBy?: VaultActorRef;
     expiresAt?: number;
   }): VaultGrant {
     if (!this.#getItemRow(input.itemId)) {
@@ -801,12 +1113,27 @@ export class VaultStore {
     if (actions.length === 0) {
       throw new Error("Vault grant must contain at least one action");
     }
+    const principal = normalizeActor({
+      principalType: input.principalType,
+      principalId: input.principalId,
+      projectId: input.projectId,
+    });
+    const createdBy = normalizeActor(
+      input.createdBy ?? { principalType: "agent", principalId: "main" },
+    );
+    const effect = input.effect ?? "allow";
+    if (effect !== "allow" && effect !== "deny") {
+      throw new Error("Vault grant effect is invalid");
+    }
     const grant: VaultGrant = {
       id: randomUUID(),
       itemId: input.itemId,
-      principalType: input.principalType,
-      principalId: input.principalId?.trim() || undefined,
+      principalType: principal.principalType,
+      principalId: principal.principalId,
+      projectId: principal.projectId,
+      effect,
       actions,
+      createdBy,
       createdAt: this.#now(),
       expiresAt: input.expiresAt,
     };
@@ -815,18 +1142,33 @@ export class VaultStore {
       this.#db
         .prepare(
           `INSERT INTO vault_grants
-            (id, item_id, principal_type, principal_id, actions_json, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            (id, item_id, principal_type, principal_id, project_id, effect, actions_json,
+             created_by_type, created_by_id, created_by_project_id, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           grant.id,
           grant.itemId,
           grant.principalType,
           grant.principalId ?? "",
+          grant.projectId ?? "",
+          grant.effect,
           JSON.stringify(grant.actions),
+          grant.createdBy.principalType,
+          grant.createdBy.principalId ?? "",
+          grant.createdBy.projectId ?? "",
           grant.createdAt,
           grant.expiresAt ?? null,
         );
+      this.#appendAccessEvent({
+        itemId: grant.itemId,
+        type: "grant-created",
+        actor: grant.createdBy,
+        target: principal,
+        effect: grant.effect,
+        actions: grant.actions,
+        grantId: grant.id,
+      });
       this.#bumpPolicyEpoch(grant.itemId);
       this.#db.exec("COMMIT");
     } catch (error) {
@@ -838,15 +1180,7 @@ export class VaultStore {
 
   getGrant(id: string): VaultGrant | undefined {
     const row = this.#db.prepare("SELECT * FROM vault_grants WHERE id = ?").get(id) as
-      | {
-          id: string;
-          item_id: string;
-          principal_type: string;
-          principal_id: string;
-          actions_json: string;
-          created_at: number;
-          expires_at: number | null;
-        }
+      | GrantRow
       | undefined;
     return row ? this.#grantFromRow(row) : undefined;
   }
@@ -854,32 +1188,228 @@ export class VaultStore {
   listGrants(itemId: string): VaultGrant[] {
     const rows = this.#db
       .prepare("SELECT * FROM vault_grants WHERE item_id = ? ORDER BY created_at, id")
-      .all(itemId) as Array<{
-      id: string;
-      item_id: string;
-      principal_type: string;
-      principal_id: string;
-      actions_json: string;
-      created_at: number;
-      expires_at: number | null;
-    }>;
+      .all(itemId) as GrantRow[];
     return rows.map((row) => this.#grantFromRow(row));
   }
 
-  removeGrant(id: string): boolean {
+  removeGrant(id: string, actor?: VaultActorRef): boolean {
     const grant = this.getGrant(id);
     if (!grant) return false;
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const removed =
         this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
-      if (removed) this.#bumpPolicyEpoch(grant.itemId);
+      if (removed) {
+        this.#appendAccessEvent({
+          itemId: grant.itemId,
+          type: "grant-revoked",
+          actor: normalizeActor(actor ?? { principalType: "agent", principalId: "main" }),
+          target: {
+            principalType: grant.principalType,
+            principalId: grant.principalId,
+            projectId: grant.projectId,
+          },
+          effect: grant.effect,
+          actions: grant.actions,
+          grantId: grant.id,
+        });
+        this.#bumpPolicyEpoch(grant.itemId);
+      }
       this.#db.exec("COMMIT");
       return removed;
     } catch (error) {
       this.#db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  addAccessRequest(input: {
+    itemId: string;
+    requester: VaultActorRef;
+    target: VaultActorRef;
+    effect?: "allow" | "deny";
+    actions: VaultAction[];
+    reason?: string;
+    expiresAt: number;
+  }): VaultAccessRequest {
+    if (!this.#getItemRow(input.itemId)) throw new Error("Vault item not found");
+    const requester = normalizeActor(input.requester);
+    const target = normalizeActor(input.target);
+    if (!requester.principalId) throw new Error("Vault access requester requires an ID");
+    const actions = [...new Set(input.actions)];
+    if (actions.length === 0) throw new Error("Vault access request requires an action");
+    const effect = input.effect ?? "allow";
+    if (effect !== "allow" && effect !== "deny") {
+      throw new Error("Vault access request effect is invalid");
+    }
+    const reason = input.reason?.trim() || undefined;
+    if (reason && reason.length > 1000) throw new Error("Vault access request reason is too long");
+    const now = this.#now();
+    if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now) {
+      throw new Error("Vault access request expiry must be in the future");
+    }
+    const request: VaultAccessRequest = {
+      id: randomUUID(),
+      itemId: input.itemId,
+      requester,
+      target,
+      effect,
+      actions,
+      reason,
+      status: "pending",
+      createdAt: now,
+      expiresAt: input.expiresAt,
+    };
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO vault_access_requests
+            (id, item_id, requester_type, requester_id, requester_project_id, target_type,
+             target_id, target_project_id, effect, actions_json, reason, status, created_at,
+             expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        )
+        .run(
+          request.id,
+          request.itemId,
+          request.requester.principalType,
+          request.requester.principalId ?? "",
+          request.requester.projectId ?? "",
+          request.target.principalType,
+          request.target.principalId ?? "",
+          request.target.projectId ?? "",
+          request.effect,
+          JSON.stringify(request.actions),
+          request.reason ?? "",
+          request.createdAt,
+          request.expiresAt,
+        );
+      this.#appendAccessEvent({
+        itemId: request.itemId,
+        type: "request-created",
+        actor: request.requester,
+        target: request.target,
+        effect: request.effect,
+        actions: request.actions,
+        requestId: request.id,
+        detail: request.reason,
+      });
+      this.#db.exec("COMMIT");
+      return request;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  getAccessRequest(id: string): VaultAccessRequest | undefined {
+    this.#expireAccessRequests();
+    const row = this.#db.prepare("SELECT * FROM vault_access_requests WHERE id = ?").get(id) as
+      | AccessRequestRow
+      | undefined;
+    return row ? this.#accessRequestFromRow(row) : undefined;
+  }
+
+  listAccessRequests(
+    options: {
+      itemId?: string;
+      requesterProjectId?: string;
+      status?: VaultAccessRequestStatus;
+    } = {},
+  ): VaultAccessRequest[] {
+    this.#expireAccessRequests();
+    const where: string[] = [];
+    const values: string[] = [];
+    if (options.itemId) {
+      where.push("item_id = ?");
+      values.push(options.itemId);
+    }
+    if (options.requesterProjectId !== undefined) {
+      where.push("requester_project_id = ?");
+      values.push(options.requesterProjectId);
+    }
+    if (options.status) {
+      where.push("status = ?");
+      values.push(options.status);
+    }
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM vault_access_requests${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all(...values) as AccessRequestRow[];
+    return rows.map((row) => this.#accessRequestFromRow(row));
+  }
+
+  decideAccessRequest(input: {
+    id: string;
+    status: "approved" | "denied" | "cancelled";
+    decidedBy: VaultActorRef;
+    decisionReason?: string;
+    grantId?: string;
+  }): VaultAccessRequest | undefined {
+    const actor = normalizeActor(input.decidedBy);
+    if (!actor.principalId) throw new Error("Vault access decision requires an actor ID");
+    const reason = input.decisionReason?.trim() || undefined;
+    if (reason && reason.length > 1000) throw new Error("Vault access decision is too long");
+    this.#expireAccessRequests();
+    const request = this.getAccessRequest(input.id);
+    if (!request || request.status !== "pending") return request;
+    const decidedAt = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db
+        .prepare(
+          `UPDATE vault_access_requests
+           SET status = ?, decided_at = ?, decided_by_type = ?, decided_by_id = ?,
+               decided_by_project_id = ?, decision_reason = ?, grant_id = ?
+           WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+        )
+        .run(
+          input.status,
+          decidedAt,
+          actor.principalType,
+          actor.principalId ?? "",
+          actor.projectId ?? "",
+          reason ?? "",
+          input.grantId?.trim() ?? "",
+          input.id,
+          decidedAt,
+        );
+      if (result.changes === 1) {
+        this.#appendAccessEvent({
+          itemId: request.itemId,
+          type: input.status === "approved" ? "request-approved" : "request-denied",
+          actor,
+          target: request.target,
+          effect: request.effect,
+          actions: request.actions,
+          requestId: request.id,
+          grantId: input.grantId,
+          detail: reason,
+        });
+      }
+      this.#db.exec("COMMIT");
+      return this.getAccessRequest(input.id);
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  listAccessEvents(options: { itemId?: string; limit?: number } = {}): VaultAccessEvent[] {
+    const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 200), 1000));
+    const rows = options.itemId
+      ? (this.#db
+          .prepare(
+            "SELECT * FROM vault_access_events WHERE item_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?",
+          )
+          .all(options.itemId, limit) as AccessEventRow[])
+      : (this.#db
+          .prepare("SELECT * FROM vault_access_events ORDER BY timestamp DESC, id DESC LIMIT ?")
+          .all(limit) as AccessEventRow[]);
+    return rows.map((row) => this.#accessEventFromRow(row));
   }
 
   addUseBinding(input: {
@@ -1390,24 +1920,146 @@ export class VaultStore {
       | undefined;
   }
 
-  #grantFromRow(row: {
-    id: string;
-    item_id: string;
-    principal_type: string;
-    principal_id: string;
-    actions_json: string;
-    created_at: number;
-    expires_at: number | null;
-  }): VaultGrant {
+  #grantFromRow(row: GrantRow): VaultGrant {
     return {
       id: row.id,
       itemId: row.item_id,
       principalType: row.principal_type as VaultPrincipalType,
       principalId: row.principal_id || undefined,
+      projectId: row.project_id || undefined,
+      effect: row.effect === "deny" ? "deny" : "allow",
       actions: JSON.parse(row.actions_json) as VaultAction[],
+      createdBy: {
+        principalType: row.created_by_type as VaultPrincipalType,
+        principalId: row.created_by_id || undefined,
+        projectId: row.created_by_project_id || undefined,
+      },
       createdAt: row.created_at,
       expiresAt: row.expires_at ?? undefined,
     };
+  }
+
+  #accessRequestFromRow(row: AccessRequestRow): VaultAccessRequest {
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      requester: {
+        principalType: row.requester_type as VaultPrincipalType,
+        principalId: row.requester_id || undefined,
+        projectId: row.requester_project_id || undefined,
+      },
+      target: {
+        principalType: row.target_type as VaultPrincipalType,
+        principalId: row.target_id || undefined,
+        projectId: row.target_project_id || undefined,
+      },
+      effect: row.effect === "deny" ? "deny" : "allow",
+      actions: JSON.parse(row.actions_json) as VaultAction[],
+      reason: row.reason || undefined,
+      status: row.status as VaultAccessRequestStatus,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      decidedAt: row.decided_at ?? undefined,
+      decidedBy: row.decided_by_type
+        ? {
+            principalType: row.decided_by_type as VaultPrincipalType,
+            principalId: row.decided_by_id || undefined,
+            projectId: row.decided_by_project_id || undefined,
+          }
+        : undefined,
+      decisionReason: row.decision_reason || undefined,
+      grantId: row.grant_id || undefined,
+    };
+  }
+
+  #accessEventFromRow(row: AccessEventRow): VaultAccessEvent {
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      type: row.event_type as VaultAccessEventType,
+      actor: {
+        principalType: row.actor_type as VaultPrincipalType,
+        principalId: row.actor_id || undefined,
+        projectId: row.actor_project_id || undefined,
+      },
+      target: row.target_type
+        ? {
+            principalType: row.target_type as VaultPrincipalType,
+            principalId: row.target_id || undefined,
+            projectId: row.target_project_id || undefined,
+          }
+        : undefined,
+      effect: row.effect === "allow" || row.effect === "deny" ? row.effect : undefined,
+      actions: row.actions_json ? (JSON.parse(row.actions_json) as VaultAction[]) : undefined,
+      requestId: row.request_id || undefined,
+      grantId: row.grant_id || undefined,
+      timestamp: row.timestamp,
+      detail: row.detail || undefined,
+    };
+  }
+
+  #appendAccessEvent(input: {
+    itemId: string;
+    type: VaultAccessEventType;
+    actor: VaultActorRef;
+    target?: VaultActorRef;
+    effect?: "allow" | "deny";
+    actions?: VaultAction[];
+    requestId?: string;
+    grantId?: string;
+    detail?: string;
+  }): VaultAccessEvent {
+    const actor = normalizeActor(input.actor);
+    const target = input.target ? normalizeActor(input.target) : undefined;
+    const detail = input.detail?.trim() || undefined;
+    const event: VaultAccessEvent = {
+      id: randomUUID(),
+      itemId: input.itemId,
+      type: input.type,
+      actor,
+      target,
+      effect: input.effect,
+      actions: input.actions ? [...input.actions] : undefined,
+      requestId: input.requestId?.trim() || undefined,
+      grantId: input.grantId?.trim() || undefined,
+      timestamp: this.#now(),
+      detail,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_access_events
+          (id, item_id, event_type, actor_type, actor_id, actor_project_id, target_type,
+           target_id, target_project_id, effect, actions_json, request_id, grant_id, timestamp,
+           detail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        event.id,
+        event.itemId,
+        event.type,
+        event.actor.principalType,
+        event.actor.principalId ?? "",
+        event.actor.projectId ?? "",
+        event.target?.principalType ?? "",
+        event.target?.principalId ?? "",
+        event.target?.projectId ?? "",
+        event.effect ?? "",
+        JSON.stringify(event.actions ?? []),
+        event.requestId ?? "",
+        event.grantId ?? "",
+        event.timestamp,
+        event.detail ?? "",
+      );
+    return event;
+  }
+
+  #expireAccessRequests(): void {
+    this.#db
+      .prepare(
+        `UPDATE vault_access_requests SET status = 'expired'
+         WHERE status = 'pending' AND expires_at <= ?`,
+      )
+      .run(this.#now());
   }
 
   #bindingFromRow(row: UseBindingRow): VaultUseBinding {
@@ -1549,6 +2201,12 @@ export class VaultStore {
     return {
       id: row.id,
       projectId: row.project_id ?? undefined,
+      accessMode: row.access_mode as VaultAccessMode,
+      creator: {
+        principalType: row.creator_type as VaultPrincipalType,
+        principalId: row.creator_id || undefined,
+        projectId: row.creator_project_id || undefined,
+      },
       status: row.status as VaultStoredItem["status"],
       currentVersion: row.current_version,
       materialFingerprint,

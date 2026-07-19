@@ -50,10 +50,10 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Credentials and security
 
-- **Save / rotate / delete API keys, tokens or secure notes** -- main collects new values through a `user_prompt` secret field and manages only native references and metadata with `oc_vault_manage`. Secret values never enter chat or agent context.
-- **Approve or revoke use** -- main reviews the requesting principal, project, item, purpose and expiry; structured consumers also name destination and operation policy. Existing matching grants may be reused.
+- **Save credentials or secure notes** -- any trusted agent may collect a value through a secret `user_prompt`; that agent owns the item in the current project. Rotation and deletion are in the operator Vault UI. Secret values never enter chat or agent context.
+- **Share or revoke access** -- an item owner may use `oc_vault` inside its home project. Cross-project and operator-controlled changes require the operator in the Vault UI. Main can search all item metadata but cannot cross-share it.
 - **Security groups** -- create, edit, reassign -- main.
-- **Agent use** -- ordinary agents may search permitted metadata and use immutable refs through `easy-vault`; first use asks main automatically. Credentials are never linked or persisted into agent workspaces.
+- **Agent use** -- ordinary agents search permitted metadata and use immutable refs through `easy-vault`; an existing grant works immediately, otherwise use `oc_vault` `access_request`. Credentials are never linked or persisted into agent workspaces.
 
 ### Platform configuration
 

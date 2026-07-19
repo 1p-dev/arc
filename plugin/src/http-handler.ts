@@ -1489,6 +1489,8 @@ function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
   return {
     ref: { source: "vault", provider: "easy", id: item.id },
     projectId: item.projectId,
+    accessMode: item.accessMode,
+    creator: item.creator,
     status: item.status,
     currentVersion: item.currentVersion,
     policyEpoch: item.policyEpoch,
@@ -1499,22 +1501,30 @@ function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
   };
 }
 
-async function ensureCapturedItemDiscoverable(
+async function ensureCapturedItemProjectAccess(
   service: Awaited<ReturnType<typeof getVaultService>>,
   context: VaultAuthorizationContext,
   itemId: string,
 ): Promise<void> {
+  const item = await service.getManagedItem(context, itemId);
+  if (!item.projectId) return;
   const grants = await service.listItemGrants(context, itemId);
   if (
     grants.some(
       (grant) =>
-        grant.principalType === "trusted-agents" && grant.actions.includes("discover"),
+        grant.principalType === "project" &&
+        grant.principalId === item.projectId &&
+        grant.projectId === item.projectId &&
+        grant.actions.includes("discover") &&
+        grant.actions.includes("use"),
     )
   ) return;
   await service.grantItem(context, {
     itemId,
-    principalType: "trusted-agents",
-    actions: ["discover"],
+    principalType: "project",
+    principalId: item.projectId,
+    projectId: item.projectId,
+    actions: ["discover", "use"],
   });
 }
 
@@ -1626,7 +1636,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         }
       }
       if (capture.intent.operation === "create" || capture.intent.operation === "replace") {
-        await ensureCapturedItemDiscoverable(service, context, item.id);
+        await ensureCapturedItemProjectAccess(service, context, item.id);
       }
       json(res, 200, {
         receipt: captureReceipt(capture.captureId, item),
@@ -1664,6 +1674,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       agentId,
       sessionKey: "operator-ui:vault",
       senderIsOwner: true,
+      operatorUi: true,
       projectId,
       config,
     });

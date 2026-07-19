@@ -24,13 +24,11 @@ import { discoverProviderCredentialCandidates } from "./provider-credentials.js"
 import { discoverProviderEnvironmentCandidates } from "./provider-env.js";
 
 const mainContext: VaultAuthorizationContext = {
-  principalType: "agent",
-  principalId: "main",
-  agentId: "main",
-  sessionKey: "agent:main:test:cutover",
+  principalType: "operator",
+  principalId: "system:test-migration",
   consumer: "vault-migration",
   purpose: "provider cutover",
-  mainAgent: true,
+  operator: true,
 };
 
 describe("provider auth-profile vault cutover", () => {

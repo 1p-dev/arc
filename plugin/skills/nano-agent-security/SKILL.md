@@ -8,4 +8,4 @@ metadata:
 disable-model-invocation: true
 ---
 
-Find vault items by metadata with `oc_vault`, then run `easy-vault <command> ... 'vault:{item-id}'`; Easy asks `main` on first use, replaces approved refs only for the child and keeps repeated use active until release or timeout. Existing ENV/files remain for unconverted previous-version consumers. Load `vault-router` for details.
+Search safe item metadata with `oc_vault`, then run `easy-vault <command> ... 'vault:{item-id}'`; existing grants work immediately. Request missing access through `oc_vault`; Main can search all metadata, while cross-project or operator-controlled grants need Vault UI approval. Legacy ENV/files remain for unconverted consumers. Load `vault-router`.

@@ -16,6 +16,8 @@ export interface VaultToolContext {
   workspaceDir?: unknown;
   projectId?: unknown;
   senderIsOwner?: unknown;
+  /** Set only by the authenticated operator UI transport. */
+  operatorUi?: unknown;
   config?: AgentConfig;
 }
 
@@ -39,12 +41,25 @@ export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
 }
 
 export function isVaultManagementSurfaceAllowed(context: VaultToolContext): boolean {
-  const agentId = nonEmptyString(context.agentId);
-  return (
-    context.senderIsOwner === true &&
-    isVaultAgentSurfaceAllowed(context) &&
-    agentId === resolveDefaultAgentId(context.config)
-  );
+  return context.senderIsOwner === true && context.operatorUi === true;
+}
+
+export function createVaultOperatorContext(
+  context: VaultToolContext,
+  input: { consumer: string; purpose: string },
+): VaultAuthorizationContext {
+  if (!isVaultManagementSurfaceAllowed(context)) {
+    throw new Error("vault_surface_unavailable");
+  }
+  return {
+    principalType: "operator",
+    principalId: "operator-ui",
+    projectId: nonEmptyString(context.projectId),
+    sessionKey: nonEmptyString(context.sessionKey),
+    consumer: input.consumer,
+    purpose: input.purpose,
+    operator: true,
+  };
 }
 
 export function createVaultAgentContext(

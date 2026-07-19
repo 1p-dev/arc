@@ -20,16 +20,19 @@ const grant = (overrides: Partial<VaultGrant>): VaultGrant => ({
   itemId: "item-a",
   principalType: "agent",
   principalId: "worker-a",
+  projectId: "project-a",
+  effect: "allow",
   actions: ["discover", "use"],
+  createdBy: { principalType: "agent", principalId: "main", projectId: "project-a" },
   createdAt: 1,
   ...overrides,
 });
 
 describe("vault policy", () => {
-  it("lets trusted agents discover metadata but keeps use explicitly granted", () => {
+  it("requires an explicit scoped grant for ordinary-agent discovery and use", () => {
     expect(authorizeVaultAction([], "discover", context())).toBe(false);
     expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-a" })).toBe(
-      true,
+      false,
     );
     expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-b" })).toBe(
       false,
@@ -46,7 +49,8 @@ describe("vault policy", () => {
     expect(
       authorizeVaultAction([], "delete", context({ principalType: "operator", operator: true })),
     ).toBe(true);
-    expect(authorizeVaultAction([], "manage", context({ mainAgent: true }))).toBe(true);
+    expect(authorizeVaultAction([], "discover", context({ mainAgent: true }))).toBe(true);
+    expect(authorizeVaultAction([], "manage", context({ mainAgent: true }))).toBe(false);
     expect(authorizeVaultAction([], "use", context({ mainAgent: true }))).toBe(false);
     expect(authorizeVaultAction([], "read", context({ mainAgent: true }))).toBe(false);
     expect(
@@ -70,7 +74,11 @@ describe("vault policy", () => {
   });
 
   it("evaluates the all-trusted-agents audience dynamically", () => {
-    const audience = grant({ principalType: "trusted-agents", principalId: undefined });
+    const audience = grant({
+      principalType: "trusted-agents",
+      principalId: undefined,
+      projectId: undefined,
+    });
     expect(
       authorizeVaultAction(
         [audience],
@@ -113,6 +121,17 @@ describe("vault policy", () => {
   it("requires an explicit read action even when use is granted", () => {
     expect(authorizeVaultAction([grant({ actions: ["use"] })], "read", context())).toBe(false);
     expect(authorizeVaultAction([grant({ actions: ["read"] })], "read", context())).toBe(true);
+  });
+
+  it("lets a scoped deny override a project allow", () => {
+    const projectGrant = grant({
+      id: "project-allow",
+      principalType: "project",
+      principalId: "project-a",
+      projectId: "project-a",
+    });
+    const block = grant({ id: "agent-block", effect: "deny", actions: ["use"] });
+    expect(authorizeVaultAction([projectGrant, block], "use", context())).toBe(false);
   });
 
   it("ignores expired grants", () => {

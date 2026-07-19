@@ -43,8 +43,7 @@ export type OperatorRequestSource =
  * `open_chat`: clicking opens a fresh chat with `agentId` (defaults to the main
  * agent when omitted) and auto-sends `prompt` as the operator's first message.
  * `site_assist`: clicking opens Easy Support and auto-sends `prompt` in its
- * continual session. Actions are in-app only because external channels have
- * no clickable application surface.
+ * continual session. `open_path` navigates to an authenticated Easy page.
  */
 export type OperatorRequestAction =
   | {
@@ -60,6 +59,11 @@ export type OperatorRequestAction =
   | {
       kind: "site_assist";
       prompt: string;
+      label?: string;
+    }
+  | {
+      kind: "open_path";
+      path: string;
       label?: string;
     };
 

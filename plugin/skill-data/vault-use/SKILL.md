@@ -16,18 +16,18 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 ## Contract
 
 - A native reference such as `{ "source": "vault", "provider": "easy", "id": "..." }` identifies an item. `oc_vault` also returns its command form, `vault:{item-id}`. Neither carries the value or permission.
-- New items belong to the current project by default. Ordinary agents can search permitted metadata with `oc_vault`: names, descriptions, kinds, tags, aliases and dates. Search covers the current project and globally shared items; cross-project discovery needs a discover grant. Sandboxed and passthrough agents have no vault surface.
-- Credential and private-key items are use-only. `secure-note` is readable only through an explicit read grant and operator confirmation because its content enters model context.
-- Use requires a matching grant. Command permission is scoped to the principal, project, item and lifetime; structured HTTP and signing consumers add destination and operation policy.
+- New agent-created items belong to that agent in the current project by default. The creator may share use, block an agent or add another owner inside that project. Ordinary agents search permitted names, descriptions, kinds, tags, aliases and dates; Main alone may search metadata across every project. Sandboxed and passthrough agents have no vault surface.
+- Credential and private-key items are use-only. `secure-note` is readable only through an explicit read grant because its content enters model context.
+- Use requires a matching grant scoped to the principal, project, item and lifetime. A project grant includes eligible agents added later. An explicit block wins over broader sharing.
 - Bindings and broker capabilities are internal authority. Never request, print, copy or persist them. Agent-authored commands supply only immutable item references.
 
 ## Workflow
 
 1. Collect a new value with a `user_prompt` secret field. The browser writes it directly to the vault and returns only its native reference. Add searchable metadata and persistence for a long-lived item.
 2. Search with `oc_vault` before creating another item. Use the exact old ENV or saved credential name when known because legacy names are aliases. Results are fuzzy-ranked metadata candidates. If none is recognisable, omit `query` to browse every discoverable item and follow `nextCursor` until absent because migrated titles and descriptions may be generic.
-3. Put the returned command reference literally in the top-level execution command: `easy-vault somecommand --password 'vault:{item-id}'`. For tools that only read ENV, use `easy-vault env API_KEY='vault:{item-id}' somecommand`. A reference hidden inside a script or generated file cannot be prepared by the gateway.
-4. Run the command. If permission is absent, Easy creates a durable request for `main` and tells you to retry the same command after approval. Do not broaden or duplicate the request. Existing permission is used immediately.
-5. Reuse the approved session for repeated calls while the same permission still applies. It is not consumed after one request. Release every returned session with `oc_vault` `release` when the operation is finished; idle and absolute timeouts, revocation and item rotation remain backstops.
+3. If the item is not visible, ask Main to search all Vault metadata. Main may return a candidate ref, but must not share unrelated metadata or cross-project access. Request missing access with `oc_vault` `access_request`; operator-controlled and cross-project changes appear in the Vault UI. An owner may instead use `oc_vault` `share` with `access=use|read|owner|block` inside the item's home project.
+4. Put the command reference literally in the top-level execution command: `easy-vault somecommand --password 'vault:{item-id}'`. For tools that read ENV, use `easy-vault env API_KEY='vault:{item-id}' somecommand`. A reference hidden inside a script or generated file cannot be prepared by the gateway.
+5. Run the command. An existing grant is bound automatically without another approval or token-spending Main turn. If access is absent, make one durable access request and retry after the operator approves it. Sessions remain reusable until release, timeout, revocation or rotation.
 
 ## Boundaries and recovery
 

@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  prepareVaultExecReferenceUse,
-  prepareVaultExecUse,
-} from "../../plugin/src/vault-exec-use";
+import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service";
+import { prepareVaultExecReferenceUse, prepareVaultExecUse } from "../../plugin/src/vault-exec-use";
 
 const binding = {
   id: "binding-1",
@@ -18,13 +16,7 @@ const binding = {
     methods: ["POST"],
     pathPrefixes: ["/v1/"],
     injection: { type: "bearer" as const },
-    envAliases: [
-      "EXAMPLE_API_KEY",
-      "PATH",
-      "LD_PRELOAD",
-      "EASY_VAULT_CAPABILITY",
-      "bad-name",
-    ],
+    envAliases: ["EXAMPLE_API_KEY", "PATH", "LD_PRELOAD", "EASY_VAULT_CAPABILITY", "bad-name"],
     allowPrivateNetwork: false,
     allowSameOriginRedirects: false,
     maxRequestBytes: 1024,
@@ -153,7 +145,11 @@ describe("trusted vault exec bridge", () => {
         workdir: "/workspace/worker-a",
         runtimeIdentity: "uid:22001",
       },
-      { getService: async () => service as any, broker: broker as any, notifyMain: notifyMain as any },
+      {
+        getService: async () => service as any,
+        broker: broker as any,
+        notifyMain: notifyMain as any,
+      },
     );
 
     expect(service.requestUse).toHaveBeenCalledWith(
@@ -171,20 +167,16 @@ describe("trusted vault exec bridge", () => {
     });
   });
 
-  it("requests main approval when command use is not already granted", async () => {
+  it("stops with durable-access guidance when command use is not granted", async () => {
     const service = {
       checkItemAccess: vi.fn(async () => ({
         allowed: false,
         item: { id: "item-1", title: "Example password", kind: "password", tags: [], aliases: [] },
       })),
-      requestUse: vi.fn(async () => ({
-        status: "pending",
-        request: { id: "request-1" },
-      })),
+      requestUse: vi.fn(),
       openUseSession: vi.fn(),
     };
     const broker = { register: vi.fn(), revoke: vi.fn() };
-    const notifyMain = vi.fn(async () => ({ requestId: "notice-1", deduplicated: false }));
 
     await expect(
       prepareVaultExecReferenceUse(
@@ -201,11 +193,37 @@ describe("trusted vault exec bridge", () => {
         {
           getService: async () => service as any,
           broker: broker as any,
-          notifyMain: notifyMain as any,
         },
       ),
-    ).rejects.toThrow(/awaiting main approval/i);
-    expect(notifyMain).toHaveBeenCalledWith(expect.objectContaining({ agentId: "owner" }));
+    ).rejects.toThrow(/request durable access with oc_vault/i);
+    expect(service.requestUse).not.toHaveBeenCalled();
     expect(service.openUseSession).not.toHaveBeenCalled();
+  });
+
+  it("uses the same guidance when the item is not discoverable", async () => {
+    const service = {
+      checkItemAccess: vi.fn(async () => {
+        throw new VaultAccessDeniedError();
+      }),
+      requestUse: vi.fn(),
+      openUseSession: vi.fn(),
+    };
+
+    await expect(
+      prepareVaultExecReferenceUse(
+        {
+          itemIds: ["item-1"],
+          command: "easy-vault tool --password vault:{item-1}",
+          agentId: "worker-a",
+          mainAgentId: "main",
+          sessionKey: "agent:worker-a:test:vault-command-hidden",
+          workspaceRoot: "/workspace/worker-a",
+          workdir: "/workspace/worker-a",
+          runtimeIdentity: "uid:22001",
+        },
+        { getService: async () => service as any, broker: { register: vi.fn(), revoke: vi.fn() } },
+      ),
+    ).rejects.toThrow(/ask Main to search all projects/i);
+    expect(service.requestUse).not.toHaveBeenCalled();
   });
 });

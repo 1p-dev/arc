@@ -14,6 +14,7 @@ import {
   scanOpenClawConfigMigration,
   scanProviderEnvironmentMigration,
   type VaultAction,
+  type VaultAccessMode,
   type VaultItemKind,
   type VaultItemMetadata,
   type VaultItemProvenance,
@@ -28,7 +29,7 @@ import {
   scanLegacyUserPromptCredentials,
 } from "../user-prompt-credential-migration.js";
 import {
-  createVaultAgentContext,
+  createVaultOperatorContext,
   isVaultManagementSurfaceAllowed,
   type VaultToolContext,
 } from "../vault-access.js";
@@ -160,6 +161,8 @@ function publicItem(item: VaultStoredItem) {
   return {
     ref: { source: "vault" as const, provider: "easy" as const, id: item.id },
     projectId: item.projectId,
+    accessMode: item.accessMode,
+    creator: item.creator,
     status: item.status,
     currentVersion: item.currentVersion,
     materialFingerprint: item.materialFingerprint,
@@ -230,6 +233,10 @@ export function createOcVaultManageTool(
             "grants",
             "grant",
             "revoke",
+            "access_mode",
+            "access_requests",
+            "access_request_decide",
+            "access_history",
             "bindings",
             "binding_revoke",
             "requests",
@@ -247,6 +254,17 @@ export function createOcVaultManageTool(
         principalId: {
           type: "string",
           description: "Required for agent, project and integration grants.",
+        },
+        grantProjectId: {
+          type: "string",
+          description:
+            "Project scope for an agent or project grant. Omit only for all-project access.",
+        },
+        effect: { type: "string", enum: ["allow", "deny"] },
+        accessMode: { type: "string", enum: ["owner-managed", "operator-managed"] },
+        allProjects: {
+          type: "boolean",
+          description: "List requests across every project. The Vault UI uses this by default.",
         },
         actions: {
           type: "array",
@@ -279,7 +297,8 @@ export function createOcVaultManageTool(
         limit: { type: "integer", minimum: 1, maximum: 100 },
         force: {
           type: "boolean",
-          description: "Delete even when durable references remain. Requires force-delete:<item-id>.",
+          description:
+            "Delete even when durable references remain. Requires force-delete:<item-id>.",
         },
         confirm: {
           type: "string",
@@ -305,7 +324,7 @@ export function createOcVaultManageTool(
           return jsonResult({ ok: true, status: await reloadVaultKeyProviderFromEnvironment() });
         }
 
-        const authorization = createVaultAgentContext(context, {
+        const authorization = createVaultOperatorContext(context, {
           consumer: "oc_vault_manage",
           purpose: `vault ${action}`,
         });
@@ -457,23 +476,38 @@ export function createOcVaultManageTool(
           const ref = parseRef(raw.ref);
           const principalType = nonEmptyString(raw.principalType);
           const principalId = nonEmptyString(raw.principalId);
-          const actions = stringArray(raw.actions);
+          const grantProjectId = nonEmptyString(raw.grantProjectId);
+          const requestedActions = stringArray(raw.actions);
           if (
             !ref ||
             !principalType ||
             !VAULT_PRINCIPAL_TYPES.includes(principalType as VaultPrincipalType) ||
-            !actions?.length ||
-            actions.some((entry) => !VAULT_ACTIONS.includes(entry as VaultAction)) ||
+            !requestedActions?.length ||
+            requestedActions.some((entry) => !VAULT_ACTIONS.includes(entry as VaultAction)) ||
             (["agent", "project", "integration"].includes(principalType) && !principalId) ||
-            (principalType === "integration" && actions.some((entry) => entry !== "use"))
+            (principalType === "integration" && requestedActions.some((entry) => entry !== "use"))
           ) {
             return errorResult("invalid_request");
+          }
+          // Older Vault pages called a metadata-only grant "Share". Keep
+          // those clients useful under the durable-access model: an operator
+          // share to an agent audience now includes command use.
+          const actions = [...requestedActions] as VaultAction[];
+          if (
+            raw.effect !== "deny" &&
+            principalType !== "integration" &&
+            actions.includes("discover") &&
+            !actions.includes("use")
+          ) {
+            actions.push("use");
           }
           const grant = await service.grantItem(authorization, {
             itemId: ref.id,
             principalType: principalType as VaultPrincipalType,
             principalId,
-            actions: actions as VaultAction[],
+            projectId: grantProjectId,
+            effect: raw.effect === "deny" ? "deny" : "allow",
+            actions,
             expiresAt: typeof raw.expiresAt === "number" ? raw.expiresAt : undefined,
           });
           return jsonResult({ ok: true, grant });
@@ -484,6 +518,54 @@ export function createOcVaultManageTool(
           if (!grantId) return errorResult("invalid_request");
           await service.revokeGrant(authorization, grantId);
           return jsonResult({ ok: true, revoked: grantId });
+        }
+
+        if (action === "access_mode") {
+          const ref = parseRef(raw.ref);
+          const accessMode = nonEmptyString(raw.accessMode) as VaultAccessMode | undefined;
+          if (!ref || (accessMode !== "owner-managed" && accessMode !== "operator-managed")) {
+            return errorResult("invalid_request");
+          }
+          const item = await service.setItemAccessMode(authorization, ref.id, accessMode);
+          return jsonResult({ ok: true, item: publicItem(item) });
+        }
+
+        if (action === "access_requests") {
+          const ref = parseRef(raw.ref);
+          const status = nonEmptyString(raw.status) as
+            | "pending"
+            | "approved"
+            | "denied"
+            | "cancelled"
+            | "expired"
+            | undefined;
+          const requests = await service.listAccessRequests(authorization, {
+            itemId: ref?.id,
+            projectId: raw.allProjects === true ? undefined : authorization.projectId,
+            status,
+          });
+          return jsonResult({ ok: true, requests });
+        }
+
+        if (action === "access_request_decide") {
+          const requestId = nonEmptyString(raw.requestId);
+          const decision =
+            raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
+          if (!requestId || !decision) return errorResult("invalid_request");
+          const request = await service.decideAccessRequest(authorization, requestId, {
+            decision,
+            reason: nonEmptyString(raw.reason),
+          });
+          return jsonResult({ ok: true, request });
+        }
+
+        if (action === "access_history") {
+          const ref = parseRef(raw.ref);
+          const events = await service.listAccessEvents(authorization, {
+            itemId: ref?.id,
+            limit: typeof raw.limit === "number" ? raw.limit : undefined,
+          });
+          return jsonResult({ ok: true, events });
         }
 
         if (action === "bindings") {

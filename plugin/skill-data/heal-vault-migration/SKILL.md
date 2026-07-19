@@ -22,14 +22,14 @@ Infrastructure-managed credentials are native, not legacy. For example, the gate
 
 1. Record the provider, old ENV or saved name, safe file basename, config field and failing consumer. Never record the value.
 2. Search `oc_vault` by the exact old identifier, then fuzzy terms. If no result is clear, omit `query` and page through all candidates with `nextCursor`. Keep ambiguous values as separate candidates and test them one at a time.
-3. Ask `main` to inspect native vault references with `oc_vault_manage` `references`. Also perform read-only searches for the identifier and aliases across active config, jobs and task payloads, Flowdown source and generated templates, skills, scripts, dynamic tools, MCP configuration and provider stores.
+3. Ask Main to search all Vault metadata when the item is outside this project; use the operator Vault details page for native-reference checks. Also perform read-only searches for the identifier and aliases across active config, jobs and task payloads, Flowdown source and generated templates, skills, scripts, dynamic tools, MCP configuration and provider stores.
 4. Classify each hit as active consumer, source template/generator, example, stale reference or unknown. Unknown and uninspectable consumers block retirement.
 
 ## Convert one consumer
 
 1. Produce a short impact list and identify the immutable vault reference for each value.
 2. Update both the active consumer and any template or generator that recreates it. Trusted platform integrations store native references; shell and CLI consumers run through `easy-vault` with literal `vault:{item-id}` arguments; Flowdown artefacts use `rt.credentials.request/use/release`.
-3. Test the real operation. First command use asks `main` automatically when permission is missing, then succeeds when retried after approval. Vault-backed CLI and Flowdown executions use a separate clean runtime identity. Include the normal schedule or trigger and a restart where relevant.
+3. Test the real operation. Migrated legacy items retain broad trusted-agent use to match their previous exposure; otherwise request missing access in `oc_vault` and retry after operator approval. Vault-backed CLI and Flowdown executions use a separate clean runtime identity. Include the normal schedule or trigger and a restart where relevant.
 4. Re-run the usage search and repeat for every consumer.
 
 Retire the old source only after the final scan is clear, all consumers pass securely, and the operator explicitly approves binding-aware deletion. There is no global cutover action. `migration_import` may make a non-destructive copy only when the item is missing and the operator has confirmed the source.

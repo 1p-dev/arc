@@ -120,6 +120,7 @@ function isExactGroqIntegrationGrant(grant: VaultGrant): boolean {
   return (
     grant.principalType === "integration" &&
     grant.principalId === GROQ_INTEGRATION &&
+    grant.effect === "allow" &&
     grant.expiresAt === undefined &&
     grant.actions.length === 1 &&
     grant.actions[0] === "use"
@@ -229,7 +230,12 @@ export async function syncManagedGroqCredential(
     );
     const metadata = managedGroqMetadata(target?.metadata, dependencies.now());
     if (!target) {
-      item = await service.createItem(managementContext, { metadata, material });
+      item = await service.createItem(managementContext, {
+        metadata,
+        material,
+        accessMode: "operator-managed",
+        initialAccess: "none",
+      });
     } else if (!materialMatches) {
       item = await service.replaceItem(managementContext, target.id, { metadata, material });
     } else if (JSON.stringify(metadata) !== JSON.stringify(target.metadata)) {
@@ -241,6 +247,9 @@ export async function syncManagedGroqCredential(
     material.fill(0);
   }
 
+  if (item.accessMode !== "operator-managed") {
+    item = await service.setItemAccessMode(managementContext, item.id, "operator-managed");
+  }
   await restrictToGroqIntegration(service, item.id);
 
   const authStore = dependencies.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
@@ -269,6 +278,9 @@ export async function syncManagedGroqCredential(
     const metadata = protectedLegacyGroqMetadata(reusableLegacy);
     if (JSON.stringify(metadata) !== JSON.stringify(reusableLegacy.metadata)) {
       await service.updateItemMetadata(managementContext, reusableLegacy.id, metadata);
+    }
+    if (reusableLegacy.accessMode !== "operator-managed") {
+      await service.setItemAccessMode(managementContext, reusableLegacy.id, "operator-managed");
     }
     await restrictToGroqIntegration(service, reusableLegacy.id);
   }

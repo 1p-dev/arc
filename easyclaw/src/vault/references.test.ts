@@ -10,6 +10,8 @@ import type { VaultStoredItem } from "./types.js";
 
 const item = (id = "item-1"): VaultStoredItem => ({
   id,
+  accessMode: "owner-managed",
+  creator: { principalType: "agent", principalId: "main" },
   status: "active",
   currentVersion: 1,
   materialFingerprint: "fingerprint",

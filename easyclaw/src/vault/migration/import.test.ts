@@ -9,13 +9,11 @@ import type { VaultAuthorizationContext } from "../types.js";
 import { importProviderEnvironmentMigration, scanProviderEnvironmentMigration } from "./import.js";
 
 const mainContext: VaultAuthorizationContext = {
-  principalType: "agent",
-  principalId: "main",
-  agentId: "main",
-  sessionKey: "agent:main:test:migration",
+  principalType: "operator",
+  principalId: "system:test-migration",
   consumer: "vault-migration",
   purpose: "provider environment migration",
-  mainAgent: true,
+  operator: true,
 };
 
 describe("provider environment migration import", () => {

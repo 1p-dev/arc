@@ -181,8 +181,8 @@ export function resolveToolVisibility(
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
   const allowlist = readAgentToolAllowlistSync(agentId);
   const isHardExcludedVaultTool = (name: string) =>
-    (isSandbox || agentId === "passthrough") &&
-    (name === "oc_vault" || name === "oc_vault_manage");
+    name === "oc_vault_manage" ||
+    ((isSandbox || agentId === "passthrough") && name === "oc_vault");
   const isAllowed = (name: string) =>
     !isHardExcludedVaultTool(name) && (!allowlist || allowlist.has(name));
   const loaded = getLoadedTools(agentId, sessionKey).filter(isAllowed);

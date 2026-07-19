@@ -10,7 +10,12 @@ import {
 } from "./search-ranking.js";
 import { VaultStore } from "./store.js";
 import type {
+  VaultAccessEvent,
+  VaultAccessMode,
+  VaultAccessRequest,
+  VaultAccessRequestStatus,
   VaultAction,
+  VaultActorRef,
   VaultAuditRecord,
   VaultAuthorizationContext,
   VaultGrant,
@@ -43,6 +48,7 @@ const DEFAULT_MANAGEMENT_LIST_LIMIT = 50;
 const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_USE_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_ACCESS_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
 
 export class VaultAccessDeniedError extends Error {
@@ -67,6 +73,8 @@ export class VaultItemInUseError extends Error {
 export interface VaultSearchResult {
   id: string;
   projectId?: string;
+  accessMode: VaultAccessMode;
+  creator: VaultActorRef;
   kind: VaultItemKind;
   exposure: VaultStoredItem["metadata"]["exposure"];
   title: string;
@@ -142,6 +150,10 @@ export type VaultUseRequestResult =
   | { status: "already-granted"; binding: VaultUseBinding }
   | { status: "pending"; request: VaultUseRequest };
 
+export type VaultAccessRequestResult =
+  | { status: "already-granted"; grant: VaultGrant }
+  | { status: "pending"; request: VaultAccessRequest };
+
 type IndexedItem = {
   item: VaultStoredItem;
   searchableText: string;
@@ -157,6 +169,33 @@ type VaultServiceOptions = {
 
 function normalizedText(value: string): string {
   return normalizeVaultSearchText(value);
+}
+
+function actorFromContext(context: VaultAuthorizationContext): VaultActorRef {
+  return {
+    principalType: context.principalType === "agent" ? "agent" : context.principalType,
+    principalId: context.agentId ?? context.principalId,
+    projectId: context.projectId,
+  };
+}
+
+function isOperatorContext(context: VaultAuthorizationContext): boolean {
+  return context.principalType === "operator" || context.operator === true;
+}
+
+function initialOwnerActions(kind: VaultItemKind): VaultAction[] {
+  return [
+    "discover",
+    "use",
+    ...(kind === "secure-note" ? (["read"] as const) : []),
+    "manage",
+    "share",
+    "delete",
+  ];
+}
+
+function initialRecipientActions(kind: VaultItemKind): VaultAction[] {
+  return ["discover", "use", ...(kind === "secure-note" ? (["read"] as const) : [])];
 }
 
 function samePolicy(left: VaultUsePolicy, right: VaultUsePolicy): boolean {
@@ -307,10 +346,73 @@ export class VaultService {
 
   async createItem(
     context: VaultAuthorizationContext,
-    input: { metadata: VaultItemMetadata; material: Uint8Array; expiresAt?: number },
+    input: {
+      metadata: VaultItemMetadata;
+      material: Uint8Array;
+      expiresAt?: number;
+      accessMode?: VaultAccessMode;
+      creator?: VaultActorRef;
+      initialAccess?: "creator" | "project" | "none";
+    },
   ): Promise<VaultStoredItem> {
-    this.#requireManagement(context, "manage", []);
-    const item = await this.#store.createItem({ ...input, projectId: context.projectId });
+    if (context.principalType === "integration") {
+      this.#deny(context, "create", undefined, "role_excluded");
+    }
+    if (context.principalType === "agent") {
+      this.#requireAgentSurface(context);
+      if (!context.projectId) this.#deny(context, "create", undefined, "project_required");
+    }
+    const operator = isOperatorContext(context);
+    const contextActor = actorFromContext(context);
+    const creator: VaultActorRef = input.creator
+      ? {
+          ...input.creator,
+          projectId: input.creator.projectId ?? context.projectId,
+        }
+      : contextActor;
+    if (
+      !operator &&
+      (creator.principalType !== "agent" ||
+        creator.principalId !== contextActor.principalId ||
+        creator.projectId !== contextActor.projectId)
+    ) {
+      this.#deny(context, "create", undefined, "creator_override_denied");
+    }
+    if (!operator && input.accessMode === "operator-managed") {
+      this.#deny(context, "create", undefined, "access_mode_denied");
+    }
+    const initialAccess =
+      input.initialAccess ??
+      (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
+    const created = await this.#store.createItem({
+      metadata: input.metadata,
+      material: input.material,
+      expiresAt: input.expiresAt,
+      projectId: context.projectId,
+      accessMode: input.accessMode,
+      creator,
+    });
+    if (creator.principalType === "agent" && creator.principalId) {
+      this.#store.addGrant({
+        itemId: created.id,
+        principalType: "agent",
+        principalId: creator.principalId,
+        projectId: creator.projectId ?? created.projectId,
+        actions: initialOwnerActions(created.metadata.kind),
+        createdBy: contextActor,
+      });
+    }
+    if (initialAccess === "project" && created.projectId) {
+      this.#store.addGrant({
+        itemId: created.id,
+        principalType: "project",
+        principalId: created.projectId,
+        projectId: created.projectId,
+        actions: initialRecipientActions(created.metadata.kind),
+        createdBy: contextActor,
+      });
+    }
+    const item = (await this.#store.getItem(created.id)) ?? created;
     this.#indexItem(item);
     this.#audit(context, "create", "allowed", item.id);
     return item;
@@ -414,16 +516,81 @@ export class VaultService {
       itemId: string;
       principalType: VaultPrincipalType;
       principalId?: string;
+      projectId?: string;
+      effect?: "allow" | "deny";
       actions: VaultAction[];
       expiresAt?: number;
     },
   ): Promise<VaultGrant> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "grant");
-    this.#requireManagement(context, "share", this.#store.listGrants(input.itemId), input.itemId);
-    if (input.actions.includes("read") && item.metadata.kind !== "secure-note") {
+    const grants = this.#store.listGrants(input.itemId);
+    const operator = isOperatorContext(context);
+    if (!operator) {
+      this.#requireManagement(context, "share", grants, input.itemId);
+      if (item.accessMode !== "owner-managed") {
+        this.#deny(context, "grant", item.id, "operator_controlled");
+      }
+      if (!item.projectId || context.projectId !== item.projectId) {
+        this.#deny(context, "grant", item.id, "cross_project_operator_required");
+      }
+      if (
+        !(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(
+          input.principalType,
+        )
+      ) {
+        this.#deny(context, "grant", item.id, "principal_operator_required");
+      }
+    }
+    const effect = input.effect ?? "allow";
+    const actions = [...new Set(input.actions)];
+    if (
+      effect === "allow" &&
+      item.metadata.kind === "secure-note" &&
+      actions.some((action) => action === "manage" || action === "share" || action === "delete") &&
+      !actions.includes("read")
+    ) {
+      actions.push("read");
+    }
+    if (effect === "allow" && actions.includes("read") && item.metadata.kind !== "secure-note") {
       throw new Error("Only secure-note items may receive a read grant");
     }
-    const grant = this.#store.addGrant(input);
+    let projectId = input.projectId?.trim() || undefined;
+    if (input.principalType === "project") {
+      projectId = input.principalId?.trim() || projectId;
+    } else if (
+      !operator ||
+      input.principalType === "agent" ||
+      input.principalType === "main-agent"
+    ) {
+      projectId ??= item.projectId;
+    }
+    if (!operator && projectId !== item.projectId) {
+      this.#deny(context, "grant", item.id, "cross_project_operator_required");
+    }
+    if (
+      !operator &&
+      input.principalType === "agent" &&
+      (!input.principalId?.trim() || !projectId)
+    ) {
+      this.#deny(context, "grant", item.id, "principal_required");
+    }
+    const existing = grants.find(
+      (grant) =>
+        grant.principalType === input.principalType &&
+        grant.principalId === input.principalId?.trim() &&
+        grant.projectId === projectId &&
+        grant.effect === effect &&
+        grant.expiresAt === input.expiresAt &&
+        actions.every((action) => grant.actions.includes(action)),
+    );
+    if (existing) return existing;
+    const grant = this.#store.addGrant({
+      ...input,
+      actions,
+      projectId,
+      effect,
+      createdBy: actorFromContext(context),
+    });
     await this.#refreshIndexedItem(item.id);
     this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "grant", "allowed", input.itemId);
@@ -435,8 +602,21 @@ export class VaultService {
     if (!grant) {
       this.#deny(context, "revoke", undefined, "not_visible");
     }
+    const item = await this.#managedItemOrDeny(grant.itemId, context, "revoke");
     this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
-    this.#store.removeGrant(grant.id);
+    if (!isOperatorContext(context)) {
+      if (item.accessMode !== "owner-managed") {
+        this.#deny(context, "revoke", item.id, "operator_controlled");
+      }
+      if (
+        !item.projectId ||
+        item.projectId !== context.projectId ||
+        grant.projectId !== item.projectId
+      ) {
+        this.#deny(context, "revoke", item.id, "cross_project_operator_required");
+      }
+    }
+    this.#store.removeGrant(grant.id, actorFromContext(context));
     await this.#refreshIndexedItem(grant.itemId);
     this.#leases.invalidateItem(grant.itemId);
     this.#useSessions.invalidateItem(grant.itemId);
@@ -449,6 +629,210 @@ export class VaultService {
     this.#requireManagement(context, "share", grants, item.id);
     this.#audit(context, "grant_list", "allowed", item.id);
     return grants;
+  }
+
+  async setItemAccessMode(
+    context: VaultAuthorizationContext,
+    itemId: string,
+    accessMode: VaultAccessMode,
+  ): Promise<VaultStoredItem> {
+    this.#requireOperator(context, "access_mode", itemId);
+    const item = await this.#managedItemOrDeny(itemId, context, "access_mode");
+    const updated = await this.#store.setItemAccessMode(
+      item.id,
+      accessMode,
+      actorFromContext(context),
+    );
+    this.#indexItem(updated);
+    this.#leases.invalidateItem(item.id);
+    this.#useSessions.invalidateItem(item.id);
+    this.#audit(context, "access_mode", "allowed", item.id, accessMode);
+    return updated;
+  }
+
+  async requestAccess(
+    context: VaultAuthorizationContext,
+    input: {
+      itemId: string;
+      target?: VaultActorRef;
+      effect?: "allow" | "deny";
+      actions: VaultAction[];
+      reason?: string;
+    },
+  ): Promise<VaultAccessRequestResult> {
+    this.#requireAgentSurface(context);
+    const item = await this.#store.getItem(input.itemId);
+    if (!item || item.status !== "active") {
+      this.#deny(context, "access_request", undefined, "not_visible");
+    }
+    if (!context.projectId) {
+      this.#deny(context, "access_request", item.id, "project_required");
+    }
+    const requester = actorFromContext(context);
+    const target: VaultActorRef = input.target
+      ? {
+          ...input.target,
+          projectId: input.target.projectId ?? context.projectId,
+        }
+      : {
+          principalType: "agent",
+          principalId: context.agentId ?? context.principalId,
+          projectId: context.projectId,
+        };
+    if (
+      !(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(
+        target.principalType,
+      )
+    ) {
+      this.#deny(context, "access_request", item.id, "principal_operator_required");
+    }
+    const grants = this.#store.listGrants(item.id);
+    if (!context.mainAgent) {
+      const ownAgentId = context.agentId ?? context.principalId;
+      const targetsSelf =
+        target.principalType === "agent" &&
+        target.principalId === ownAgentId &&
+        target.projectId === context.projectId;
+      const targetsOwnProject =
+        target.principalType === "project" &&
+        target.principalId === context.projectId &&
+        target.projectId === context.projectId;
+      const ownsSharing = authorizeVaultAction(grants, "share", context);
+      if (!targetsSelf && !targetsOwnProject && !ownsSharing) {
+        this.#deny(context, "access_request", item.id, "request_target_denied");
+      }
+    }
+    if (input.actions.length === 0) throw new Error("Vault access request requires an action");
+    if (input.actions.includes("read") && item.metadata.kind !== "secure-note") {
+      throw new Error("Only secure-note items may receive a read grant");
+    }
+    const effect = input.effect ?? "allow";
+    const existing = grants.find(
+      (grant) =>
+        grant.principalType === target.principalType &&
+        grant.principalId === target.principalId &&
+        grant.projectId === target.projectId &&
+        grant.effect === effect &&
+        input.actions.every((action) => grant.actions.includes(action)) &&
+        (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
+    );
+    if (existing) return { status: "already-granted", grant: existing };
+    const pending = this.#store
+      .listAccessRequests({ itemId: item.id, status: "pending" })
+      .find(
+        (request) =>
+          request.requester.principalType === requester.principalType &&
+          request.requester.principalId === requester.principalId &&
+          request.requester.projectId === requester.projectId &&
+          request.target.principalType === target.principalType &&
+          request.target.principalId === target.principalId &&
+          request.target.projectId === target.projectId &&
+          request.effect === effect &&
+          JSON.stringify(request.actions) === JSON.stringify([...new Set(input.actions)]),
+      );
+    const request =
+      pending ??
+      this.#store.addAccessRequest({
+        itemId: item.id,
+        requester,
+        target,
+        effect,
+        actions: input.actions,
+        reason: input.reason,
+        expiresAt: Date.now() + DEFAULT_ACCESS_REQUEST_TTL_MS,
+      });
+    this.#audit(context, "access_request", "allowed", item.id, pending ? "pending" : request.id);
+    return { status: "pending", request };
+  }
+
+  async listAccessRequests(
+    context: VaultAuthorizationContext,
+    input: { itemId?: string; projectId?: string; status?: VaultAccessRequestStatus } = {},
+  ): Promise<VaultAccessRequest[]> {
+    this.#requireOperator(context, "access_request_list");
+    const requests = this.#store.listAccessRequests({
+      itemId: input.itemId,
+      requesterProjectId: input.projectId,
+      status: input.status,
+    });
+    this.#audit(context, "access_request_list", "allowed");
+    return requests;
+  }
+
+  async listOwnAccessRequests(
+    context: VaultAuthorizationContext,
+    status?: VaultAccessRequestStatus,
+  ): Promise<VaultAccessRequest[]> {
+    this.#requireAgentSurface(context);
+    const actor = actorFromContext(context);
+    const requests = this.#store
+      .listAccessRequests({ requesterProjectId: actor.projectId, status })
+      .filter(
+        (request) =>
+          request.requester.principalType === actor.principalType &&
+          request.requester.principalId === actor.principalId &&
+          request.requester.projectId === actor.projectId,
+      );
+    this.#audit(context, "access_request_own_list", "allowed");
+    return requests;
+  }
+
+  async decideAccessRequest(
+    context: VaultAuthorizationContext,
+    requestId: string,
+    input: { decision: "approve" | "deny"; reason?: string },
+  ): Promise<VaultAccessRequest> {
+    this.#requireOperator(context, "access_request_decide");
+    const request = this.#store.getAccessRequest(requestId);
+    if (!request) this.#deny(context, "access_request_decide", undefined, "not_visible");
+    if (request.status !== "pending") return request;
+    const item = await this.#store.getItem(request.itemId);
+    if (!item || item.status !== "active") {
+      this.#deny(context, "access_request_decide", request.itemId, "item_inactive");
+    }
+    if (input.decision === "deny") {
+      const denied = this.#store.decideAccessRequest({
+        id: request.id,
+        status: "denied",
+        decidedBy: actorFromContext(context),
+        decisionReason: input.reason,
+      });
+      if (!denied) this.#deny(context, "access_request_decide", item.id, "not_visible");
+      this.#audit(context, "access_request_deny", "allowed", item.id, request.id);
+      return denied;
+    }
+    const grant = await this.grantItem(context, {
+      itemId: item.id,
+      principalType: request.target.principalType,
+      principalId: request.target.principalId,
+      projectId: request.target.projectId,
+      effect: request.effect,
+      actions: request.actions,
+    });
+    const approved = this.#store.decideAccessRequest({
+      id: request.id,
+      status: "approved",
+      decidedBy: actorFromContext(context),
+      decisionReason: input.reason,
+      grantId: grant.id,
+    });
+    if (!approved) this.#deny(context, "access_request_decide", item.id, "not_visible");
+    this.#audit(context, "access_request_approve", "allowed", item.id, request.id);
+    return approved;
+  }
+
+  async listAccessEvents(
+    context: VaultAuthorizationContext,
+    input: { itemId?: string; limit?: number } = {},
+  ): Promise<VaultAccessEvent[]> {
+    if (!isOperatorContext(context)) {
+      if (!input.itemId) this.#deny(context, "access_history", undefined, "item_required");
+      const item = await this.#managedItemOrDeny(input.itemId, context, "access_history");
+      this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    }
+    const events = this.#store.listAccessEvents(input);
+    this.#audit(context, "access_history", "allowed", input.itemId);
+    return events;
   }
 
   async createUseBinding(
@@ -557,10 +941,8 @@ export class VaultService {
     const policy = normalizeVaultUsePolicy(input.policy);
     const limits = normalizeVaultUseLimits(input.limits);
     const timeouts = normalizeVaultUseTimeouts(input);
-    const principalType = context.mainAgent ? "main-agent" : "agent";
-    const principalId = context.mainAgent
-      ? context.principalId
-      : (context.agentId ?? context.principalId);
+    const principalType = "agent" as const;
+    const principalId = context.agentId ?? context.principalId;
     const candidate = this.#store
       .listUseBindings({ itemId: item.id, activeOnly: true })
       .find(
@@ -577,6 +959,22 @@ export class VaultService {
     if (candidate && authorizeVaultAction(grants, "use", context)) {
       this.#audit(context, "use_request", "allowed", item.id, "already_granted");
       return { status: "already-granted", binding: candidate };
+    }
+    if (authorizeVaultAction(grants, "use", context)) {
+      const binding = this.#store.addUseBinding({
+        itemId: item.id,
+        projectId: context.projectId,
+        principalType,
+        principalId,
+        consumer: context.consumer,
+        purpose: context.purpose,
+        policy,
+        limits,
+        ...timeouts,
+      });
+      await this.#refreshIndexedItem(item.id);
+      this.#audit(context, "use_request", "allowed", item.id, "auto_bound");
+      return { status: "already-granted", binding };
     }
     const pending = this.#store
       .listUseRequests({
@@ -647,6 +1045,7 @@ export class VaultService {
     requestId: string,
     input: { decision: "approve" | "deny"; reason?: string },
   ): Promise<VaultUseRequest> {
+    this.#requireOperator(context, "use_request_decide");
     const request = this.#store.getUseRequest(requestId);
     if (!request) this.#deny(context, "use_request_decide", undefined, "not_visible");
     const item = await this.#managedItemOrDeny(request.itemId, context, "use_request_decide");
@@ -680,6 +1079,7 @@ export class VaultService {
         itemId: item.id,
         principalType: request.principalType,
         principalId: request.principalId,
+        projectId: request.projectId,
         actions: ["discover", "use"],
       });
     }
@@ -1283,6 +1683,12 @@ export class VaultService {
     }
   }
 
+  #requireOperator(context: VaultAuthorizationContext, action: string, itemId?: string): void {
+    if (!isOperatorContext(context)) {
+      this.#deny(context, action, itemId, "operator_required");
+    }
+  }
+
   async #ensureInitialized(): Promise<void> {
     if (!this.#initialized) {
       await this.initialize();
@@ -1340,6 +1746,8 @@ export class VaultService {
     return {
       id: item.id,
       projectId: item.projectId,
+      accessMode: item.accessMode,
+      creator: { ...item.creator },
       kind: item.metadata.kind,
       exposure: item.metadata.exposure,
       title: item.metadata.title,

@@ -72,18 +72,30 @@ function canGrantAgent(agentId: string | undefined): agentId is string {
   return Boolean(agentId && agentId !== PASSTHROUGH_AGENT_ID && !isAgentSandboxed(agentId));
 }
 
-function hasAgentGrant(grants: readonly VaultGrant[], agentId: string): boolean {
+function hasAgentGrant(
+  grants: readonly VaultGrant[],
+  agentId: string,
+  projectId?: string,
+): boolean {
   return grants.some(
     (grant) =>
+      grant.effect === "allow" &&
       grant.principalType === "agent" &&
       grant.principalId === agentId &&
-      grant.actions.includes("discover"),
+      grant.projectId === normalizedOptionalText(projectId) &&
+      ["discover", "use", "manage", "share", "delete"].every((action) =>
+        grant.actions.includes(action as VaultGrant["actions"][number]),
+      ),
   );
 }
 
-export function userPromptVaultSourceId(name: string): string {
+export function userPromptVaultSourceId(name: string, projectId?: string): string {
   assertValidUserPromptCredentialName(name);
-  return `user-prompt:${name.toLocaleLowerCase()}`;
+  const canonicalName = name.toLocaleLowerCase();
+  const project = normalizedOptionalText(projectId);
+  return project
+    ? `user-prompt:project:${encodeURIComponent(project)}:${canonicalName}`
+    : `user-prompt:${canonicalName}`;
 }
 
 export async function saveUserPromptVaultCredential(
@@ -105,7 +117,7 @@ export async function saveUserPromptVaultCredential(
   }
 
   const name = input.name.toLocaleLowerCase();
-  const sourceId = userPromptVaultSourceId(name);
+  const sourceId = userPromptVaultSourceId(name, input.projectId);
   const context = dependencies.context ?? operatorContext(normalizedOptionalText(input.projectId));
   const service = dependencies.service ?? (await getVaultService());
   const existing = await service.findImportedItem(context, sourceId);
@@ -140,34 +152,54 @@ export async function saveUserPromptVaultCredential(
   };
   const material =
     typeof input.value === "string" ? Buffer.from(input.value, "utf8") : Buffer.from(input.value);
-  const item = existing
-    ? await service.replaceItem(context, existing.id, {
-        metadata,
-        material,
-        expiresAt: input.expiresAt,
-      })
-    : await service.createItem(context, { metadata, material, expiresAt: input.expiresAt });
+  try {
+    const item = existing
+      ? await service.replaceItem(context, existing.id, {
+          metadata,
+          material,
+          expiresAt: input.expiresAt,
+        })
+      : await service.createItem(context, {
+          metadata,
+          material,
+          expiresAt: input.expiresAt,
+          creator: canGrantAgent(agentId)
+            ? { principalType: "agent", principalId: agentId, projectId: input.projectId }
+            : undefined,
+          initialAccess: canGrantAgent(agentId) ? "creator" : undefined,
+        });
 
-  let grantedToAgent = false;
-  if (canGrantAgent(agentId)) {
-    const grants = await service.listItemGrants(context, item.id);
-    if (!hasAgentGrant(grants, agentId)) {
-      await service.grantItem(context, {
-        itemId: item.id,
-        principalType: "agent",
-        principalId: agentId,
-        actions: ["discover"],
-      });
+    let grantedToAgent = false;
+    if (canGrantAgent(agentId)) {
+      const grants = await service.listItemGrants(context, item.id);
+      if (!hasAgentGrant(grants, agentId, input.projectId)) {
+        await service.grantItem(context, {
+          itemId: item.id,
+          principalType: "agent",
+          principalId: agentId,
+          projectId: input.projectId,
+          actions: [
+            "discover",
+            "use",
+            ...(item.metadata.kind === "secure-note" ? (["read"] as const) : []),
+            "manage",
+            "share",
+            "delete",
+          ],
+        });
+      }
+      grantedToAgent = true;
     }
-    grantedToAgent = true;
-  }
 
-  return {
-    name,
-    ref: { source: "vault", provider: "easy", id: item.id },
-    item,
-    grantedToAgent,
-  };
+    return {
+      name,
+      ref: { source: "vault", provider: "easy", id: item.id },
+      item,
+      grantedToAgent,
+    };
+  } finally {
+    material.fill(0);
+  }
 }
 
 export { InvalidCredentialNameError };

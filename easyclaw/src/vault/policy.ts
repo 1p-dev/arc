@@ -1,3 +1,5 @@
+import { evaluateResourceAccess } from "../access-control/evaluator.js";
+import type { ResourceAccessGrant } from "../access-control/types.js";
 import type { VaultAction, VaultAuthorizationContext, VaultGrant } from "./types.js";
 
 type VaultPolicyOptions = {
@@ -6,7 +8,7 @@ type VaultPolicyOptions = {
 };
 
 export function vaultPrincipalMatches(
-  principal: Pick<VaultGrant, "principalType" | "principalId">,
+  principal: Pick<VaultGrant, "principalType" | "principalId" | "projectId">,
   context: VaultAuthorizationContext,
 ): boolean {
   switch (principal.principalType) {
@@ -58,22 +60,7 @@ export function authorizeVaultAction(
   if (context.principalType === "operator" || context.operator === true) {
     return true;
   }
-  if (
-    context.principalType === "agent" &&
-    context.mainAgent === true &&
-    (action === "discover" || action === "manage" || action === "share" || action === "delete")
-  ) {
-    return true;
-  }
-
-  // Trusted ordinary agents may discover encrypted item metadata. Secret use
-  // and model-readable access still require an explicit matching grant.
-  if (
-    context.principalType === "agent" &&
-    action === "discover" &&
-    options.itemProjectId !== undefined &&
-    options.itemProjectId === context.projectId
-  ) {
+  if (context.principalType === "agent" && context.mainAgent === true && action === "discover") {
     return true;
   }
 
@@ -83,11 +70,31 @@ export function authorizeVaultAction(
     return false;
   }
 
-  const now = options.now ?? Date.now();
-  return grants.some(
-    (grant) =>
-      (grant.expiresAt === undefined || grant.expiresAt > now) &&
-      grant.actions.includes(action) &&
-      vaultPrincipalMatches(grant, context),
-  );
+  const resourceGrants: Array<
+    ResourceAccessGrant<VaultAction, "vault-item", VaultGrant["principalType"]>
+  > = grants.map((grant) => ({
+    id: grant.id,
+    resource: { kind: "vault-item", id: grant.itemId },
+    principal: {
+      type: grant.principalType,
+      id: grant.principalId,
+      projectId: grant.projectId,
+    },
+    effect: grant.effect,
+    actions: grant.actions,
+    createdAt: grant.createdAt,
+    expiresAt: grant.expiresAt,
+  }));
+  return evaluateResourceAccess(resourceGrants, action, context, {
+    now: options.now,
+    principalMatches: (principal, candidate) =>
+      vaultPrincipalMatches(
+        {
+          principalType: principal.type,
+          principalId: principal.id,
+          projectId: principal.projectId,
+        },
+        candidate as VaultAuthorizationContext,
+      ),
+  }).allowed;
 }

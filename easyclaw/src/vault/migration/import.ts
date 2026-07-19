@@ -80,8 +80,10 @@ function grantCovers(
   },
 ): boolean {
   return (
+    grant.effect === "allow" &&
     grant.principalType === desired.principalType &&
     grant.principalId === desired.principalId &&
+    grant.projectId === undefined &&
     desired.actions.every((action) => grant.actions.includes(action)) &&
     (grant.expiresAt === undefined || grant.expiresAt > Date.now())
   );
@@ -102,9 +104,11 @@ async function ensureMigrationGrants(params: {
       principalType: "trusted-agents" as const,
       actions: [
         "discover",
-        ...(params.candidate.shareWithTrustedAgents === true && !params.candidate.oauthCredential
-          ? ["use" as const]
-          : []),
+        // Legacy process/config credentials were already available across the
+        // trusted agent runtime. Preserve that exposure while the old path
+        // remains in place; managed infrastructure and OAuth items are
+        // tightened separately by their owning integrations.
+        ...(!params.candidate.oauthCredential ? (["use"] as const) : []),
       ] as VaultAction[],
     },
     ...params.candidate.consumers.map((consumer) => ({
@@ -166,11 +170,7 @@ export async function importVaultMigrationCandidate(
       item =
         JSON.stringify(mergedMetadata) === JSON.stringify(existing.metadata)
           ? existing
-          : await runtime.service.updateItemMetadata(
-              runtime.context,
-              existing.id,
-              mergedMetadata,
-            );
+          : await runtime.service.updateItemMetadata(runtime.context, existing.id, mergedMetadata);
       status = "already-imported";
     } else if (existing) {
       item = await runtime.service.replaceItem(runtime.context, existing.id, {
@@ -182,6 +182,12 @@ export async function importVaultMigrationCandidate(
       item = await runtime.service.createItem(runtime.context, {
         metadata,
         material: candidate.material,
+        creator: {
+          principalType: "agent",
+          principalId: "main",
+          projectId: runtime.context.projectId,
+        },
+        initialAccess: "creator",
       });
       status = "imported";
     }

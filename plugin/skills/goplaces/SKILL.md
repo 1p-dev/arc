@@ -35,7 +35,7 @@ Install
 Credential use
 
 - Load `vault-use`, find the Google Places item, then run commands as `easy-vault env GOOGLE_PLACES_API_KEY='vault:{item-id}' goplaces ...`.
-- First use asks `main` for permission automatically. Reuse the grant for route and directions calls only when it is the intended key.
+- An existing grant works immediately; otherwise request access with `oc_vault`. Reuse it for route and directions calls only when it is the intended key.
 - Do not use a key file or persistent environment variable. Keep API restrictions and quota limits enabled because these calls may be billed.
 
 Common commands

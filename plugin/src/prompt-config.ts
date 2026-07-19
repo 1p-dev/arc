@@ -157,7 +157,7 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
  * the coordinator surface noisy enough to pick adjacent wrong tools. The
  * coordinator now has an explicit lifecycle kernel plus specialist toolsets.
  */
-export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*"];
+export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*", "oc_vault_manage"];
 
 /** All standard bootstrap file names (for hook filtering). */
 export const STANDARD_BOOTSTRAP_FILES = [

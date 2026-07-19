@@ -46,7 +46,7 @@ If a request straddles two (e.g. "search is empty because the project never inde
 These skills need two non-secret values and one vault item:
 
 1. **`$FOLD_URL`** -- the instance base URL, no `/api` prefix, routes sit on root (default `http://localhost:8765`). Public probe: `GET $FOLD_URL/health` (no auth).
-2. **A Fold vault reference** -- find the item with `oc_vault` and use its `vault:{item-id}` command form. First use asks `main` for permission automatically.
+2. **A Fold vault reference** -- find the item with `oc_vault` and use its `vault:{item-id}` command form. An existing grant works immediately; otherwise request access with `oc_vault`.
 3. **`$PROJECT`** -- the project slug (preferred, e.g. `fold-example`) or UUID. Almost every route is scoped: `/projects/$PROJECT/...`. If you don't know it, list projects (`fold-api-projects`).
 
 ### Where the values come from on Easy

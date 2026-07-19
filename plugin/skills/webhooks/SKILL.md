@@ -127,7 +127,7 @@ gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
 
 ### 2. Test the endpoint
 
-Ask the operator or configured external service to send the test request. If an agent must test it, load `vault-use` and run `easy-vault curl` with the hook item's literal reference in the bearer header. First use asks `main` for permission. A successful wake returns `200` and triggers the main session.
+Ask the operator or configured external service to send the test request. If an agent must test it, load `vault-use` and run `easy-vault curl` with the hook item's literal reference in the bearer header. An existing grant works immediately; otherwise request access with `oc_vault`. A successful wake returns `200` and triggers the main session.
 
 ---
 

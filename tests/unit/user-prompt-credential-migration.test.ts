@@ -11,6 +11,10 @@ import {
   runAutomaticLegacyUserPromptCredentialMigration,
   scanLegacyUserPromptCredentials,
 } from "../../plugin/src/user-prompt-credential-migration.js";
+import {
+  saveUserPromptVaultCredential,
+  userPromptVaultSourceId,
+} from "../../plugin/src/user-prompt-vault.js";
 
 const operator: VaultAuthorizationContext = {
   principalType: "operator",
@@ -90,6 +94,43 @@ describe("legacy user_prompt credential migration", () => {
 
     const matchingItems = await service.findItemsWithMaterial(operator, Buffer.from(secret));
     expect(matchingItems).toEqual([expect.objectContaining({ id: item!.id })]);
+  });
+
+  it("keeps newly saved names separate across projects and gives each creator ownership", async () => {
+    const first = await saveUserPromptVaultCredential(
+      {
+        name: "shared-api-key",
+        value: "project-a-value",
+        agentId: "agent-a",
+        projectId: "project-a",
+      },
+      { service, context: { ...operator, projectId: "project-a" } },
+    );
+    const second = await saveUserPromptVaultCredential(
+      {
+        name: "shared-api-key",
+        value: "project-b-value",
+        agentId: "agent-b",
+        projectId: "project-b",
+      },
+      { service, context: { ...operator, projectId: "project-b" } },
+    );
+
+    expect(first.ref.id).not.toBe(second.ref.id);
+    expect(userPromptVaultSourceId("shared-api-key", "project-a")).not.toBe(
+      userPromptVaultSourceId("shared-api-key", "project-b"),
+    );
+    await expect(
+      service.findImportedItem(operator, userPromptVaultSourceId("shared-api-key", "project-a")),
+    ).resolves.toMatchObject({ id: first.ref.id, projectId: "project-a" });
+    await expect(service.listItemGrants(operator, first.ref.id)).resolves.toEqual([
+      expect.objectContaining({
+        principalType: "agent",
+        principalId: "agent-a",
+        projectId: "project-a",
+        actions: expect.arrayContaining(["discover", "use", "manage", "share", "delete"]),
+      }),
+    ]);
   });
 
   it("recovers a lone atomic-write temp file but requires review for case collisions", async () => {

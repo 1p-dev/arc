@@ -1968,6 +1968,11 @@ export type OperatorRequestAction =
       kind: "site_assist";
       prompt: string;
       label?: string;
+    }
+  | {
+      kind: "open_path";
+      path: string;
+      label?: string;
     };
 
 export type OperatorRequest = {

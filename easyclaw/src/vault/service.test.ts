@@ -36,6 +36,15 @@ const mainContext = (): VaultAuthorizationContext => ({
   mainAgent: true,
 });
 
+const operatorContext = (projectId = "project-a"): VaultAuthorizationContext => ({
+  principalType: "operator",
+  principalId: "operator-ui",
+  projectId,
+  consumer: "vault-ui",
+  purpose: "operator vault management",
+  operator: true,
+});
+
 const workerContext = (
   overrides: Partial<VaultAuthorizationContext> = {},
 ): VaultAuthorizationContext => ({
@@ -85,7 +94,7 @@ describe("vault service", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("lets trusted agents search encrypted metadata while use remains grant-bound", async () => {
+  it("shows only explicitly shared metadata and keeps use grant-bound", async () => {
     const main = mainContext();
     const named = await service.createItem(main, {
       metadata: metadata("OpenAI release key", {
@@ -117,7 +126,7 @@ describe("vault service", () => {
     });
 
     expect(named.projectId).toBe("project-a");
-    await expect(service.search(workerContext(), {})).resolves.toHaveLength(3);
+    await expect(service.search(workerContext(), {})).resolves.toHaveLength(2);
     await expect(service.search(workerContext(), { query: "primary model" })).resolves.toEqual([
       expect.objectContaining({ id: named.id, title: "OpenAI release key" }),
     ]);
@@ -126,19 +135,12 @@ describe("vault service", () => {
     ]);
     await expect(
       service.search(workerContext(), { query: "Private operator note" }),
-    ).resolves.toEqual([
-      expect.objectContaining({ title: "Private operator note", projectId: "project-a" }),
-    ]);
-    const privateItem = (
-      await service.search(workerContext(), {
-        query: "Private operator note",
-      })
-    )[0]!;
+    ).resolves.toEqual([]);
     await expect(
-      service.checkItemAccess(workerContext(), { itemId: privateItem.id, mode: "use" }),
-    ).resolves.toMatchObject({ allowed: false });
-    await expect(
-      service.getItem(workerContext(), { itemId: privateItem.id, mode: "use" }),
+      service.checkItemAccess(workerContext(), {
+        itemId: (await service.search(main, { query: "Private operator note" }))[0]!.id,
+        mode: "use",
+      }),
     ).rejects.toBeInstanceOf(VaultAccessDeniedError);
   });
 
@@ -153,10 +155,11 @@ describe("vault service", () => {
     );
 
     await expect(service.search(workerContext(), { query: "Other project" })).resolves.toEqual([]);
-    await service.grantItem(main, {
+    await service.grantItem(operatorContext("project-b"), {
       itemId: otherProject.id,
       principalType: "agent",
       principalId: "worker-a",
+      projectId: "project-a",
       actions: ["discover"],
     });
     await expect(service.search(workerContext(), { query: "Other project" })).resolves.toEqual([
@@ -178,14 +181,17 @@ describe("vault service", () => {
         },
       }),
       material: Buffer.from("migrated-voice-value"),
+      initialAccess: "project",
     });
     const stripe = await service.createItem(main, {
       metadata: metadata("Stripe billing key"),
       material: Buffer.from("stripe-value"),
+      initialAccess: "project",
     });
     const github = await service.createItem(main, {
       metadata: metadata("GitHub automation key"),
       material: Buffer.from("github-value"),
+      initialAccess: "project",
     });
 
     const fuzzy = await service.searchPage(workerContext(), { query: "elevenlabz" });
@@ -208,9 +214,9 @@ describe("vault service", () => {
       limit: 2,
       cursor: rankedFirst.nextCursor,
     });
-    expect(
-      new Set([...rankedFirst.items, ...rankedSecond.items].map((item) => item.id)),
-    ).toEqual(new Set([migrated.id, stripe.id, github.id]));
+    expect(new Set([...rankedFirst.items, ...rankedSecond.items].map((item) => item.id))).toEqual(
+      new Set([migrated.id, stripe.id, github.id]),
+    );
 
     const first = await service.searchPage(workerContext(), { limit: 2 });
     const second = await service.searchPage(workerContext(), {
@@ -251,9 +257,10 @@ describe("vault service", () => {
       );
     }
 
-    const first = await service.listItemsPage(main, { limit: 2 });
-    const second = await service.listItemsPage(main, { limit: 2, cursor: first.nextCursor });
-    const third = await service.listItemsPage(main, { limit: 2, cursor: second.nextCursor });
+    const operator = operatorContext();
+    const first = await service.listItemsPage(operator, { limit: 2 });
+    const second = await service.listItemsPage(operator, { limit: 2, cursor: first.nextCursor });
+    const third = await service.listItemsPage(operator, { limit: 2, cursor: second.nextCursor });
     expect(first.total).toBe(5);
     expect(first.nextCursor).toBeTruthy();
     expect(second.nextCursor).toBeTruthy();
@@ -262,14 +269,14 @@ describe("vault service", () => {
       new Set([...first.items, ...second.items, ...third.items].map((item) => item.id)),
     ).toEqual(new Set(created.map((item) => item.id)));
 
-    const matching = await service.listItemsPage(main, { query: "openai api", limit: 10 });
+    const matching = await service.listItemsPage(operator, { query: "openai api", limit: 10 });
     expect(matching.total).toBe(2);
     expect(matching.items.map((item) => item.metadata.title)).toEqual(
       expect.arrayContaining(["OpenAI primary", "OpenAI backup"]),
     );
     expect(JSON.stringify(matching)).not.toContain("material-");
 
-    const privateKeys = await service.listItemsPage(main, { kind: "private-key" });
+    const privateKeys = await service.listItemsPage(operator, { kind: "private-key" });
     expect(privateKeys.items).toEqual([
       expect.objectContaining({
         metadata: expect.objectContaining({ title: "Database signing key" }),
@@ -295,9 +302,9 @@ describe("vault service", () => {
       id: item.id,
       status: "disabled",
     });
-    await expect(service.listItemGrants(main, item.id)).resolves.toEqual([
-      expect.objectContaining({ id: grant.id }),
-    ]);
+    await expect(service.listItemGrants(main, item.id)).resolves.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: grant.id })]),
+    );
   });
 
   it("returns a purpose-bound lease for use without returning the value", async () => {
@@ -418,15 +425,17 @@ describe("vault service", () => {
     const second = await service.authorizeUseSession(opened.capability, context);
     expect(second.session.id).toBe(opened.session.id);
     second.material.fill(0);
-    await expect(service.listUseSessions(main)).resolves.toEqual([
+    await expect(service.listUseSessions(operatorContext())).resolves.toEqual([
       expect.objectContaining({ id: opened.session.id, bindingId: binding.id }),
     ]);
 
-    await expect(service.revokeUseSession(main, opened.session.id)).resolves.toMatchObject({
+    await expect(
+      service.revokeUseSession(operatorContext(), opened.session.id),
+    ).resolves.toMatchObject({
       id: opened.session.id,
       bindingId: binding.id,
     });
-    await expect(service.listUseSessions(main)).resolves.toEqual([]);
+    await expect(service.listUseSessions(operatorContext())).resolves.toEqual([]);
     await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
       /invalid/i,
     );
@@ -435,9 +444,7 @@ describe("vault service", () => {
     await service.revokeGrant(main, grant.id);
     await expect(
       service.authorizeUseSession(afterOperatorRelease.capability, context),
-    ).rejects.toThrow(
-      /invalid/i,
-    );
+    ).rejects.toThrow(/invalid/i);
   });
 
   it("pins sessions to policy epoch, binding revision and runtime identity", async () => {
@@ -482,70 +489,144 @@ describe("vault service", () => {
     );
   });
 
-  it("routes exact use requests through main approval without exposing material", async () => {
+  it("auto-binds an exact use policy when durable use is already granted", async () => {
     const main = mainContext();
     const item = await service.createItem(main, {
-      metadata: metadata("Approval-only provider key"),
-      material: Buffer.from("approval-secret"),
+      metadata: metadata("Granted provider key"),
+      material: Buffer.from("granted-secret"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
     });
     const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
     const first = await service.requestUse(context, {
       itemId: item.id,
       policy: httpUsePolicy,
     });
-    if (first.status !== "pending") throw new Error("Expected a pending request");
+    if (first.status !== "already-granted") throw new Error("Expected an automatic binding");
     const duplicate = await service.requestUse(context, {
       itemId: item.id,
       policy: httpUsePolicy,
     });
-    expect(duplicate).toMatchObject({ status: "pending", request: { id: first.request.id } });
-    expect(JSON.stringify(first)).not.toContain("approval-secret");
-
-    await expect(
-      service.listUseRequests(main, { projectId: "project-a", status: "pending" }),
-    ).resolves.toEqual([expect.objectContaining({ id: first.request.id, status: "pending" })]);
-    const approved = await service.decideUseRequest(main, first.request.id, {
-      decision: "approve",
-      reason: "Needed for the billing task",
-    });
-    expect(approved).toMatchObject({
-      status: "approved",
-      decisionReason: "Needed for the billing task",
-    });
-    expect(approved.bindingId).toBeTruthy();
-
-    const alreadyGranted = await service.requestUse(context, {
-      itemId: item.id,
-      policy: httpUsePolicy,
-    });
-    expect(alreadyGranted).toMatchObject({
+    expect(duplicate).toMatchObject({
       status: "already-granted",
-      binding: { id: approved.bindingId },
+      binding: { id: first.binding.id },
     });
+    expect(JSON.stringify(first)).not.toContain("granted-secret");
     await expect(service.listAvailableUseBindings(context, item.id)).resolves.toEqual([
-      expect.objectContaining({ id: approved.bindingId }),
+      expect.objectContaining({ id: first.binding.id }),
     ]);
   });
 
-  it("records denied use requests without creating authority", async () => {
+  it("routes cross-boundary durable access through operator approval", async () => {
     const main = mainContext();
     const item = await service.createItem(main, {
+      metadata: metadata("Approval-only provider key"),
+      material: Buffer.from("approval-secret"),
+    });
+    const context = workerContext();
+    const requested = await service.requestAccess(context, {
+      itemId: item.id,
+      actions: ["discover", "use"],
+      reason: "Needed for billing",
+    });
+    if (requested.status !== "pending") throw new Error("Expected a durable access request");
+    await expect(
+      service.listAccessRequests(operatorContext(), { status: "pending" }),
+    ).resolves.toEqual([expect.objectContaining({ id: requested.request.id })]);
+    await expect(
+      service.decideAccessRequest(operatorContext(), requested.request.id, {
+        decision: "approve",
+        reason: "Approved in the Vault UI",
+      }),
+    ).resolves.toMatchObject({ status: "approved", grantId: expect.any(String) });
+    await expect(
+      service.checkItemAccess(context, { itemId: item.id, mode: "use" }),
+    ).resolves.toMatchObject({
+      allowed: true,
+    });
+    await expect(service.listAccessEvents(operatorContext(), { itemId: item.id })).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "request-created" }),
+        expect.objectContaining({ type: "request-approved" }),
+        expect.objectContaining({ type: "grant-created" }),
+      ]),
+    );
+  });
+
+  it("lets owners propose cross-project sharing while non-owners remain self-scoped", async () => {
+    const owner = workerContext();
+    const item = await service.createItem(owner, {
+      metadata: metadata("Owner-shared provider key"),
+      material: Buffer.from("owner-shared-secret"),
+    });
+    const crossProjectTarget = {
+      principalType: "project" as const,
+      principalId: "project-b",
+      projectId: "project-b",
+    };
+    await expect(
+      service.requestAccess(
+        workerContext({
+          principalId: "worker-b",
+          agentId: "worker-b",
+          sessionKey: "worker-b-session",
+        }),
+        {
+          itemId: item.id,
+          target: crossProjectTarget,
+          actions: ["discover", "use"],
+        },
+      ),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+    const requested = await service.requestAccess(owner, {
+      itemId: item.id,
+      target: crossProjectTarget,
+      actions: ["discover", "use"],
+      reason: "Share with the customer project",
+    });
+    if (requested.status !== "pending") throw new Error("Expected operator review");
+    await service.decideAccessRequest(operatorContext(), requested.request.id, {
+      decision: "approve",
+    });
+    await expect(
+      service.checkItemAccess(
+        workerContext({
+          principalId: "worker-c",
+          agentId: "worker-c",
+          projectId: "project-b",
+          sessionKey: "worker-c-session",
+        }),
+        { itemId: item.id, mode: "use" },
+      ),
+    ).resolves.toMatchObject({ allowed: true });
+  });
+
+  it("records denied access requests without creating authority", async () => {
+    const item = await service.createItem(mainContext(), {
       metadata: metadata("Denied provider key"),
       material: Buffer.from("denied-secret"),
     });
-    const context = workerContext({ consumer: "easy-use", purpose: "delete account" });
-    const requested = await service.requestUse(context, {
+    const context = workerContext();
+    const requested = await service.requestAccess(context, {
       itemId: item.id,
-      policy: httpUsePolicy,
+      actions: ["discover", "use"],
+      reason: "Delete account",
     });
     if (requested.status !== "pending") throw new Error("Expected a pending request");
     await expect(
-      service.decideUseRequest(main, requested.request.id, {
+      service.decideAccessRequest(operatorContext(), requested.request.id, {
         decision: "deny",
         reason: "Outside the approved task",
       }),
-    ).resolves.toMatchObject({ status: "denied", bindingId: undefined });
-    await expect(service.listAvailableUseBindings(context, item.id)).resolves.toEqual([]);
+    ).resolves.toMatchObject({ status: "denied", grantId: undefined });
+    await expect(
+      service.checkItemAccess(context, { itemId: item.id, mode: "use" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
   });
 
   it("invalidates leases on rotation and revocation", async () => {
@@ -596,7 +677,7 @@ describe("vault service", () => {
       metadata: metadata("Image provider key"),
       material: Buffer.from("server-side-image-key"),
     });
-    await service.grantItem(mainContext(), {
+    await service.grantItem(operatorContext(), {
       itemId: item.id,
       principalType: "integration",
       principalId: "image:openai",
@@ -632,7 +713,7 @@ describe("vault service", () => {
       }),
       material: Buffer.from("sk-ant-vault-session"),
     });
-    await service.grantItem(mainContext(), {
+    await service.grantItem(operatorContext(), {
       itemId: item.id,
       principalType: "integration",
       principalId: "provider-usage:anthropic",

@@ -641,7 +641,8 @@ describe("POST /tools/invoke", () => {
       args: {},
       sessionKey: "agent:main:main",
     });
-    expect(main.status).toBe(200);
+    expect(main.status).toBe(403);
+    expect((await main.json()).error.type).toBe("vault_boundary");
   });
 
   it("fails closed on a malformed agent session key (would otherwise collapse to main)", async () => {
