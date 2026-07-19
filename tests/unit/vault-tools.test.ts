@@ -51,10 +51,12 @@ describe("secure vault agent tools", () => {
         list: [
           {
             id: "main",
+            name: "Alice",
             default: true,
             tools: { alsoAllow: ["oc_vault", "oc_vault_manage"] },
           },
-          { id: "worker-a", tools: { alsoAllow: ["oc_vault"] } },
+          { id: "worker-a", name: "Ada", tools: { alsoAllow: ["oc_vault"] } },
+          { id: "worker-b", name: "Bob", tools: { alsoAllow: ["oc_vault"] } },
           {
             id: "jailed",
             sandbox: { mode: "all" },
@@ -451,6 +453,9 @@ describe("secure vault agent tools", () => {
     });
     expect(notifyOperator).toHaveBeenCalledWith(
       expect.objectContaining({
+        question: expect.stringMatching(
+          /^Ada is asking to use “OpenAI production key” in the current project for chat completion\. Please approve or deny this request in Easy: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+        ),
         source: expect.objectContaining({ agentId: "worker-a" }),
         action: expect.objectContaining({
           kind: "open_path",
@@ -489,6 +494,37 @@ describe("secure vault agent tools", () => {
     });
     expect(notifyOperator).toHaveBeenCalledTimes(1);
     const bindingId = alreadyGranted.binding.id as string;
+
+    const main = requireTool(
+      createOcVaultTool(context("main"), {
+        notifyOperator,
+        broker,
+        ensureRuntimePrincipal,
+      }),
+    );
+    const sharingRequested = payload(
+      (await main.execute("request-share", {
+        action: "access_request",
+        ref: created.item.ref,
+        access: "use",
+        principalType: "agent",
+        principalId: "worker-b",
+        projectId: "project-a",
+        reason: "support automation",
+      })) as ToolResult,
+    );
+    expect(sharingRequested).toMatchObject({
+      ok: true,
+      status: "pending_operator_approval",
+    });
+    expect(notifyOperator).toHaveBeenCalledTimes(2);
+    expect(notifyOperator.mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({
+        question: expect.stringMatching(
+          /^Alice is asking to let Bob in the current project use “OpenAI production key” for support automation\. Please approve or deny this request in Easy: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+        ),
+      }),
+    );
 
     const workerAuthorization = createVaultAgentContext(context("worker-a"), {
       consumer: "provider:test",

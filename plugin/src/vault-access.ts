@@ -6,7 +6,7 @@ const PASSTHROUGH_AGENT_ID = "passthrough";
 
 type AgentConfig = {
   agents?: {
-    list?: Array<{ id?: string; default?: boolean }>;
+    list?: Array<{ id?: string; name?: string; default?: boolean }>;
   };
 };
 

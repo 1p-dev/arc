@@ -21,6 +21,8 @@ import {
   isVaultAgentSurfaceAllowed,
   type VaultToolContext,
 } from "../vault-access.js";
+import { getAgentProfile } from "../agent-registry.js";
+import { getProject } from "../projects.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 import { askOperator } from "../operatorChannel.js";
 
@@ -118,6 +120,92 @@ function vaultReviewUrl(requestId: string): string {
   } catch {
     return path;
   }
+}
+
+function compactDisplayText(value: string | undefined, fallback: string, maxLength = 120): string {
+  const normalized = value?.replace(/\s+/gu, " ").trim();
+  return normalized ? normalized.slice(0, maxLength) : fallback;
+}
+
+function quotedDisplayText(value: string | undefined, fallback: string): string {
+  const normalized = compactDisplayText(value, fallback).replace(/[“”]/gu, '"');
+  return `“${normalized}”`;
+}
+
+function agentDisplayName(context: VaultToolContext, agentId: string): string {
+  const configured = context.config?.agents?.list?.find((entry) => entry.id === agentId)?.name;
+  return compactDisplayText(configured ?? getAgentProfile(agentId)?.name, agentId);
+}
+
+function projectDisplayName(
+  projectId: string | undefined,
+  currentProjectId: string | undefined,
+): string {
+  if (!projectId || projectId === currentProjectId) return "the current project";
+  const projectName = getProject(projectId)?.name;
+  return projectName
+    ? quotedDisplayText(projectName, projectId)
+    : `project ${compactDisplayText(projectId, "unknown")}`;
+}
+
+function itemDisplayName(item: VaultSearchResult | undefined, itemId: string): string {
+  return quotedDisplayText(item?.title, `Vault item ${itemId.slice(0, 8)}`);
+}
+
+function reasonSuffix(reason: string | undefined): string {
+  const normalized = compactDisplayText(reason, "", 160).replace(/[.!?]+$/gu, "");
+  return normalized ? ` for ${normalized}` : "";
+}
+
+function operatorReviewCallToAction(requestId: string): string {
+  return `Please approve or deny this request in Easy: ${vaultReviewUrl(requestId)}`;
+}
+
+function useRequestQuestion(input: {
+  context: VaultToolContext;
+  requesterAgentId: string;
+  projectId?: string;
+  item?: VaultSearchResult;
+  itemId: string;
+  purpose?: string;
+  requestId: string;
+}): string {
+  const requester = agentDisplayName(input.context, input.requesterAgentId);
+  const project = projectDisplayName(input.projectId, input.projectId);
+  const item = itemDisplayName(input.item, input.itemId);
+  return `${requester} is asking to use ${item} in ${project}${reasonSuffix(input.purpose)}. ${operatorReviewCallToAction(input.requestId)}`;
+}
+
+function accessRequestQuestion(input: {
+  context: VaultToolContext;
+  requesterAgentId: string;
+  currentProjectId?: string;
+  item?: VaultSearchResult;
+  itemId: string;
+  target: { principalType: VaultPrincipalType; principalId?: string; projectId?: string };
+  effect: "allow" | "deny";
+  actions: VaultAction[];
+  reason?: string;
+  requestId: string;
+}): string {
+  const requester = agentDisplayName(input.context, input.requesterAgentId);
+  const project = projectDisplayName(input.target.projectId, input.currentProjectId);
+  const target =
+    input.target.principalType === "project"
+      ? `everyone in ${project}`
+      : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")} in ${project}`;
+  const item = itemDisplayName(input.item, input.itemId);
+  let request: string;
+  if (input.effect === "deny") {
+    request = `block ${target} from ${item}`;
+  } else if (input.actions.includes("manage") || input.actions.includes("share")) {
+    request = `give ${target} owner access to ${item}`;
+  } else if (input.actions.includes("read")) {
+    request = `let ${target} read ${item}`;
+  } else {
+    request = `let ${target} use ${item}`;
+  }
+  return `${requester} is asking to ${request}${reasonSuffix(input.reason)}. ${operatorReviewCallToAction(input.requestId)}`;
 }
 
 function positiveInteger(value: unknown, fallback: number): number {
@@ -434,7 +522,15 @@ export function createOcVaultTool(
             dependencies.notifyMain ??
             askOperator
           )({
-            question: `${requesterAgentId} requested Vault access. Review it in Easy: ${vaultReviewUrl(requested.request.id)}`,
+            question: useRequestQuestion({
+              context,
+              requesterAgentId,
+              projectId: authorization.projectId,
+              item: access?.item,
+              itemId: ref.id,
+              purpose,
+              requestId: requested.request.id,
+            }),
             context: JSON.stringify(requestData),
             source: {
               kind: "agent",
@@ -493,6 +589,13 @@ export function createOcVaultTool(
             });
             return jsonResult({ ok: true, status: "shared", grant, help: VAULT_USE_HELP });
           }
+          const notificationItem = await service
+            .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
+            .then((result) => result.item)
+            .catch((error) => {
+              if (error instanceof VaultAccessDeniedError) return undefined;
+              throw error;
+            });
           const requested = await service.requestAccess(authorization, {
             itemId: ref.id,
             target: { principalType, principalId, projectId },
@@ -510,7 +613,18 @@ export function createOcVaultTool(
             dependencies.notifyMain ??
             askOperator
           )({
-            question: `${requesterAgentId} requested a Vault sharing change. Review it in Easy: ${vaultReviewUrl(requested.request.id)}`,
+            question: accessRequestQuestion({
+              context,
+              requesterAgentId,
+              currentProjectId: authorization.projectId,
+              item: notificationItem,
+              itemId: ref.id,
+              target: requested.request.target,
+              effect: requested.request.effect,
+              actions: requested.request.actions,
+              reason: requested.request.reason,
+              requestId: requested.request.id,
+            }),
             context: JSON.stringify({ request: requested.request, ref }),
             source: {
               kind: "agent",
@@ -624,9 +738,7 @@ export function createOcVaultTool(
         if (error instanceof VaultAccessDeniedError) {
           return errorResult(
             "access_denied",
-            raw.action === "request" ||
-              raw.action === "access_request" ||
-              raw.action === "share"
+            raw.action === "request" || raw.action === "access_request" || raw.action === "share"
               ? {
                   canRequest: true,
                   next: "Ask Main to search all Vault metadata if the item is outside this project, then submit access_request with its ref. Operator-controlled or cross-project changes are reviewed in the Vault UI.",
