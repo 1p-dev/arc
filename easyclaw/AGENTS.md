@@ -60,26 +60,7 @@ runtime jiti alias, install paths and state-dir conventions key off it.
   `src/web` WhatsApp, `src/channels`, `src/routing`) and `extensions/*`.
 - Never send streaming/partial replies to external messaging surfaces
   (WhatsApp, Telegram); only final replies.
-- System transcript entries are the one way to record non-conversational
-  content in the transcript. This covers system events (errors, rate limits,
-  aborts, restarts, model fallback, notices) and agent-facing context such as
-  inbound metadata, mid-turn envelopes, and injected runtime notes. Write them
-  through `appendSystemEntry({ type, text, severity? })` in
-  `gateway/system-entry.ts`. They persist as `role: "user"` messages tagged with
-  `provenance.kind = "internal_system"`, `openclawSystem` metadata, and a stored
-  `[system]` prefix. Every valid typed entry reaches the model except superseded
-  keyed entries that explicitly opt into bounded model history with
-  `rollupKey` plus `modelContextLimit`. The wire adapter keeps the newest entries
-  up to that limit and labels each survivor `[System message]`; the first visible
-  entry in a session or after a compaction boundary also explains that the
-  operator interface may omit these messages for convenience. The UI hides
-  them by default and renders only types with an explicit converter or card;
-  never use a catch-all raw system notice as a UI contract. That omission is a
-  presentation choice, not an access-control or secrecy boundary. The legacy
-  `forwardToModel` field remains readable for transcript and plugin compatibility
-  but no longer suppresses an entry. Do not embed this context inside a visible
-  user turn or invent another transcript record type, because either leaks
-  presentation details or breaks the parent chain and compaction.
+- System transcript entries are the one way to record non-conversational content in the transcript. This covers system events (errors, rate limits, aborts, restarts, model fallback, notices) and agent-facing context such as inbound metadata, mid-turn envelopes, and injected runtime notes. Write them through `appendSystemEntry({ type, text, severity? })` in `gateway/system-entry.ts`. They persist as `role: "user"` messages tagged with `provenance.kind = "internal_system"`, `openclawSystem` metadata, and a stored `[system]` prefix. Every valid typed entry reaches the model except superseded keyed entries that explicitly opt into bounded model history with `rollupKey` plus `modelContextLimit`, and centrally classified widget-mirrored duplicates such as the voice-interruption mirror. The wire adapter keeps the newest entries up to a limit, omits those explicit duplicates, and labels each survivor `[System message]`; the first visible entry in a session or after a compaction boundary also explains that the operator interface may omit these messages for convenience. The UI hides them by default and renders only types with an explicit converter or card; never use a catch-all raw system notice as a UI contract. That omission is a presentation choice, not an access-control or secrecy boundary. The legacy `forwardToModel` field remains readable for transcript and plugin compatibility but no longer suppresses an entry. Do not embed this context inside a visible user turn or invent another transcript record type, because either leaks presentation details or breaks the parent chain and compaction.
 
 ## What changed vs upstream conventions
 

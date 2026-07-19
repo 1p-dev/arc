@@ -3,7 +3,11 @@ import {
   isHiddenInternalSystemTurnAssistant,
   stripMessageDisplayMetadata,
 } from "../sessions/message-display.js";
-import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX } from "../sessions/system-entry.js";
+import {
+  normalizeSystemEntryMeta,
+  SYSTEM_EVENT_TEXT_PREFIX,
+  type SystemEntryMeta,
+} from "../sessions/system-entry.js";
 
 export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
@@ -130,6 +134,17 @@ function systemEntryRollup(message: AgentMessage): SystemEntryRollup | undefined
   };
 }
 
+/** The caller's authoritative `[[e:voice-interrupt]]` turn already carries
+ * this event. Keep the duplicate typed entry durable for transcript history
+ * and diagnosis, but do not send a second copy to the model. */
+function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
+  return (
+    meta.type === "system-notice" &&
+    meta.data?.source === "voice" &&
+    meta.data?.event === "interrupted"
+  );
+}
+
 /**
  * A keyed entry can opt into bounded model history without changing the durable
  * transcript. The newest explicit limit wins for that key and applies to older
@@ -227,21 +242,28 @@ function applySystemMessageExplanations(
 
 /**
  * Convert typed transcript system entries into model-facing user context.
- * Superseded opt-in keyed entries are rolled up first. The marker stays on text
- * blocks while history validation and limiting run so the first surviving entry
- * can receive the explanation at the provider seam.
+ * Superseded opt-in keyed entries are rolled up first, then explicit
+ * widget-mirrored duplicates are omitted. The marker stays on text blocks
+ * while history validation and limiting run so the first surviving entry can
+ * receive the explanation at the provider seam.
  */
 export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
   const rolledUp = rollUpSystemEntries(messages);
   let touched = false;
-  const converted = rolledUp.map((message) => {
+  const converted: AgentMessage[] = [];
+  for (const message of rolledUp) {
     const raw = message as unknown as Record<string, unknown>;
-    if (!normalizeSystemEntryMeta(raw.openclawSystem)) {
-      return message;
+    const meta = normalizeSystemEntryMeta(raw.openclawSystem);
+    if (!meta) {
+      converted.push(message);
+      continue;
     }
     touched = true;
-    return convertSystemMessage(message);
-  });
+    if (isDuplicateVoiceInterruptionEntry(meta)) {
+      continue;
+    }
+    converted.push(convertSystemMessage(message));
+  }
   return applySystemMessageExplanations(touched ? converted : rolledUp, false);
 }
 

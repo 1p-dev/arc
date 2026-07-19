@@ -644,6 +644,43 @@ type SystemNoticeMeta = {
   data?: Record<string, unknown>;
 };
 
+const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
+  "error",
+  "no-response",
+  "reconnected",
+  // Kept for historical transcripts; current call start/end entries use
+  // type:"mode-change" and their dedicated mode card.
+  "call-started",
+  "call-ended",
+]);
+
+const VISIBLE_SURFACE_NOTICE_EVENTS = new Set(["attached", "detached"]);
+
+/** Whether this entry has an intentional SystemNoticeStrip treatment.
+ * Catch-all system notices are matched by their emitter metadata so a
+ * model-only sibling never becomes visible by accident. */
+function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
+  if (system.type === "gateway-restart" || system.type === "resource-pressure") {
+    return true;
+  }
+  if (system.type !== "system-notice") {
+    return false;
+  }
+
+  const source = typeof system.data?.source === "string" ? system.data.source : undefined;
+  const event = typeof system.data?.event === "string" ? system.data.event : undefined;
+  if (source === "project-assignment") {
+    return true;
+  }
+  if (source === "surface") {
+    return event !== undefined && VISIBLE_SURFACE_NOTICE_EVENTS.has(event);
+  }
+  if (source === "voice") {
+    return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
+  }
+  return false;
+}
+
 const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";
 const DISK_SAFEGUARD_NOTICE_BODY =
   "Agent-owned work has stopped to protect the remaining disk space. Use one main agent to coordinate recovery; main chats remain available for that purpose. Other sessions can continue after the safeguard clears.";
@@ -814,8 +851,8 @@ const GuardedNoticeCard = ({
  *  stay in transcript context without appearing in the chat. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   // Voice interruptions already render beside the caller's next message using
-  // the authoritative [[e:voice-interrupt]] marker. Hide old duplicate system
-  // entries so historical transcripts also show a single interruption badge.
+  // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
+  // entry here; the gateway model-context adapter omits that same duplicate.
   if (system.data?.source === "voice" && system.data?.event === "interrupted") {
     return null;
   }
@@ -832,6 +869,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         role="status"
       />
     );
+  }
+  if (hasExplicitNoticeStrip(system)) {
+    return <SystemNoticeStrip severity={system.severity} text={text} />;
   }
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;

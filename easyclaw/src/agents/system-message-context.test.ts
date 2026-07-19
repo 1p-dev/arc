@@ -86,6 +86,27 @@ describe("system message model context", () => {
     expect(messageText(result[2]!)).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nSecond notice`);
   });
 
+  it("omits the duplicate voice-interruption entry from model context", () => {
+    const callerTurn = {
+      role: "user",
+      content:
+        '[[e:voice-interrupt]] The user interrupted while you were saying: "One moment."\n\nPlease continue.',
+      timestamp: 2,
+    } as AgentMessage;
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({
+        text: 'Caller interrupted the assistant while it was saying: "One moment."',
+        data: { source: "voice", event: "interrupted" },
+      }),
+      callerTurn,
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toBe(callerTurn);
+    expect(messageText(result[0]!)).toContain("[[e:voice-interrupt]]");
+    expect(messageText(result[0]!)).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
+  });
+
   it("converts legacy assistant-role system entries into user context", () => {
     const [result] = finalizeSystemMessagesForModel(
       prepareSystemMessagesForModel([

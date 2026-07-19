@@ -3,7 +3,7 @@
 // as a divider; mid-conversation model switches (`kind:"model_change"`) and
 // effort switches (`kind:"thinking_level_change"`), drawn as wavy dividers;
 // and explicitly supported system entries (`kind:"system"` -- errors, limits,
-// modes), drawn by SystemNoticeCard. Model-only and unknown system entries
+// modes, notices), drawn by SystemNoticeCard. Model-only and unknown system entries
 // render nothing.
 
 import { memo, useContext, useState } from "react";

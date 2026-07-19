@@ -6,8 +6,8 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
  * A "system entry" is a first-class, non-conversational event recorded in line
  * with the conversation: API errors, rate/usage limits, provider overload,
  * gateway restarts, compaction, model fallback, and generic notices. It is the
- * single, typed shape every such event flows through, so the model always has
- * the context while the UI can render or omit it independently.
+ * single, typed shape every such event flows through, so the model-context
+ * adapter and UI can apply their explicit policies independently.
  *
  * Storage: a system entry is persisted as a normal `role: "user"` transcript
  * message (so it joins the parentId chain via SessionManager.appendMessage and
@@ -111,13 +111,14 @@ export type SystemEntryMeta = {
 
 /** Compatibility shape for callers of the former per-type forwarding policy. */
 export type SystemForwardingPolicy = {
-  /** System entries always reach the model. */
+  /** The legacy per-entry flag stays true; the central adapter owns filtering. */
   forwardToModel: boolean;
 };
 
 /**
- * Compatibility API for existing callers. Model visibility is now an invariant
- * of the system-entry type rather than a per-entry policy.
+ * Compatibility API for existing callers. Per-emitter forwarding flags no
+ * longer control model visibility; the central adapter applies roll-up and the
+ * narrow widget-mirrored duplicate policy.
  */
 export function systemForwardingPolicy(_type: SystemEntryType): SystemForwardingPolicy {
   return { forwardToModel: true };
