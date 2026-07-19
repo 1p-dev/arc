@@ -22,8 +22,9 @@ import { CliMirrorInput } from "../tool-schemas.js";
  * conversation — e.g. clawcode through the claw-stream wrapper:
  *   cli_mirror({ command: "...claw-stream --model openai/proxy ... prompt '...'" })
  *
- * The child runs as the current agent's runtime identity with a clean
- * allowlisted environment. Gateway and provider credentials never enter it.
+ * The child runs as the current agent's runtime identity. Vault-native
+ * installations use a clean allowlisted environment; legacy installations
+ * retain their previous environment until their consumers are converted.
  * The UI renders cli_mirror output in the carbon "clawcode" console panel.
  */
 
@@ -164,7 +165,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
     name: "cli_mirror",
     label: "CLI Mirror",
     description:
-      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The command runs under this agent's isolated runtime identity with a clean environment. Gateway and provider credentials are never inherited. Returns captured output and exit code when done.",
+      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The command runs under this agent's isolated runtime identity. Vault-native installations use a clean environment; legacy installations retain their compatibility environment until conversion. Returns captured output and exit code when done.",
     parameters: CliMirrorInput,
     async execute(
       _id: string,

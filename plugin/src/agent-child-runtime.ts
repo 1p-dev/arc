@@ -1,8 +1,11 @@
 import {
   buildAgentRuntimeBaseEnv,
+  getVaultInstallationProfile,
+  isPlatformCredentialEnvironmentKey,
   prepareAgentExecRuntime,
   type IsolatedAgentRuntimePrincipal,
   type PreparedAgentExecRuntime,
+  type VaultInstallationProfile,
 } from "openclaw/plugin-sdk/vault";
 
 const PORTABLE_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -18,6 +21,7 @@ export type AgentChildEnvironmentInput = {
   requestedEnv?: Record<string, string>;
   trustedEnv?: Record<string, string>;
   platform?: NodeJS.Platform;
+  installationProfile?: VaultInstallationProfile;
 };
 
 export type AgentChildEnvironmentAugmentContext = {
@@ -34,6 +38,7 @@ export type PrepareAgentChildLaunchInput = {
   env: Record<string, string>;
   platform?: NodeJS.Platform;
   requireIsolation?: boolean;
+  legacyCredentialAccess?: boolean;
   augmentEnvironment?: (
     context: AgentChildEnvironmentAugmentContext,
   ) => Promise<Record<string, string>>;
@@ -72,15 +77,22 @@ function validateEnvironmentValue(key: string, value: string): void {
 export function buildCleanAgentChildEnvironment(
   input: AgentChildEnvironmentInput = {},
 ): Record<string, string> {
+  const installationProfile =
+    input.installationProfile ?? getVaultInstallationProfile().profile;
   const env = buildAgentRuntimeBaseEnv({
     sourceEnv: input.sourceEnv ?? process.env,
     platform: input.platform ?? process.platform,
+    installationProfile,
   });
   const blocked: string[] = [];
 
   for (const [rawKey, value] of Object.entries(input.requestedEnv ?? {})) {
     const key = rawKey.trim();
-    if (!PORTABLE_ENV_KEY.test(key) || isSensitiveEnvironmentKey(key)) {
+    if (
+      !PORTABLE_ENV_KEY.test(key) ||
+      isPlatformCredentialEnvironmentKey(key) ||
+      (installationProfile !== "legacy-compatible" && isSensitiveEnvironmentKey(key))
+    ) {
       blocked.push(key || rawKey);
       continue;
     }
@@ -163,6 +175,7 @@ export async function prepareAgentChildLaunch(
     env: input.env,
     platform: input.platform,
     usePty: false,
+    legacyCredentialAccess: input.legacyCredentialAccess,
     shell: { command: "/bin/sh", args: ["-lc"] },
     augmentEnvironment: input.augmentEnvironment,
   });

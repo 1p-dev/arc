@@ -32,6 +32,7 @@ function desiredMetadata(
 ): VaultItemMetadata {
   return {
     kind: candidate.kind,
+    exposure: "legacy-exposed",
     title: candidate.title,
     description: `Imported from ${candidate.sourceType} ${candidate.sourceName} for ${candidate.providers.join(", ")}.`,
     tags: [...new Set(["migration", "provider", ...candidate.providers])],
@@ -47,6 +48,26 @@ function desiredMetadata(
       conflictGroupId: candidate.conflictGroupId,
       duplicateOf,
     },
+  };
+}
+
+function mergeLegacyMetadata(
+  existing: VaultStoredItem,
+  desired: VaultItemMetadata,
+): VaultItemMetadata {
+  const provenance = desired.provenance
+    ? {
+        ...existing.metadata.provenance,
+        ...desired.provenance,
+        sourceType: desired.provenance.sourceType,
+      }
+    : existing.metadata.provenance;
+  return {
+    ...existing.metadata,
+    exposure: "legacy-exposed",
+    tags: [...new Set([...existing.metadata.tags, ...desired.tags])],
+    aliases: [...new Set([...existing.metadata.aliases, ...desired.aliases])],
+    provenance,
   };
 }
 
@@ -141,7 +162,15 @@ export async function importVaultMigrationCandidate(
     let item: VaultStoredItem;
     let status: VaultMigrationImportRecord["status"];
     if (existing && sameMaterial.some((match) => match.id === existing.id)) {
-      item = existing;
+      const mergedMetadata = mergeLegacyMetadata(existing, metadata);
+      item =
+        JSON.stringify(mergedMetadata) === JSON.stringify(existing.metadata)
+          ? existing
+          : await runtime.service.updateItemMetadata(
+              runtime.context,
+              existing.id,
+              mergedMetadata,
+            );
       status = "already-imported";
     } else if (existing) {
       item = await runtime.service.replaceItem(runtime.context, existing.id, {

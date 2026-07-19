@@ -156,6 +156,7 @@ function metadataForForm(input: {
     description: input.description.trim() || undefined,
     tags: splitList(input.tags),
     aliases: splitList(input.aliases),
+    exposure: input.existing?.exposure,
     provenance: input.existing?.provenance,
   };
 }
@@ -361,6 +362,9 @@ function ItemRow({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-sm font-semibold text-foreground">{item.metadata.title}</h3>
             <Badge variant={item.status === "active" ? "running" : "idle"}>{item.status}</Badge>
+            {item.metadata.exposure === "legacy-exposed" && (
+              <Badge variant="warn"><AlertTriangle /> Legacy (agent-readable)</Badge>
+            )}
             {conflict && <Badge variant="warn"><AlertTriangle /> Collision</Badge>}
           </div>
             <div className="mt-1 truncate text-xs text-muted-foreground">
@@ -427,15 +431,14 @@ function MigrationPanel({
   busy,
   onRefresh,
   onImport,
-  onCutover,
 }: {
   migration: VaultMigrationStatus | null;
   busy: boolean;
   onRefresh: () => Promise<void>;
   onImport: () => Promise<void>;
-  onCutover: () => Promise<void>;
 }) {
   const summary = migrationSummary(migration);
+  const profile = migration?.installation?.profile;
   const needsAttention = summary.ready + summary.review + summary.conflicts + summary.failed;
   return (
     <section className="rounded-xl border border-border bg-card p-4 sm:p-6">
@@ -445,7 +448,11 @@ function MigrationPanel({
             <ShieldCheck className="h-5 w-5 text-primary" />
             <h2 className="text-base font-semibold">Legacy migration</h2>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">Dry-run discovery never returns values. Import copies first; cutover removes owned plaintext only after verification.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {profile === "vault-native"
+              ? "This installation started vault-native, so legacy migration is not applicable."
+              : "Discovery never returns values. Import mirrors legacy sources into the vault and leaves every existing source in place."}
+          </p>
         </div>
         <Badge variant={needsAttention ? "warn" : "done"}>{needsAttention ? `${needsAttention} need review` : "No pending findings"}</Badge>
       </div>
@@ -468,7 +475,6 @@ function MigrationPanel({
       <div className="mt-4 flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => void onRefresh()} disabled={busy}><RefreshCw className={busy ? "animate-spin" : ""} /> Refresh report</Button>
         <Button size="sm" variant="outline" onClick={() => void onImport()} disabled={busy || summary.ready === 0}>Import safely</Button>
-        <Button size="sm" variant="outline" onClick={() => void onCutover()} disabled={busy || !migration}>Cut over verified sources</Button>
       </div>
 
       {(summary.review > 0 || summary.conflicts > 0) && (
@@ -635,19 +641,15 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
     }
   }
 
-  async function runMigration(action: "refresh" | "import" | "cutover") {
+  async function runMigration(action: "refresh" | "import") {
     if (action === "import" && !window.confirm("Import discovered legacy credentials into the encrypted vault? Legacy sources will remain unchanged.")) return;
-    if (action === "cutover" && !window.confirm("Cut over verified credentials and remove owned plaintext sources where byte verification succeeds?")) return;
     setWorking(true);
     try {
-      const result = action === "refresh"
-        ? await api.migrationStatus()
-        : action === "import"
-          ? await api.migrationImport()
-          : await api.migrationCutover();
+      const result =
+        action === "refresh" ? await api.migrationStatus() : await api.migrationImport();
       setMigration(result);
       await refreshItemsAndOverview();
-      toast.success(action === "refresh" ? "Migration report refreshed" : action === "import" ? "Legacy credentials imported" : "Verified sources cut over");
+      toast.success(action === "refresh" ? "Migration report refreshed" : "Legacy credentials imported");
     } catch (error) {
       toast.error(`Migration failed: ${errorMessage(error)}`);
     } finally {
@@ -716,7 +718,7 @@ export function VaultSection({ assistSurface = "tab" }: { assistSurface?: Assist
         {loadError && <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{loadError}</div>}
       </section>
 
-      <MigrationPanel migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} onCutover={() => runMigration("cutover")} />
+      <MigrationPanel migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} />
 
       <section className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

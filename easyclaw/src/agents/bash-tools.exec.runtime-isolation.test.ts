@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtimeMocks = vi.hoisted(() => ({
   prepareAgentExecRuntime: vi.fn(),
@@ -24,8 +24,13 @@ describe("exec agent runtime isolation", () => {
     ({ createExecTool } = await import("./bash-tools.exec.js"));
   });
 
+  afterEach(() => {
+    delete process.env.LEGACY_COMPAT_API_KEY;
+  });
+
   it("passes an approved binding separately without rewriting the command", async () => {
     const command = "printf '%s' \"$EXAMPLE_API_KEY\"";
+    process.env.LEGACY_COMPAT_API_KEY = "legacy-environment-value"; // secret-scan-ok
     runtimeMocks.prepareAgentExecVaultUse.mockResolvedValue({
       bindingId: "binding-1",
       sessionId: "session-1",
@@ -35,6 +40,7 @@ describe("exec agent runtime isolation", () => {
       },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      expect(input.env.LEGACY_COMPAT_API_KEY).toBeUndefined();
       const env = await input.augmentEnvironment({
         env: input.env,
         runtimeIdentity: "uid:22001",
@@ -62,6 +68,8 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
+        agentId: expect.stringMatching(/^vault-secure:/u),
+        legacyCredentialAccess: false,
         shell: {
           command: "/usr/local/bin/easy-vault",
           args: expect.arrayContaining(["use", "--"]),

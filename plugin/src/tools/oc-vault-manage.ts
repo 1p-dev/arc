@@ -4,9 +4,8 @@ import {
   VaultAccessDeniedError,
   VaultItemInUseError,
   VaultReferenceCheckError,
-  cutoverOpenClawConfigMigration,
-  cutoverProviderEnvironmentMigration,
   getVaultRuntimeStatus,
+  getVaultInstallationProfile,
   getVaultService,
   importOpenClawConfigMigration,
   importProviderEnvironmentMigration,
@@ -25,7 +24,6 @@ import {
 } from "openclaw/plugin-sdk/vault";
 import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
-  cutoverLegacyUserPromptCredentials,
   importLegacyUserPromptCredentials,
   scanLegacyUserPromptCredentials,
 } from "../user-prompt-credential-migration.js";
@@ -81,6 +79,7 @@ const METADATA_SCHEMA = {
   required: ["kind", "title"],
   properties: {
     kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
+    exposure: { type: "string", enum: ["secure-only", "legacy-exposed"] },
     title: { type: "string", minLength: 1 },
     description: { type: "string" },
     tags: { type: "array", items: { type: "string" }, maxItems: 100 },
@@ -145,6 +144,10 @@ function parseMetadata(value: unknown): VaultItemMetadata | undefined {
   if (input.provenance !== undefined && !provenance) return undefined;
   return {
     kind: kind as VaultItemKind,
+    exposure:
+      input.exposure === "secure-only" || input.exposure === "legacy-exposed"
+        ? input.exposure
+        : undefined,
     title,
     description: nonEmptyString(input.description),
     tags,
@@ -236,7 +239,6 @@ export function createOcVaultManageTool(
             "audit",
             "migration_status",
             "migration_import",
-            "migration_cutover",
           ],
         },
         ref: VAULT_REF_SCHEMA,
@@ -282,7 +284,7 @@ export function createOcVaultManageTool(
         confirm: {
           type: "string",
           description:
-            "Confirmation phrase for destructive or migration actions: import-legacy-credentials, cutover-legacy-credentials, rewrap-vault-data-keys, delete:<item-id>, or force-delete:<item-id>. Dry-run migration_status, references and reload_keys need none.",
+            "Confirmation phrase for destructive or migration actions: import-legacy-credentials, rewrap-vault-data-keys, delete:<item-id>, or force-delete:<item-id>. Dry-run migration_status, references and reload_keys need none.",
         },
       },
     } as const,
@@ -292,7 +294,11 @@ export function createOcVaultManageTool(
       if (!action) return errorResult("invalid_request");
       try {
         if (action === "status") {
-          return jsonResult({ ok: true, status: await getVaultRuntimeStatus() });
+          return jsonResult({
+            ok: true,
+            status: await getVaultRuntimeStatus(),
+            installation: getVaultInstallationProfile(),
+          });
         }
 
         if (action === "reload_keys") {
@@ -347,6 +353,16 @@ export function createOcVaultManageTool(
         }
 
         if (action === "migration_status") {
+          const installation = getVaultInstallationProfile();
+          if (installation.profile === "vault-native") {
+            return jsonResult({
+              ok: true,
+              migration: {
+                installation,
+                automatic: { core: "not-applicable", userPrompt: "not-applicable" },
+              },
+            });
+          }
           const [coreComplete, userPromptComplete] = await Promise.all([
             isVaultMigrationComplete(AUTOMATIC_VAULT_BOOT_MIGRATION_ID),
             isVaultMigrationComplete(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID),
@@ -367,6 +383,7 @@ export function createOcVaultManageTool(
           return jsonResult({
             ok: true,
             migration: {
+              installation,
               automatic: { coreComplete, userPromptComplete },
               providerEnvironment,
               openClawConfig,
@@ -393,35 +410,6 @@ export function createOcVaultManageTool(
             context: authorization,
           });
           const openClawConfig = await importOpenClawConfigMigration({
-            service,
-            context: authorization,
-            config: context.config as any,
-            env: process.env,
-          });
-          return jsonResult({
-            ok: true,
-            migration: { providerEnvironment, openClawConfig, userPrompt },
-          });
-        }
-
-        if (action === "migration_cutover") {
-          if (
-            raw.confirm !== "cutover-legacy-credentials" &&
-            raw.confirm !== "cutover-provider-environment"
-          ) {
-            return errorResult("invalid_request");
-          }
-          const providerEnvironment = await cutoverProviderEnvironmentMigration({
-            service,
-            context: authorization,
-            env: process.env,
-            config: context.config as any,
-          });
-          const userPrompt = await cutoverLegacyUserPromptCredentials({
-            service,
-            context: authorization,
-          });
-          const openClawConfig = await cutoverOpenClawConfigMigration({
             service,
             context: authorization,
             config: context.config as any,

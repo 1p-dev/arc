@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { OpenClawConfig } from "../../config/config.js";
+import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
 import { getProviderRotationEnvSpec, PROVIDER_ENV_VARS } from "../../secrets/provider-env-vars.js";
 import { isKnownIntegrationEnvironmentName } from "./integration-env.js";
 import type {
@@ -15,12 +16,6 @@ const EXTRA_PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
   fireworks: ["FIREWORKS_API_KEY"],
   novita: ["NOVITA_API_KEY"],
 };
-
-const NEVER_MIGRATE_ENV_NAMES = new Set([
-  "OPENCLAW_VAULT_KEY",
-  "OPENCLAW_VAULT_KEY_ID",
-  "OPENCLAW_VAULT_KEY_FILE",
-]);
 
 const SECRET_LIKE_ENV_NAME =
   /(?:API_?KEY|TOKEN|SECRET|PASSWORD|PRIVATE_?KEY|CREDENTIAL|ACCESS_?KEY)/iu;
@@ -61,7 +56,7 @@ function providerLabel(provider: string): string {
 }
 
 function sourceValues(input: ProviderEnvironmentDiscoveryInput): Array<{
-  sourceType: VaultMigrationSourceType;
+  sourceType: Extract<VaultMigrationSourceType, "process-env" | "config-env">;
   values: EnvironmentMap;
 }> {
   const configValues = input.config?.env?.vars;
@@ -198,6 +193,47 @@ function makeCandidate(params: {
   return candidate;
 }
 
+function legacyEnvironmentKind(sourceName: string): VaultMigrationCandidate["kind"] {
+  if (/PRIVATE_?KEY/iu.test(sourceName)) return "private-key";
+  if (/PASSWORD/iu.test(sourceName)) return "password";
+  if (/(?:API_?KEY|TOKEN|ACCESS_?KEY)/iu.test(sourceName)) return "api-key";
+  if (/CREDENTIAL/iu.test(sourceName)) return "credential-bundle";
+  return "secret-text";
+}
+
+function makeLegacyEnvironmentCandidate(params: {
+  sourceType: "process-env" | "config-env";
+  sourceName: string;
+  value: string;
+}): VaultMigrationCandidate {
+  const material = Buffer.from(params.value, "utf8");
+  const candidate: VaultMigrationCandidate = {
+    sourceId: `${params.sourceType}:${params.sourceName}`,
+    sourceType: params.sourceType,
+    sourceName: params.sourceName,
+    title: `Legacy credential from ${params.sourceName} (${
+      params.sourceType === "process-env" ? "process environment" : "config environment"
+    })`,
+    kind: legacyEnvironmentKind(params.sourceName),
+    providers: [`legacy-env:${params.sourceName.toLowerCase()}`],
+    consumers: [],
+    precedence: 0,
+    status: "ready",
+    tokenCredential: /TOKEN/iu.test(params.sourceName), // secret-scan-ok
+    oauthCredential: false,
+    authProfileProviders: [],
+    shareWithTrustedAgents: false,
+    material,
+  };
+  Object.defineProperty(candidate, "material", {
+    value: material,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+  return candidate;
+}
+
 export function markVaultMigrationRelationships(candidates: VaultMigrationCandidate[]): void {
   for (const candidate of candidates) {
     candidate.duplicateSourceId = undefined;
@@ -232,7 +268,7 @@ export function discoverProviderEnvironmentCandidates(
   for (const source of sourceValues(input)) {
     for (const [sourceName, rawValue] of Object.entries(source.values)) {
       const value = typeof rawValue === "string" ? rawValue.trim() : "";
-      if (!value || NEVER_MIGRATE_ENV_NAMES.has(sourceName)) continue;
+      if (!value || isPlatformCredentialEnvironmentKey(sourceName)) continue;
       const providers = providerMap.get(sourceName);
       const rotation = providers?.length
         ? undefined
@@ -262,12 +298,13 @@ export function discoverProviderEnvironmentCandidates(
         SECRET_LIKE_ENV_NAME.test(sourceName) &&
         !isKnownIntegrationEnvironmentName(sourceName)
       ) {
-        unknown.push({
-          sourceId: `${source.sourceType}:${sourceName}`,
-          sourceType: source.sourceType,
-          sourceName,
-          status: "review-required",
-        });
+        candidates.push(
+          makeLegacyEnvironmentCandidate({
+            sourceType: source.sourceType,
+            sourceName,
+            value,
+          }),
+        );
       }
     }
   }

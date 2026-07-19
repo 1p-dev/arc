@@ -72,6 +72,8 @@ Every external integration must declare `{ name, bindingId, consumer, purpose }`
 
 Reject and return to the build chat through `heal-vault-migration` when artifact or helper code reads a credential file, uses a raw key environment variable, interpolates an authentication header, resolves a vault value, or passes `process.env` to a child process. Artifacts use only `rt.credentials.request/use/release`; the broker injects authentication. There is no plaintext fallback.
 
+This gate applies to new or recompiled artefacts. Leave a running legacy flow and its source intact until its consumers have been inventoried and the secure replacement passes the migration workflow.
+
 Do not migrate dormant or lazy integrations during compile. They remain excluded until a live configured consumer needs a separate approved binding.
 
 ## Check 4 — Real-helper dry-run (`FLOWDOWN_DRY_RUN=1`)

@@ -4,6 +4,7 @@ import {
   type VaultAuthorizationContext,
   type VaultGrant,
   type VaultItemKind,
+  type VaultItemExposure,
   type VaultItemMetadata,
   type VaultRef,
   type VaultService,
@@ -30,6 +31,7 @@ export interface SaveUserPromptVaultCredentialInput {
   kind?: string;
   tags?: string[];
   aliases?: string[];
+  exposure?: VaultItemExposure;
   importedAt?: number;
   expiresAt?: number;
 }
@@ -111,6 +113,7 @@ export async function saveUserPromptVaultCredential(
   const agentId = normalizedOptionalText(input.agentId);
   const metadata: VaultItemMetadata = {
     kind: (input.kind as VaultItemKind | undefined) ?? existingMetadata?.kind ?? "secret-text",
+    exposure: input.exposure ?? existingMetadata?.exposure ?? "secure-only",
     title: normalizedOptionalText(input.title) ?? existingMetadata?.title ?? name,
     description: normalizedOptionalText(input.description) ?? existingMetadata?.description,
     tags: uniqueStrings([

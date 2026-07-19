@@ -12,6 +12,7 @@ export const VAULT_ITEM_KINDS = [
 ] as const;
 
 export type VaultItemKind = (typeof VAULT_ITEM_KINDS)[number];
+export type VaultItemExposure = "secure-only" | "legacy-exposed";
 export type VaultItemStatus = "active" | "disabled" | "deleted";
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
 export type VaultPrincipalType =
@@ -43,6 +44,7 @@ export interface VaultItemProvenance {
 
 export interface VaultItemMetadata {
   kind: VaultItemKind;
+  exposure?: VaultItemExposure;
   title: string;
   description?: string;
   tags: string[];

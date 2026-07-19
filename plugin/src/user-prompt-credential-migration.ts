@@ -1,9 +1,11 @@
-import { readdir, readFile, stat, unlink } from "fs/promises";
+import { readdir, readFile, stat } from "fs/promises";
 import path from "path";
-import type {
-  VaultAuthorizationContext,
-  VaultMigrationClaim,
-  VaultService,
+import {
+  getVaultInstallationProfile,
+  type VaultInstallationProfile,
+  type VaultAuthorizationContext,
+  type VaultMigrationClaim,
+  type VaultService,
 } from "openclaw/plugin-sdk/vault";
 import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "./user-prompt-vault.js";
@@ -31,7 +33,6 @@ export interface LegacyUserPromptMigrationRecord {
     | "imported"
     | "already-imported"
     | "rotated"
-    | "removed"
     | "failed";
   reason?: "name-collision" | "unsupported-file" | "too-large" | "empty" | "verification-failed";
   ref?: { source: "vault"; provider: "easy"; id: string };
@@ -42,11 +43,12 @@ export interface LegacyUserPromptMigrationResult {
   summary: Record<string, number>;
 }
 
-export const AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID = "legacy-user-prompt-v1";
+export const AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID = "legacy-user-prompt-bridge-v2";
 
 export type AutomaticUserPromptMigrationResult =
+  | { status: "not-applicable" }
   | { status: "already-complete" }
-  | { status: "completed"; removed: number; reviewRequired: number }
+  | { status: "completed"; mirrored: number; retained: number; reviewRequired: number }
   | {
       status: "deferred";
       reason: "migration-in-progress" | "migration-failed";
@@ -231,6 +233,7 @@ export async function importLegacyUserPromptCredentials(input: {
           description: "Credential migrated from the legacy persisted user prompt store.",
           tags: ["legacy", "migration"],
           aliases: [artifact.name],
+          exposure: "legacy-exposed",
           importedAt: Date.now(),
         },
         { service: input.service, context: input.context },
@@ -258,60 +261,7 @@ export async function importLegacyUserPromptCredentials(input: {
   return { records, summary: summarize(records) };
 }
 
-export async function cutoverLegacyUserPromptCredentials(input: {
-  service: VaultService;
-  context: VaultAuthorizationContext;
-  root?: string;
-}): Promise<LegacyUserPromptMigrationResult> {
-  await importLegacyUserPromptCredentials(input);
-  const { ready, records: discoveryRecords } = await discoverArtifacts(input.root);
-  const records = discoveryRecords.filter((record) => record.status === "review-required");
-
-  for (const artifact of ready) {
-    let legacyMaterial: Buffer | undefined;
-    try {
-      legacyMaterial = await readFile(artifact.filePath);
-      const item = await input.service.findImportedItem(
-        input.context,
-        userPromptVaultSourceId(artifact.canonicalName),
-      );
-      const matchingItems = item
-        ? await input.service.findItemsWithMaterial(input.context, legacyMaterial)
-        : [];
-      if (!item || !matchingItems.some((candidate) => candidate.id === item.id)) {
-        records.push({
-          name: artifact.name,
-          artifact: artifact.artifact,
-          size: artifact.size,
-          status: "review-required",
-          reason: "verification-failed",
-        });
-        continue;
-      }
-      await unlink(artifact.filePath);
-      records.push({
-        name: artifact.name,
-        artifact: artifact.artifact,
-        size: artifact.size,
-        status: "removed",
-        ref: { source: "vault", provider: "easy", id: item.id },
-      });
-    } catch {
-      records.push({
-        name: artifact.name,
-        artifact: artifact.artifact,
-        size: artifact.size,
-        status: "failed",
-      });
-    } finally {
-      legacyMaterial?.fill(0);
-    }
-  }
-
-  return { records, summary: summarize(records) };
-}
-
-/** Runs the plaintext saved-value cutover once during plugin boot. */
+/** Mirrors legacy saved values once without changing the files their old consumers read. */
 export async function runAutomaticLegacyUserPromptCredentialMigration(input: {
   service: VaultService;
   context: VaultAuthorizationContext;
@@ -319,7 +269,10 @@ export async function runAutomaticLegacyUserPromptCredentialMigration(input: {
   claimMigration: (id: string) => Promise<VaultMigrationClaim>;
   completeMigration: (id: string, token: string) => Promise<void>;
   releaseMigration: (id: string, token: string) => Promise<void>;
+  profile?: VaultInstallationProfile;
 }): Promise<AutomaticUserPromptMigrationResult> {
+  const profile = input.profile ?? getVaultInstallationProfile().profile;
+  if (profile === "vault-native") return { status: "not-applicable" };
   const claim = await input.claimMigration(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID);
   if (claim.status === "complete") {
     return { status: "already-complete" };
@@ -329,14 +282,18 @@ export async function runAutomaticLegacyUserPromptCredentialMigration(input: {
   }
   let release = true;
   try {
-    const report = await cutoverLegacyUserPromptCredentials(input);
+    const report = await importLegacyUserPromptCredentials(input);
     const failed = report.summary.failed ?? 0;
     if (failed > 0) return { status: "deferred", reason: "migration-failed", failed };
     await input.completeMigration(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID, claim.token);
     release = false;
     return {
       status: "completed",
-      removed: report.summary.removed ?? 0,
+      mirrored:
+        (report.summary.imported ?? 0) +
+        (report.summary.rotated ?? 0) +
+        (report.summary["already-imported"] ?? 0),
+      retained: report.records.filter((record) => record.artifact !== "unknown").length,
       reviewRequired: report.summary["review-required"] ?? 0,
     };
   } finally {

@@ -68,6 +68,7 @@ export interface VaultSearchResult {
   id: string;
   projectId?: string;
   kind: VaultItemKind;
+  exposure: VaultStoredItem["metadata"]["exposure"];
   title: string;
   description?: string;
   tags: string[];
@@ -1145,6 +1146,28 @@ export class VaultService {
     return await this.resolveForIntegration(context, item.id);
   }
 
+  /** Read one exact imported value for an operator-owned compatibility repair. */
+  async readImportedMaterialForRecovery(
+    context: VaultAuthorizationContext,
+    input: { sourceId: string; sourceType: string },
+  ): Promise<Buffer | undefined> {
+    this.#requireManagement(context, "manage", []);
+    await this.#ensureInitialized();
+    const sourceId = input.sourceId.trim();
+    const sourceType = input.sourceType.trim();
+    if (!sourceId || !sourceType) return undefined;
+    const item = [...this.#index.values()].find(
+      (entry) =>
+        entry.item.status === "active" &&
+        entry.item.metadata.provenance?.sourceId === sourceId &&
+        entry.item.metadata.provenance?.sourceType === sourceType,
+    )?.item;
+    if (!item) return undefined;
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "migration_recovery_read", "allowed", item.id, sourceId);
+    return value;
+  }
+
   /** Rotate integration-owned material without granting metadata or policy management. */
   async replaceForIntegration(
     context: VaultAuthorizationContext,
@@ -1318,6 +1341,7 @@ export class VaultService {
       id: item.id,
       projectId: item.projectId,
       kind: item.metadata.kind,
+      exposure: item.metadata.exposure,
       title: item.metadata.title,
       description: item.metadata.description,
       tags: [...item.metadata.tags],

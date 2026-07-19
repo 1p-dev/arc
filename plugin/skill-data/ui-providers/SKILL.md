@@ -50,7 +50,7 @@ Profiles are keyed `provider:label`, for example `anthropic:default`, `anthropic
 - **`token`** -- a static bearer token with no refresh, such as an Anthropic setup token. Migrated profiles use a native `tokenRef`; a plaintext `token` is legacy state to recover through `heal-vault-migration`.
 - **`oauth`** -- a refreshable browser subscription sign-in. The encrypted bundle lives in the vault; the auth profile keeps safe account metadata and `oauthRef`. Refresh rotates the same vault item under lock. Access tokens are never returned to the browser; `providers_info` exposes only safe account and plan metadata.
 
-At runtime the selected profile resolves its native vault reference for the exact provider integration. A vault cutover marker blocks ENV and inline fallback for that account. Before cutover, older ENV, inline and plaintext profile credentials may still resolve, but the migration report must discover and replace them.
+At runtime a vault-native or securely converted profile resolves its native vault reference for the exact provider integration and does not fall back to ENV or inline values. An existing legacy profile may retain those sources until its consumers are inventoried, converted and tested; load `heal-vault-migration` for that workflow.
 
 ## Stale models, cooldowns, "Unknown model"
 

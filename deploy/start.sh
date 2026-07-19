@@ -28,6 +28,47 @@ export EASY_INTERNAL_SECRET="${EASY_INTERNAL_SECRET:-${Sidecar__InternalSecret:-
 export EASY_ADMIN_API_URL="${EASY_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
 export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
 
+# Classify the installation before this script creates any persistent state.
+# Existing or uncertain volumes keep their legacy execution contract. A truly
+# empty volume starts vault-native. The gateway treats this marker as immutable.
+VAULT_STATE_DIR="${OPENCLAW_STATE_DIR:-/data/state}"
+VAULT_INSTALLATION_MARKER="$VAULT_STATE_DIR/vault-installation.json"
+if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
+    requested_profile="${EASY_VAULT_INSTALLATION_PROFILE:-}"
+    profile_source=operator-env
+    case "$requested_profile" in
+        legacy-compatible|vault-native) ;;
+        *)
+            requested_profile=legacy-compatible
+            profile_source=managed-existing-state
+            state_entry="$(find "$VAULT_STATE_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null || true)"
+            home_entry="$(find /home/node/.openclaw -mindepth 1 \( -type f -o -type l \) -print -quit 2>/dev/null || true)"
+            if [ -z "$state_entry" ] && [ -z "$home_entry" ]; then
+                requested_profile=vault-native
+                profile_source=managed-first-boot
+            fi
+            ;;
+    esac
+    mkdir -p "$VAULT_STATE_DIR"
+    umask 077
+    marker_tmp="$(mktemp "$VAULT_STATE_DIR/.vault-installation.XXXXXX")" \
+        || fail "cannot create vault installation marker"
+    if ! printf '{\n  "version": 1,\n  "profile": "%s",\n  "source": "%s"\n}\n' \
+        "$requested_profile" "$profile_source" > "$marker_tmp"; then
+        rm -f "$marker_tmp"
+        fail "cannot write vault installation marker"
+    fi
+    if ! chown node:node "$marker_tmp"; then
+        rm -f "$marker_tmp"
+        fail "cannot assign vault installation marker ownership"
+    fi
+    if ! mv "$marker_tmp" "$VAULT_INSTALLATION_MARKER"; then
+        rm -f "$marker_tmp"
+        fail "cannot persist vault installation marker"
+    fi
+    log "Vault installation profile initialised as $requested_profile ($profile_source)."
+fi
+
 # Keep the vault KEK outside OPENCLAW_STATE_DIR so normal state backups never
 # contain both vault.db and its wrapping key. Platform operators can override
 # this with a read-only mounted key ring or an external key provider.

@@ -359,7 +359,18 @@ function normalizeMetadata(metadata: VaultItemMetadata): VaultItemMetadata {
   if (aliases.length > 32 || aliases.some((value) => value.length > 128)) {
     throw new Error("Vault item aliases exceed the supported limit");
   }
-  const normalized = { ...metadata, title, tags, aliases };
+  const exposure =
+    metadata.exposure ??
+    (metadata.provenance?.sourceType === "process-env" ||
+    metadata.provenance?.sourceType === "config-env" ||
+    metadata.provenance?.sourceType === "openclaw-config" ||
+    metadata.provenance?.sourceType.startsWith("legacy-")
+      ? "legacy-exposed"
+      : "secure-only");
+  if (exposure !== "secure-only" && exposure !== "legacy-exposed") {
+    throw new Error("Vault item exposure is invalid");
+  }
+  const normalized = { ...metadata, exposure, title, tags, aliases };
   if (Buffer.byteLength(JSON.stringify(normalized)) > MAX_METADATA_BYTES) {
     throw new Error("Vault item metadata exceeds the size limit");
   }

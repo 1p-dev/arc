@@ -1,11 +1,13 @@
 /** Encrypted vault backing for long-lived dynamic-tool secrets. */
 
 import { timingSafeEqual } from "node:crypto";
-import { readFile, unlink } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  getVaultInstallationProfile,
   getVaultService,
   type VaultAuthorizationContext,
+  type VaultItemExposure,
   type VaultItemMetadata,
   type VaultRef,
   type VaultService,
@@ -223,6 +225,7 @@ async function saveSecret(
     createdBy: string;
     description?: string;
     importedAt?: number;
+    exposure?: VaultItemExposure;
   },
 ): Promise<VaultStoredItem> {
   const name = validateName(params.name);
@@ -233,6 +236,7 @@ async function saveSecret(
   const existing = await service.findImportedItem(context, sourceId(name));
   const metadata: VaultItemMetadata = {
     kind: "api-key",
+    exposure: params.exposure ?? existing?.metadata.exposure ?? "secure-only",
     title: existing?.metadata.title ?? name,
     description: params.description ?? existing?.metadata.description,
     tags: [...new Set([...(existing?.metadata.tags ?? []), "dynamic-tool", "tool-secret"])],
@@ -271,10 +275,7 @@ async function migrateLegacyStore(): Promise<void> {
     throw error;
   }
   const entries = Object.entries(parsed.secrets ?? {});
-  if (entries.length === 0) {
-    await unlink(legacyFilePath()).catch(() => {});
-    return;
-  }
+  if (entries.length === 0) return;
   const service = await getVaultService();
   for (const [name, entry] of entries) {
     if (!entry || typeof entry.value !== "string" || !entry.value) {
@@ -286,6 +287,7 @@ async function migrateLegacyStore(): Promise<void> {
       createdBy: entry.createdBy ?? "legacy",
       description: entry.description,
       importedAt: entry.createdAt ? Date.parse(entry.createdAt) || Date.now() : Date.now(),
+      exposure: "legacy-exposed",
     });
     const value = await service.resolveForIntegration(
       integrationContext("verify dynamic-tool secret migration"),
@@ -302,12 +304,15 @@ async function migrateLegacyStore(): Promise<void> {
       expected.fill(0);
     }
   }
-  await unlink(legacyFilePath());
 }
 
 async function readyService(): Promise<VaultService> {
   if (!legacyMigration) {
-    legacyMigration = migrateLegacyStore().catch((error) => {
+    legacyMigration = (
+      getVaultInstallationProfile({ stateDir: getStateDir() }).profile === "legacy-compatible"
+        ? migrateLegacyStore()
+        : Promise.resolve()
+    ).catch((error) => {
       legacyMigration = null;
       throw error;
     });

@@ -29,6 +29,7 @@ export interface VaultRef {
 
 export interface VaultItemMetadata {
   kind: VaultItemKind;
+  exposure?: "secure-only" | "legacy-exposed";
   title: string;
   description?: string;
   tags: string[];
@@ -223,6 +224,12 @@ export type VaultRuntimeStatus =
     };
 
 export interface VaultMigrationStatus {
+  installation?: {
+    profile: "legacy-compatible" | "vault-native";
+    source: string;
+    persisted: boolean;
+    valid: boolean;
+  };
   providerEnvironment?: unknown;
   openClawConfig?: unknown;
   userPrompt?: unknown;
@@ -484,13 +491,6 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
         await manage<{ ok: true; migration: VaultMigrationStatus }>({
           action: "migration_import",
           confirm: "import-legacy-credentials",
-        })
-      ).migration,
-    migrationCutover: async () =>
-      (
-        await manage<{ ok: true; migration: VaultMigrationStatus }>({
-          action: "migration_cutover",
-          confirm: "cutover-legacy-credentials",
         })
       ).migration,
     reloadKeys: async () =>

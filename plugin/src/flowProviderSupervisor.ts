@@ -6,6 +6,7 @@ import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
 } from "openclaw/plugin-sdk/gateway-runtime";
+import { secureAgentRuntimePrincipalId } from "openclaw/plugin-sdk/vault";
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
@@ -130,7 +131,12 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
         dryRun: params.dryRun === true,
       },
     });
+    const hasNativeBindings =
+      Array.isArray(provider.manifest.credentialBindings) &&
+      provider.manifest.credentialBindings.length > 0;
     const env = buildCleanAgentChildEnvironment({
+      installationProfile:
+        hasNativeBindings ? "vault-native" : undefined,
       requestedEnv: { ...artifact.env, ...params.env },
       trustedEnv: {
         EASY_WORKSPACE_ID: provider.workspaceId,
@@ -145,7 +151,10 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       },
     });
 
-    const runtimePrincipalId = flowProviderRuntimePrincipalId(provider);
+    const baseRuntimePrincipalId = flowProviderRuntimePrincipalId(provider);
+    const runtimePrincipalId = hasNativeBindings
+      ? secureAgentRuntimePrincipalId(baseRuntimePrincipalId)
+      : baseRuntimePrincipalId;
     const projectId = resolveFlowProviderProjectId(provider);
     const prepared = await runtime.prepareLaunch({
       principalId: runtimePrincipalId,
@@ -154,6 +163,7 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       workspaceRoot: nodePath.dirname(provider.path),
       env,
       requireIsolation: true,
+      legacyCredentialAccess: hasNativeBindings ? false : undefined,
       augmentEnvironment: async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
         vaultInvocation = await runtime.openVaultInvocation({
           provider,

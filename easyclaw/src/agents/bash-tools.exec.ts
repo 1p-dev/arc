@@ -5,6 +5,7 @@ import { loadConfig } from "../config/config.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -25,6 +26,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { prepareAgentExecVaultUse, type AgentExecVaultUse } from "../vault/agent-exec-use.js";
+import { getVaultInstallationProfile } from "../vault/installation-profile.js";
 import { markBackgrounded } from "./bash-process-registry.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
@@ -418,9 +420,13 @@ export function createExecTool(
         workdir = resolveWorkdir(rawWorkdir, warnings);
       }
 
+      const installationProfile = getVaultInstallationProfile().profile;
       const inheritedBaseEnv = buildAgentRuntimeBaseEnv({
         sourceEnv: process.env,
         platform: process.platform,
+        // Supplying an approved binding is the explicit per-invocation cutover.
+        // Legacy commands without one retain their compatibility environment.
+        installationProfile: vaultBindingId ? "vault-native" : installationProfile,
       });
       const hostEnvResult =
         host === "sandbox"
@@ -628,13 +634,15 @@ export function createExecTool(
               }
             : { command: shell.shell, args: shell.args };
           const runtime = await prepareAgentExecRuntime({
-            agentId,
+            agentId: vaultBindingId ? secureAgentRuntimePrincipalId(agentId) : agentId,
             command: execCommandOverride ?? params.command,
             workdir,
             workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
             env: runtimeEnv,
             usePty,
             shell: runtimeShell,
+            legacyCredentialAccess:
+              !vaultBindingId && installationProfile === "legacy-compatible",
             augmentEnvironment: vaultBindingId
               ? async ({ env: isolatedEnv, runtimeIdentity }) => {
                   preparedVaultUse = await prepareAgentExecVaultUse({

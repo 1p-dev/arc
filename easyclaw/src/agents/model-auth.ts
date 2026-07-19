@@ -12,6 +12,7 @@ import {
   normalizeOptionalSecretInput,
   normalizeSecretInput,
 } from "../utils/normalize-secret-input.js";
+import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/auth-profiles.js";
 import {
   type AuthProfileStore,
@@ -294,10 +295,22 @@ export type ResolvedProviderAuth = {
   environmentFallbacksDisabled?: true;
 };
 
-export function hasVaultCutoverForProvider(store: AuthProfileStore, provider: string): boolean {
-  return listProfilesForProvider(store, provider).some((profileId) =>
-    isVaultCutoverCredential(store.profiles[profileId]),
-  );
+export function hasVaultCutoverForProvider(
+  store: AuthProfileStore,
+  provider: string,
+  options: { vaultNative?: boolean } = {},
+): boolean {
+  const vaultNative = options.vaultNative ?? isVaultNativeInstallation();
+  return listProfilesForProvider(store, provider).some((profileId) => {
+    const credential = store.profiles[profileId]; // secret-scan-ok
+    if (!isVaultCutoverCredential(credential)) return false;
+    return (
+      vaultNative ||
+      credential?.metadata?.vaultCutoverMode === "secure" ||
+      credential?.metadata?.vaultManaged === "provider-link-v2" ||
+      credential?.metadata?.vaultManaged === "auth-profile-write-v1"
+    );
+  });
 }
 
 // THE ONE PATH (auth side). CREDENTIALS resolve here, SEPARATELY from the model

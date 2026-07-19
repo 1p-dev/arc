@@ -103,6 +103,11 @@ import {
 } from "../secrets/runtime.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import {
+  getVaultInstallationProfile,
+  initializeVaultInstallationProfile,
+} from "../vault/installation-profile.js";
+import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
 import { runAutomaticVaultBootMigration } from "../vault/migration/boot.js";
 import {
   protectLegacyAgentCredentialFiles,
@@ -435,6 +440,21 @@ export async function startGatewayServer(
     description: "raw stream log path override",
   });
 
+  let vaultInstallation = getVaultInstallationProfile();
+  try {
+    if (process.env.VITEST !== "1") {
+      vaultInstallation = initializeVaultInstallationProfile();
+    }
+  } catch (error) {
+    log.warn(
+      `gateway: vault installation profile could not be persisted; using legacy compatibility (${String(error)})`,
+    );
+    vaultInstallation = getVaultInstallationProfile();
+  }
+  log.info(
+    `gateway: vault installation profile ${vaultInstallation.profile} (${vaultInstallation.source})`,
+  );
+
   let configSnapshot = await readConfigFileSnapshot();
   if (configSnapshot.legacyIssues.length > 0) {
     if (isNixMode) {
@@ -503,9 +523,24 @@ export async function startGatewayServer(
   const runVaultBootMigration =
     process.env.VITEST !== "1" || process.env.OPENCLAW_TEST_VAULT_BOOT_MIGRATION === "1";
   if (runVaultBootMigration) {
+    try {
+      const managedGroq = await syncManagedGroqCredential({ env: process.env });
+      if (managedGroq.status === "synced") {
+        log.info(
+          `gateway: managed Groq credential synchronized (created=${managedGroq.created} rotated=${managedGroq.rotated} adoptedLegacy=${managedGroq.adoptedLegacy})`,
+        );
+      }
+    } catch (err) {
+      // Credential synchronization must never turn a recoverable vault or auth
+      // problem into a gateway crash loop. The managed ENV source remains intact
+      // and synchronization retries on the next boot.
+      log.warn(`gateway: managed Groq credential synchronization deferred: ${String(err)}`);
+    }
+
     const migration = await runAutomaticVaultBootMigration({
       config: configSnapshot.config,
       env: process.env,
+      profile: vaultInstallation.profile,
     });
     if (migration.status === "completed") {
       log.info(
@@ -519,40 +554,43 @@ export async function startGatewayServer(
       );
     }
 
-    const legacyAgentCredentialFileInput = {
-      stateDir: resolveStateDir(),
-      workspacesDir: path.join(os.homedir(), ".openclaw", "workspaces"),
-      configPath: resolveConfigPath(),
-    };
-    try {
-      await protectLegacyAgentCredentialFiles(legacyAgentCredentialFileInput);
-      const retiredFileMigration = await runAutomaticLegacyAgentCredentialFileMigration({
-        service: await getVaultService(),
-        context: {
-          principalType: "operator",
-          principalId: "system:gateway-boot",
-          consumer: "vault-migration",
-          purpose: "automatic one-time retired agent credential-file migration",
-          operator: true,
-        },
-        ...legacyAgentCredentialFileInput,
-        claimMigration: claimVaultMigration,
-        completeMigration: completeVaultMigration,
-        releaseMigration: releaseVaultMigration,
-      });
-      if (retiredFileMigration.status === "completed") {
-        log.info(
-          `gateway: retired agent credential-file migration completed (imported=${retiredFileMigration.imported} removed=${retiredFileMigration.removed})`,
-        );
-      } else if (retiredFileMigration.status === "deferred") {
+    if (vaultInstallation.profile === "legacy-compatible") {
+      const legacyAgentCredentialFileInput = {
+        stateDir: resolveStateDir(),
+        workspacesDir: path.join(os.homedir(), ".openclaw", "workspaces"),
+        configPath: resolveConfigPath(),
+      };
+      try {
+        await protectLegacyAgentCredentialFiles(legacyAgentCredentialFileInput);
+        const retiredFileMigration = await runAutomaticLegacyAgentCredentialFileMigration({
+          service: await getVaultService(),
+          context: {
+            principalType: "operator",
+            principalId: "system:gateway-boot",
+            consumer: "vault-migration",
+            purpose: "automatic one-time legacy agent credential-file mirror",
+            operator: true,
+          },
+          ...legacyAgentCredentialFileInput,
+          profile: vaultInstallation.profile,
+          claimMigration: claimVaultMigration,
+          completeMigration: completeVaultMigration,
+          releaseMigration: releaseVaultMigration,
+        });
+        if (retiredFileMigration.status === "completed") {
+          log.info(
+            `gateway: legacy agent credential-file mirror completed (imported=${retiredFileMigration.imported} retained=${retiredFileMigration.retained} restored=${retiredFileMigration.restored})`,
+          );
+        } else if (retiredFileMigration.status === "deferred") {
+          log.warn(
+            `gateway: legacy agent credential-file mirror deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
+          );
+        }
+      } catch (err) {
         log.warn(
-          `gateway: retired agent credential-file migration deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
+          `gateway: legacy agent credential-file mirror deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
         );
       }
-    } catch (err) {
-      log.warn(
-        `gateway: retired agent credential-file migration deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
-      );
     }
   }
 

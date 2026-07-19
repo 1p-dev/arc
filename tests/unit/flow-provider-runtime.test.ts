@@ -638,7 +638,7 @@ describe("flow provider runtime", () => {
       providerGrant: true,
       runtimeCapability: true,
       broadGatewayToken: false,
-      providerApiKey: false,
+      providerApiKey: true,
     });
     const prepared = preparedProviderLaunches.at(-1);
     expect(prepared).toMatchObject({
@@ -647,7 +647,7 @@ describe("flow provider runtime", () => {
       argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
     });
     expect(prepared?.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
-    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
+    expect(prepared?.env.OPENAI_API_KEY).toBe("provider-secret");
     expect(issuedProviderCapabilities.at(-1)).toMatchObject({
       agentId: `flow-provider:ws_test:${provider.id}`,
       projectId: DEFAULT_PROJECT_ID,
@@ -782,6 +782,11 @@ describe("flow provider runtime", () => {
     expect(vaultReleaseCalls).toHaveLength(1);
 
     const childEnv = preparedProviderEnvironments.at(-1) ?? {};
+    const prepared = preparedProviderLaunches.at(-1);
+    expect(prepared).toMatchObject({
+      principalId: expect.stringMatching(/^vault-secure:/u),
+      legacyCredentialAccess: false,
+    });
     expect(JSON.parse(childEnv.FLOWDOWN_VAULT_BINDINGS_JSON ?? "{}"))
       .toEqual({ "source-api": { expiresAt: expect.any(Number) } });
     expect(JSON.stringify(childEnv)).not.toContain("evuc_test_provider_capability");

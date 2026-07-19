@@ -74,7 +74,7 @@ site_admin({ action: "update_config", section: "skills", updates: {
 
 Create or replace material through a persistent `user_prompt` secret field or the operator vault UI. Grant the integration principal `skill:<skill-name>` the minimum use authority, then bind the returned native reference or exact broker policy. Reusing an existing provider item is valid: add a narrow grant and binding instead of copying its value.
 
-If an active skill still depends on `entries.env`, a credential file or agent-readable resolution, load `heal-vault-migration`. Do not preserve the old projection as a compatibility fallback.
+If an active skill still depends on `entries.env`, a credential file or agent-readable resolution, leave its existing source intact and load `heal-vault-migration` to inventory, convert and test every consumer before retirement.
 
 ## Restart impact
 

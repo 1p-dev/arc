@@ -4,10 +4,15 @@ import * as nodePath from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import {
+  applyAgentRuntimePrincipalEnv,
+  buildAgentRuntimeBaseEnv,
   ensureAgentRuntimePrincipal,
+  getVaultInstallationProfile,
   getVaultService,
+  secureAgentRuntimePrincipalId,
   type IsolatedAgentRuntimePrincipal,
   type VaultAuthorizationContext,
+  type VaultInstallationProfile,
   type VaultService,
   type VaultUseSession,
 } from "openclaw/plugin-sdk/vault";
@@ -130,6 +135,7 @@ type FlowVaultInvocation = {
 
 type FlowArtifactRuntimeDependencies = {
   platform: NodeJS.Platform;
+  installationProfile: VaultInstallationProfile;
   ensurePrincipal: typeof ensureAgentRuntimePrincipal;
   getService: typeof getVaultService;
   broker?: ReturnType<typeof getVaultBrokerControl>;
@@ -147,6 +153,8 @@ export function setFlowArtifactRuntimeDependenciesForTests(
 function runtimeDependencies(): FlowArtifactRuntimeDependencies {
   return {
     platform: runtimeDependencyOverrides?.platform ?? process.platform,
+    installationProfile:
+      runtimeDependencyOverrides?.installationProfile ?? getVaultInstallationProfile().profile,
     ensurePrincipal: runtimeDependencyOverrides?.ensurePrincipal ?? ensureAgentRuntimePrincipal,
     getService: runtimeDependencyOverrides?.getService ?? getVaultService,
     broker: runtimeDependencyOverrides?.broker,
@@ -475,6 +483,7 @@ async function resolveRuntimeIsolation(params: {
   principalId: string;
   workspaceRoot: string;
   additionalWorkspace?: string;
+  legacyCredentialAccess: boolean;
 }): Promise<RuntimeIsolation> {
   const dependencies = runtimeDependencies();
   if (dependencies.platform !== "linux") {
@@ -485,6 +494,7 @@ async function resolveRuntimeIsolation(params: {
     agentId: params.principalId,
     workspaceRoot,
     platform: "linux",
+    legacyCredentialAccess: params.legacyCredentialAccess,
   });
   if (resolution.status !== "isolated") {
     const reason =
@@ -500,6 +510,7 @@ async function resolveRuntimeIsolation(params: {
       agentId: params.principalId,
       workspaceRoot: nodePath.resolve(params.additionalWorkspace),
       platform: "linux",
+      legacyCredentialAccess: params.legacyCredentialAccess,
     });
     if (
       additional.status !== "isolated" ||
@@ -630,9 +641,31 @@ function buildFlowInvocationEnvironment(params: {
   configPath?: string | null;
   vaultDescriptors?: FlowVaultInvocation["descriptors"];
 }): Record<string, string> {
+  const installationProfile = runtimeDependencies().installationProfile;
+  const hasVaultBindings = Boolean(
+    params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0,
+  );
+  const runtimeProfile = hasVaultBindings ? "vault-native" : installationProfile;
+  const compatibilityEnvironment =
+    runtimeProfile === "legacy-compatible"
+      ? buildAgentRuntimeBaseEnv({
+          sourceEnv: process.env,
+          platform: params.platform,
+          installationProfile: runtimeProfile,
+        })
+      : isolatedIdentityEnvironment(params.platform, params.principal);
+  const baseEnvironment = params.principal
+    ? applyAgentRuntimePrincipalEnv(compatibilityEnvironment, params.principal)
+    : compatibilityEnvironment;
   const env: Record<string, string> = {
-    ...isolatedIdentityEnvironment(params.platform, params.principal),
-    ...safeArtifactEnvironment(params.artifactEnv),
+    ...baseEnvironment,
+    ...(runtimeProfile === "legacy-compatible"
+      ? buildAgentRuntimeBaseEnv({
+          sourceEnv: params.artifactEnv ?? {},
+          platform: params.platform,
+          installationProfile: runtimeProfile,
+        })
+      : safeArtifactEnvironment(params.artifactEnv)),
     EASY_RUN_ID: params.run.id,
     EASY_WORKSPACE_ID: params.run.workspaceId,
     EASY_FLOW_NAME: params.run.flowName,
@@ -774,10 +807,16 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   let flowdownCliPath: string;
   try {
     const definitions = readArtifactVaultBindings(artifact);
+    const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
+    const secureRuntime = definitions.length > 0;
     isolation = await resolveRuntimeIsolation({
-      principalId: flowRuntimePrincipalId(run.workspaceId, run.flowName),
+      principalId: secureRuntime
+        ? secureAgentRuntimePrincipalId(basePrincipalId)
+        : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
+      legacyCredentialAccess:
+        !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
     vaultInvocation = triggerSmoke
       ? {
@@ -1069,10 +1108,16 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   let isolation: RuntimeIsolation;
   try {
     const definitions = readArtifactVaultBindings(artifact);
+    const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
+    const secureRuntime = definitions.length > 0;
     isolation = await resolveRuntimeIsolation({
-      principalId: flowRuntimePrincipalId(run.workspaceId, run.flowName),
+      principalId: secureRuntime
+        ? secureAgentRuntimePrincipalId(basePrincipalId)
+        : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
+      legacyCredentialAccess:
+        !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
     vaultInvocation = resumeSmoke
       ? {
@@ -1234,8 +1279,11 @@ export async function runIsolatedFlowCheck(params: {
 }> {
   const cwd = nodePath.resolve(params.cwd);
   const isolation = await resolveRuntimeIsolation({
-    principalId: flowRuntimePrincipalId(params.workspaceId, params.flowName),
+    principalId: secureAgentRuntimePrincipalId(
+      flowRuntimePrincipalId(params.workspaceId, params.flowName),
+    ),
     workspaceRoot: cwd,
+    legacyCredentialAccess: false,
   });
   const child = spawnWithIsolation({
     isolation,

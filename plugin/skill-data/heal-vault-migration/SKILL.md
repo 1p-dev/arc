@@ -1,6 +1,6 @@
 ---
 name: heal-vault-migration
-description: Hidden recovery runbook for existing providers, skills, flows and integrations broken by migration from environment variables, config and credential files into the encrypted Easy vault.
+description: Hidden runbook for finding, repairing and safely converting legacy ENV, config and credential-file consumers without breaking existing installations.
 parent: heal
 metadata:
   openclaw:
@@ -8,33 +8,37 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Heal vault migration
+# Heal legacy vault use
 
-Use this when something that worked before the vault upgrade is missing, ambiguous or still expects plaintext. Ordinary agents identify the consumer and item metadata, then ask `main` to perform management or approval work. Sandboxed and passthrough agents have no vault tools.
+Use this when an existing provider, job, skill, flow, script or integration still expects an ENV/config/file credential, or when a previous vault import left it missing or ambiguous. New vault-native installations have no legacy migration to run. Sandboxed and passthrough agents have no vault surface.
 
-## What changed
+## Compatibility rule
 
-Active API keys and other supported credentials migrate once on gateway boot. Values now live in the encrypted vault. Agent processes receive approved use through bindings, not plaintext environment variables, config fields or credential files. Dormant and lazy integrations migrate when their real consumer is configured.
+For an existing installation, a vault copy is a searchable bridge, not a cutover. Keep the customer-owned ENV/file source available to its old consumers and mark the item `Legacy (agent-readable)` until every consumer is known, converted and tested. Exact ENV names, saved credential names and safe file basenames belong in aliases; preserve every plausible alias and collision.
 
-## Recovery
+Infrastructure-managed credentials are native, not legacy. For example, the gateway securely reconciles its supplied `GROQ_API_KEY`; agents must not migrate, project or request its material.
 
-1. Call `oc_vault_manage` with `action: "status"`, then `migration_status`. A transient failure stays pending and retries at the next normal boot.
-2. Search with `oc_vault` by provider, old ENV name, saved name, account hint and aliases. Search returns metadata only. If use is denied, request an exact binding from `main`.
-3. Preserve collisions. Distinct plausible values stay as separate items, with stable labels such as `APIKEY1` and `APIKEY2` when metadata cannot distinguish them. Test one candidate at a time through its intended trusted integration or broker binding.
-4. Fix the consumer, not the old storage:
-   - Provider, image, voice, Fold or channel: reconnect its native vault reference or integration grant.
-   - Existing skill or CLI: remove `entries.env`, raw `process.env` reads and credential-file reads. Use the service connector, or an approved binding through `vault-use`.
-   - Existing Flowdown flow or provider: declare `{ name, bindingId, consumer, purpose }`, use `rt.credentials.request/use/release`, then recompile and test the active artefact.
-   - Generated template or helper: accept a binding name and non-secret configuration only. Unsupported protocols need a named broker adapter.
-5. Exercise the real consumer while the legacy source is unavailable. Existence in the vault is not verification.
-6. Run `migration_status` again. Use manual `migration_import` or `migration_cutover` only with operator approval after a persistent automatic-migration failure.
+## Discover and assess
+
+1. Record the provider, old ENV or saved name, safe file basename, config field and failing consumer. Never record the value.
+2. Search `oc_vault` by the exact old identifier, then fuzzy terms. If no result is clear, omit `query` and page through all candidates with `nextCursor`. Keep ambiguous values as separate candidates and test them one at a time.
+3. Ask `main` to inspect native vault references with `oc_vault_manage` `references`. Also perform read-only searches for the identifier and aliases across active config, jobs and task payloads, Flowdown source and generated templates, skills, scripts, dynamic tools, MCP configuration and provider stores.
+4. Classify each hit as active consumer, source template/generator, example, stale reference or unknown. Unknown and uninspectable consumers block retirement.
+
+## Convert one consumer
+
+1. Produce a short impact list. Ask `main` for the narrow binding required by that consumer.
+2. Update both the active consumer and any template or generator that recreates it. Use a native vault reference for trusted platform integrations, an approved binding through `vault-use` for supported commands and HTTP clients, or `rt.credentials.request/use/release` for Flowdown.
+3. Test the real operation through its approved binding. Vault-bound CLI and Flowdown executions automatically use a separate clean runtime identity; unsupported consumers need a named adapter before conversion. Include the normal schedule or trigger and a restart where relevant.
+4. Re-run the usage search and repeat for every consumer.
+
+Retire the old source only after the final scan is clear, all consumers pass securely, and the operator explicitly approves binding-aware deletion. There is no global cutover action. `migration_import` may make a non-destructive copy only when the item is missing and the operator has confirmed the source.
 
 ## Safety
 
-- Never print, compare, log or copy secret material. Import and byte verification stay server-side.
-- Import copies first. Cutover removes only an owned source whose bytes and intended consumer were verified.
-- A cut-over external ENV source may still be injected by the host, but the migrated consumer ignores it.
-- An existing vault with a missing key stays locked. Restore its original key source and call `reload_keys`; never initialise over it.
-- Do not restore plaintext as a fallback. If the protocol cannot be brokered safely, leave the integration unavailable and request an adapter.
+- Never print, compare, log or copy secret material.
+- Never disable a shared legacy source to test one consumer.
+- Preserve collisions instead of guessing which key is correct.
+- An existing vault with a missing encryption key stays locked. Restore its original key source and call `reload_keys`; never initialise over it.
 
-Recovery is complete when the active consumer uses the intended item through a minimum grant and exact binding, its old plaintext path is gone or ignored, restart still works, and no secret reached chat, logs or an agent process.
+Recovery is complete when every affected consumer works through minimum authority after restart, the legacy source remains available unless explicitly retired, and no secret reached chat, logs or an agent process.

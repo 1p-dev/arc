@@ -33,9 +33,7 @@ private key, refresh token or access token, even on the PVC. The current generic
 HTTP broker cannot safely adapt `gws` because the CLI expects raw OAuth or
 service-account material. Store new material through the vault capture path and
 ask `main` for a named Google Workspace adapter; fail closed until one exists.
-If this CLI previously used `/data/state/gws`,
-`GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE`, `GOOGLE_APPLICATION_CREDENTIALS` or a
-file keyring, load `heal-vault-migration` and do not restore that projection.
+If this CLI already uses `/data/state/gws`, `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE`, `GOOGLE_APPLICATION_CREDENTIALS` or a file keyring, leave that source available and load `heal-vault-migration` before converting its consumers.
 
 A no-DWD service account **can**: read/edit files, Sheets, Docs explicitly shared with it as Editor; create files inside a **Shared Drive** it belongs to; read/write Calendar events on calendars in its ACL (`sendUpdates=none` — it can't notify attendees). It **cannot**: send Gmail, read a user's private mailbox, create files in "My Drive" (403 `storageQuotaExceeded`), or touch anything not shared with it. Onboarding = the operator shares the specific files/folder/calendar (or a Shared Drive) with the SA email, once.
 

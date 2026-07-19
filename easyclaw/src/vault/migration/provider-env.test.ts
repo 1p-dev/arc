@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { discoverProviderEnvironmentCandidates, migrationCandidateReport } from "./provider-env.js";
 
 describe("provider environment migration discovery", () => {
-  it("discovers declared credentials, conflicts and unknown secret-like names without values", () => {
+  it("discovers declared and custom legacy credentials without exposing values", () => {
     const firstSecret = "process-openai-secret"; // secret-scan-ok
     const secondSecret = "config-openai-secret"; // secret-scan-ok
     const discovered = discoverProviderEnvironmentCandidates({
@@ -10,14 +10,16 @@ describe("provider environment migration discovery", () => {
         OPENAI_API_KEY: firstSecret, // secret-scan-ok
         OPENROUTER_API_KEY: "shared-router-secret", // secret-scan-ok
         UNKNOWN_SERVICE_TOKEN: "unknown-secret", // secret-scan-ok
-        OPENCLAW_VAULT_KEY: "must-never-be-imported",
+        GROQ_API_KEY: "managed-infrastructure-secret", // secret-scan-ok
+        OPENCLAW_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
+        OPENCLAW_VAULT_KEY: "must-never-be-imported", // secret-scan-ok
       },
       config: {
         env: { vars: { OPENAI_API_KEY: secondSecret } }, // secret-scan-ok
       },
     });
 
-    expect(discovered.candidates).toHaveLength(3);
+    expect(discovered.candidates).toHaveLength(4);
     expect(
       discovered.candidates.filter((candidate) => candidate.sourceName === "OPENAI_API_KEY"),
     ).toEqual([
@@ -28,9 +30,14 @@ describe("provider environment migration discovery", () => {
       discovered.candidates.find((candidate) => candidate.sourceName === "OPENROUTER_API_KEY")
         ?.providers,
     ).toEqual(expect.arrayContaining(["openrouter", "perplexity"]));
-    expect(discovered.unknown).toEqual([
-      expect.objectContaining({ sourceName: "UNKNOWN_SERVICE_TOKEN" }),
-    ]);
+    expect(discovered.candidates).toContainEqual(
+      expect.objectContaining({
+        sourceName: "UNKNOWN_SERVICE_TOKEN",
+        kind: "api-key",
+        consumers: [],
+      }),
+    );
+    expect(discovered.unknown).toEqual([]);
 
     const serialized = JSON.stringify({
       candidates: discovered.candidates,
@@ -41,8 +48,11 @@ describe("provider environment migration discovery", () => {
     expect(serialized).not.toContain(secondSecret);
     expect(serialized).not.toContain("shared-router-secret");
     expect(serialized).not.toContain("unknown-secret");
+    expect(serialized).not.toContain("managed-infrastructure-secret");
+    expect(serialized).not.toContain("GROQ_API_KEY");
     expect(serialized).not.toContain("must-never-be-imported");
     expect(serialized).not.toContain("OPENCLAW_VAULT_KEY");
+    expect(serialized).not.toContain("OPENCLAW_GATEWAY_TOKEN");
   });
 
   it("marks identical values as duplicates without merging candidates", () => {
@@ -71,7 +81,7 @@ describe("provider environment migration discovery", () => {
     expect(discovered.candidates.every((candidate) => candidate.conflictGroupId)).toBe(true);
   });
 
-  it("derives an environment alias only for configured custom providers", () => {
+  it("keeps configured provider routing and mirrors other custom credential names", () => {
     const env = {
       PRIVATE_IMAGE_API_KEY: "configured-custom-value", // secret-scan-ok
       DORMANT_IMAGE_API_KEY: "unconfigured-custom-value", // secret-scan-ok
@@ -92,13 +102,31 @@ describe("provider environment migration discovery", () => {
 
     expect(discovered.candidates).toEqual([
       expect.objectContaining({
+        sourceName: "DORMANT_IMAGE_API_KEY",
+        providers: ["legacy-env:dormant_image_api_key"],
+      }),
+      expect.objectContaining({
         sourceName: "PRIVATE_IMAGE_API_KEY",
         providers: ["private-image"],
       }),
     ]);
-    expect(discovered.unknown).toEqual([
-      expect.objectContaining({ sourceName: "DORMANT_IMAGE_API_KEY" }),
+    expect(discovered.unknown).toEqual([]);
+  });
+
+  it("mirrors keyring passwords under their exact legacy environment alias", () => {
+    const discovered = discoverProviderEnvironmentCandidates({
+      env: { GOG_KEYRING_PASSWORD: "legacy-keyring-password" }, // secret-scan-ok
+    });
+
+    expect(discovered.candidates).toEqual([
+      expect.objectContaining({
+        sourceId: "process-env:GOG_KEYRING_PASSWORD",
+        sourceName: "GOG_KEYRING_PASSWORD",
+        kind: "password",
+        consumers: [],
+      }),
     ]);
+    expect(JSON.stringify(discovered)).not.toContain("legacy-keyring-password");
   });
 
   it("expands active key rotation variables without merging collisions", () => {

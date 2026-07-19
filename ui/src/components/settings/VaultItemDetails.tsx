@@ -269,6 +269,9 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="break-words text-xl font-semibold">{item.metadata.title}</h1>
               <Badge variant={item.status === "active" ? "running" : "idle"}>{item.status}</Badge>
+              {item.metadata.exposure === "legacy-exposed" && (
+                <Badge variant="warn">Legacy (agent-readable)</Badge>
+              )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               {item.metadata.description ?? "No description supplied."}
@@ -317,9 +320,9 @@ export function VaultItemDetails({ itemId }: { itemId: string }) {
           <div>
             <h2 className="text-base font-semibold">Access boundary</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Agents can search names and descriptions in their project. Credentials are never
-              returned to an agent; use requires main-agent approval for an exact destination
-              policy. Sandboxed and passthrough agents cannot access this vault surface.
+              {item.metadata.exposure === "legacy-exposed"
+                ? "This item has a vault copy, but an older ENV or file source remains readable to its legacy consumers. Convert and test every consumer before retiring that source."
+                : "Agents can search names and descriptions in their project. Credentials are never returned to an agent; use requires main-agent approval for an exact destination policy. Sandboxed and passthrough agents cannot access this vault surface."}
             </p>
           </div>
         </div>

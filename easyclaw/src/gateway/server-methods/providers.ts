@@ -568,6 +568,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         profileId: `${providerId}:${label}`,
         credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
           vaultCutover: VAULT_CUTOVER_MARKER,
+          vaultCutoverMode: "secure",
           vaultMigrationSource: storedCredential.sourceId,
           vaultManaged: "provider-link-v2",
         }),

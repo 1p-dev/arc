@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import {
   getVaultService,
+  getVaultInstallationProfile,
   type VaultAuthorizationContext,
   type VaultItemMetadata,
   type VaultRef,
@@ -116,6 +117,7 @@ async function saveLegacyCredential(
   const existing = await service.findImportedItem(context, sourceIdentity(id));
   const metadata: VaultItemMetadata = {
     kind: "api-key",
+    exposure: "legacy-exposed",
     title: existing?.metadata.title ?? `Fold source ${id}`,
     description: existing?.metadata.description ?? `API credential for the Fold source ${id}.`,
     tags: [...new Set([...(existing?.metadata.tags ?? []), "fold", "context-source"])],
@@ -178,7 +180,9 @@ async function migrateLegacyStore(): Promise<void> {
       expected.fill(0);
     }
   }
-  await unlink(legacyPath);
+  if (getVaultInstallationProfile({ stateDir: statePath() }).profile !== "legacy-compatible") {
+    await unlink(legacyPath);
+  }
 }
 
 async function readyService(): Promise<VaultService> {

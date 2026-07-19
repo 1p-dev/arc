@@ -25,7 +25,10 @@ beforeEach(() => {
   // Process isolation is exercised by gateway-level Linux tests. These unit
   // tests deliberately use the documented Windows development mode so they
   // remain hermetic on Linux CI hosts without provisioning runtime users.
-  setFlowArtifactRuntimeDependenciesForTests({ platform: "win32" });
+  setFlowArtifactRuntimeDependenciesForTests({
+    platform: "win32",
+    installationProfile: "vault-native",
+  });
 });
 
 afterEach(() => {
@@ -168,6 +171,52 @@ describe("flow artifact runner", () => {
       else process.env[sentinelName] = previousSentinel;
       if (previousToken == null) delete process.env.EASY_GATEWAY_TOKEN;
       else process.env.EASY_GATEWAY_TOKEN = previousToken;
+    }
+  });
+
+  it("preserves a legacy flow environment until that flow is converted", async () => {
+    const sentinelName = "LEGACY_FLOW_API_KEY";
+    const previous = process.env[sentinelName];
+    const previousGatewayToken = process.env.EASY_GATEWAY_TOKEN;
+    process.env[sentinelName] = "legacy-flow-value";
+    process.env.EASY_GATEWAY_TOKEN = "platform-control-value"; // secret-scan-ok
+    setFlowArtifactRuntimeDependenciesForTests({
+      platform: "win32",
+      installationProfile: "legacy-compatible",
+    });
+    const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
+    nodeFs.writeFileSync(
+      scriptPath,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.OPENCLAW_GATEWAY_TOKEN) }));`,
+    );
+
+    try {
+      const api = makeApi();
+      const started = await api.call("flow.runs.start", {
+        workspaceId: "ws_test",
+        flowName: "legacy-environment-test",
+        artifact: {
+          command: process.execPath,
+          args: [scriptPath],
+          cwd: tmpDir,
+          env: { OPENCLAW_GATEWAY_TOKEN: "declared-platform-control-value" }, // secret-scan-ok
+        },
+      });
+      if (!started.ok) throw new Error(JSON.stringify(started.payload));
+      const runId = started.payload.run.id;
+      await waitFor(() => getRun(runId)?.status === "completed");
+      const output = listEvents({ runId })
+        .filter((event) => event.kind === "artifact_stdout")
+        .map((event) => String(event.payload.text ?? ""))
+        .join("");
+      expect(output).toContain(
+        JSON.stringify({ legacy: "legacy-flow-value", gateway: false, declaredControl: false }),
+      );
+    } finally {
+      if (previous == null) delete process.env[sentinelName];
+      else process.env[sentinelName] = previous;
+      if (previousGatewayToken == null) delete process.env.EASY_GATEWAY_TOKEN;
+      else process.env.EASY_GATEWAY_TOKEN = previousGatewayToken; // secret-scan-ok
     }
   });
 

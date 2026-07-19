@@ -9,6 +9,7 @@ import {
 } from "./model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
+  hasVaultCutoverForProvider,
   hasUsableCustomProviderApiKey,
   requireApiKey,
   resolveApiKeyForProvider,
@@ -16,6 +17,43 @@ import {
   resolveModelAuthMode,
   resolveUsableCustomProviderApiKey,
 } from "./model-auth.js";
+
+describe("hasVaultCutoverForProvider", () => {
+  const store = (metadata: Record<string, string>): AuthProfileStore => ({
+    version: 1,
+    profiles: {
+      "openai:legacy": {
+        type: "api_key",
+        provider: "openai",
+        keyRef: { source: "vault", provider: "easy", id: "item-1" },
+        metadata,
+      },
+    },
+  });
+
+  it("keeps ENV fallback for an older automatic mirror on a legacy installation", () => {
+    expect(
+      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1" }), "openai", {
+        vaultNative: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("disables ENV fallback for explicit secure links and vault-native installations", () => {
+    expect(
+      hasVaultCutoverForProvider(
+        store({ vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" }),
+        "openai",
+        { vaultNative: false },
+      ),
+    ).toBe(true);
+    expect(
+      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1" }), "openai", {
+        vaultNative: true,
+      }),
+    ).toBe(true);
+  });
+});
 
 describe("resolveAwsSdkEnvVarName", () => {
   it("prefers bearer token over access keys and profile", () => {

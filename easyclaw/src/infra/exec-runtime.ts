@@ -20,6 +20,7 @@ type PrepareAgentExecRuntimeParams = {
   platform?: NodeJS.Platform;
   stateDir?: string;
   cliPath?: string;
+  legacyCredentialAccess?: boolean;
   augmentEnvironment?: (input: {
     env: Record<string, string>;
     runtimeIdentity: string;
@@ -31,6 +32,7 @@ type PrepareAgentExecRuntimeParams = {
     stateDir?: string;
     platform: NodeJS.Platform;
     cliPath?: string;
+    legacyCredentialAccess?: boolean;
   }) => Promise<RuntimePrincipalResolution>;
 };
 
@@ -143,6 +145,7 @@ export async function prepareAgentExecRuntime(
       stateDir: params.stateDir,
       platform,
       cliPath: params.cliPath,
+      legacyCredentialAccess: params.legacyCredentialAccess,
     });
   } catch {
     return directResult(

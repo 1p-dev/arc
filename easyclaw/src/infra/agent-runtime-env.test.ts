@@ -4,6 +4,7 @@ import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "./agent
 describe("agent runtime environment", () => {
   it("starts Linux children from an allowlist instead of the gateway environment", () => {
     const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
       platform: "linux",
       sourceEnv: {
         PATH: "/usr/local/bin:/usr/bin",
@@ -60,6 +61,7 @@ describe("agent runtime environment", () => {
 
   it("keeps persistent tool locations without inheriting package-manager credentials", () => {
     const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
       platform: "linux",
       sourceEnv: {
         EASY_TOOLS: "/data/state/tools",
@@ -85,6 +87,7 @@ describe("agent runtime environment", () => {
 
   it("passes telemetry opt-outs through without leaking other vendor variables", () => {
     const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
       platform: "linux",
       sourceEnv: {
         DO_NOT_TRACK: "1",
@@ -105,6 +108,7 @@ describe("agent runtime environment", () => {
 
   it("keeps Windows development variables without claiming isolation", () => {
     const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
       platform: "win32",
       sourceEnv: {
         Path: "C:\\Windows\\System32",
@@ -128,5 +132,31 @@ describe("agent runtime environment", () => {
       PSModulePath: "C:\\Modules",
     });
     expect(env).not.toHaveProperty("OPENAI_API_KEY");
+  });
+
+  it("preserves legacy credentials but withholds platform control credentials", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "legacy-compatible",
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/bin",
+        GOG_KEYRING_PASSWORD: "legacy-job-password", // secret-scan-ok
+        OPENAI_API_KEY: "legacy-provider-key", // secret-scan-ok
+        GROQ_API_KEY: "managed-infrastructure-key", // secret-scan-ok
+        CUSTOMER_SETTING: "kept",
+        EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
+        OPENCLAW_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
+        EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
+        OPENCLAW_VAULT_KEY: "never-projected", // secret-scan-ok
+        EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok
+      },
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      GOG_KEYRING_PASSWORD: "legacy-job-password", // secret-scan-ok
+      OPENAI_API_KEY: "legacy-provider-key", // secret-scan-ok
+      CUSTOMER_SETTING: "kept",
+    });
   });
 });

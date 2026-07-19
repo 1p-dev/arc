@@ -8,4 +8,4 @@ metadata:
 disable-model-invocation: true
 ---
 
-Secrets stay outside model context and agent processes. Collect them through secure user entry, search vault metadata, and use an approved broker binding; load `vault-use` for the contract or ask main for permission.
+Keep vault-native secrets outside agent context and use approved bindings; legacy ENV/files remain available until explicitly converted. Load `vault-router`.

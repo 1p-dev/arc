@@ -7,7 +7,6 @@ import { VaultService } from "../../easyclaw/src/vault/service.js";
 import { VaultStore } from "../../easyclaw/src/vault/store.js";
 import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.js";
 import {
-  cutoverLegacyUserPromptCredentials,
   importLegacyUserPromptCredentials,
   runAutomaticLegacyUserPromptCredentialMigration,
   scanLegacyUserPromptCredentials,
@@ -48,7 +47,7 @@ describe("legacy user_prompt credential migration", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
   });
 
-  it("imports idempotently, preserves trusted-agent access, and removes plaintext only after verification", async () => {
+  it("imports idempotently, preserves trusted-agent access, and retains the source", async () => {
     const secret = "example-secret-value";
     const sourcePath = path.join(legacyRoot, "service-api-key");
     await writeFile(sourcePath, secret, { mode: 0o600 });
@@ -65,6 +64,10 @@ describe("legacy user_prompt credential migration", () => {
 
     const item = await service.findImportedItem(operator, "user-prompt:service-api-key");
     expect(item).toBeDefined();
+    expect(item?.metadata).toMatchObject({
+      exposure: "legacy-exposed",
+      aliases: expect.arrayContaining(["service-api-key"]),
+    });
     const grants = await service.listItemGrants(operator, item!.id);
     expect(grants).toEqual([
       expect.objectContaining({
@@ -83,15 +86,7 @@ describe("legacy user_prompt credential migration", () => {
     ]);
     expect(item!.currentVersion).toBe(1);
 
-    const cutover = await cutoverLegacyUserPromptCredentials({
-      service,
-      context: operator,
-      root: legacyRoot,
-    });
-    expect(cutover.records).toEqual([
-      expect.objectContaining({ name: "service-api-key", status: "removed" }),
-    ]);
-    await expect(readFile(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(sourcePath, "utf8")).resolves.toBe(secret);
 
     const matchingItems = await service.findItemsWithMaterial(operator, Buffer.from(secret));
     expect(matchingItems).toEqual([expect.objectContaining({ id: item!.id })]);
@@ -138,7 +133,7 @@ describe("legacy user_prompt credential migration", () => {
     );
   });
 
-  it("cuts over once at boot and persists completion only after verification", async () => {
+  it("mirrors once at boot and leaves the legacy source available", async () => {
     const sourcePath = path.join(legacyRoot, "boot-secret");
     await writeFile(sourcePath, "boot-migration-value", { mode: 0o600 });
     let complete = false;
@@ -158,11 +153,17 @@ describe("legacy user_prompt credential migration", () => {
         service,
         context: operator,
         root: legacyRoot,
+        profile: "legacy-compatible",
         ...marker,
       }),
-    ).resolves.toEqual({ status: "completed", removed: 1, reviewRequired: 0 });
+    ).resolves.toEqual({
+      status: "completed",
+      mirrored: 1,
+      retained: 1,
+      reviewRequired: 0,
+    });
     expect(complete).toBe(true);
-    await expect(readFile(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(sourcePath, "utf8")).resolves.toBe("boot-migration-value");
 
     await writeFile(path.join(legacyRoot, "late-legacy-file"), "left-for-review", {
       mode: 0o600,
@@ -172,6 +173,7 @@ describe("legacy user_prompt credential migration", () => {
         service,
         context: operator,
         root: legacyRoot,
+        profile: "legacy-compatible",
         ...marker,
       }),
     ).resolves.toEqual({ status: "already-complete" });

@@ -208,6 +208,7 @@ export async function upsertAuthProfileVaultBacked(params: {
         credential,
         metadata: {
           vaultCutover: "easy-vault-v1",
+          vaultCutoverMode: "secure",
           vaultManaged: "auth-profile-write-v1",
         },
       })
@@ -226,6 +227,7 @@ export async function upsertAuthProfileVaultBacked(params: {
       metadata: {
         ...credential.metadata,
         vaultCutover: "easy-vault-v1",
+        vaultCutoverMode: "secure",
         vaultMigrationSource: stored.sourceId,
         vaultManaged: "auth-profile-write-v1",
       },
@@ -244,6 +246,7 @@ export async function upsertAuthProfileVaultBacked(params: {
       metadata: {
         ...credential.metadata,
         vaultCutover: "easy-vault-v1",
+        vaultCutoverMode: "secure",
         vaultMigrationSource: stored.sourceId,
         vaultManaged: "auth-profile-write-v1",
       },

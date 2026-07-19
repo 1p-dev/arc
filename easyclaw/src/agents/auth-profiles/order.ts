@@ -87,9 +87,17 @@ export function resolveAuthProfileOrder(params: {
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
         .map(([profileId]) => profileId)
     : [];
-  const baseOrder =
-    explicitOrder ??
-    (explicitProfiles.length > 0 ? explicitProfiles : listProfilesForProvider(store, provider));
+  const managedInfrastructureFallbacks = listProfilesForProvider(store, provider).filter(
+    (profileId) =>
+      store.profiles[profileId]?.metadata?.vaultManaged?.startsWith("managed-infrastructure-"),
+  );
+  // Managed infrastructure credentials used to sit behind the profile set as
+  // an ENV fallback. Keep that availability contract even when an operator has
+  // an explicit profile list, while preserving their chosen profiles first.
+  const hasExplicitProfileSet = Boolean(explicitOrder) || explicitProfiles.length > 0;
+  const baseOrder = hasExplicitProfileSet
+    ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
+    : listProfilesForProvider(store, provider);
   if (baseOrder.length === 0) {
     return [];
   }
@@ -190,15 +198,24 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
   // Sort available profiles by type preference, then by lastUsed (oldest first = round-robin within type)
   const scored = available.map((profileId) => {
     const type = store.profiles[profileId]?.type;
+    const managedInfrastructure = store.profiles[profileId]?.metadata?.vaultManaged?.startsWith(
+      "managed-infrastructure-",
+    )
+      ? 1
+      : 0;
     const typeScore = type === "oauth" ? 0 : type === "token" ? 1 : type === "api_key" ? 2 : 3;
     const lastUsed = store.usageStats?.[profileId]?.lastUsed ?? 0;
-    return { profileId, typeScore, lastUsed };
+    return { profileId, managedInfrastructure, typeScore, lastUsed };
   });
 
-  // Primary sort: type preference (oauth > token > api_key).
-  // Secondary sort: lastUsed (oldest first for round-robin within type).
+  // Infrastructure credentials are gateway-managed fallbacks, matching their
+  // former ENV precedence after operator-owned profiles. Other profiles retain
+  // the normal type preference and round-robin order.
   const sorted = scored
     .toSorted((a, b) => {
+      if (a.managedInfrastructure !== b.managedInfrastructure) {
+        return a.managedInfrastructure - b.managedInfrastructure;
+      }
       // First by type (oauth > token > api_key)
       if (a.typeScore !== b.typeScore) {
         return a.typeScore - b.typeScore;

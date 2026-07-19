@@ -10,6 +10,18 @@ export {
   type VaultMigrationClaim,
 } from "../vault/runtime.js";
 export {
+  getVaultInstallationProfile,
+  initializeVaultInstallationProfile,
+  isVaultNativeInstallation,
+  VAULT_INSTALLATION_PROFILE_ENV,
+  VAULT_INSTALLATION_PROFILE_FILENAME,
+  type VaultInstallationProfile,
+  type VaultInstallationProfileOptions,
+  type VaultInstallationProfileRecord,
+  type VaultInstallationProfileSource,
+  type VaultInstallationProfileState,
+} from "../vault/installation-profile.js";
+export {
   VaultAccessDeniedError,
   VaultItemInUseError,
   VaultService,
@@ -40,11 +52,13 @@ export {
   type IsolatedAgentRuntimePrincipal,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
+export { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 export {
   applyAgentRuntimePrincipalEnv,
   buildAgentRuntimeBaseEnv,
   type AgentRuntimePrincipalEnv,
 } from "../infra/agent-runtime-env.js";
+export { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 export {
   prepareAgentExecRuntime,
   requireSecureRuntimeIdentity,
@@ -81,20 +95,6 @@ export async function importProviderEnvironmentMigration(
   ).importProviderEnvironmentMigration(input);
 }
 
-export async function cutoverProviderEnvironmentMigration(
-  input: Parameters<
-    typeof import("../vault/migration/auth-profiles.js").cutoverProviderEnvironmentMigration
-  >[0],
-) {
-  return await (
-    await import("../vault/migration/auth-profiles.js")
-  ).cutoverProviderEnvironmentMigration(input);
-}
-
-export type {
-  VaultProfileCutoverRecord,
-  VaultProfileCutoverResult,
-} from "../vault/migration/auth-profiles.js";
 export async function scanOpenClawConfigMigration(
   input: Parameters<typeof import("../vault/migration/config.js").scanOpenClawConfigMigration>[0],
 ) {
@@ -107,13 +107,6 @@ export async function importOpenClawConfigMigration(
   return await (await import("../vault/migration/config.js")).importOpenClawConfigMigration(input);
 }
 
-export async function cutoverOpenClawConfigMigration(
-  input: Parameters<
-    typeof import("../vault/migration/config.js").cutoverOpenClawConfigMigration
-  >[0],
-) {
-  return await (await import("../vault/migration/config.js")).cutoverOpenClawConfigMigration(input);
-}
 export type {
   VaultMigrationImportRecord,
   VaultMigrationImportResult,
@@ -125,6 +118,7 @@ export type {
   VaultAuthorizationContext,
   VaultGrant,
   VaultItemKind,
+  VaultItemExposure,
   VaultItemMetadata,
   VaultItemProvenance,
   VaultPrincipalType,

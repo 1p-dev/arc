@@ -33,13 +33,7 @@ So the everyday jobs are no longer `models.*` config writes:
 - **Add or re-grade a curated model** -> baked into the gateway build; you
   cannot do it on an instance. Escalate.
 
-The rest of this skill still matters for ONE case: a custom OpenAI-compatible
-provider whose connection block the gateway has briefly inlined in config
-(before migration stores its key in the vault, writes the profile reference and
-scrubs plaintext), and
-for understanding the overlay. The strict-schema and `api`-enum rules below are
-what keep that inline block (and the overlay) from crash-looping the gateway --
-the #63 lesson stands.
+The rest of this skill still matters for ONE case: a custom OpenAI-compatible provider whose connection block an existing installation inlined in config (the compatibility bridge mirrors its key into the vault but retains the legacy source until that consumer is deliberately converted), and for understanding the overlay. The strict-schema and `api`-enum rules below are what keep that inline block (and the overlay) from crash-looping the gateway -- the #63 lesson stands.
 
 ## Shape
 
@@ -140,11 +134,7 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 
 ## `apiKey` -- not here anymore
 
-Provider credentials are not written into `models.providers.*.apiKey`. The
-`providers` tool or Settings -> Providers stores material in the encrypted vault
-and places its native reference in the auth profile. A raw `apiKey`, or even a
-SecretRef, in a provider block is a migration candidate. The gateway tolerates it
-only during the bounded legacy import window before plaintext is scrubbed.
+Provider credentials are not written into `models.providers.*.apiKey`. The `providers` tool or Settings -> Providers stores material in the encrypted vault and places its native reference in the auth profile. A raw `apiKey`, or even a SecretRef, in a provider block is a legacy conversion candidate. Existing installations retain that source until its consumers are inventoried, converted and tested; new installations write only the native vault reference.
 
 Non-secret custom-provider `headers` can still be set on the connection. The
 native `{source:"vault",provider:"easy",id}` SecretRef governs other config

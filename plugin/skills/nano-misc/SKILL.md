@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
-- A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious. 
+- A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious.
 
 - Anything involving a **sub-agent**, or reaching **another agent**: agents aren't siloed; you can put work on a *different* agent when it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, shared skills, config, channels). Also: spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). To reach a specific agent, use `oc_agent_chat` with its `agentId`; the runtime opens or reuses a proper team-chat thread and spawns the target correctly on first contact. Use `oc_sessions_spawn` for a separate task slice. Which agent fits: `nano-delegate`. Coordinators and job workers don't fan out their own; route extra work to the coordinator, and workers send platform-primitive asks back to `main`.
 
@@ -33,7 +33,7 @@ disable-model-invocation: true
 
 - Adding/connecting an AI provider with a key the user gave you → collect it with a `user_prompt` secret field and pass the returned native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the gateway for it.
 
-- API keys and other active credentials migrated once at gateway boot into the encrypted vault; if an existing skill, flow, provider or integration now misses one or still expects ENV/a file → load `heal-vault-migration`.
+- Vault-native installs skip migration; existing ENV/files remain legacy-exposed until checked conversion. Load `vault-router`.
 
 - Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
 

@@ -22,8 +22,8 @@ import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-b
 import { notifyOpenChat } from "../operatorChannel.js";
 
 const VAULT_USE_HELP = {
-  skill: "vault-use",
-  instruction: "Load vault-use for candidate selection, permission and broker-use guidance.",
+  skill: "vault-router",
+  instruction: "Load vault-router for candidate selection, permission, use and migration guidance.",
 } as const;
 
 const VAULT_REF_SCHEMA = {
@@ -167,7 +167,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-use for selection and use guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
+      "Fuzzy-search encrypted-vault metadata as ranked candidates, page through every discoverable item, compare instance-scoped material fingerprints, request main-agent approval for an exact destination policy, release an approved broker session, inspect request state, or read an explicitly shared secure note. Omit query to browse; load vault-router for selection, use and migration guidance. Credential and private-key values and broker capabilities are never returned by this tool.",
     parameters: {
       type: "object",
       additionalProperties: false,

@@ -10,6 +10,7 @@ import {
 describe("agent child runtime boundary", () => {
   it("keeps only allowlisted host values and explicit non-secret values", () => {
     const env = buildCleanAgentChildEnvironment({
+      installationProfile: "vault-native",
       platform: "linux",
       sourceEnv: {
         PATH: "/usr/bin",
@@ -33,12 +34,32 @@ describe("agent child runtime boundary", () => {
   it("rejects requested credentials and capabilities", () => {
     expect(() =>
       buildCleanAgentChildEnvironment({
+        installationProfile: "vault-native",
         requestedEnv: {
           OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
           FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
         },
       }),
     ).toThrow(/FLOW_PROVIDER_GRANT, OPENCLAW_GATEWAY_TOKEN/u);
+  });
+
+  it("keeps legacy source and requested credentials on compatibility installations", () => {
+    const env = buildCleanAgentChildEnvironment({
+      installationProfile: "legacy-compatible",
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/bin",
+        GOG_KEYRING_PASSWORD: "legacy-keyring-password", // secret-scan-ok
+        EASY_VAULT_CAPABILITY: "blocked-vault-control", // secret-scan-ok
+      },
+      requestedEnv: { SERVICE_API_KEY: "legacy-service-key" }, // secret-scan-ok
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      GOG_KEYRING_PASSWORD: "legacy-keyring-password", // secret-scan-ok
+      SERVICE_API_KEY: "legacy-service-key", // secret-scan-ok
+    });
   });
 
   it("continues ordinary execution when identity isolation is unavailable", async () => {

@@ -1,9 +1,9 @@
 /**
  * Legacy plaintext storage for durable `user_prompt secret` values.
  *
- * New writes go to the encrypted Easy vault. These helpers remain only so
- * the migration can discover, verify, and remove credentials created by an
- * older release. Do not add new runtime callers of saveUserPromptCredential.
+ * New writes go to the encrypted Easy vault. These helpers retain the old
+ * read contract while the compatibility bridge mirrors existing files.
+ * Do not add new runtime callers of saveUserPromptCredential.
  */
 
 import { mkdir, open, readFile, readdir, rename, unlink } from "fs/promises";

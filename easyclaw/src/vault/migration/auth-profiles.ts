@@ -316,11 +316,13 @@ function vaultCredential(
   provider: string,
   candidate: VaultMigrationCandidate,
   ref: VaultRef,
+  cutoverMode: "legacy-bridge" | "secure",
   existing?: AuthProfileCredential,
 ): AuthProfileCredential {
   const metadata = {
     ...credentialMetadata(existing),
     vaultCutover: VAULT_CUTOVER_MARKER,
+    vaultCutoverMode: cutoverMode,
     vaultMigrationSource: candidate.sourceId,
     legacyEnvironmentName: candidate.sourceName,
   };
@@ -361,6 +363,7 @@ export function applyVaultProfilesToAuthStore(params: {
   config?: OpenClawConfig;
   candidates: VaultMigrationCandidate[];
   refs: Map<string, VaultRef>;
+  cutoverMode?: "legacy-bridge" | "secure";
 }): VaultProfileCutoverResult {
   const records: VaultProfileCutoverRecord[] = [];
   const providers = [...new Set(params.candidates.flatMap(authProfileProviders))];
@@ -375,6 +378,7 @@ export function applyVaultProfilesToAuthStore(params: {
     ]),
   );
   let changed = false;
+  const cutoverMode = params.cutoverMode ?? "secure";
 
   for (const candidate of params.candidates) {
     const ref = params.refs.get(candidate.sourceId);
@@ -399,7 +403,8 @@ export function applyVaultProfilesToAuthStore(params: {
         if (
           existingRef?.source === "vault" &&
           existingRef.provider === "easy" &&
-          existingRef.id === ref.id
+          existingRef.id === ref.id &&
+          (cutoverMode !== "secure" || existing?.metadata?.vaultCutoverMode === "secure")
         ) {
           records.push({
             sourceId: candidate.sourceId,
@@ -421,6 +426,7 @@ export function applyVaultProfilesToAuthStore(params: {
         provider,
         candidate,
         ref,
+        cutoverMode,
         params.store.profiles[profileId],
       );
       changed = true;
@@ -477,6 +483,8 @@ export async function cutoverProviderEnvironmentMigration(
         config: input.config,
         candidates,
         refs,
+        cutoverMode:
+          input.generatedBy === "automatic-vault-boot-v1" ? "legacy-bridge" : "secure",
       });
       return applied.changed;
     },

@@ -81,9 +81,7 @@ tools.web.fetch.firecrawl.maxAgeMs
 tools.web.fetch.firecrawl.timeoutSeconds
 ```
 
-Store web-provider keys in the encrypted vault and bind
-`{source:"vault",provider:"easy",id}` here. Existing ENV values are migration
-inputs only; after cutover the configured native ref is authoritative.
+Store new web-provider keys in the encrypted vault and bind `{source:"vault",provider:"easy",id}` here. Existing ENV values remain available to legacy consumers until each consumer is converted and tested.
 
 ## `tools.media` -- image/audio/video understanding
 

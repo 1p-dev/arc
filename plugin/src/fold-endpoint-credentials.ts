@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
+import { getVaultInstallationProfile } from "openclaw/plugin-sdk/vault";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
 import {
   readFoldSourceCredential,
@@ -317,7 +318,9 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
     if (resolved) endpoints.set(endpointKey(resolved.url, resolved.tokenVar), resolved);
   }
 
-  if (read.fold.token && defaultUrl) {
+  const preserveLegacySources =
+    getVaultInstallationProfile({ stateDir: statePath() }).profile === "legacy-compatible";
+  if (!preserveLegacySources && read.fold.token && defaultUrl) {
     const configId = foldEndpointCredentialId({
       url: defaultUrl,
       source: "config",
@@ -330,7 +333,9 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
       });
     }
   }
-  report.dotenvValuesRemoved = await scrubDotenv(migratedDotenvValues);
+  report.dotenvValuesRemoved = preserveLegacySources
+    ? 0
+    : await scrubDotenv(migratedDotenvValues);
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
   latestReport = report;
   return { endpoints, report };
@@ -373,7 +378,9 @@ export async function resolveFoldEndpointCredential(params: {
     migratedDotenvValues,
   });
   if (resolved) state.endpoints.set(key, resolved);
-  report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
+  if (getVaultInstallationProfile({ stateDir: statePath() }).profile !== "legacy-compatible") {
+    report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
+  }
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
   latestReport = report;
   return resolved;

@@ -21,12 +21,7 @@ Trello needs two different values in each authenticated request: an API key and
 a user token. Never export them, read them from a file, put them in a URL or ask
 the user to paste them into chat.
 
-Collect each value through a secret `user_prompt`, store the returned references
-in the current project, then load `vault-use`. Trello requires a named adapter
-that injects both query fields while the agent sees neither value. The generic
-single-item HTTP binding is not enough. Ask main for that exact adapter and fail
-closed until it is available. Existing `TRELLO_API_KEY` / `TRELLO_TOKEN` setups
-should load `heal-vault-migration`; do not restore the old ENV commands.
+Collect each value through a secret `user_prompt`, store the returned references in the current project, then load `vault-use`. Trello requires a named adapter that injects both query fields while the agent sees neither value. The generic single-item HTTP binding is not enough. Ask main for that exact adapter and fail closed until it is available. Leave existing `TRELLO_API_KEY` / `TRELLO_TOKEN` setups intact and load `heal-vault-migration` before converting their consumers.
 
 Get the API key and generate its user token at https://trello.com/app-key.
 

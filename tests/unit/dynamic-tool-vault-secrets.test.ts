@@ -76,7 +76,7 @@ describe("dynamic-tool vault secrets", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
   });
 
-  it("migrates and verifies the legacy plaintext store before removing it", async () => {
+  it("mirrors and verifies the legacy plaintext store without removing it", async () => {
     const legacyPath = path.join(root, "tool-secrets.json");
     await writeFile(
       legacyPath,
@@ -95,14 +95,48 @@ describe("dynamic-tool vault secrets", () => {
     );
 
     expect(await hasSecret("service_key")).toBe(true);
-    await expect(readFile(legacyPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(legacyPath, "utf8")).resolves.toContain("legacy-dynamic-secret");
     expect(await resolveSecrets(["service_key", "missing_key"])).toEqual({
       service_key: "legacy-dynamic-secret",
     });
     expect(await listSecretNames()).toEqual([
       expect.objectContaining({ name: "service_key", description: "Example service key" }),
     ]);
+    await expect(
+      (await getVaultService()).findImportedItem(
+        operatorContext(),
+        "dynamic-tool-secret:service_key",
+      ),
+    ).resolves.toMatchObject({
+      metadata: {
+        exposure: "legacy-exposed",
+        aliases: expect.arrayContaining(["service_key"]),
+      },
+    });
     expect((await readFile(path.join(root, "vault.db"))).includes(Buffer.from("legacy-dynamic-secret"))).toBe(false);
+  });
+
+  it("does not inspect or import a legacy store on a vault-native installation", async () => {
+    await writeFile(
+      path.join(root, "vault-installation.json"),
+      JSON.stringify({ version: 1, profile: "vault-native", source: "managed-first-boot" }),
+      { mode: 0o600 },
+    );
+    const legacyPath = path.join(root, "tool-secrets.json");
+    await writeFile(
+      legacyPath,
+      JSON.stringify({ secrets: { service_key: { value: "native-must-not-import" } } }),
+      { mode: 0o600 },
+    );
+
+    expect(await hasSecret("service_key")).toBe(false);
+    await expect(readFile(legacyPath, "utf8")).resolves.toContain("native-must-not-import");
+    await expect(
+      (await getVaultService()).findImportedItem(
+        operatorContext(),
+        "dynamic-tool-secret:service_key",
+      ),
+    ).resolves.toBeUndefined();
   });
 
   it("links, rotates and unlinks native vault references without deleting source items", async () => {
