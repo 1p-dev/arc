@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deriveAgentRuntimePrincipalSpec } from "../runtime-principals/identity.js";
 
 const runtimeMocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
@@ -84,6 +85,9 @@ describe("exec agent runtime isolation", () => {
       expect.objectContaining({
         command,
         agentId: expect.stringMatching(/^vault-secure:/u),
+        agentCache: expect.objectContaining({
+          agentKey: deriveAgentRuntimePrincipalSpec("worker-a").principalKey,
+        }),
         legacyCredentialAccess: false,
         shell: {
           command: "/usr/local/bin/easy-vault",

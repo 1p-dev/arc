@@ -69,7 +69,7 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("Search is discovery, not validation");
   });
 
-  it("uses a disposable gws cache across the secure execution boundary", async () => {
+  it("uses a platform-managed per-connection cache across the secure execution boundary", async () => {
     const [shared, agenda] = await Promise.all([
       readFile(path.join(repoRoot, "plugin", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
       readFile(
@@ -78,21 +78,27 @@ describe("Google Workspace skill contract", () => {
       ),
     ]);
 
-    expect(shared).toContain('mktemp -d "$PWD/.easy/gws-cache.XXXXXX"');
+    expect(shared).toContain('GWS_CONNECTION_ID="<exact-vault-item-uuid>"');
+    expect(shared).toContain("EASY_AGENT_CACHE_DIR");
+    expect(shared).toContain('GWS_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/$GWS_CONNECTION_ID"');
     expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_CONFIG_DIR"');
-    expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="<returned-cache-path>"');
-    expect(shared).toContain("different `HOME`");
-    expect(shared).toContain("same working directory");
-    expect(shared).toContain("unique per operation");
+    expect(shared).toContain(
+      'GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/<same-vault-item-uuid>"',
+    );
+    expect(shared).toContain("One Vault connection gets one subdirectory");
+    expect(shared).toContain("Kubernetes keeps the platform cache on ephemeral container storage");
+    expect(shared).toContain("normal bare-metal home retains it");
     expect(shared).toContain("account-specific helper state such as `account_timezone`");
     expect(shared).toContain("Do not add a Discovery host or wildcard host or path");
-    expect(shared).toContain('"$PWD"/.easy/gws-cache.*) rm -rf -- "$GWS_CONFIG_DIR"');
-    expect(shared).toContain("Never reuse the directory for another operation or account");
-    expect(shared).toContain("retrying indefinitely");
+    expect(shared).toContain("Keep the connection cache for later operations");
+    expect(shared).toContain("never loop on cache recovery");
+    expect(shared).not.toContain("$PWD/.easy");
+    expect(shared).not.toContain("mktemp -d");
     expect(agenda).toContain("/calendar/v3/users/me/settings/timezone");
     expect(agenda).toContain("/calendar/v3/users/me/calendarList");
     expect(agenda).toContain("/calendar/v3/calendars/");
     expect(agenda).toContain("--timezone");
-    expect(agenda).toContain("Do not reuse its `account_timezone` cache between Google accounts");
+    expect(agenda).toContain("per-connection cache from `gws-shared`");
+    expect(agenda).toContain("never reuse it for another Vault item");
   });
 });

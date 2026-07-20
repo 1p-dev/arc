@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.4
+version: 1.2.5
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -31,30 +31,25 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 For every operation:
 
 1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
-2. Create a unique non-secret `gws` config directory inside the current trusted agent workspace for this operation, then prime its public Discovery cache outside the vault proxy immediately before the API call:
+2. Use the UUID from that exact Vault item ref as the stable connection cache key. Never use an email address, project ID or temporary binding ID. Easy supplies `EASY_AGENT_CACHE_DIR` outside every chat workspace and grants both the ordinary and Vault-bound identities access to it. Create or reuse the connection's own `gws` directory, then prime its public Discovery cache outside the vault proxy:
 
 ```bash
-mkdir -p "$PWD/.easy"
-GWS_CONFIG_DIR="$(mktemp -d "$PWD/.easy/gws-cache.XXXXXX")"
+GWS_CONNECTION_ID="<exact-vault-item-uuid>"
+: "${EASY_AGENT_CACHE_DIR:?Easy agent cache is unavailable; stop and report this once}"
+printf '%s' "$GWS_CONNECTION_ID" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || exit 2
+GWS_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/$GWS_CONNECTION_ID"
+mkdir -p "$GWS_CONFIG_DIR"
 chmod 770 "$GWS_CONFIG_DIR"
 GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_CONFIG_DIR" gws schema <service>.<resource>.<method> >/dev/null
 printf '%s\n' "$GWS_CONFIG_DIR"
 ```
 
-Secure commands run as a different principal with a different `HOME`, so the default cache is not shared. The directory must be unique per operation because `gws` can also write account-specific helper state such as `account_timezone`. Keep only temporary `gws` cache data here; never store OAuth material or credentials in the workspace.
+The cache contains public Discovery documents and account-specific helper state such as `account_timezone`, not OAuth material. One Vault connection gets one subdirectory, so different Google accounts never share helper state. Kubernetes keeps the platform cache on ephemeral container storage; a normal bare-metal home retains it. Losing it is harmless because `gws` rebuilds it.
 3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Derive the real API HTTPS host and paths from this operation's cached Discovery document, permit only the methods and paths needed by the task, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Do not add a Discovery host or wildcard host or path to compensate for a missing cache.
-4. From the same working directory, run the unchanged `gws` command with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR="<returned-cache-path>"` and the approved binding ID in `exec`'s `vaultBinding` field. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.
-5. After success or failure, follow `exec`'s vault-session release notice, then make one guarded cleanup attempt using the exact returned path:
+4. Run the unchanged `gws` command with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/<same-vault-item-uuid>"` and the approved binding ID in `exec`'s `vaultBinding` field. Repeat the UUID validation above before using the path. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.
+5. After success or failure, follow `exec`'s vault-session release notice. Keep the connection cache for later operations. If `gws` reports that this exact cache is corrupt, remove only `$EASY_AGENT_CACHE_DIR/gws/<same-vault-item-uuid>` and retry once; never loop on cache recovery.
 
-```bash
-GWS_CONFIG_DIR="<returned-cache-path>"
-case "$GWS_CONFIG_DIR" in
-  "$PWD"/.easy/gws-cache.*) rm -rf -- "$GWS_CONFIG_DIR" ;;
-  *) printf 'Refusing unexpected gws cache path\n' >&2 ;;
-esac
-```
-
-Never reuse the directory for another operation or account. A cleanup failure is non-fatal: report it once and continue rather than retrying indefinitely.
+Never reuse one connection directory for another Vault item. A reset failure is non-fatal: report it once and continue without retrying indefinitely.
 
 An approval is destination-specific. A different Google API host, additional path or write method needs its own exact approval. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 

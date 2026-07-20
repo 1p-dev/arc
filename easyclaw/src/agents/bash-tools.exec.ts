@@ -24,6 +24,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
+import { resolveAgentRuntimeCacheLocation } from "../runtime-principals/cache.js";
 import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 import {
   findVaultCommandRefs,
@@ -653,6 +654,12 @@ export function createExecTool(
       if (!sandbox && host === "gateway" && agentId) {
         try {
           const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+          let agentCache: ReturnType<typeof resolveAgentRuntimeCacheLocation> | undefined;
+          try {
+            agentCache = resolveAgentRuntimeCacheLocation({ agentId });
+          } catch (err) {
+            logInfo(`exec: agent cache unavailable for ${agentId} (${String(err)})`);
+          }
           const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
           if (cronJobId) {
             runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
@@ -672,6 +679,7 @@ export function createExecTool(
             env: runtimeEnv,
             usePty,
             shell: runtimeShell,
+            agentCache,
             legacyCredentialAccess:
               !vaultUseRequested && installationProfile === "legacy-compatible",
             augmentEnvironment: vaultUseRequested
