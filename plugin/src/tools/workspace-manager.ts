@@ -820,15 +820,20 @@ function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): 
   lastDurationMs: number | null;
 } {
   const rows = db
-    .prepare("SELECT status, startedAt, completedAt FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
-    .all(mountId) as Array<{ status: string; startedAt: string; completedAt: string | null }>;
+    .prepare("SELECT status, startedAt, completedAt, error FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
+    .all(mountId) as Array<{ status: string; startedAt: string; completedAt: string | null; error: string | null }>;
   let failures = 0;
   for (const row of rows) {
     if (row.status !== "failed") break;
     failures += 1;
   }
   const lastAttemptAt = rows[0]?.startedAt ? Date.parse(rows[0].startedAt) : NaN;
-  const lastFinished = rows.find((row) => row.completedAt);
+  // An evicted rclone job is closed when reconciliation notices it, not when
+  // the transfer actually ended. Treating that artificial interval as the
+  // pass duration can delay the recovery sync for up to an hour.
+  const lastFinished = rows.find(
+    (row) => row.completedAt && row.error !== "rclone_job_evicted_before_completion",
+  );
   const completedMs = lastFinished?.completedAt ? Date.parse(lastFinished.completedAt) : NaN;
   const startedMs = lastFinished?.startedAt ? Date.parse(lastFinished.startedAt) : NaN;
   const durationMs = Number.isFinite(completedMs) && Number.isFinite(startedMs) ? Math.max(0, completedMs - startedMs) : NaN;

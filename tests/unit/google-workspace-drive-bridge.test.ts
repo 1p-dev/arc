@@ -11,7 +11,8 @@ import {
   resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
 } from "../../plugin/src/google-workspace-drive.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { workspaceSyncAll } from "../../plugin/src/tools/workspace-manager.js";
 import {
   buildRcloneTransferRequest,
   workspaceGoogleDriveRemoteConnect,
@@ -326,6 +327,71 @@ describe("Google Workspace Drive rclone bridge", () => {
       command: "mkdir",
       arg: ["--config=", "--low-level-retries=0", expect.stringMatching(/^:drive,/u)],
     });
+  });
+
+  it("does not pace a recovery sync from an evicted job's artificial completion time", async () => {
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: async () => ({
+        connectionId: "vault-item-1",
+        accountEmail: DRIVE_USER_EMAIL,
+        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+        clientSecret: "client-secret", // secret-scan-ok: fixture
+        refreshToken: "refresh-token", // secret-scan-ok: fixture
+        accessToken: "access-token", // secret-scan-ok: fixture
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+      }),
+    });
+    const remote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("workspace-1", "workspace-1", "Workspace", root, now, now);
+    db.prepare(
+      `INSERT INTO workspace_mount_points
+       (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("mount-1", "workspace-1", remote.id, "Easy", "Google Drive", "bisync", now);
+    db.prepare(
+      `INSERT INTO sync_operations
+       (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error, rcloneJobId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "evicted-operation",
+      "workspace-1",
+      remote.id,
+      "mount-1",
+      "bisync",
+      "failed",
+      new Date(Date.now() - 20 * 60_000).toISOString(),
+      now,
+      "rclone_job_evicted_before_completion",
+      41,
+    );
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/command")) {
+        return new Response(JSON.stringify({ jobid: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/job/status")) {
+        return new Response(JSON.stringify({ finished: true, success: true, output: {} }), { status: 200 });
+      }
+      throw new Error(`Unexpected rclone endpoint: ${url}`);
+    });
+
+    await expect(workspaceSyncAll({
+      workspaceId: "workspace-1",
+      jobId: "workspace-1",
+      mountId: "mount-1",
+      scheduled: true,
+    })).resolves.toEqual([
+      expect.objectContaining({ mountId: "mount-1", status: "done" }),
+    ]);
   });
 
   it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {
