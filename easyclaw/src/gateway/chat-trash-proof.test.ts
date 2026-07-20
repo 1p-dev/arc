@@ -42,7 +42,11 @@ function writeTranscript(filePath: string, sessionId: string, timestamp: string)
   );
 }
 
-function writeRestartHeaderRaceTranscript(filePath: string, provenanceKind = "internal_system") {
+function writeRestartHeaderRaceTranscript(
+  filePath: string,
+  provenanceKind = "internal_system",
+  restartId?: string,
+) {
   const leadingId = "44444444-4444-4444-8444-444444444444";
   const leadingTimestamp = "2026-07-18T12:00:00.750Z";
   const runId = "interrupted-run";
@@ -65,13 +69,19 @@ function writeRestartHeaderRaceTranscript(filePath: string, provenanceKind = "in
           role: "user",
           content: "[system] The gateway restarted.",
           timestamp: Date.parse(leadingTimestamp),
-          idempotencyKey: `${runId}:gateway-restart`,
+          idempotencyKey: restartId
+            ? `${runId}:gateway-restart:${restartId}`
+            : `${runId}:gateway-restart`,
           provenance: { kind: provenanceKind },
           openclawSystem: {
             type: "gateway-restart",
             severity: "warn",
             rollupKey: "gateway-restart",
-            data: { runId, interruptedAt: Date.parse(CURRENT_CREATED_AT) },
+            data: {
+              runId,
+              interruptedAt: Date.parse(CURRENT_CREATED_AT),
+              ...(restartId ? { restartId, restartCount: 1, rootRunId: runId } : {}),
+            },
           },
         },
       },
@@ -236,6 +246,25 @@ describe("chat Trash transcript proof", () => {
         },
       }),
     ]);
+  });
+
+  it("accepts the restart-GUID form of the known duplicate-header race", () => {
+    const transcriptPath = path.join(sessionsDir, `${CURRENT_ID}.jsonl`);
+    writeRestartHeaderRaceTranscript(
+      transcriptPath,
+      "internal_system",
+      "55555555-5555-4555-8555-555555555555",
+    );
+
+    const snapshot = capture();
+
+    expect(snapshot.lineageStatus).toBe("complete");
+    expect(snapshot.issues).toEqual([]);
+    expect(snapshot.generations[0]?.variants[0]).toEqual(
+      expect.objectContaining({
+        headerAnomaly: expect.objectContaining({ code: "gateway_restart_duplicate_header" }),
+      }),
+    );
   });
 
   it("does not accept user content between mismatched and expected headers", () => {

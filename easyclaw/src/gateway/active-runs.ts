@@ -6,13 +6,16 @@
  * tells the user why. This is the cheap, definitive way to surface that as an
  * in-line `gateway-restart` system entry:
  *
- *   - Each gateway process gets a fresh INSTANCE_ID at boot.
+ *   - Each gateway process gets a fresh restart GUID at boot.
  *   - On run start we record {sessionKey, runId, instanceId} in a tiny file;
  *     on run end/error we remove it.
  *   - At boot, stale sessions are handed to the gateway-owned durable session
- *     input queue. That queue consumes one idempotent continuation atomically
- *     on claim, before attempting it, so crash loops cannot replay it.
- *   - A continuation run is never itself recovered after another restart.
+ *     input queue. The interrupted process GUID identifies this restart, and
+ *     the queue consumes its continuation atomically on claim, before attempting
+ *     it, so the same restart can never be replayed.
+ *   - A later restart is a new event and can recover an interrupted continuation.
+ *     Consecutive restart count is carried forward so the agent stops rather than
+ *     repeating unfinished actions when the gateway appears to be crash-looping.
  *   - If the durable handoff fails, the existing pre-dispatch and lifecycle
  *     checks retain the marker and surface the same canonical restart input on
  *     the next run.
@@ -43,6 +46,7 @@ import {
 
 const log = createSubsystemLogger("active-runs");
 const GATEWAY_RESTART_RUN_SUFFIX = ":gateway-restart";
+const RESTART_LOOP_WARNING_AT = 3;
 
 /** Per-process id, generated once at boot. Entries with a different id are stale. */
 const CURRENT_INSTANCE_ID = randomUUID();
@@ -53,9 +57,16 @@ type ActiveRun = {
   instanceId: string;
   startedAt: number;
   recovery?: "gateway-restart";
+  recoveryRootRunId?: string;
+  recoveryRestartCount?: number;
 };
 
-const gatewayRestartRecoveryRunIds = new Set<string>();
+type GatewayRestartRecoveryMetadata = {
+  rootRunId: string;
+  restartCount: number;
+};
+
+const gatewayRestartRecoveryRuns = new Map<string, GatewayRestartRecoveryMetadata>();
 
 export type InterruptedRunRecoverySummary = {
   found: number;
@@ -82,7 +93,15 @@ function isActiveRun(value: unknown): value is ActiveRun {
     typeof r.sessionKey === "string" &&
     typeof r.runId === "string" &&
     typeof r.instanceId === "string" &&
-    (r.recovery === undefined || r.recovery === "gateway-restart")
+    typeof r.startedAt === "number" &&
+    Number.isFinite(r.startedAt) &&
+    (r.recovery === undefined || r.recovery === "gateway-restart") &&
+    (r.recoveryRootRunId === undefined ||
+      (typeof r.recoveryRootRunId === "string" && r.recoveryRootRunId.length > 0)) &&
+    (r.recoveryRestartCount === undefined ||
+      (typeof r.recoveryRestartCount === "number" &&
+        Number.isInteger(r.recoveryRestartCount) &&
+        r.recoveryRestartCount > 0))
   );
 }
 
@@ -90,23 +109,68 @@ function isGatewayRestartRecoveryRun(run: ActiveRun): boolean {
   return run.recovery === "gateway-restart";
 }
 
+function gatewayRestartRecoveryMetadata(run: ActiveRun): GatewayRestartRecoveryMetadata {
+  return {
+    rootRunId:
+      isGatewayRestartRecoveryRun(run) && run.recoveryRootRunId ? run.recoveryRootRunId : run.runId,
+    restartCount:
+      isGatewayRestartRecoveryRun(run) && run.recoveryRestartCount
+        ? run.recoveryRestartCount
+        : isGatewayRestartRecoveryRun(run)
+          ? 1
+          : 0,
+  };
+}
+
+function gatewayRestartIdempotencyKey(rootRunId: string, restartId: string): string {
+  return `${rootRunId}${GATEWAY_RESTART_RUN_SUFFIX}:${restartId}`;
+}
+
+function newestRun(runs: ActiveRun[]): ActiveRun {
+  return runs.reduce((latest, run) => (run.startedAt >= latest.startedAt ? run : latest));
+}
+
 /** Tag the next lifecycle record for a queue-owned gateway restart turn. */
 export function registerGatewayRestartRecoveryRun(
   item: QueuedSessionInput,
 ): (() => void) | undefined {
   const input = item.payload.input;
-  const interruptedRunId = input.kind === "system" ? input.data?.runId : undefined;
+  const data = input.kind === "system" ? input.data : undefined;
+  const interruptedRunId = typeof data?.runId === "string" ? data.runId : undefined;
+  const rootRunId = typeof data?.rootRunId === "string" ? data.rootRunId : undefined;
+  const restartId = typeof data?.restartId === "string" ? data.restartId : undefined;
+  const restartCount =
+    typeof data?.restartCount === "number" &&
+    Number.isInteger(data.restartCount) &&
+    data.restartCount > 0
+      ? data.restartCount
+      : undefined;
+  const isCurrentRestartItem =
+    rootRunId !== undefined &&
+    restartId !== undefined &&
+    restartCount !== undefined &&
+    item.idempotencyKey === gatewayRestartIdempotencyKey(rootRunId, restartId);
+  const isLegacyRestartItem =
+    interruptedRunId !== undefined &&
+    item.idempotencyKey === `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`;
   if (
     !item.consumedOnClaim ||
     input.kind !== "system" ||
     input.type !== "gateway-restart" ||
     typeof interruptedRunId !== "string" ||
-    item.idempotencyKey !== `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`
+    (!isCurrentRestartItem && !isLegacyRestartItem)
   ) {
     return undefined;
   }
-  gatewayRestartRecoveryRunIds.add(item.idempotencyKey);
-  return () => gatewayRestartRecoveryRunIds.delete(item.idempotencyKey);
+  const metadata: GatewayRestartRecoveryMetadata = isCurrentRestartItem
+    ? { rootRunId: rootRunId!, restartCount: restartCount! }
+    : { rootRunId: interruptedRunId, restartCount: 1 };
+  gatewayRestartRecoveryRuns.set(item.idempotencyKey, metadata);
+  return () => {
+    if (gatewayRestartRecoveryRuns.get(item.idempotencyKey) === metadata) {
+      gatewayRestartRecoveryRuns.delete(item.idempotencyKey);
+    }
+  };
 }
 
 function readActiveRuns(): ActiveRun[] {
@@ -147,13 +211,46 @@ function writeActiveRuns(runs: ActiveRun[]): void {
 }
 
 /** One canonical model-facing input for both automatic and lazy recovery. */
+function buildGatewayRestartText(restartCount: number): string {
+  if (restartCount >= RESTART_LOOP_WARNING_AT) {
+    return (
+      `The gateway has restarted ${restartCount} times while this conversation was ` +
+      "recovering from the same interrupted response. Treat this as a restart loop. " +
+      "Do not resume or repeat the unfinished actions. Tell the operator that repeated " +
+      "gateway restarts prevented safe automatic continuation, then stop and wait for " +
+      "a fresh instruction."
+    );
+  }
+  if (restartCount === 2) {
+    return (
+      "The gateway restarted again while this conversation was recovering from an " +
+      "interrupted response. Resume the interrupted task from where it left off. Before " +
+      "acting, inspect the conversation and verify the state of any files, tool calls, " +
+      "or external actions that may have been interrupted or completed. Avoid repeating " +
+      "completed actions. If another restart makes this appear to be a loop, stop rather " +
+      "than repeatedly retrying the same work."
+    );
+  }
+  return (
+    "The gateway restarted while this conversation was mid-response. " +
+    "Resume the interrupted task from where it left off. Before acting, review " +
+    "the message before this notice, inspect the conversation, and verify the " +
+    "state of any files, tool calls, or external actions that may have been " +
+    "interrupted or completed. Check for any issues, avoid repeating completed " +
+    "actions, and continue the unfinished work."
+  );
+}
+
 function buildGatewayRestartInput(marker: ActiveRun): {
   idempotencyKey: string;
   input: SessionSystemInput;
   consumeOnClaim: true;
 } {
+  const previousRecovery = gatewayRestartRecoveryMetadata(marker);
+  const restartId = marker.instanceId;
+  const restartCount = previousRecovery.restartCount + 1;
   return {
-    idempotencyKey: `${marker.runId}${GATEWAY_RESTART_RUN_SUFFIX}`,
+    idempotencyKey: gatewayRestartIdempotencyKey(previousRecovery.rootRunId, restartId),
     consumeOnClaim: true,
     input: {
       kind: "system",
@@ -161,15 +258,15 @@ function buildGatewayRestartInput(marker: ActiveRun): {
       severity: "warn",
       // Model-facing recovery guidance. The UI deliberately replaces this with
       // concise operator copy in the typed gateway-restart notice card.
-      text:
-        "The gateway restarted while this conversation was mid-response. " +
-        "Resume the interrupted task from where it left off. Before acting, review " +
-        "the message before this notice, inspect the conversation, and verify the " +
-        "state of any files, tool calls, or external actions that may have been " +
-        "interrupted or completed. Check for any issues, avoid repeating completed " +
-        "actions, and continue the unfinished work.",
+      text: buildGatewayRestartText(restartCount),
       rollupKey: "gateway-restart",
-      data: { runId: marker.runId, interruptedAt: marker.startedAt },
+      data: {
+        runId: marker.runId,
+        interruptedAt: marker.startedAt,
+        restartId,
+        restartCount,
+        rootRunId: previousRecovery.rootRunId,
+      },
     },
   };
 }
@@ -241,16 +338,12 @@ function detectInterruptedRun(
   if (stale.length === 0) {
     return runs;
   }
-  const marker = stale.find((run) => !isGatewayRestartRecoveryRun(run));
-  if (marker) {
-    surfaceInterruptedRunNotice({
-      sessionKey,
-      marker,
-      mode,
-    });
-  } else {
-    log.info(`gateway-restart: suppressed recursive recovery on ${sessionKey}`);
-  }
+  const marker = newestRun(stale);
+  surfaceInterruptedRunNotice({
+    sessionKey,
+    marker,
+    mode,
+  });
   return runs.filter((r) => !(r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID));
 }
 
@@ -311,13 +404,7 @@ export async function recoverInterruptedRuns(
   const settledSessions = new Set<string>();
 
   for (const [sessionKey, sessionRuns] of staleBySession) {
-    const marker = sessionRuns.find((run) => !isGatewayRestartRecoveryRun(run));
-    if (!marker) {
-      settledSessions.add(sessionKey);
-      summary.suppressed += 1;
-      log.info(`gateway-restart: suppressed recursive recovery on ${sessionKey}`);
-      continue;
-    }
+    const marker = newestRun(sessionRuns);
     const recovery = buildGatewayRestartInput(marker);
     try {
       const result = await deliver({
@@ -372,7 +459,8 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
     return;
   }
   try {
-    const isRecovery = gatewayRestartRecoveryRunIds.has(params.runId);
+    const recovery = gatewayRestartRecoveryRuns.get(params.runId);
+    const isRecovery = recovery !== undefined;
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery
       ? runs.filter(
@@ -384,7 +472,13 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
       runId: params.runId,
       instanceId: CURRENT_INSTANCE_ID,
       startedAt: Date.now(),
-      ...(isRecovery ? { recovery: "gateway-restart" as const } : {}),
+      ...(recovery
+        ? {
+            recovery: "gateway-restart" as const,
+            recoveryRootRunId: recovery.rootRunId,
+            recoveryRestartCount: recovery.restartCount,
+          }
+        : {}),
     });
     writeActiveRuns(runs);
   } catch {
@@ -397,7 +491,7 @@ export function markRunEnded(params: { runId: string }): void {
   if (!params.runId) {
     return;
   }
-  gatewayRestartRecoveryRunIds.delete(params.runId);
+  gatewayRestartRecoveryRuns.delete(params.runId);
   try {
     const runs = readActiveRuns();
     const next = runs.filter((r) => r.runId !== params.runId);

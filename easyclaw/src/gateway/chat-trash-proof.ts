@@ -312,6 +312,13 @@ function knownGatewayRestartHeaderRace(
       ? (system.data as Record<string, unknown>)
       : null;
   const runId = typeof data?.runId === "string" ? data.runId.trim() : "";
+  const restartId = typeof data?.restartId === "string" ? data.restartId.trim() : "";
+  const rootRunId = typeof data?.rootRunId === "string" ? data.rootRunId.trim() : "";
+  const expectedIdempotencyKey = restartId
+    ? rootRunId
+      ? `${rootRunId}:gateway-restart:${restartId}`
+      : ""
+    : `${runId}:gateway-restart`;
   if (
     notice.type !== "message" ||
     notice.parentId !== null ||
@@ -322,7 +329,8 @@ function knownGatewayRestartHeaderRace(
     system?.type !== "gateway-restart" ||
     system.rollupKey !== "gateway-restart" ||
     !runId ||
-    message.idempotencyKey !== `${runId}:gateway-restart`
+    !expectedIdempotencyKey ||
+    message.idempotencyKey !== expectedIdempotencyKey
   ) {
     return null;
   }

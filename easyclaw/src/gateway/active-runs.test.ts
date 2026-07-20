@@ -29,6 +29,8 @@ function seedActiveRuns(
     instanceId: string;
     startedAt: number;
     recovery?: "gateway-restart";
+    recoveryRootRunId?: string;
+    recoveryRestartCount?: number;
   }>,
 ): void {
   fs.writeFileSync(path.join(stateDir, "active-runs.json"), JSON.stringify(runs));
@@ -127,7 +129,7 @@ describe("gateway restart notices", () => {
     expect(deliver).toHaveBeenCalledTimes(2);
     expect(deliver).toHaveBeenCalledWith({
       sessionKey: "agent:main:chat-a",
-      idempotencyKey: "interrupted-a:gateway-restart",
+      idempotencyKey: "interrupted-a:gateway-restart:previous-gateway",
       input: expect.objectContaining({
         kind: "system",
         type: "gateway-restart",
@@ -139,7 +141,13 @@ describe("gateway restart notices", () => {
           "state of any files, tool calls, or external actions that may have been " +
           "interrupted or completed. Check for any issues, avoid repeating completed " +
           "actions, and continue the unfinished work.",
-        data: { runId: "interrupted-a", interruptedAt: 123 },
+        data: {
+          runId: "interrupted-a",
+          interruptedAt: 123,
+          restartId: "previous-gateway",
+          restartCount: 1,
+          rootRunId: "interrupted-a",
+        },
       }),
       consumeOnClaim: true,
     });
@@ -221,29 +229,91 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
-  it("clears a crashed recovery run without recursively queuing it", async () => {
+  it("reuses the same restart identity until the durable queue accepts ownership", async () => {
+    seedInterruptedRun("agent:main:main");
+    const idempotencyKeys: string[] = [];
+    const deliver = vi.fn((params: { idempotencyKey: string }) => {
+      idempotencyKeys.push(params.idempotencyKey);
+      if (idempotencyKeys.length === 1) {
+        throw new Error("queue unavailable");
+      }
+      return { deliveryId: "accepted-delivery", status: "queued" as const };
+    });
+
+    await recoverInterruptedRuns(deliver);
+    await recoverInterruptedRuns(deliver);
+
+    expect(idempotencyKeys).toEqual([
+      "interrupted-run:gateway-restart:previous-gateway",
+      "interrupted-run:gateway-restart:previous-gateway",
+    ]);
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("queues a new one-shot continuation when a recovery run is interrupted again", async () => {
     seedActiveRuns([
       {
         sessionKey: "agent:main:main",
-        runId: "interrupted-run:gateway-restart",
-        instanceId: "previous-gateway",
+        runId: "interrupted-run:gateway-restart:first-gateway",
+        instanceId: "second-gateway",
         startedAt: 123,
         recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 1,
       },
     ]);
-    const deliver = vi.fn(() => ({ deliveryId: "unexpected", status: "queued" as const }));
+    const deliver = vi.fn(() => ({ deliveryId: "second-recovery", status: "queued" as const }));
 
     const summary = await recoverInterruptedRuns(deliver);
 
     expect(summary).toEqual({
       found: 1,
-      queued: 0,
+      queued: 1,
       alreadyOwned: 0,
-      suppressed: 1,
+      suppressed: 0,
       failed: 0,
     });
-    expect(deliver).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: "interrupted-run:gateway-restart:second-gateway",
+        input: expect.objectContaining({
+          data: expect.objectContaining({
+            restartId: "second-gateway",
+            restartCount: 2,
+            rootRunId: "interrupted-run",
+          }),
+        }),
+        consumeOnClaim: true,
+      }),
+    );
     expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("tells the agent to stop when repeated restarts indicate a loop", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:main",
+        runId: "interrupted-run:gateway-restart:second-gateway",
+        instanceId: "third-gateway",
+        startedAt: 123,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 2,
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "loop-notice", status: "queued" as const }));
+
+    await recoverInterruptedRuns(deliver);
+
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: "interrupted-run:gateway-restart:third-gateway",
+        input: expect.objectContaining({
+          text: expect.stringMatching(/restart loop.*Do not resume.*stop and wait/i),
+          data: expect.objectContaining({ restartCount: 3 }),
+        }),
+      }),
+    );
   });
 
   it("does not confuse an ordinary run whose id happens to use the recovery suffix", async () => {
@@ -263,7 +333,7 @@ describe("gateway restart notices", () => {
     expect(summary.queued).toBe(1);
     expect(deliver).toHaveBeenCalledWith(
       expect.objectContaining({
-        idempotencyKey: "ordinary-run:gateway-restart:gateway-restart",
+        idempotencyKey: "ordinary-run:gateway-restart:gateway-restart:previous-gateway",
       }),
     );
   });
@@ -290,7 +360,7 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         sessionKey,
         type: "gateway-restart",
-        idempotencyKey: "interrupted-run:gateway-restart",
+        idempotencyKey: "interrupted-run:gateway-restart:previous-gateway",
       }),
     );
   });
@@ -298,7 +368,7 @@ describe("gateway restart notices", () => {
   it("records an explicit recovery marker without surfacing the stale marker again", () => {
     const sessionKey = "agent:main:main";
     seedInterruptedRun(sessionKey);
-    const runId = "interrupted-run:gateway-restart";
+    const runId = "interrupted-run:gateway-restart:previous-gateway";
     registerGatewayRestartRecoveryRun({
       deliveryId: "restart-delivery",
       sessionKey,
@@ -310,7 +380,12 @@ describe("gateway restart notices", () => {
           kind: "system",
           type: "gateway-restart",
           text: "Review the interrupted turn",
-          data: { runId: "interrupted-run" },
+          data: {
+            runId: "interrupted-run",
+            restartId: "previous-gateway",
+            restartCount: 1,
+            rootRunId: "interrupted-run",
+          },
         },
         consumeOnClaim: true,
       },
@@ -325,7 +400,52 @@ describe("gateway restart notices", () => {
 
     expect(systemEntryMocks.appendSystemEntryInSessionLane).not.toHaveBeenCalled();
     expect(readStoredRuns()).toEqual([
-      expect.objectContaining({ sessionKey, runId, recovery: "gateway-restart" }),
+      expect.objectContaining({
+        sessionKey,
+        runId,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 1,
+      }),
+    ]);
+    markRunEnded({ runId });
+  });
+
+  it("still recognises a claimed legacy restart item during a rolling upgrade", () => {
+    const sessionKey = "agent:main:main";
+    const runId = "legacy-run:gateway-restart";
+    registerGatewayRestartRecoveryRun({
+      deliveryId: "legacy-delivery",
+      sessionKey,
+      idempotencyKey: runId,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        input: {
+          kind: "system",
+          type: "gateway-restart",
+          text: "Review the interrupted turn",
+          data: { runId: "legacy-run" },
+        },
+        consumeOnClaim: true,
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    });
+
+    markRunActive({ sessionKey, runId });
+
+    expect(readStoredRuns()).toEqual([
+      expect.objectContaining({
+        sessionKey,
+        runId,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "legacy-run",
+        recoveryRestartCount: 1,
+      }),
     ]);
     markRunEnded({ runId });
   });
