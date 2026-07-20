@@ -26,7 +26,8 @@ export function createConnectionService(
     if (adapters.has(id)) throw new Error(`connection adapter already registered: ${id}`);
     adapters.set(id, adapter);
   };
-  register(createGoogleWorkspaceConnectionAdapter(dependencies));
+  const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
+  register(googleWorkspace);
 
   const get = (id: string): ConnectionAdapter => {
     const normalized = adapterName(id);
@@ -54,6 +55,10 @@ export function createConnectionService(
         credentialRef: params.credentialRef,
         caller: params.caller,
       }),
+    googleWorkspaceDriveReadiness: async (params) =>
+      await googleWorkspace.driveReadiness(params),
+    googleWorkspaceDriveCredentials: async (params) =>
+      await googleWorkspace.driveCredentials(params),
   };
 
   return {

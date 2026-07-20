@@ -110,7 +110,7 @@ export default function WorkspaceFiles() {
   };
   const openedFileKeyRef = useRef<string | null>(null);
   const api = useJobsApi();
-  const { enabled: projectsEnabled } = useProject();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
@@ -140,7 +140,7 @@ export default function WorkspaceFiles() {
     try {
       const [d, rm] = await Promise.all([
         api.getNamedWorkspace(workspaceId),
-        api.listRemotes(),
+        api.listRemotes(undefined, selectedProjectId),
       ]);
       setDetail(d);
       setRemotes(rm);
@@ -149,7 +149,7 @@ export default function WorkspaceFiles() {
     } finally {
       setLoading(false);
     }
-  }, [api, workspaceId]);
+  }, [api, selectedProjectId, workspaceId]);
 
   useEffect(() => {
     if (status === "connected") void loadDetail();

@@ -1,0 +1,230 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  buildGoogleDriveSetupSessionKey,
+  buildRcloneGoogleDriveConnection,
+  configureGoogleWorkspaceDriveRuntime,
+  redactGoogleWorkspaceDriveSecrets,
+  resolveGoogleWorkspaceDriveFs,
+} from "../../plugin/src/google-workspace-drive.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  buildRcloneTransferRequest,
+  workspaceGoogleDriveRemoteConnect,
+  workspaceRemoteListDir,
+  workspaceRemoteMkdir,
+  workspaceRemotesDisconnect,
+  workspaceRemotesList,
+} from "../../plugin/src/tools/workspace-sync.js";
+
+const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
+
+describe("Google Workspace Drive rclone bridge", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "easy-google-drive-bridge-"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+  });
+
+  afterEach(async () => {
+    closeDb();
+    setDbPathForTests(null);
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
+  });
+
+  it("uses one stable opaque setup chat per project", () => {
+    const first = buildGoogleDriveSetupSessionKey("project-a");
+    expect(first).toBe(buildGoogleDriveSetupSessionKey("project-a"));
+    expect(first).not.toBe(buildGoogleDriveSetupSessionKey("project-b"));
+    expect(first).toMatch(/^agent:main:aa:[a-f0-9-]{36}$/u);
+    expect(first).not.toContain("project-a");
+  });
+
+  it("quotes connection values and keeps credentials in a memory-only rclone command", () => {
+    const connection = buildRcloneGoogleDriveConnection({
+      clientId: "client,one", // secret-scan-ok: fixture
+      clientSecret: "secret'one", // secret-scan-ok: fixture
+      refreshToken: "refresh:one", // secret-scan-ok: fixture
+      accessToken: "access-one", // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.parse("2026-07-20T12:00:00.000Z"),
+    });
+
+    expect(connection).toContain(":drive,");
+    expect(connection).toContain("scope='drive'");
+    expect(connection).toContain("client_id='client,one'");
+    expect(connection).toContain("client_secret='secret''one'");
+    expect(connection).toContain("refresh:one"); // secret-scan-ok: fixture assertion
+    expect(connection.endsWith(":")).toBe(true);
+
+    const request = buildRcloneTransferRequest({
+      direction: "bisync",
+      localPath: "/workspace",
+      remotePath: `${connection}Folder A`,
+      resync: true,
+      memoryOnlyConfig: true,
+    });
+    expect(request.endpoint).toBe("core/command");
+    expect(request.payload).toMatchObject({
+      _async: true,
+      command: "bisync",
+      arg: ["/workspace", `${connection}Folder A`],
+      opt: {
+        config: "",
+        "low-level-retries": "0",
+        resync: "true",
+      },
+    });
+
+    const safeError = redactGoogleWorkspaceDriveSecrets(
+      `Failed to create file system for ${connection}Folder A`,
+      [],
+    );
+    expect(safeError).toContain("<google-drive-connection>:Folder A");
+    expect(safeError).not.toContain("refresh:one"); // secret-scan-ok: fixture assertion
+  });
+
+  it("resolves a Vault-backed remote for each operation without creating rclone config", async () => {
+    const credentials = vi.fn(async () => ({
+      connectionId: "vault-item-1",
+      accountEmail: DRIVE_USER_EMAIL,
+      clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+      clientSecret: "client-secret", // secret-scan-ok: fixture
+      refreshToken: "refresh-token", // secret-scan-ok: fixture
+      accessToken: "access-token", // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+    }));
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: credentials, // secret-scan-ok -- mock function binding
+    });
+
+    const resolved = await resolveGoogleWorkspaceDriveFs(
+      {
+        id: "remote-1",
+        remoteName: "gdrive-global-logical",
+        provider: "gdrive",
+        connectionRefId: "vault-item-1",
+        connectionProjectId: "project-a",
+        createdAt: "2026-07-20T00:00:00.000Z",
+      },
+      "Folder A",
+    );
+
+    expect(credentials).toHaveBeenCalledWith({
+      connectionId: "vault-item-1",
+      caller: {
+        sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+        agentId: "main",
+        projectId: "project-a",
+      },
+    });
+    expect(resolved.fs).toMatch(/^:drive,.*:Folder A$/u);
+    expect(resolved.redactions).toHaveLength(1);
+    expect(resolved.redactions[0]).toContain("access-token"); // secret-scan-ok: fixture assertion
+    expect(resolved.memoryOnlyConfig).toBe(true);
+  });
+
+  it("uses configless child commands for Vault-backed folder browsing and creation", async () => {
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: async () => ({
+        connectionId: "vault-item-1",
+        accountEmail: DRIVE_USER_EMAIL,
+        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+        clientSecret: "client-secret", // secret-scan-ok: fixture
+        refreshToken: "refresh-token", // secret-scan-ok: fixture
+        accessToken: "access-token", // secret-scan-ok: fixture
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+      }),
+    });
+    const remote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      requests.push({ url, body });
+      const command = body.command;
+      return new Response(
+        JSON.stringify({
+          error: false,
+          result: command === "lsjson"
+            ? JSON.stringify([{ Name: "Folder A", IsDir: true }])
+            : "",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    await expect(workspaceRemoteListDir({ remoteId: remote.id, projectId: "project-a" })).resolves.toEqual([
+      { name: "Folder A", path: "Folder A" },
+    ]);
+    await expect(
+      workspaceRemoteMkdir({ remoteId: remote.id, path: "Folder B", projectId: "project-a" }),
+    ).resolves.toBeUndefined();
+
+    expect(requests).toHaveLength(2);
+    expect(requests.every(({ url }) => url.endsWith("/core/command"))).toBe(true);
+    for (const { body } of requests) {
+      expect(body.opt).toMatchObject({ config: "", "low-level-retries": "0" });
+    }
+  });
+
+  it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {
+    const first = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const second = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const fetch = vi.spyOn(globalThis, "fetch");
+
+    expect(second.id).toBe(first.id);
+    expect(first).toMatchObject({
+      provider: "gdrive",
+      connectionRefId: "vault-item-1",
+      connectionProjectId: "project-a",
+    });
+    await expect(
+      workspaceRemotesDisconnect({ remoteId: first.id, removeConfig: true, projectId: "project-a" }),
+    ).resolves.toMatchObject({ disconnected: true, remoteId: first.id });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps logical remotes scoped to the project authorised by Vault", async () => {
+    const credentials = vi.fn();
+    configureGoogleWorkspaceDriveRuntime({ googleWorkspaceDriveCredentials: credentials });
+    const projectARemote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const projectBRemote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-b",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+
+    await expect(workspaceRemotesList({ projectId: "project-a" })).resolves.toEqual([projectARemote]);
+    await expect(workspaceRemotesList({ projectId: "project-b" })).resolves.toEqual([projectBRemote]);
+    await expect(workspaceRemotesList({})).resolves.toEqual([]);
+    await expect(
+      workspaceRemoteListDir({ remoteId: projectARemote.id, projectId: "project-b" }),
+    ).rejects.toThrow("remote_not_found");
+    await expect(
+      workspaceRemotesDisconnect({ remoteId: projectARemote.id, projectId: "project-b" }),
+    ).rejects.toThrow("remote_not_found");
+    expect(credentials).not.toHaveBeenCalled();
+    await expect(workspaceRemotesList({ projectId: "project-a" })).resolves.toEqual([projectARemote]);
+  });
+});

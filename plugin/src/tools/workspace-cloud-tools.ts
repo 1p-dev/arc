@@ -1,6 +1,6 @@
 // Agent-facing tools for workspace cloud sync (workspace_cloud_* family).
 // Thin wrappers over the existing engine: OAuth/remotes/rclone plumbing lives
-// in workspace-sync.ts (providers agent's module -- import only, never edit),
+// in workspace-sync.ts,
 // mount lifecycle + safety rules live in workspace-manager.ts, and the pure
 // classification/path helpers in workspace-mounts.ts. No new sync logic here:
 // every invariant (no workspace-root mounts, no nested shares, collision
@@ -41,6 +41,7 @@ import {
 } from "../tool-schemas.js";
 import {
   requireWorkspaceAccess,
+  resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
@@ -70,8 +71,8 @@ async function resolveWorkspace(
   return (await requireWorkspaceAccess(workspace.id, context, requirement)).workspace;
 }
 
-async function findRemote(remoteId: string): Promise<WorkspaceRemote> {
-  const remotes = await workspaceRemotesList({});
+async function findRemote(remoteId: string, context: WorkspaceCallerContext): Promise<WorkspaceRemote> {
+  const remotes = await workspaceRemotesList({ projectId: resolveWorkspaceCallerProjectId(context) ?? undefined });
   const remote = remotes.find((r) => r.id === remoteId);
   if (!remote) {
     throw new Error(`Cloud account '${remoteId}' not found. Use workspace_cloud_status to list connected accounts.`);
@@ -107,7 +108,7 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
         const ws = await resolveWorkspace(workspace, context, "use");
         const [providers, remotes, rclone, mounts] = await Promise.all([
           workspaceProvidersList(),
-          workspaceRemotesList({}),
+          workspaceRemotesList({ projectId: resolveWorkspaceCallerProjectId(context) ?? undefined }),
           workspaceRcloneStatus().catch(() => ({ running: false as const })),
           workspaceMountList(ws.id),
         ]);
@@ -239,7 +240,7 @@ export function createWorkspaceCloudConnectStatusTool() {
 // workspace_cloud_browse — list folders in a connected account
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudBrowseTool() {
+export function createWorkspaceCloudBrowseTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_cloud_browse",
     label: "Browse Cloud Folders",
@@ -250,8 +251,9 @@ export function createWorkspaceCloudBrowseTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { remoteId, path } = params as { remoteId: string; path?: string };
       try {
-        const remote = await findRemote(remoteId);
-        const folders = await workspaceRemoteListDir({ remoteName: remote.remoteName, path });
+        const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
+        const remote = await findRemote(remoteId, context);
+        const folders = await workspaceRemoteListDir({ remoteId: remote.id, path, projectId });
         return ok({
           remoteId: remote.id,
           provider: remote.provider,
@@ -291,7 +293,8 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
       };
       try {
         const ws = await resolveWorkspace(workspace, context, "manage");
-        const remote = await findRemote(remoteId);
+        const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
+        const remote = await findRemote(remoteId, context);
         const cloudPath = remotePath ?? "";
         const effectiveLocal = localSubPath && localSubPath.trim()
           ? localSubPath
@@ -302,6 +305,7 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
           remotePath: cloudPath,
           localSubPath: effectiveLocal,
           direction,
+          projectId,
         });
         return ok({
           mountId: mount.id,

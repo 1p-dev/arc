@@ -10,6 +10,7 @@ import {
 } from "@/gateway/jobsApi";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useProject } from "@/contexts/ProjectContext";
 import {
   Dialog,
   DialogContent,
@@ -66,6 +67,7 @@ export default function CloudFoldersDialog({
   onChanged,
 }: CloudFoldersDialogProps) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const [remoteId, setRemoteId] = useState(initialRemoteId ?? remotes[0]?.id ?? "");
   const [direction, setDirection] = useState<WorkspaceSyncDirection>("bisync");
   const [nodes, setNodes] = useState<Record<string, NodeState>>({});
@@ -147,7 +149,7 @@ export default function CloudFoldersDialog({
         [path]: { ...(prev[path] ?? { expanded: true }), loading: true, error: undefined },
       }));
       api
-        .listRemoteDir(remoteId, path || undefined)
+        .listRemoteDir(remoteId, path || undefined, selectedProjectId)
         .then((entries) => {
           if (remoteId !== activeRemoteRef.current) return;
           setNodes((prev) => ({
@@ -167,7 +169,7 @@ export default function CloudFoldersDialog({
           }));
         });
     },
-    [api, remoteId],
+    [api, remoteId, selectedProjectId],
   );
 
   // Reset when opened or when the remote changes.
@@ -259,7 +261,7 @@ export default function CloudFoldersDialog({
     }
     const fullPath = parentPath ? `${parentPath}/${name}` : name;
     try {
-      await api.mkdirRemote(remoteId, fullPath);
+      await api.mkdirRemote(remoteId, fullPath, selectedProjectId);
       setCreatingIn(null);
       setNewFolderName("");
       loadChildren(parentPath);
@@ -283,6 +285,7 @@ export default function CloudFoldersDialog({
           remotePath: path,
           localSubPath: localSubPathFor(remote, path),
           direction,
+          projectId: selectedProjectId,
         });
         out.push({ path, ok: true, warnings: res.warnings });
       } catch (err) {

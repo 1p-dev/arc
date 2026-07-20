@@ -194,8 +194,23 @@ export type WorkspaceRemote = {
   remoteName: string;
   provider: StorageProvider;
   label?: string;
+  connectionRefId?: string;
+  connectionProjectId?: string;
   createdAt: string;
 };
+
+export type GoogleDriveConnectResult =
+  | { status: "connected"; remote: WorkspaceRemote }
+  | {
+      status: "choose_account";
+      accounts: Array<{ connectionId: string; accountEmail?: string }>;
+    }
+  | {
+      status: "setup_required";
+      reason: string;
+      sessionKey: string;
+    }
+  | { status: "error"; reason: string; message: string };
 
 export type WorkspaceSyncDirection = "push" | "pull" | "bisync";
 
@@ -1294,8 +1309,20 @@ export function useJobsApi() {
       return res.payload as WorkspaceOAuthStatusResult;
     },
 
-    listRemotes: async (jobId?: string) => {
-      const res = await gw.request("workspace.remotes.list", { jobId });
+    connectGoogleDrive: async (params: {
+      projectId: string;
+      connectionId?: string;
+    }) => {
+      const res = await gw.request("workspace.googleDrive.connect", params);
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to connect Google Drive.");
+      }
+      return res.payload as GoogleDriveConnectResult;
+    },
+
+    listRemotes: async (jobId?: string, projectId?: string) => {
+      const res = await gw.request("workspace.remotes.list", { jobId, projectId });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to list workspace remotes.");
@@ -1303,8 +1330,8 @@ export function useJobsApi() {
       return res.payload as WorkspaceRemote[];
     },
 
-    disconnectRemote: async (jobId: string | undefined, remoteId: string, removeConfig = true) => {
-      const res = await gw.request("workspace.remotes.disconnect", { jobId, remoteId, removeConfig });
+    disconnectRemote: async (jobId: string | undefined, remoteId: string, removeConfig = true, projectId?: string) => {
+      const res = await gw.request("workspace.remotes.disconnect", { jobId, remoteId, removeConfig, projectId });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to disconnect workspace remote.");
@@ -1312,8 +1339,8 @@ export function useJobsApi() {
       return res.payload as WorkspaceRemoteDisconnectResult;
     },
 
-    syncWorkspace: async (jobId: string, remoteId: string, direction: WorkspaceSyncDirection, subPath?: string) => {
-      const res = await gw.request("workspace.sync", { jobId, remoteId, direction, subPath });
+    syncWorkspace: async (jobId: string, remoteId: string, direction: WorkspaceSyncDirection, subPath?: string, projectId?: string) => {
+      const res = await gw.request("workspace.sync", { jobId, remoteId, direction, subPath, projectId });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to start workspace sync.");
@@ -1444,6 +1471,7 @@ export function useJobsApi() {
       localSubPath?: string;
       direction?: WorkspaceSyncDirection;
       label?: string;
+      projectId?: string;
     }) => {
       const res = await gw.request("workspace.mount.add", params);
       if (!res.ok) {
@@ -1489,8 +1517,8 @@ export function useJobsApi() {
       return res.payload as { started: true; mountId: string };
     },
 
-    listRemoteDir: async (remoteId: string, path?: string) => {
-      const res = await gw.request("workspace.remote.listDir", { remoteId, path });
+    listRemoteDir: async (remoteId: string, path?: string, projectId?: string) => {
+      const res = await gw.request("workspace.remote.listDir", { remoteId, path, projectId });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to list remote directory.");
@@ -1498,8 +1526,8 @@ export function useJobsApi() {
       return (res.payload as { entries: Array<{ name: string; path: string }> }).entries;
     },
 
-    mkdirRemote: async (remoteId: string, path: string) => {
-      const res = await gw.request("workspace.remote.mkdir", { remoteId, path });
+    mkdirRemote: async (remoteId: string, path: string, projectId?: string) => {
+      const res = await gw.request("workspace.remote.mkdir", { remoteId, path, projectId });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to create remote folder.");

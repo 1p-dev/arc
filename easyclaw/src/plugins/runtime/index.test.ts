@@ -201,6 +201,8 @@ describe("plugin runtime command execution", () => {
       start: vi.fn(),
       status: vi.fn(),
       disconnect: vi.fn(),
+      googleWorkspaceDriveReadiness: vi.fn(),
+      googleWorkspaceDriveCredentials: vi.fn(),
     };
     const ordinary = createPluginRuntime();
     const gatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });

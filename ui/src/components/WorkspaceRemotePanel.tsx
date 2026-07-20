@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
+import { useProject } from "@/contexts/ProjectContext";
 
 interface WorkspaceRemotePanelProps {
   jobId: string;
@@ -20,6 +21,7 @@ function formatTime(value?: string): string {
 
 export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProps) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncingRemoteId, setSyncingRemoteId] = useState<string | null>(null);
@@ -30,14 +32,14 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
   const loadRemotes = useCallback(async () => {
     setLoading(true);
     try {
-      const items = await api.listRemotes(jobId);
+      const items = await api.listRemotes(jobId, selectedProjectId);
       setRemotes(items);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load remotes.");
     } finally {
       setLoading(false);
     }
-  }, [api, jobId]);
+  }, [api, jobId, selectedProjectId]);
 
   useEffect(() => {
     void loadRemotes();
@@ -62,7 +64,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
     const subPath = (syncPathByRemote[remote.id] ?? "").trim();
     setSyncingRemoteId(remote.id);
     try {
-      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath);
+      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath, selectedProjectId);
       let status = await api.getSyncStatus(operationId);
       while (status.status === "running") {
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -87,7 +89,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
     if (!confirmed) return;
     setDisconnectingRemoteId(remote.id);
     try {
-      await api.disconnectRemote(jobId, remote.id, true);
+      await api.disconnectRemote(jobId, remote.id, true, selectedProjectId);
       setLastStatusByRemote((prev) => {
         const next = { ...prev };
         delete next[remote.id];

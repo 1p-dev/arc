@@ -56,6 +56,11 @@ type GoogleWorkspaceAccessTokenProjectorOptions = {
   requestTimeoutMs?: number;
 };
 
+type GoogleWorkspaceProjectedAccessToken = {
+  token: Buffer; // secret-scan-ok: short-lived trusted runtime projection
+  expiresAt: number;
+};
+
 function requiredSecret(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim();
@@ -276,16 +281,29 @@ export class GoogleWorkspaceAccessTokenProjector {
       throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
     }
     validateProjectionBinding(input);
-    this.#prune(input.session.itemId, input.session.itemVersion);
-    const key = cacheKey(input.session.itemId, input.session.itemVersion);
+    return (await this.projectBundle({
+      material: input.material,
+      itemId: input.session.itemId,
+      itemVersion: input.session.itemVersion,
+    })).token;
+  }
+
+  /** Trusted connection-service path. Callers must already have resolved Vault integration access. */
+  async projectBundle(input: {
+    material: Uint8Array; // secret-scan-ok: encrypted Vault material resolved in-process
+    itemId: string;
+    itemVersion: number;
+  }): Promise<GoogleWorkspaceProjectedAccessToken> {
+    this.#prune(input.itemId, input.itemVersion);
+    const key = cacheKey(input.itemId, input.itemVersion);
     const cached = this.#cache.get(key);
     if (cached && cached.expiresAt > this.#now() + this.#refreshSkewMs) {
-      return Buffer.from(cached.token);
+      return { token: Buffer.from(cached.token), expiresAt: cached.expiresAt }; // secret-scan-ok -- copies a projected token
     }
 
     let refresh = this.#pending.get(key);
     if (!refresh) {
-      refresh = this.#refresh(input.material, input.session.itemId, input.session.itemVersion);
+      refresh = this.#refresh(input.material, input.itemId, input.itemVersion);
       this.#pending.set(key, refresh);
       void refresh.then(
         () => {
@@ -297,7 +315,7 @@ export class GoogleWorkspaceAccessTokenProjector {
       );
     }
     const next = await refresh;
-    return Buffer.from(next.token);
+    return { token: Buffer.from(next.token), expiresAt: next.expiresAt }; // secret-scan-ok -- copies a projected token
   }
 
   clear(): void {

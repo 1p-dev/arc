@@ -1748,6 +1748,7 @@ function MarkdownCard({
 
 function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
   const [resolved, setResolved] = useState<{
     workspaceId: string;
@@ -1767,7 +1768,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
       try {
         const [workspaces, remotes] = await Promise.all([
           api.listNamedWorkspaces(),
-          api.listRemotes(),
+          api.listRemotes(undefined, selectedProjectId),
         ]);
         const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
         const wsPath = norm(detail.workspace_path);
@@ -1804,7 +1805,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [api, detail.workspace_path, detail.system_root]);
+  }, [api, detail.workspace_path, detail.system_root, selectedProjectId]);
 
   if (loading) {
     return (

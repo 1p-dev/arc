@@ -15,7 +15,14 @@ import {
 } from "../events/publishers.js";
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { rcloneRc, workspaceSyncMount, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync, pollOperationToCompletion } from "./workspace-sync.js";
+import {
+  pollOperationToCompletion,
+  rcloneRc,
+  workspaceMountHasSuccessfulSync,
+  workspaceRemoteGetForProject,
+  workspaceRemoteMkdir,
+  workspaceSyncMount,
+} from "./workspace-sync.js";
 import { enqueueSync } from "./workspace-sync-queue.js";
 import {
   classifySyncError,
@@ -660,14 +667,14 @@ export async function workspaceMountAdd(params: {
   localSubPath?: string;
   direction?: SyncDirection;
   label?: string;
+  projectId?: string;
 }): Promise<WorkspaceMountPoint & { warnings?: string[] }> {
   const db = getDb();
 
   const workspaceRow = db.prepare("SELECT id FROM workspaces WHERE id = ?").get(params.workspaceId);
   if (!workspaceRow) throw new Error("workspace_not_found");
 
-  const remoteRow = db.prepare("SELECT id FROM workspace_remotes WHERE id = ?").get(params.remoteId);
-  if (!remoteRow) throw new Error("remote_not_found");
+  workspaceRemoteGetForProject(params.remoteId, params.projectId);
 
   // Remote path "" is valid and means the drive root. The local side must be a
   // sub-folder: bisync propagates deletions, so pairing the workspace root
@@ -724,7 +731,7 @@ export async function workspaceMountAdd(params: {
   }
   const remoteRowFull = db.prepare("SELECT remoteName FROM workspace_remotes WHERE id = ?").get(params.remoteId) as { remoteName?: string } | undefined;
   if (remoteRowFull?.remoteName && remotePath) {
-    await workspaceRemoteMkdir({ remoteName: remoteRowFull.remoteName, path: remotePath }).catch(() => {
+    await workspaceRemoteMkdir({ remoteId: params.remoteId, path: remotePath, projectId: params.projectId }).catch(() => {
       // Mkdir on the remote side is best-effort -- some providers auto-create
       // on first write. A real auth/scope failure will resurface in the sync.
     });

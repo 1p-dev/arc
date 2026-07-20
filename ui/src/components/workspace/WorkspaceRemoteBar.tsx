@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { useJobsApi, type WorkspaceRemote, type WorkspaceSyncStatus } from "@/gateway/jobsApi";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
+import { useProject } from "@/contexts/ProjectContext";
 
 interface WorkspaceRemoteBarProps {
   jobId: string;
@@ -24,6 +25,7 @@ function formatLastSync(status?: WorkspaceSyncStatus): string {
 
 export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceRemoteBarProps) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [syncingRemoteId, setSyncingRemoteId] = useState<string | null>(null);
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
@@ -34,14 +36,14 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
   const loadRemotes = useCallback(async () => {
     setLoading(true);
     try {
-      const next = await api.listRemotes(jobId);
+      const next = await api.listRemotes(jobId, selectedProjectId);
       setRemotes(next);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load remotes.");
     } finally {
       setLoading(false);
     }
-  }, [api, jobId]);
+  }, [api, jobId, selectedProjectId]);
 
   useEffect(() => {
     void loadRemotes();
@@ -66,7 +68,7 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
     const subPath = (syncPathByRemote[remote.id] ?? "").trim();
     setSyncingRemoteId(remote.id);
     try {
-      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath);
+      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath, selectedProjectId);
       let status = await api.getSyncStatus(operationId);
       setStatusByRemote((prev) => ({ ...prev, [remote.id]: status }));
       while (status.status === "running") {
@@ -93,7 +95,7 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
     if (!confirmed) return;
     setDisconnectingRemoteId(remote.id);
     try {
-      await api.disconnectRemote(jobId, remote.id, true);
+      await api.disconnectRemote(jobId, remote.id, true, selectedProjectId);
       setStatusByRemote((prev) => {
         const next = { ...prev };
         delete next[remote.id];

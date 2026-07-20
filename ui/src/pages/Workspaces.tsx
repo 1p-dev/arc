@@ -49,6 +49,7 @@ import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
 import { useWorkspaceRecent } from "@/hooks/useWorkspaceRecent";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useProject } from "@/contexts/ProjectContext";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -434,6 +435,7 @@ const WORKSPACES_ASSIST_DEF = defineAssist({
 export default function Workspaces() {
   useAssistDefinition(WORKSPACES_ASSIST_DEF, "page");
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const { status } = useGatewayStatus();
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
@@ -455,7 +457,7 @@ export default function Workspaces() {
     try {
       const [ws, rm, rclone] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(),
+        api.listRemotes(undefined, selectedProjectId),
         api.getRcloneStatus(),
       ]);
       setWorkspaces(ws.filter((w) => w.kind !== "files"));
@@ -466,7 +468,7 @@ export default function Workspaces() {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, selectedProjectId]);
 
   useEffect(() => {
     if (status === "connected") void load();

@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  connectGoogleDriveForWorkspace,
+  googleDriveSetupInstruction,
+} from "../../plugin/src/google-workspace-drive-connect.js";
+
+const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
+import { buildGoogleDriveSetupSessionKey } from "../../plugin/src/google-workspace-drive.js";
+
+function dependencies(status: string) {
+  return {
+    readiness: vi.fn(async () => ({ status } as never)),
+    rcloneStatus: vi.fn(async () => ({ running: true })),
+    connectRemote: vi.fn(() => ({
+      id: "remote-1",
+      remoteName: "gdrive-logical",
+      provider: "gdrive" as const,
+      createdAt: "2026-07-20T00:00:00.000Z",
+    })),
+    assignInitialSessionProject: vi.fn(),
+    deliver: vi.fn(async () => ({ status: "queued" as const })),
+  };
+}
+
+describe("Google Drive workspace connection coordinator", () => {
+  it("injects one idempotent system turn into the project setup chat", async () => {
+    const deps = dependencies("missing_scope");
+
+    await expect(
+      connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps),
+    ).resolves.toEqual({
+      status: "setup_required",
+      reason: "missing_scope",
+      sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+    });
+    expect(deps.assignInitialSessionProject).toHaveBeenCalledWith(
+      buildGoogleDriveSetupSessionKey("project-a"),
+      "project-a",
+    );
+    expect(deps.assignInitialSessionProject.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.deliver.mock.invocationCallOrder[0],
+    );
+    expect(deps.deliver).toHaveBeenCalledWith({
+      sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+      idempotencyKey: expect.stringContaining("missing_scope"),
+      input: {
+        kind: "system",
+        type: "system-notice",
+        text: googleDriveSetupInstruction(),
+        severity: "info",
+        rollupKey: "connection-setup:google-workspace:drive",
+        modelContextLimit: 1,
+        data: {
+          adapter: "google-workspace",
+          service: "drive",
+          access: "readwrite",
+          source: "workspace-add-drive",
+          readiness: "missing_scope",
+        },
+      },
+    });
+  });
+
+  it("creates the logical remote without injecting a chat when Drive is ready", async () => {
+    const deps = dependencies("ready");
+    deps.readiness.mockResolvedValue({
+      status: "ready",
+      connectionId: "vault-item-1",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+
+    await expect(
+      connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps),
+    ).resolves.toMatchObject({ status: "connected", remote: { id: "remote-1" } });
+    expect(deps.connectRemote).toHaveBeenCalledWith({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    expect(deps.assignInitialSessionProject).not.toHaveBeenCalled();
+    expect(deps.deliver).not.toHaveBeenCalled();
+  });
+
+  it("does not start setup for a transient check failure or dropped delivery", async () => {
+    const transient = dependencies("temporarily_unavailable");
+    await expect(
+      connectGoogleDriveForWorkspace({ projectId: "project-a" }, transient),
+    ).resolves.toMatchObject({ status: "error", reason: "temporarily_unavailable" });
+    expect(transient.deliver).not.toHaveBeenCalled();
+
+    const dropped = dependencies("api_disabled");
+    dropped.deliver.mockResolvedValue({ status: "dropped" });
+    await expect(
+      connectGoogleDriveForWorkspace({ projectId: "project-a" }, dropped),
+    ).rejects.toThrow("could not be delivered");
+  });
+});

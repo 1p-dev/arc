@@ -436,7 +436,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWorkspaceCloudStatusTool(workspaceCallerContext(ctx)));
   api.registerTool((_ctx: any) => createWorkspaceCloudConnectTool());
   api.registerTool((_ctx: any) => createWorkspaceCloudConnectStatusTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudBrowseTool());
+  api.registerTool((ctx: any) => createWorkspaceCloudBrowseTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudAttachTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudDetachTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudSyncTool(workspaceCallerContext(ctx)));

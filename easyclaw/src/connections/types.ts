@@ -52,6 +52,36 @@ export type ConnectionOAuthCallbackResult = {
   html: string;
 };
 
+export type GoogleWorkspaceDriveReadinessStatus =
+  | "ready"
+  | "choose_account"
+  | "missing_connection"
+  | "missing_scope"
+  | "api_disabled"
+  | "reconnect_required"
+  | "temporarily_unavailable";
+
+export type GoogleWorkspaceDriveAccount = {
+  connectionId: string;
+  accountEmail?: string;
+};
+
+export type GoogleWorkspaceDriveReadiness = {
+  status: GoogleWorkspaceDriveReadinessStatus;
+  connectionId?: string;
+  accountEmail?: string;
+  accounts?: GoogleWorkspaceDriveAccount[];
+};
+
+/** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
+export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { // secret-scan-ok -- type declaration only
+  clientId: string; // secret-scan-ok: trusted configless-rclone projection
+  clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
+  refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
+  accessToken: string; // secret-scan-ok: short-lived configless-rclone projection
+  accessTokenExpiresAt: number;
+};
+
 export type ConnectionRuntime = {
   requirements(params: {
     adapter: string;
@@ -74,6 +104,14 @@ export type ConnectionRuntime = {
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
+  googleWorkspaceDriveReadiness(params: {
+    connectionId?: string;
+    caller: ConnectionCallerContext;
+  }): Promise<GoogleWorkspaceDriveReadiness>;
+  googleWorkspaceDriveCredentials(params: {
+    connectionId: string;
+    caller: ConnectionCallerContext;
+  }): Promise<GoogleWorkspaceDriveCredentials>;
 };
 
 export type ConnectionAdapter = {

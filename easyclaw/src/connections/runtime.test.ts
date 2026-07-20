@@ -13,6 +13,15 @@ function runtime(): ConnectionRuntime {
     start: vi.fn(async () => ({})),
     status: vi.fn(async () => ({})),
     disconnect: vi.fn(async () => ({})),
+    googleWorkspaceDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
+    googleWorkspaceDriveCredentials: vi.fn(async () => ({
+      connectionId: "connection-1",
+      clientId: "client-id", // secret-scan-ok: fixture
+      clientSecret: "client-secret", // secret-scan-ok: fixture
+      refreshToken: "refresh-token", // secret-scan-ok: fixture
+      accessToken: "access-token", // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.now() + 60_000,
+    })),
   };
 }
 

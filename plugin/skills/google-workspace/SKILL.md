@@ -32,7 +32,13 @@ gws --version
 
 There is no separate Easy settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted gateway handles OAuth and returns the result to this exact chat.
 
-New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. This is separate from Drive folder sync and rclone. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
+New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. The Workspaces **Add Google Drive** action reuses the same Drive read/write connection for folder sync; it does not start a second OAuth flow or store another Google account. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
+
+### Workspaces Add Google Drive handoff
+
+When a typed system notice says the setup came from `workspace-add-drive`, the operator has already clicked a tile which clearly states that folder sync uses Drive read/write access. Treat that click as their explicit Drive and read/write choice. Ask only whether they are a Google Workspace or Cloud administrator and whether they are preparing one Easy instance or several; do not repeat the service and access questions unless they ask to change the choice.
+
+Use the normal guided setup below, expanding the same stable connection when one exists. Ensure the Google Drive API is enabled, complete or expand consent for Drive read/write, and verify a small Drive read. Then tell the operator to return to Workspaces, choose **Connect storage**, and click **Connect to Google Drive** again. The second click performs the folder connection and opens the existing folder picker. Never start the legacy rclone OAuth flow or ask them for a separate Google client for folder sync.
 
 ### Ask before setup
 

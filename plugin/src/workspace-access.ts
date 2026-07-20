@@ -50,7 +50,7 @@ function clean(value: string | undefined): string | undefined {
   return trimmed || undefined;
 }
 
-function currentProjectId(context: WorkspaceCallerContext): string | null {
+export function resolveWorkspaceCallerProjectId(context: WorkspaceCallerContext): string | null {
   const explicit = clean(context.projectId);
   if (explicit) return explicit;
   const sessionKey = clean(context.sessionKey);
@@ -104,7 +104,7 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 
 function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, ResolvedEntityLink> {
   const ownershipById = projectWorkspaceOwnershipById();
-  const projectId = currentProjectId(context);
+  const projectId = resolveWorkspaceCallerProjectId(context);
   if (projectId) {
     return new Map(
       resolveEntityLinks({
@@ -190,7 +190,7 @@ export async function requireWorkspaceAccess(
     };
   }
 
-  const projectId = currentProjectId(context);
+  const projectId = resolveWorkspaceCallerProjectId(context);
   const connection = !isStandaloneProjectWorkspaceId(workspace.id)
     ? null
     : projectId
@@ -226,7 +226,7 @@ function jobBasePathConnection(input: {
   basePath: string;
   context: WorkspaceCallerContext;
 }): ResolvedEntityLink | null {
-  const projectId = currentProjectId(input.context);
+  const projectId = resolveWorkspaceCallerProjectId(input.context);
   if (!projectId) return null;
   const connections = resolveEntityLinks({
     entityType: "job",
@@ -362,7 +362,7 @@ function memoryAccessForPath(
     };
   }
   const policies = resolveMemorySystemScopePolicies(
-    currentProjectId(context) ?? undefined,
+    resolveWorkspaceCallerProjectId(context) ?? undefined,
     inheritedProjectIds(context),
   );
   const access = resolveMemorySystemAccess({

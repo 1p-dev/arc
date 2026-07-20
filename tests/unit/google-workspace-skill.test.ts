@@ -61,7 +61,9 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("give one precise next click");
     expect(skill).toContain("never include the downloaded client JSON");
     expect(skill).toContain("There is no separate Easy settings page");
-    expect(skill).toContain("This is separate from Drive folder sync and rclone");
+    expect(skill).toContain("reuses the same Drive read/write connection for folder sync");
+    expect(skill).toContain("`workspace-add-drive`");
+    expect(skill).toContain("Never start the legacy rclone OAuth flow");
     expect(skill).toContain("same canonical Vault ref");
     expect(skill).toContain("do not prove that every selected API is enabled");
     expect(skill).toContain("Docs, Sheets and Slides need a concrete resource");

@@ -427,7 +427,7 @@ export default function WorkspaceSelector() {
     try {
       const [wsRaw, rm] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(),
+        api.listRemotes(undefined, selectedProjectId),
       ]);
       // Hide the system Notes workspace from the workspace selector -- it's
       // managed by the Notes UI surface (drawer + stickers), not here.
@@ -449,7 +449,7 @@ export default function WorkspaceSelector() {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, selectedProjectId]);
 
   useEffect(() => {
     if (status === "connected") {
@@ -572,7 +572,7 @@ export default function WorkspaceSelector() {
     if (!confirmed) return;
     setDisconnectingRemoteId(remote.id);
     try {
-      await api.disconnectRemote(undefined, remote.id, true);
+      await api.disconnectRemote(undefined, remote.id, true, selectedProjectId);
       toast.success(`Disconnected ${remote.label || remote.remoteName}.`);
       void load();
     } catch (error) {

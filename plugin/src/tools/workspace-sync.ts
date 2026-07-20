@@ -4,6 +4,10 @@ import * as path from "path";
 import { getDb } from "../db.js";
 import { getJob } from "../registry.js";
 import { OAUTH_PROVIDERS } from "../types.js";
+import {
+  redactGoogleWorkspaceDriveSecrets,
+  resolveGoogleWorkspaceDriveFs,
+} from "../google-workspace-drive.js";
 import { enqueueSync } from "./workspace-sync-queue.js";
 import type {
   OAuthProvider,
@@ -30,6 +34,11 @@ type RcloneJobStatus = {
   error?: string;
   output?: unknown;
   [key: string]: unknown;
+};
+
+type RcloneCoreCommandResult = {
+  error?: boolean;
+  result?: string;
 };
 
 type Logger = {
@@ -316,6 +325,8 @@ function rowToWorkspaceRemote(row: Record<string, unknown>): WorkspaceRemote {
     remoteName: row.remoteName as string,
     provider: row.provider as StorageProvider,
     label: (row.label as string) || undefined,
+    connectionRefId: (row.connectionRefId as string) || undefined,
+    connectionProjectId: (row.connectionProjectId as string) || undefined,
     createdAt: row.createdAt as string,
   };
 }
@@ -348,7 +359,11 @@ function rowToSyncOperation(row: Record<string, unknown>): SyncOperation {
   };
 }
 
-export async function rcloneRc<T>(endpoint: string, payload: Record<string, unknown> = {}): Promise<T> {
+export async function rcloneRc<T>(
+  endpoint: string,
+  payload: Record<string, unknown> = {},
+  options: { redactions?: readonly string[] } = {},
+): Promise<T> {
   const response = await fetch(`${resolveRcloneRcUrl()}/${endpoint}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -367,10 +382,52 @@ export async function rcloneRc<T>(endpoint: string, payload: Record<string, unkn
       typeof body === "object" && body && "error" in body
         ? String((body as { error?: unknown }).error ?? "rclone_request_failed")
         : `rclone_http_${response.status}`;
-    throw new Error(message);
+    throw new Error(redactGoogleWorkspaceDriveSecrets(message, options.redactions ?? []));
   }
 
   return (body ?? {}) as T;
+}
+
+function rcloneMemoryOnlyOptions(
+  options: Record<string, string> = {},
+): Record<string, string> {
+  return {
+    ...options,
+    // OAuth refreshes remain inside the short-lived child process. An empty
+    // config path makes rclone's config memory-only, so neither the Google
+    // refresh token nor a rotated access token can reach rclone.conf.
+    config: "",
+    // rclone still attempts its normal save after a refresh. With no config
+    // path that save cannot succeed, so avoid retry delays; the refreshed
+    // token remains usable in the child process for the rest of the command.
+    "low-level-retries": "0",
+  };
+}
+
+async function rcloneMemoryOnlyCommand(input: {
+  command: string;
+  arg: string[];
+  opt?: Record<string, string>;
+  redactions?: readonly string[];
+}): Promise<string> {
+  const result = await rcloneRc<RcloneCoreCommandResult>(
+    "core/command",
+    {
+      command: input.command,
+      arg: input.arg,
+      opt: rcloneMemoryOnlyOptions(input.opt),
+    },
+    { redactions: input.redactions },
+  );
+  if (result.error) {
+    throw new Error(
+      redactGoogleWorkspaceDriveSecrets(
+        result.result?.trim() || "rclone_command_failed",
+        input.redactions ?? [],
+      ),
+    );
+  }
+  return result.result ?? "";
 }
 
 async function exchangeProviderToken(params: {
@@ -503,6 +560,16 @@ function findBytesTransferred(value: unknown): number | undefined {
   return undefined;
 }
 
+function rcloneCoreCommandFailure(output: unknown): string | undefined {
+  if (!output || typeof output !== "object") return undefined;
+  const result = output as RcloneCoreCommandResult;
+  if (result.error !== true) return undefined;
+  return redactGoogleWorkspaceDriveSecrets(
+    result.result?.trim() || "sync_failed",
+    [],
+  ).slice(0, 600);
+}
+
 function htmlResponse(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en">
@@ -599,32 +666,77 @@ export async function workspaceOAuthStatus(params: { stateToken: string }): Prom
   };
 }
 
-export async function workspaceRemotesList(params: { jobId?: string }): Promise<WorkspaceRemote[]> {
+export async function workspaceRemotesList(params: { jobId?: string; projectId?: string }): Promise<WorkspaceRemote[]> {
   const db = getDb();
   const rows = (
     params.jobId
       ? db.prepare("SELECT * FROM workspace_remotes WHERE jobId = ? OR jobId IS NULL ORDER BY createdAt DESC").all(params.jobId)
       : db.prepare("SELECT * FROM workspace_remotes ORDER BY createdAt DESC").all()
   ) as Record<string, unknown>[];
-  return rows.map(rowToWorkspaceRemote);
+  const projectId = params.projectId?.trim();
+  return rows
+    .map(rowToWorkspaceRemote)
+    .filter((remote) => !remote.connectionRefId || Boolean(projectId && remote.connectionProjectId === projectId));
+}
+
+export function workspaceGoogleDriveRemoteConnect(params: {
+  connectionId: string;
+  projectId: string;
+  accountEmail?: string;
+}): WorkspaceRemote {
+  const connectionId = params.connectionId.trim();
+  const projectId = params.projectId.trim();
+  if (!connectionId) throw new Error("connection_id_required");
+  if (!projectId) throw new Error("project_id_required");
+  const db = getDb();
+  const existing = db
+    .prepare(
+      `SELECT * FROM workspace_remotes
+       WHERE provider = 'gdrive' AND connectionRefId = ? AND connectionProjectId = ?
+       ORDER BY createdAt ASC LIMIT 1`,
+    )
+    .get(connectionId, projectId) as Record<string, unknown> | undefined;
+  if (existing) return rowToWorkspaceRemote(existing);
+
+  const id = randomUUID();
+  const remoteName = makeRemoteName("gdrive");
+  const createdAt = toIsoNow();
+  const accountEmail = params.accountEmail?.trim();
+  const label = accountEmail ? `Google Drive (${accountEmail})` : "Google Drive";
+  db.prepare(
+    `INSERT INTO workspace_remotes
+      (id, jobId, remoteName, provider, label, connectionRefId, connectionProjectId, createdAt)
+     VALUES (?, NULL, ?, 'gdrive', ?, ?, ?, ?)`,
+  ).run(id, remoteName, label, connectionId, projectId, createdAt);
+  return {
+    id,
+    remoteName,
+    provider: "gdrive",
+    label,
+    connectionRefId: connectionId,
+    connectionProjectId: projectId,
+    createdAt,
+  };
 }
 
 export async function workspaceRemotesDisconnect(params: {
   jobId?: string;
   remoteId: string;
   removeConfig?: boolean;
+  projectId?: string;
 }): Promise<{ disconnected: true; remoteId: string; remoteName: string }> {
   const db = getDb();
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
   if (!remoteRow) throw new Error("remote_not_found");
 
   const remote = rowToWorkspaceRemote(remoteRow);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
   if (params.jobId && remote.jobId && remote.jobId !== params.jobId) {
     throw new Error("remote_job_mismatch");
   }
 
   if (params.removeConfig !== false) {
-    await deleteRcloneRemote(remote.remoteName);
+    if (!remote.connectionRefId) await deleteRcloneRemote(remote.remoteName);
   }
 
   // Remove all mount points that reference this remote before deleting it
@@ -663,6 +775,22 @@ function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
   const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as Record<string, unknown> | undefined;
   if (!row) throw new Error("remote_not_found");
   return rowToWorkspaceRemote(row);
+}
+
+export function requireWorkspaceRemoteProjectAccess(remote: WorkspaceRemote, projectId?: string): void {
+  if (!remote.connectionRefId) return;
+  const callerProjectId = projectId?.trim();
+  if (!callerProjectId || remote.connectionProjectId !== callerProjectId) {
+    // Match a missing remote so callers cannot use this check to discover a
+    // connection that belongs to a different project.
+    throw new Error("remote_not_found");
+  }
+}
+
+export function workspaceRemoteGetForProject(remoteId: string, projectId?: string): WorkspaceRemote {
+  const remote = getRemoteOrThrow(remoteId);
+  requireWorkspaceRemoteProjectAccess(remote, projectId);
+  return remote;
 }
 
 /** Token JSON as stored on the rclone remote (access + refresh + expiry). */
@@ -940,6 +1068,65 @@ function rcloneJobConfig(): Record<string, unknown> {
   return config;
 }
 
+function rcloneCliJobOptions(): Record<string, string> {
+  const config = rcloneJobConfig();
+  return rcloneMemoryOnlyOptions({
+    transfers: String(config.Transfers),
+    checkers: String(config.Checkers),
+    ...(config.UseListR ? { "fast-list": "true" } : {}),
+    ...(config.BwLimit ? { bwlimit: String(config.BwLimit) } : {}),
+  });
+}
+
+export function buildRcloneTransferRequest(input: {
+  direction: SyncDirection;
+  localPath: string;
+  remotePath: string;
+  resync?: boolean;
+  memoryOnlyConfig: boolean;
+}): { endpoint: string; payload: Record<string, unknown> } {
+  if (input.memoryOnlyConfig) {
+    const source = input.direction === "pull" ? input.remotePath : input.localPath;
+    const destination = input.direction === "pull" ? input.localPath : input.remotePath;
+    const opt = rcloneCliJobOptions();
+    if (input.direction === "bisync") {
+      opt["create-empty-src-dirs"] = "true";
+      opt.force = "true";
+      if (input.resync) opt.resync = "true";
+    }
+    return {
+      endpoint: "core/command",
+      payload: {
+        _async: true,
+        command: input.direction === "bisync" ? "bisync" : "sync",
+        arg: [source, destination],
+        opt,
+      },
+    };
+  }
+
+  let endpoint = "sync/sync";
+  const payload: Record<string, unknown> = {
+    _async: true,
+    _config: rcloneJobConfig(),
+  };
+  if (input.direction === "bisync") {
+    endpoint = "sync/bisync";
+    payload.path1 = input.localPath;
+    payload.path2 = input.remotePath;
+    payload.createEmptySrcDirs = true;
+    payload.force = true;
+    if (input.resync) payload.resync = true;
+  } else if (input.direction === "push") {
+    payload.srcFs = input.localPath;
+    payload.dstFs = input.remotePath;
+  } else {
+    payload.srcFs = input.remotePath;
+    payload.dstFs = input.localPath;
+  }
+  return { endpoint, payload };
+}
+
 /** Wait until a sync operation leaves "running" (or the deadline passes). */
 export async function pollOperationToCompletion(operationId: string, timeoutMs = 5 * 60 * 1000): Promise<SyncOperation | null> {
   const deadline = Date.now() + timeoutMs;
@@ -956,6 +1143,7 @@ export async function workspaceSync(params: {
   remoteId: string;
   direction: SyncDirection;
   subPath?: string;
+  projectId?: string;
 }): Promise<{ operationId: string }> {
   const job = await getJob(params.jobId);
   if (!job) throw new Error("job_not_found");
@@ -964,6 +1152,7 @@ export async function workspaceSync(params: {
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
   if (!remoteRow) throw new Error("remote_not_found");
   const remote = rowToWorkspaceRemote(remoteRow);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
 
   if (remote.jobId && remote.jobId !== params.jobId) {
     throw new Error("remote_job_mismatch");
@@ -976,7 +1165,6 @@ export async function workspaceSync(params: {
   const cleanSub = normalizeRemotePath(params.subPath ?? "");
   const localSub = cleanSub || remoteContainerFolder(remote);
   const localPath = resolveLocalWorkspacePath(job, localSub);
-  const remotePath = `${remote.remoteName}:${cleanSub}`;
   await fs.mkdir(localPath, { recursive: true }).catch(() => {
     // best-effort; a real failure surfaces from the sync job itself
   });
@@ -1003,26 +1191,19 @@ export async function workspaceSync(params: {
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt);
 
-    let endpoint = "sync/sync";
-    const payload: Record<string, unknown> = { _async: true, _config: rcloneJobConfig() };
-    if (params.direction === "bisync") {
-      // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
-      endpoint = "sync/bisync";
-      payload.path1 = localPath;
-      payload.path2 = remotePath;
-      payload.createEmptySrcDirs = true;
-      payload.force = true;
-      if (firstBisync) payload.resync = true;
-    } else if (params.direction === "push") {
-      payload.srcFs = localPath;
-      payload.dstFs = remotePath;
-    } else {
-      payload.srcFs = remotePath;
-      payload.dstFs = localPath;
-    }
-
     try {
-      const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload);
+      const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
+      const remotePath = resolvedRemote.fs;
+      const { endpoint, payload } = buildRcloneTransferRequest({
+        direction: params.direction,
+        localPath,
+        remotePath,
+        resync: Boolean(firstBisync),
+        memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+      });
+      const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload, {
+        redactions: resolvedRemote.redactions,
+      });
       const rcloneJobId = extractRcloneJobId(rc);
       db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
       return { operationId };
@@ -1073,7 +1254,8 @@ export async function workspaceSyncMount(params: {
   const cleanLocal = normalizeRemotePath(params.localSubPath);
   const localPath = cleanLocal ? path.join(params.localBasePath, cleanLocal) : params.localBasePath;
   const cleanRemote = normalizeRemotePath(params.remotePath);
-  const remoteFsPath = `${remote.remoteName}:${cleanRemote}`;
+  const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanRemote);
+  const remoteFsPath = resolvedRemote.fs;
 
   const operationId = randomUUID();
   const startedAt = toIsoNow();
@@ -1083,26 +1265,18 @@ export async function workspaceSyncMount(params: {
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt);
 
-  let endpoint = "sync/sync";
-  const payload: Record<string, unknown> = { _async: true, _config: rcloneJobConfig() };
-  if (params.direction === "bisync") {
-    // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
-    endpoint = "sync/bisync";
-    payload.path1 = localPath;
-    payload.path2 = remoteFsPath;
-    payload.createEmptySrcDirs = true;
-    payload.force = true;
-    if (params.resync) payload.resync = true;
-  } else if (params.direction === "push") {
-    payload.srcFs = localPath;
-    payload.dstFs = remoteFsPath;
-  } else {
-    payload.srcFs = remoteFsPath;
-    payload.dstFs = localPath;
-  }
+  const { endpoint, payload } = buildRcloneTransferRequest({
+    direction: params.direction,
+    localPath,
+    remotePath: remoteFsPath,
+    resync: params.resync,
+    memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+  });
 
   try {
-    const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload);
+    const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload, {
+      redactions: resolvedRemote.redactions,
+    });
     const rcloneJobId = extractRcloneJobId(rc);
     db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
     return { operationId };
@@ -1143,17 +1317,23 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
       const status = await rcloneRc<RcloneJobStatus>("job/status", { jobid: operation.rcloneJobId });
       if (!status.finished) continue;
 
-      const success = status.success !== false && !status.error;
+      const commandFailure = rcloneCoreCommandFailure(status.output);
+      const success = status.success !== false && !status.error && !commandFailure;
       const bytes = findBytesTransferred(status.output);
       let errorText: string | null = null;
       if (!success) {
-        errorText = String(status.error ?? "sync_failed");
+        errorText = redactGoogleWorkspaceDriveSecrets(
+          commandFailure ?? String(status.error ?? "sync_failed"),
+          [],
+        );
         // The job error alone is often just "bisync aborted". The transfer
         // group's stats carry rclone's last real error (e.g. permission
         // denied on a path) -- append it while the group still exists.
         try {
           const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
-          const lastError = typeof stats?.lastError === "string" ? stats.lastError.trim() : "";
+          const lastError = typeof stats?.lastError === "string"
+            ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
+            : "";
           if (lastError && !errorText.includes(lastError)) {
             errorText = `${errorText}: ${lastError}`.slice(0, 600);
           }
@@ -1190,18 +1370,47 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
 }
 
 export async function workspaceRemoteListDir(params: {
-  remoteName: string;
+  remoteId: string;
   path?: string;
+  projectId?: string;
 }): Promise<Array<{ name: string; path: string }>> {
-  const { remoteName, path } = params;
+  const remote = getRemoteOrThrow(params.remoteId);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
+  const { path } = params;
   const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
-  const fsPath = remotePath ? `${remoteName}:${remotePath}` : `${remoteName}:`;
-  const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>("operations/list", {
-    fs: fsPath,
-    remote: "",
-    opt: { dirsOnly: true, noModTime: true, noMimeType: true },
-  });
-  return (result.list ?? [])
+  const resolved = await resolveGoogleWorkspaceDriveFs(remote, remotePath);
+  let entries: Array<Record<string, unknown>>;
+  if (resolved.memoryOnlyConfig) {
+    const output = await rcloneMemoryOnlyCommand({
+      command: "lsjson",
+      arg: [resolved.fs],
+      opt: {
+        "dirs-only": "true",
+        "log-level": "OFF",
+        "no-modtime": "true",
+        "no-mimetype": "true",
+      },
+      redactions: resolved.redactions,
+    });
+    try {
+      const parsed = JSON.parse(output) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("not_an_array");
+      entries = parsed as Array<Record<string, unknown>>;
+    } catch {
+      throw new Error("Google Drive returned an invalid folder listing");
+    }
+  } else {
+    const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>(
+      "operations/list",
+      {
+        fs: resolved.fs,
+        remote: "",
+        opt: { dirsOnly: true, noModTime: true, noMimeType: true },
+      },
+    );
+    entries = result.list ?? [];
+  }
+  return entries
     .filter((item) => item.IsDir)
     .map((item) => ({
       name: item.Name as string,
@@ -1210,10 +1419,24 @@ export async function workspaceRemoteListDir(params: {
 }
 
 export async function workspaceRemoteMkdir(params: {
-  remoteName: string;
+  remoteId: string;
   path: string;
+  projectId?: string;
 }): Promise<void> {
-  const { remoteName, path } = params;
-  const cleanPath = path.replace(/^\/+|\/+$/g, "");
-  await rcloneRc("operations/mkdir", { fs: `${remoteName}:`, remote: cleanPath });
+  const remote = getRemoteOrThrow(params.remoteId);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
+  const cleanPath = params.path.replace(/^\/+|\/+$/g, "");
+  const resolved = await resolveGoogleWorkspaceDriveFs(
+    remote,
+    remote.connectionRefId ? cleanPath : undefined,
+  );
+  if (resolved.memoryOnlyConfig) {
+    await rcloneMemoryOnlyCommand({
+      command: "mkdir",
+      arg: [resolved.fs],
+      redactions: resolved.redactions,
+    });
+    return;
+  }
+  await rcloneRc("operations/mkdir", { fs: resolved.fs, remote: cleanPath });
 }

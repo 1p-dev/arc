@@ -336,6 +336,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       start: vi.fn(),
       status: vi.fn(),
       disconnect: vi.fn(),
+      googleWorkspaceDriveReadiness: vi.fn(),
+      googleWorkspaceDriveCredentials: vi.fn(),
     },
     sessionInput: {
       deliver: vi.fn(),

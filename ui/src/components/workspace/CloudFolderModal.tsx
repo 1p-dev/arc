@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
+import { useProject } from "@/contexts/ProjectContext";
 
 interface CloudFolderModalProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface CloudPickerProps {
 
 function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const [browsePath, setBrowsePath] = useState(selected);
   const [entries, setEntries] = useState<Array<{ name: string; path: string }> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -64,7 +66,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
     const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
-    api.listRemoteDir(remoteId, path || undefined)
+    api.listRemoteDir(remoteId, path || undefined, selectedProjectId)
       .then((res) => { if (seq === loadSeq.current) setEntries(res); })
       .catch((err) => { if (seq === loadSeq.current) setError(err instanceof Error ? err.message : "Failed to list folders."); })
       .finally(() => { if (seq === loadSeq.current) setLoading(false); });
@@ -73,7 +75,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   useEffect(() => {
     loadEntries(browsePath);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteId, browsePath]);
+  }, [remoteId, browsePath, selectedProjectId]);
 
   const startCreateFolder = () => {
     setCreatingFolder(true);
@@ -87,7 +89,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
     if (name.includes("/") || name.includes("\\")) { toast.error("Folder name cannot contain slashes."); return; }
     const fullPath = browsePath ? `${browsePath}/${name}` : name;
     try {
-      await api.mkdirRemote(remoteId, fullPath);
+      await api.mkdirRemote(remoteId, fullPath, selectedProjectId);
       setCreatingFolder(false);
       setNewFolderName("");
       // Select the new folder but stay in the current listing so it remains
@@ -234,6 +236,7 @@ export default function CloudFolderModal({
   onChanged,
 }: CloudFolderModalProps) {
   const api = useJobsApi();
+  const { selectedProjectId } = useProject();
   const [remoteId, setRemoteId] = useState(existingMount?.remoteId ?? remotes[0]?.id ?? "");
   const [remotePath, setRemotePath] = useState(existingMount?.remotePath ?? "");
   const [direction, setDirection] = useState<WorkspaceSyncDirection>(existingMount?.direction ?? "bisync");
@@ -265,6 +268,7 @@ export default function CloudFolderModal({
           remotePath,
           localSubPath: localPath || undefined,
           direction,
+          projectId: selectedProjectId,
         });
         added.warnings?.forEach((warning) => toast.warning(warning));
         toast.success("Cloud folder attached.");
@@ -283,6 +287,7 @@ export default function CloudFolderModal({
               localSubPath: existingMount.localSubPath || undefined,
               direction: existingMount.direction,
               label: existingMount.label,
+              projectId: selectedProjectId,
             })
             .catch(() => {});
           onChanged();

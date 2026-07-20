@@ -47,6 +47,10 @@ export type WorkspaceRemote = {
   remoteName: string;
   provider: StorageProvider;
   label?: string;
+  /** Opaque Vault item ID for a Google Workspace-backed Drive remote. */
+  connectionRefId?: string;
+  /** Project whose Vault grant is rechecked whenever this remote is used. */
+  connectionProjectId?: string;
   createdAt: string;
 };
 
