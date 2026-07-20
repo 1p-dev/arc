@@ -70,7 +70,7 @@ describe("EffortSpec catalogue invariants", () => {
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
 
-  it("defaults GPT models to high and other adjustable families to medium", () => {
+  it("defaults GPT and other adjustable models to medium", () => {
     for (const rows of Object.values(CURATED)) {
       for (const row of rows) {
         if (!row.effort) {
@@ -80,7 +80,7 @@ describe("EffortSpec catalogue invariants", () => {
           (row.provider === "openai" || row.provider === "openai-codex") &&
           row.id.startsWith("gpt-")
         ) {
-          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("high");
+          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
         } else if (row.effort.levels.includes("medium")) {
           expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
         }
@@ -188,7 +188,7 @@ describe("thinking surface reads the catalogue", () => {
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
     ).toBe("medium");
     expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
-      "high",
+      "medium",
     );
     // Provider-specific fallback behaviour remains unchanged.
     expect(

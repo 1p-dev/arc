@@ -655,7 +655,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -672,7 +672,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -688,7 +688,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -697,7 +697,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "adaptive"],
       native: "medium",
-      default: "high",
+      default: "medium",
       adaptive: true,
       toggles: { fast: true, verbosity: true },
     },
@@ -713,7 +713,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["medium", "high", "xhigh"],
       native: "high",
-      default: "high",
+      default: "medium",
       note: "Reasoning floor is medium; responses can take minutes.",
     },
   },
@@ -730,7 +730,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["medium", "high", "xhigh"],
       native: "medium",
-      default: "high",
+      default: "medium",
       note: "Reasoning floor is medium.",
     },
   },
@@ -745,7 +745,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh"],
       native: "off",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -763,7 +763,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh"],
       native: "off",
-      default: "high",
+      default: "medium",
       toggles: { verbosity: true },
     },
   },
@@ -821,7 +821,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   effort: {
     levels: ["low", "medium", "high", "xhigh"],
     native: "medium",
-    default: "high",
+    default: "medium",
     toggles: { fast: true, verbosity: true },
   },
 });
@@ -867,7 +867,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
       native: "low",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
       note: "Ultra runs maximum reasoning with automatic task delegation.",
     },
@@ -891,7 +891,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
       native: "medium",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
       note: "Ultra runs maximum reasoning with automatic task delegation.",
     },
@@ -909,7 +909,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
-      default: "high",
+      default: "medium",
       toggles: { fast: true, verbosity: true },
     },
   },
