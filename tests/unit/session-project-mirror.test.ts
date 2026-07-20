@@ -5,9 +5,10 @@ import { join } from "node:path";
 
 import {
   closeEasyDb,
+  getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -32,18 +33,27 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function insertIndexRow(sessionKey: string, projectId: string, updatedAt = "2026-07-01T12:00:00.000Z") {
-  getDb()
-    .prepare(
-      `INSERT INTO session_index
+function insertIndexRow(
+  sessionKey: string,
+  projectId: string,
+  updatedAt = "2026-07-01T12:00:00.000Z",
+) {
+  const db = getEasyDb();
+  db.prepare(
+    `INSERT INTO session_index
          (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    )
-    .run(sessionKey, `id:${sessionKey}`, "main", projectId, updatedAt, updatedAt);
+  ).run(sessionKey, `id:${sessionKey}`, "main", projectId, updatedAt, updatedAt);
+  // The gateway-owned schema now repairs Project scope on INSERT. Corrupt the
+  // mirror explicitly to preserve this boot-reconciliation regression shape.
+  db.prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run(
+    projectId,
+    sessionKey,
+  );
 }
 
 function readIndexRow(sessionKey: string): { projectId: string; updatedAt: string } | undefined {
-  return getDb()
+  return getEasyDb()
     .prepare("SELECT projectId, updatedAt FROM session_index WHERE sessionKey = ?")
     .get(sessionKey) as { projectId: string; updatedAt: string } | undefined;
 }
