@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
@@ -72,6 +73,12 @@ type SelectionTarget = {
   chats: TrashedChat[];
 };
 
+type TrashActionProgress = {
+  action: "restore" | "purge";
+  completed: number;
+  total: number;
+};
+
 const PAGE_SIZE = 30;
 const PRELOAD_MARGIN_PX = 500;
 
@@ -109,7 +116,7 @@ export default function Trash() {
     pinnedProjectIds,
   } = useProject();
   const recentProjectUsage = useRecentProjects();
-  const [showAllProjects, setShowAllProjects] = useState(false);
+  const [showAllProjects, setShowAllProjects] = useState(true);
   const scopeProjectId = showAllProjects ? undefined : selectedProjectId;
   const scopeKey = showAllProjects ? "all-projects" : `project:${selectedProjectId}`;
   const [page, setPage] = useState<TrashPageData>(() => emptyPage(scopeKey, true));
@@ -120,6 +127,7 @@ export default function Trash() {
   const [purgeTarget, setPurgeTarget] = useState<TrashedChat | null>(null);
   const [bulkTarget, setBulkTarget] = useState<BulkTarget | null>(null);
   const [selectionTarget, setSelectionTarget] = useState<SelectionTarget | null>(null);
+  const [actionProgress, setActionProgress] = useState<TrashActionProgress | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const requestGeneration = useRef(0);
   const loadingMoreRef = useRef(false);
@@ -460,7 +468,11 @@ export default function Trash() {
   ): Promise<{ affected: number; failures: TrashOperationFailure[] }> => {
     let affected = 0;
     const failures: TrashOperationFailure[] = [];
-    for (const chat of trashSubtreeRoots(chats)) {
+    const roots = trashSubtreeRoots(chats);
+    const showProgress = roots.length > 2;
+    if (showProgress) setActionProgress({ action, completed: 0, total: roots.length });
+    for (let index = 0; index < roots.length; index += 1) {
+      const chat = roots[index]!;
       try {
         affected += action === "restore"
           ? await restoreChatFromTrash(gateway, chat)
@@ -473,6 +485,10 @@ export default function Trash() {
             action === "restore" ? "The chat could not be restored." : "The chat could not be permanently deleted.",
           ),
         });
+      } finally {
+        if (showProgress) {
+          setActionProgress({ action, completed: index + 1, total: roots.length });
+        }
       }
     }
     return { affected, failures };
@@ -518,6 +534,7 @@ export default function Trash() {
     } finally {
       setBusyProjectId(null);
       setBusyProjectAction(null);
+      setActionProgress(null);
     }
   }, [applyTrashAction, bulkTarget, gateway, loadFirstPage, showActionResult]);
 
@@ -539,18 +556,44 @@ export default function Trash() {
       await loadFirstPage(false);
     } finally {
       setSelectionBusyAction(null);
+      setActionProgress(null);
     }
   }, [applyTrashAction, loadFirstPage, selectionTarget, showActionResult]);
 
   const stickyHeader = (
     <div className="border-b border-border/50 px-4 sm:px-6">
       <div className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
-        <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
+        <div className="flex min-w-0 items-center text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
-          <span className="font-medium text-foreground">
-            {showAllProjects ? "All projects" : currentProjectName}
-          </span>
-          {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
+          {actionProgress ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={actionProgress.action === "purge"
+                  ? "font-medium text-destructive"
+                  : "font-medium text-foreground"}
+              >
+                {actionProgress.action === "purge" ? "Deleting" : "Restoring"}
+              </span>
+              <Progress
+                value={(actionProgress.completed / actionProgress.total) * 100}
+                className={`h-1.5 w-24 [&>div]:duration-200 [&>div]:ease-out [&>div]:transition-transform motion-reduce:[&>div]:transition-none sm:w-36 ${
+                  actionProgress.action === "purge" ? "[&>div]:bg-destructive" : ""
+                }`}
+                aria-label={actionProgress.action === "purge" ? "Deleting chats" : "Restoring chats"}
+                aria-valuetext={`${actionProgress.completed} of ${actionProgress.total} chats`}
+              />
+              <span className="shrink-0 tabular-nums">
+                {actionProgress.completed}/{actionProgress.total}
+              </span>
+            </div>
+          ) : (
+            <>
+              <span className="font-medium text-foreground">
+                {showAllProjects ? "All projects" : currentProjectName}
+              </span>
+              {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
+            </>
+          )}
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {selectedChats.length > 0 ? (

@@ -149,7 +149,7 @@ beforeEach(() => {
 });
 
 describe("Trash page", () => {
-  it("defaults to the selected project and widens only when All projects is checked", async () => {
+  it("defaults to All projects and narrows to the selected project when unchecked", async () => {
     const alpha = trashedChat(0);
     const beta = trashedChat(1, "project-b");
     state.listTrashedChats.mockImplementation(async (_gateway, options: { projectId?: string }) => (
@@ -160,26 +160,26 @@ describe("Trash page", () => {
 
     renderPage();
 
-    expect(await screen.findByText("Alpha chat 0")).toBeInTheDocument();
-    expect(screen.queryByText("Beta chat 1")).not.toBeInTheDocument();
+    expect(await screen.findByText("Beta chat 1")).toBeInTheDocument();
     const allProjects = screen.getByRole("checkbox", { name: "All projects" });
-    expect(allProjects).not.toBeChecked();
+    expect(allProjects).toBeChecked();
     expect(state.listTrashedChats).toHaveBeenCalledWith(state.gateway, {
-      projectId: "project-a",
+      projectId: undefined,
       limit: 30,
       skip: 0,
     });
 
     fireEvent.click(allProjects);
 
-    expect(await screen.findByText("Beta chat 1")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Beta chat 1")).not.toBeInTheDocument());
+    expect(screen.getByText("Alpha chat 0")).toBeInTheDocument();
     expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
-      projectId: undefined,
+      projectId: "project-a",
       limit: 30,
       skip: 0,
     });
     expect(screen.getByRole("heading", { name: "Alpha project" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Beta project" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Beta project" })).not.toBeInTheDocument();
   });
 
   it("coalesces bursts of Trash update events into one bounded refresh", async () => {
@@ -230,7 +230,7 @@ describe("Trash page", () => {
 
     expect(await screen.findByText("Alpha chat 30")).toBeInTheDocument();
     expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
-      projectId: "project-a",
+      projectId: undefined,
       limit: 30,
       skip: 30,
     });
@@ -268,7 +268,7 @@ describe("Trash page", () => {
 
     expect(await screen.findByText("Alpha chat 31")).toBeInTheDocument();
     expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
-      projectId: "project-a",
+      projectId: undefined,
       limit: 30,
       skip: 31,
     });
@@ -293,7 +293,7 @@ describe("Trash page", () => {
 
     expect(await screen.findByText("Alpha chat 30")).toBeInTheDocument();
     expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
-      projectId: "project-a",
+      projectId: undefined,
       limit: 30,
       skip: 30,
     });
@@ -332,7 +332,6 @@ describe("Trash page", () => {
 
     renderPage();
 
-    fireEvent.click(await screen.findByRole("checkbox", { name: "All projects" }));
     await screen.findByText("Gamma chat 2");
 
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent))
@@ -468,6 +467,40 @@ describe("Trash page", () => {
     expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(1, state.gateway, first);
     expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(2, state.gateway, third);
     expect(state.listAllTrashedChats).not.toHaveBeenCalled();
+  });
+
+  it("shows determinate progress for bulk actions with more than two chat roots", async () => {
+    const targets = [trashedChat(0), trashedChat(1), trashedChat(2)];
+    const completions: Array<(value: number) => void> = [];
+    state.listTrashedChats.mockResolvedValue({
+      sessions: targets,
+      total: targets.length,
+      projectCounts,
+    });
+    state.permanentlyDeleteChat.mockImplementation(() => new Promise<number>((resolve) => {
+      completions.push(resolve);
+    }));
+
+    renderPage();
+
+    for (const target of targets) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${target.title}` }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection (3)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+
+    const progress = await screen.findByRole("progressbar", { name: "Deleting chats" });
+    expect(progress).toHaveAttribute("aria-valuetext", "0 of 3 chats");
+    expect(screen.getByText("0/3")).toBeInTheDocument();
+
+    await act(async () => completions[0]?.(1));
+    await waitFor(() => expect(progress).toHaveAttribute("aria-valuetext", "1 of 3 chats"));
+    expect(screen.getByText("1/3")).toBeInTheDocument();
+
+    await act(async () => completions[1]?.(1));
+    await waitFor(() => expect(completions).toHaveLength(3));
+    await act(async () => completions[2]?.(1));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("3 chats permanently deleted"));
   });
 
   it("keeps detailed operation errors open until the operator closes them", async () => {
