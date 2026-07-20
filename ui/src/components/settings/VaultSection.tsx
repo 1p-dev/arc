@@ -93,6 +93,25 @@ const VAULT_ASSIST_DEF = defineAssist({
     title: "Vault",
     placeholder: "Ask about credentials or vault migration…",
   },
+  prompts: [
+    {
+      id: "vault-add",
+      label: "Help me add a credential",
+      prompt: "Help me add a new credential to the vault",
+      mode: "draft",
+    },
+    {
+      id: "vault-approvals",
+      label: "What needs my approval?",
+      prompt: "Which vault sharing requests are waiting for my approval, and what would each one allow?",
+    },
+    {
+      id: "vault-import",
+      label: "Import existing credentials",
+      prompt: "Walk me through importing my existing credentials into the vault",
+      mode: "draft",
+    },
+  ],
 });
 
 const KIND_LABELS: Record<VaultItemKind, string> = {
@@ -769,7 +788,10 @@ export function VaultSection({
   }
 
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      data-assist-surface={`Vault > ${{ items: "Items", requests: "Requests", activity: "Activity" }[tab]}`}
+    >
       {runtimeStatus?.state === "unlocked" && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <Badge variant="done"><CheckCircle2 /> Unlocked</Badge>

@@ -60,6 +60,19 @@ const VAULT_ITEM_ASSIST_DEF = defineAssist({
     title: "Vault access",
     placeholder: "Ask about this item or its access…",
   },
+  prompts: [
+    {
+      id: "vault-item-access",
+      label: "Who can use this item?",
+      prompt: "Who and what can currently find or use this vault item?",
+    },
+    {
+      id: "vault-item-share",
+      label: "Share this item",
+      prompt: "Help me share this item with the right project or agents",
+      mode: "draft",
+    },
+  ],
 });
 
 function vaultRef(id: string): VaultRef {
@@ -446,7 +459,10 @@ export function VaultItemDetails({
   }
 
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      data-assist-surface={`Vault item > ${{ overview: "Overview", requests: "Requests", activity: "Activity" }[tab]}`}
+    >
       <div>
         <Button
           type="button"
