@@ -217,7 +217,7 @@ describe("gateway-owned Google Workspace connection journey", () => {
     ).rejects.toThrow("Google OAuth client must be a Web application client");
   });
 
-  it("lets a Vault-authorised project share complete while leaving disconnect owner-controlled", async () => {
+  it("lets a Vault-authorised project connect and expand scopes in place while leaving disconnect owner-controlled", async () => {
     const { item, service } = await createCapturedClient([CALLBACK_URL], HOME_PROJECT_ID);
     await service.grantItem(operatorContext(HOME_PROJECT_ID), {
       itemId: item.id,
@@ -237,16 +237,19 @@ describe("gateway-owned Google Workspace connection journey", () => {
       caller: caller(),
     })) as { scopes: string[] };
 
+    let responseScopes = started.scopes;
+    let responseRefreshToken = "cross-project-refresh-token"; // secret-scan-ok
+    let includeRefreshToken = true;
     const fetch = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url === "https://oauth2.googleapis.com/token") {
         return new Response(
           JSON.stringify({
             access_token: "cross-project-access-token", // secret-scan-ok
-            refresh_token: "cross-project-refresh-token", // secret-scan-ok
+            ...(includeRefreshToken ? { refresh_token: responseRefreshToken } : {}), // secret-scan-ok: generated test token
             expires_in: 3600,
             token_type: "Bearer",
-            scope: started.scopes.join(" "),
+            scope: responseScopes.join(" "),
           }),
           { status: 200 },
         );
@@ -282,6 +285,76 @@ describe("gateway-owned Google Workspace connection journey", () => {
       status: "connected",
       accountEmail: "shared-workspace@example.test", // pii-ok: reserved test domain
     });
+
+    const failedExpansionState = "cross-project-expansion-failed-state-1234567890";
+    const failedExpansionAdapter = adapter({
+      service,
+      fetch: fetch as typeof globalThis.fetch,
+      stateToken: () => failedExpansionState,
+      now: () => baseNow + 2_000,
+    });
+    const failedExpansion = (await failedExpansionAdapter.start({
+      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      options: { services: ["calendar", "drive", "gmail"], access: "readwrite" },
+      caller: caller(),
+    })) as { scopes: string[] };
+    responseScopes = failedExpansion.scopes;
+    includeRefreshToken = false;
+    await expect(
+      failedExpansionAdapter.oauthCallback({
+        state: failedExpansionState,
+        code: "failed-expansion-code", // secret-scan-ok
+      }),
+    ).resolves.toMatchObject({ statusCode: 200 });
+    const preservedMaterial = await service.resolveForIntegration(
+      runtimeContext(HOME_PROJECT_ID),
+      item.id,
+    );
+    try {
+      expect(parseGoogleWorkspaceOAuthBundle(preservedMaterial)).toMatchObject({
+        refreshToken: "cross-project-refresh-token", // secret-scan-ok
+        scopes: [...started.scopes].sort(),
+      });
+    } finally {
+      preservedMaterial.fill(0);
+    }
+
+    const expansionState = "cross-project-expansion-success-state-1234567890";
+    const expansionAdapter = adapter({
+      service,
+      fetch: fetch as typeof globalThis.fetch,
+      stateToken: () => expansionState,
+      now: () => baseNow + 3_000,
+    });
+    const expanded = (await expansionAdapter.start({
+      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      options: { services: ["calendar", "drive", "gmail"], access: "readwrite" },
+      caller: caller(),
+    })) as { authorizationUrl: string; scopes: string[] };
+    expect(new URL(expanded.authorizationUrl).searchParams.get("include_granted_scopes")).toBe(
+      "true",
+    );
+    responseScopes = expanded.scopes;
+    responseRefreshToken = "expanded-cross-project-refresh-token"; // secret-scan-ok
+    includeRefreshToken = true;
+    await expect(
+      expansionAdapter.oauthCallback({ state: expansionState, code: "expansion-code" }), // secret-scan-ok
+    ).resolves.toMatchObject({ statusCode: 200 });
+    const expandedMaterial = await service.resolveForIntegration(
+      runtimeContext(HOME_PROJECT_ID),
+      item.id,
+    );
+    try {
+      expect(parseGoogleWorkspaceOAuthBundle(expandedMaterial)).toMatchObject({
+        refreshToken: "expanded-cross-project-refresh-token", // secret-scan-ok
+        scopes: [...expanded.scopes].sort(),
+      });
+    } finally {
+      expandedMaterial.fill(0);
+    }
+    expect((await service.getManagedItem(operatorContext(HOME_PROJECT_ID), item.id)).id).toBe(
+      item.id,
+    );
     await expect(
       callbackAdapter.disconnect({
         credentialRef: { source: "vault", provider: "easy", id: item.id },

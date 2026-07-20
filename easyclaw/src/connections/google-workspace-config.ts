@@ -329,26 +329,6 @@ export function googleSetupContext(projectId?: string): VaultAuthorizationContex
   };
 }
 
-export function assertCapturedGoogleClient(item: VaultStoredItem): void {
-  if (item.status !== "active")
-    throw new Error("credentialRef must reference an active Vault item");
-  if (item.expiresAt !== undefined) {
-    throw new Error("save the Google OAuth client permanently before starting the connection");
-  }
-  if (item.metadata.kind !== "credential-bundle" && item.metadata.kind !== "secret-text") {
-    throw new Error("credentialRef must reference captured Google OAuth client JSON");
-  }
-  if (
-    item.metadata.provenance?.sourceType !== "user-prompt" &&
-    !item.metadata.tags.includes("user-prompt")
-  ) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
-  }
-  if (!item.metadata.tags.includes("user-supplied")) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
-  }
-}
-
 function intentSourceId(intentId: string): string {
   return `google-workspace-oauth:${intentId}`;
 }

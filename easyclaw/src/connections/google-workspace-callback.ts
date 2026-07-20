@@ -2,8 +2,11 @@ import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultStoredItem } from "../vault/types.js";
 import {
+  assertGoogleOAuthClientSource,
+  parseGoogleOAuthClientSourceMaterial,
+} from "./google-workspace-client.js";
+import {
   GOOGLE_WORKSPACE_ADAPTER_ID,
-  assertCapturedGoogleClient,
   connectedGoogleMetadata,
   connectionOperatorContext,
   ensureGoogleRuntimeGrant,
@@ -11,7 +14,6 @@ import {
   metadataHasGoogleIntent,
   optionalEmail,
   optionalText,
-  parseGoogleOAuthWebClient,
   parseGoogleWorkspaceIntentOptions,
   validateOAuthState,
   type GoogleOAuthWebClient,
@@ -172,7 +174,7 @@ async function completeCallback(input: {
     input.intent.credentialItemId,
   );
   const management = connectionOperatorContext(item.projectId);
-  assertCapturedGoogleClient(item);
+  const clientSource = assertGoogleOAuthClientSource(item);
   let capturedMaterial: Buffer | undefined;
   let client: GoogleOAuthWebClient;
   try {
@@ -180,7 +182,11 @@ async function completeCallback(input: {
       googleSetupContext(item.projectId),
       item.id,
     );
-    client = parseGoogleOAuthWebClient(capturedMaterial, input.intent.callbackUrl);
+    client = parseGoogleOAuthClientSourceMaterial({
+      source: clientSource,
+      material: capturedMaterial,
+      expectedCallbackUrl: input.intent.callbackUrl,
+    });
   } finally {
     capturedMaterial?.fill(0);
   }

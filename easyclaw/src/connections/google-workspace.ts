@@ -7,9 +7,12 @@ import {
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import {
+  assertGoogleOAuthClientSource,
+  parseGoogleOAuthClientSourceMaterial,
+} from "./google-workspace-client.js";
+import {
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
-  assertCapturedGoogleClient,
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
   disconnectedGoogleMetadata,
@@ -18,7 +21,6 @@ import {
   newOAuthState,
   normalizeConnectionOrigin,
   optionalText,
-  parseGoogleOAuthWebClient,
   parseGoogleWorkspaceIntentOptions,
   parseVaultRef,
   resolveGoogleWorkspaceCallbackUrl,
@@ -120,7 +122,7 @@ async function startConnection(
   const authorisedItem = await requireVaultUse(service, input.caller, ref.id);
   const management = connectionOperatorContext(authorisedItem.projectId);
   const item = await service.getManagedItem(management, authorisedItem.id);
-  assertCapturedGoogleClient(item);
+  const clientSource = assertGoogleOAuthClientSource(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,
     principalType: "integration",
@@ -132,7 +134,11 @@ async function startConnection(
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleSetupContext(item.projectId), item.id);
-    const client = parseGoogleOAuthWebClient(material, requirements.callbackUrl);
+    const client = parseGoogleOAuthClientSourceMaterial({
+      source: clientSource,
+      material,
+      expectedCallbackUrl: requirements.callbackUrl,
+    });
     const state = validateOAuthState((deps.stateToken ?? newOAuthState)());
     deps.store.prune(now);
     deps.store.create({
