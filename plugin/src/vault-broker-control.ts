@@ -15,6 +15,7 @@ const MAX_METADATA_BYTES = 64 * 1024;
 const MAX_CAPABILITY_BYTES = 1024;
 const DEFAULT_CONTROL_SOCKET = "/run/easy-vault/control.sock";
 const CONNECT_TIMEOUT_MS = 5_000;
+const START_RETRY_DELAYS_MS = [100, 250, 500, 1_000] as const;
 
 const KIND = {
   controlHello: 0x01,
@@ -188,7 +189,16 @@ export class VaultBrokerControlClient {
 
   async start(): Promise<void> {
     if (this.#platform !== "linux") return;
-    await this.#ensureConnected();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.#ensureConnected();
+        return;
+      } catch (error) {
+        const delay = START_RETRY_DELAYS_MS[attempt];
+        if (delay === undefined) throw error;
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      }
+    }
   }
 
   async register(opened: VaultOpenedUseSession, context: VaultAuthorizationContext): Promise<void> {
@@ -309,14 +319,7 @@ export class VaultBrokerControlClient {
   async #request(kind: number, value: unknown, ensureConnected = true): Promise<BrokerAck> {
     if (ensureConnected) await this.#ensureConnected();
     const streamId = this.#nextStreamId++;
-    const response = new Promise<BrokerAck>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.#pending.delete(streamId);
-        reject(new Error("Vault broker control request timed out"));
-      }, CONNECT_TIMEOUT_MS);
-      timeout.unref?.();
-      this.#pending.set(streamId, { resolve, reject, timeout });
-    });
+    const response = this.#createPendingReply(streamId);
     try {
       await this.#writeFrames([encodeJsonFrame(kind, streamId, value)]);
     } catch (error) {
@@ -334,14 +337,7 @@ export class VaultBrokerControlClient {
   ): Promise<BrokerAck> {
     await this.#ensureConnected();
     const streamId = this.#nextStreamId++;
-    const response = new Promise<BrokerAck>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.#pending.delete(streamId);
-        reject(new Error("Vault broker control request timed out"));
-      }, CONNECT_TIMEOUT_MS);
-      timeout.unref?.();
-      this.#pending.set(streamId, { resolve, reject, timeout });
-    });
+    const response = this.#createPendingReply(streamId);
     try {
       await this.#writeFrames([
         encodeJsonFrame(kind, streamId, value),
@@ -493,6 +489,21 @@ export class VaultBrokerControlClient {
     return operation.finally(() => {
       for (const frame of frames) frame.fill(0);
     });
+  }
+
+  #createPendingReply(streamId: bigint): Promise<BrokerAck> {
+    const response = new Promise<BrokerAck>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.#pending.delete(streamId);
+        reject(new Error("Vault broker control request timed out"));
+      }, CONNECT_TIMEOUT_MS);
+      timeout.unref?.();
+      this.#pending.set(streamId, { resolve, reject, timeout });
+    });
+    // A socket can close before the write path reaches its eventual await.
+    // Mark the promise handled immediately while preserving its rejection for that await.
+    void response.catch(() => undefined);
+    return response;
   }
 
   #resolvePending(streamId: bigint, value: BrokerAck): void {

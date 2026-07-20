@@ -233,4 +233,53 @@ describe("easy-vault gateway control client", () => {
       }),
     );
   });
+
+  it("retries the boot handshake when a retiring gateway still owns the control connection", async () => {
+    let connectionCount = 0;
+    const sockets = new Set<Socket>();
+    const server = net.createServer((socket) => {
+      connectionCount += 1;
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("error", () => undefined);
+      socket.on(
+        "data",
+        frameReader((frame) => {
+          try {
+            if (connectionCount === 1) {
+              socket.destroy();
+              return;
+            }
+            if (frame.kind === KIND.controlHello) {
+              socket.write(encode(KIND.ack, frame.streamId, { ok: true }));
+            }
+          } finally {
+            frame.payload.fill(0);
+          }
+        }),
+      );
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    closers.push(() => {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    });
+    const port = (server.address() as AddressInfo).port;
+    const client = new VaultBrokerControlClient({
+      platform: "linux",
+      service: {} as any,
+      connect: () => net.createConnection({ host: "127.0.0.1", port }),
+    });
+    closers.push(() => client.stop());
+
+    await client.start();
+
+    expect(connectionCount).toBe(2);
+  });
 });
