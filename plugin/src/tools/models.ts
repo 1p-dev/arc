@@ -10,10 +10,10 @@
  *   - `models.list` gateway RPC: the allowed model catalogue (config +
  *     plugin-curated provider hooks, allowlist applied) -- exactly what the
  *     UI model picker shows. Called over the loopback client.
- *   - `sessions.patch { key, model }`: the validated switch path the picker
- *     uses (alias resolution, allowlist check, override semantics, UI
- *     broadcast via sessions.changed). `model: null` resets to the agent
- *     default.
+ *   - `sessions.patch { key, model?, thinkingLevel? }`: the validated switch
+ *     path the picker uses (alias resolution, allowlist and effort checks,
+ *     override semantics, UI broadcast via sessions.changed). A null setting
+ *     resets that override to its configured default.
  *   - checkOnboardStatus / getSessionContextUsage (in-process): credential
  *     presence per provider, and this session's live model + context fit.
  *
@@ -156,9 +156,9 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
-    label: "Models (list / search / switch)",
+    label: "Models (list / search / switch model or thinking)",
     description:
-      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: the thinking levels the model accepts + its default; `current` carries this session's thinkingLevel/fastMode), the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). Subscription does NOT mean free or self-hosted: cloud-ollama is Ollama's HOSTED cloud on a PAID plan (its per-token cost fields are zero only because billing is the plan), and every subscription has finite quota/rate limits. action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
+      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: the thinking levels the model accepts + its default; `current` carries this session's thinkingLevel/fastMode), the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). Subscription does NOT mean free or self-hosted: cloud-ollama is Ollama's HOSTED cloud on a PAID plan (its per-token cost fields are zero only because billing is the plan), and every subscription has finite quota/rate limits. action=switch: change THIS session's model and/or thinkingLevel through the same validated path as the operator's picker; both take effect from the next run. Use model='default' or thinkingLevel='default' to clear the corresponding override. Use providers_info for account/plan detail, whoami for current-identity detail.",
     parameters: {
       type: "object",
       properties: {
@@ -192,6 +192,22 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           type: "string",
           description:
             "switch only: target model as 'provider/model-id' (e.g. 'anthropic/claude-opus-4-8'), a bare model id, or 'default' to clear the override.",
+        },
+        thinkingLevel: {
+          type: "string",
+          enum: [
+            "default",
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "adaptive",
+          ],
+          description:
+            "switch only: thinking level for this session, or 'default' to clear the override. Unsupported levels fail without changing the session; use action=list to inspect each model's effort.levels first.",
         },
       },
     },
@@ -322,14 +338,16 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   if (!sessionKey) {
     return err("no_session", "No session key for this tool call, so there is nothing to switch.");
   }
-  const raw = typeof params.model === "string" ? params.model.trim() : "";
-  if (!raw) {
+  const rawModel = typeof params.model === "string" ? params.model.trim() : "";
+  const rawThinking = typeof params.thinkingLevel === "string" ? params.thinkingLevel.trim() : "";
+  if (!rawModel && !rawThinking) {
     return err(
-      "model_required",
-      "Pass model: 'provider/model-id', a bare model id from action=list, or 'default'.",
+      "change_required",
+      "Pass model and/or thinkingLevel. Use 'default' to clear either override.",
     );
   }
-  const resetToDefault = raw.toLowerCase() === "default";
+  const resetModelToDefault = rawModel.toLowerCase() === "default";
+  const resetThinkingToDefault = rawThinking.toLowerCase() === "default";
 
   // Snapshot before the patch: what we are on, and how full the context is,
   // so we can warn when the target window is smaller than the live prompt.
@@ -344,7 +362,9 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     // the target's context window after the gateway has validated the switch.
     const patched = await client.request<SessionsPatchPayload>("sessions.patch", {
       key: sessionKey,
-      model: resetToDefault ? null : raw,
+      ...(rawModel ? { model: resetModelToDefault ? null : rawModel } : {}),
+      ...(rawThinking ? { thinkingLevel: resetThinkingToDefault ? null : rawThinking } : {}),
+      ...(rawThinking && !resetThinkingToDefault ? { rejectUnsupportedThinkingLevel: true } : {}),
     });
     const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
     return { payload: patched, catalog: Array.isArray(list?.models) ? list.models : [] };
@@ -363,8 +383,11 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   const notes: string[] = [
     "The switch applies from the next run; the turn currently executing finishes on the previous model.",
   ];
-  if (resetToDefault) {
+  if (resetModelToDefault) {
     notes.push("Override cleared -- the session is back on the agent default.");
+  }
+  if (resetThinkingToDefault) {
+    notes.push("Thinking override cleared -- the session is back on its configured default.");
   }
   const targetWindow = entry?.contextWindow;
   if (targetWindow && usage && usage.effective > 0) {
@@ -383,6 +406,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
 
   return ok({
     switched: { provider: resolvedProvider, model: resolvedModel },
+    thinkingLevel: payload?.entry?.thinkingLevel ?? null,
     previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
     contextWindow: targetWindow ?? null,
     note: notes.join(" "),

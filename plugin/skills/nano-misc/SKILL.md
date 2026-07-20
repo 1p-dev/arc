@@ -45,3 +45,5 @@ disable-model-invocation: true
 
 # Context7
 Important, if you need to understand any API, or external system -> use the context7 skill.
+
+- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.

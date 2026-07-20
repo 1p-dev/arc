@@ -505,6 +505,12 @@ export async function applySessionsPatchToStore(params: {
       model: effectiveModel,
     });
     if (reconciled.changed) {
+      if (patch.rejectUnsupportedThinkingLevel === true && "thinkingLevel" in patch) {
+        return invalid(
+          `thinkingLevel ${String(patch.thinkingLevel)} is not supported by ${effectiveProvider}/${effectiveModel} ` +
+            `(use ${reconciled.allowed.join("|")})`,
+        );
+      }
       next.thinkingLevel = reconciled.level;
     }
   }

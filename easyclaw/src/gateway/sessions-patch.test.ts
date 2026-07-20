@@ -136,6 +136,34 @@ describe("gateway sessions patch", () => {
     expect(entry.thinkingLevel).toBeUndefined();
   });
 
+  test("rejects an unsupported explicit thinking level when strict validation is requested", async () => {
+    const result = await runPatch({
+      cfg: {
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-sonnet-4-6" },
+            models: { "anthropic/claude-haiku-4-5-20251001": {} },
+          },
+        },
+      } as OpenClawConfig,
+      patch: {
+        key: MAIN_SESSION_KEY,
+        model: "anthropic/claude-haiku-4-5-20251001",
+        thinkingLevel: "max",
+        rejectUnsupportedThinkingLevel: true,
+      },
+      loadGatewayModelCatalog: async () => [
+        {
+          provider: "anthropic",
+          id: "claude-haiku-4-5-20251001",
+          name: "Claude Haiku 4.5",
+        },
+      ],
+    });
+
+    expectPatchError(result, "thinkingLevel max is not supported");
+  });
+
   test("persists reasoningLevel=off (does not clear)", async () => {
     const entry = expectPatchOk(
       await runPatch({
