@@ -90,6 +90,9 @@ const WAVEFORM_BARS = 64;
 const FPS = 30;
 const MIN_DURATION_MS = 1000;
 const DEFAULT_SPEECH_PRE_ROLL_MS = 500;
+// Chrome writes a bogus 1 ms WebM duration when a recorder is stopped without
+// periodic data flushes. Provider APIs then reject valid multi-second audio.
+const RECORDER_DATA_TIMESLICE_MS = 1000;
 
 function disconnectAudioNode(node: AudioNode | null, destination?: AudioNode): boolean {
   if (!node || typeof node.disconnect !== "function") return false;
@@ -311,7 +314,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
             const next = buildRecorder(mimeType);
             mediaRecorderRef.current = next;
             next.onstart = () => scheduleNextCycle();
-            next.start();
+            next.start(RECORDER_DATA_TIMESLICE_MS);
           } catch {
             // Stream likely ended; fall through.
           }
@@ -437,7 +440,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
             captureStartedRef.current = true;
             setPhase("recording");
           };
-          recorder.start(useStreaming ? undefined : 1000);
+          recorder.start(RECORDER_DATA_TIMESLICE_MS);
         } catch {
           speechCaptureStartingRef.current = false;
           stopVisualTracking();
@@ -494,8 +497,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
         }
         resolve();
       };
-      // In one-shot mode keep the existing 1s timeslice for buffering.
-      recorder.start(useStreaming ? undefined : 1000);
+      recorder.start(RECORDER_DATA_TIMESLICE_MS);
     });
 
     if (startGeneration !== startGenerationRef.current) return;

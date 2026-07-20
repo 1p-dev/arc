@@ -175,6 +175,108 @@ describe("useAudioRecorder warm-up cancellation", () => {
     }
   });
 
+  it("uses periodic data flushes for every standalone streaming WebM chunk", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopTrack = vi.fn();
+    const stream = {
+      getTracks: () => [{ stop: stopTrack }],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => stream);
+
+    class FakeMediaRecorder {
+      static instances: FakeMediaRecorder[] = [];
+
+      static isTypeSupported() {
+        return true;
+      }
+
+      state: MediaRecorder["state"] = "inactive";
+      onstart: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+      start = vi.fn((_: number) => {
+        this.state = "recording";
+        this.onstart?.(new Event("start"));
+      });
+
+      constructor() {
+        FakeMediaRecorder.instances.push(this);
+      }
+
+      pause() {}
+      resume() {}
+
+      stop() {
+        this.state = "inactive";
+        this.onstop?.(new Event("stop"));
+      }
+
+      requestData() {}
+    }
+
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 64,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+    } as unknown as AnalyserNode;
+    class FakeAudioContext {
+      createMediaStreamSource() {
+        return { connect: vi.fn() };
+      }
+
+      createAnalyser() {
+        return analyser;
+      }
+
+      close() {
+        return Promise.resolve();
+      }
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useAudioRecorder());
+
+      await act(async () => {
+        await result.current[1].start({
+          chunkMs: 2_000,
+          onChunk: vi.fn(),
+        });
+      });
+
+      expect(FakeMediaRecorder.instances).toHaveLength(1);
+      expect(FakeMediaRecorder.instances[0]?.start).toHaveBeenCalledWith(1_000);
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+
+      expect(FakeMediaRecorder.instances).toHaveLength(2);
+      expect(FakeMediaRecorder.instances[1]?.start).toHaveBeenCalledWith(1_000);
+
+      act(() => {
+        result.current[1].cancel();
+      });
+      expect(stopTrack).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
   it("arms immediately but starts delayed capture only after sustained speech", async () => {
     const originalMediaDevices = navigator.mediaDevices;
     const stopTrack = vi.fn();

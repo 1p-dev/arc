@@ -566,7 +566,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.UNAVAILABLE,
-          "Voice transcription failed. Check the Groq speech-to-text key and try again.",
+          "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
         ),
       );
       return;

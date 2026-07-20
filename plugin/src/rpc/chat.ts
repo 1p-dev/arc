@@ -109,7 +109,8 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
           if (hasAudioAttachment && transcripts.length === 0) {
             respond(false, {
               error: "transcription_failed",
-              message: "Voice transcription failed. Check the Groq speech-to-text key and try again.",
+              message:
+                "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
             });
             return;
           }
