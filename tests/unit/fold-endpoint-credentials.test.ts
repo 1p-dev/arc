@@ -37,10 +37,17 @@ describe("Fold endpoint credential migration", () => {
     configPath = path.join(stateDir, "openclaw.json");
     await mkdir(stateDir, { recursive: true });
     setStateDir(stateDir);
-    for (const name of ["OPENCLAW_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_ENDPOINTS"]) {
+    for (const name of [
+      "OPENCLAW_CONFIG_PATH",
+      "EASY_VAULT_INSTALLATION_PROFILE",
+      "FOLD_URL",
+      "FOLD_TOKEN",
+      "FOLD_ENDPOINTS",
+    ]) {
       savedEnv[name] = process.env[name];
     }
     process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     process.env.FOLD_URL = "https://fold.example.test";
     process.env.FOLD_TOKEN = "process-fold-token"; // secret-scan-ok
     delete process.env.FOLD_ENDPOINTS;
@@ -133,10 +140,47 @@ describe("Fold endpoint credential migration", () => {
 
     delete process.env.FOLD_TOKEN;
     resetFoldEndpointCredentialsForTests();
+    await expect(initialiseFoldEndpointCredentials()).resolves.toEqual({
+      imported: 0,
+      alreadyImported: 0,
+      rotated: 0,
+      configValuesRemoved: 0,
+      dotenvValuesRemoved: 0,
+      externallyManagedNames: [],
+    });
     const resolved = await resolveDefaultFoldEndpointCredential();
     expect(resolved).toMatchObject({
       credentialId: processId,
       token: "process-fold-token", // secret-scan-ok
     });
+  });
+
+  it("skips warm-boot reconciliation and applies a changed token on first use", async () => {
+    await initialiseFoldEndpointCredentials();
+    const processId = foldEndpointCredentialId({
+      url: "https://fold.example.test",
+      source: "process-env",
+      sourceName: "FOLD_TOKEN",
+    });
+
+    process.env.FOLD_TOKEN = "rotated-process-fold-token"; // secret-scan-ok
+    resetFoldEndpointCredentialsForTests();
+    await expect(initialiseFoldEndpointCredentials()).resolves.toEqual({
+      imported: 0,
+      alreadyImported: 0,
+      rotated: 0,
+      configValuesRemoved: 0,
+      dotenvValuesRemoved: 0,
+      externallyManagedNames: [],
+    });
+    await expect(readFoldSourceCredential(processId)).resolves.toBe("process-fold-token");
+
+    await expect(resolveDefaultFoldEndpointCredential()).resolves.toMatchObject({
+      credentialId: processId,
+      token: "rotated-process-fold-token", // secret-scan-ok
+    });
+    await expect(readFoldSourceCredential(processId)).resolves.toBe(
+      "rotated-process-fold-token", // secret-scan-ok
+    );
   });
 });

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { getVaultInstallationProfile } from "openclaw/plugin-sdk/vault";
+import {
+  claimVaultMigration,
+  completeVaultMigration,
+  getVaultInstallationProfile,
+  releaseVaultMigration,
+} from "openclaw/plugin-sdk/vault";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
 import {
   readFoldSourceCredential,
@@ -23,6 +28,8 @@ export type FoldCredentialMigrationReport = {
   dotenvValuesRemoved: number;
   externallyManagedNames: string[];
 };
+
+export const FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID = "fold-endpoint-credentials-v1";
 
 type FoldConfig = {
   url: string | null;
@@ -70,6 +77,23 @@ async function loadConfigRuntime(): Promise<{
 
 let migrationPromise: Promise<MigrationState> | null = null;
 let latestReport: FoldCredentialMigrationReport | null = null;
+
+function createEmptyReport(): FoldCredentialMigrationReport {
+  return {
+    imported: 0,
+    alreadyImported: 0,
+    rotated: 0,
+    configValuesRemoved: 0,
+    dotenvValuesRemoved: 0,
+    externallyManagedNames: [],
+  };
+}
+
+function createEmptyState(): MigrationState {
+  const report = createEmptyReport();
+  latestReport = report;
+  return { endpoints: new Map(), report };
+}
 
 function normaliseUrl(url: string): string {
   return url.trim().replace(/\/+$/u, "");
@@ -298,14 +322,7 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
     descriptors.push({ ...endpoint, includeConfigToken: false });
   }
 
-  const report: FoldCredentialMigrationReport = {
-    imported: 0,
-    alreadyImported: 0,
-    rotated: 0,
-    configValuesRemoved: 0,
-    dotenvValuesRemoved: 0,
-    externallyManagedNames: [],
-  };
+  const report = createEmptyReport();
   const migratedDotenvValues = new Map<string, Set<string>>();
   const endpoints = new Map<string, ResolvedFoldEndpointCredential>();
   for (const descriptor of descriptors) {
@@ -341,9 +358,27 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
   return { endpoints, report };
 }
 
+async function migrateConfiguredEndpointsOnce(): Promise<MigrationState> {
+  const claim = await claimVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID);
+  if (claim.status === "complete" || claim.status === "busy") return createEmptyState();
+  let release = true;
+  try {
+    const state = await migrateConfiguredEndpoints();
+    await completeVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID, claim.token);
+    release = false;
+    return state;
+  } finally {
+    if (release) {
+      await releaseVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID, claim.token).catch(
+        () => undefined,
+      );
+    }
+  }
+}
+
 export async function initialiseFoldEndpointCredentials(): Promise<FoldCredentialMigrationReport> {
   if (!migrationPromise) {
-    migrationPromise = migrateConfiguredEndpoints().catch((error) => {
+    migrationPromise = migrateConfiguredEndpointsOnce().catch((error) => {
       migrationPromise = null;
       throw error;
     });
@@ -364,14 +399,15 @@ export async function resolveFoldEndpointCredential(params: {
   const read = await readFoldConfig();
   const report = state.report;
   const migratedDotenvValues = new Map<string, Set<string>>();
+  const includeConfigToken =
+    params.tokenVar === "FOLD_TOKEN" &&
+    Boolean(read.fold.url && normaliseUrl(read.fold.url) === normaliseUrl(params.url));
   const resolved = await resolveDescriptor({
     descriptor: {
       url: normaliseUrl(params.url),
       tokenVar: params.tokenVar,
       ...(params.label ? { label: params.label } : {}),
-      includeConfigToken:
-        params.tokenVar === "FOLD_TOKEN" &&
-        Boolean(read.fold.url && normaliseUrl(read.fold.url) === normaliseUrl(params.url)),
+      includeConfigToken,
     },
     config: read.fold,
     report,
@@ -379,6 +415,12 @@ export async function resolveFoldEndpointCredential(params: {
   });
   if (resolved) state.endpoints.set(key, resolved);
   if (getVaultInstallationProfile({ stateDir: statePath() }).profile !== "legacy-compatible") {
+    if (read.fold.token && includeConfigToken) {
+      report.configValuesRemoved += await scrubConfigToken({
+        config: read.fold,
+        snapshot: read.snapshot,
+      });
+    }
     report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
   }
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
