@@ -390,31 +390,35 @@ export async function rcloneRc<T>(
 
 type RcloneCommandOption = string | boolean;
 
+// core/command treats an empty opt value as a bare switch. Build explicit
+// arguments so boolean switches and the required --config= stay distinct.
 function encodeRcloneCommandOptions(
   options: Record<string, RcloneCommandOption>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(options).flatMap(([name, value]) => {
-      if (value === false) return [];
-      return [[name, value === true ? "" : value]];
-    }),
-  );
+): string[] {
+  return Object.entries(options).flatMap(([name, value]) => {
+    if (value === false) return [];
+    return [value === true ? `--${name}` : `--${name}=${value}`];
+  });
 }
 
-function rcloneMemoryOnlyOptions(
+function rcloneMemoryOnlyArgs(
+  arg: string[],
   options: Record<string, RcloneCommandOption> = {},
-): Record<string, string> {
-  return encodeRcloneCommandOptions({
-    ...options,
-    // OAuth refreshes remain inside the short-lived child process. An empty
-    // config path makes rclone's config memory-only, so neither the Google
-    // refresh token nor a rotated access token can reach rclone.conf.
-    config: "",
-    // rclone still attempts its normal save after a refresh. With no config
-    // path that save cannot succeed, so avoid retry delays; the refreshed
-    // token remains usable in the child process for the rest of the command.
-    "low-level-retries": "0",
-  });
+): string[] {
+  return [
+    ...encodeRcloneCommandOptions({
+      ...options,
+      // OAuth refreshes remain inside the short-lived child process. An empty
+      // config path makes rclone's config memory-only, so neither the Google
+      // refresh token nor a rotated access token can reach rclone.conf.
+      config: "",
+      // rclone still attempts its normal save after a refresh. With no config
+      // path that save cannot succeed, so avoid retry delays; the refreshed
+      // token remains usable in the child process for the rest of the command.
+      "low-level-retries": "0",
+    }),
+    ...arg,
+  ];
 }
 
 async function rcloneMemoryOnlyCommand(input: {
@@ -427,8 +431,7 @@ async function rcloneMemoryOnlyCommand(input: {
     "core/command",
     {
       command: input.command,
-      arg: input.arg,
-      opt: rcloneMemoryOnlyOptions(input.opt),
+      arg: rcloneMemoryOnlyArgs(input.arg, input.opt),
     },
     { redactions: input.redactions },
   );
@@ -1112,8 +1115,7 @@ export function buildRcloneTransferRequest(input: {
       payload: {
         _async: true,
         command: input.direction === "bisync" ? "bisync" : "sync",
-        arg: [source, destination],
-        opt: rcloneMemoryOnlyOptions(opt),
+        arg: rcloneMemoryOnlyArgs([source, destination], opt),
       },
     };
   }

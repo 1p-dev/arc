@@ -75,15 +75,18 @@ describe("Google Workspace Drive rclone bridge", () => {
     expect(request.payload).toMatchObject({
       _async: true,
       command: "bisync",
-      arg: ["/workspace", `${connection}Folder A`],
-      opt: {
-        config: "",
-        "create-empty-src-dirs": "",
-        "fast-list": "",
-        force: "",
-        "low-level-retries": "0",
-        resync: "",
-      },
+      arg: [
+        "--transfers=2",
+        "--checkers=4",
+        "--fast-list",
+        "--create-empty-src-dirs",
+        "--force",
+        "--resync",
+        "--config=",
+        "--low-level-retries=0",
+        "/workspace",
+        `${connection}Folder A`,
+      ],
     });
 
     const safeError = redactGoogleWorkspaceDriveSecrets(
@@ -307,19 +310,21 @@ describe("Google Workspace Drive rclone bridge", () => {
 
     expect(requests).toHaveLength(2);
     expect(requests.every(({ url }) => url.endsWith("/core/command"))).toBe(true);
-    for (const { body } of requests) {
-      expect(body.opt).toMatchObject({ config: "", "low-level-retries": "0" });
-    }
     expect(requests[0]?.body).toMatchObject({
       command: "lsjson",
-      opt: {
-        config: "",
-        "dirs-only": "",
-        "log-level": "OFF",
-        "low-level-retries": "0",
-        "no-mimetype": "",
-        "no-modtime": "",
-      },
+      arg: [
+        "--dirs-only",
+        "--log-level=OFF",
+        "--no-modtime",
+        "--no-mimetype",
+        "--config=",
+        "--low-level-retries=0",
+        expect.stringMatching(/^:drive,/u),
+      ],
+    });
+    expect(requests[1]?.body).toMatchObject({
+      command: "mkdir",
+      arg: ["--config=", "--low-level-retries=0", expect.stringMatching(/^:drive,/u)],
     });
   });
 
