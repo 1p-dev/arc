@@ -15,6 +15,8 @@ Context7 is a hosted MCP server that returns **current, version-specific documen
 
 **Don't use it for:** general programming, refactoring, writing a script from scratch, your own business logic, or code review — none of those need external docs. If you already know the answer and it isn't version-sensitive, just answer.
 
+Install when needed.
+
 ## The two tools
 
 Call them in order. Don't call either more than 3 times for one question.
