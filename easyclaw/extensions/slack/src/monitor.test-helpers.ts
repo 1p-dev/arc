@@ -10,6 +10,11 @@ type SlackProviderMonitor = (params: {
 
 type SlackTestState = {
   config: Record<string, unknown>;
+  probeMock: Mock<(...args: unknown[]) => Promise<Record<string, unknown>>>;
+  appConstructorMock: Mock<(...args: unknown[]) => unknown>;
+  appStartMock: Mock<(...args: unknown[]) => Promise<unknown>>;
+  appStopMock: Mock<(...args: unknown[]) => Promise<unknown>>;
+  appErrorHandler: ((error: Error) => Promise<void>) | null;
   sendMock: Mock<(...args: unknown[]) => Promise<unknown>>;
   replyMock: Mock<(...args: unknown[]) => unknown>;
   updateLastRouteMock: Mock<(...args: unknown[]) => unknown>;
@@ -20,6 +25,11 @@ type SlackTestState = {
 
 const slackTestState: SlackTestState = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
+  probeMock: vi.fn(),
+  appConstructorMock: vi.fn(),
+  appStartMock: vi.fn(),
+  appStopMock: vi.fn(),
+  appErrorHandler: null,
   sendMock: vi.fn(),
   replyMock: vi.fn(),
   updateLastRouteMock: vi.fn(),
@@ -175,6 +185,33 @@ export const defaultSlackTestConfig = () => ({
 
 export function resetSlackTestState(config: Record<string, unknown> = defaultSlackTestConfig()) {
   slackTestState.config = config;
+  const client = getSlackClient();
+  client.auth.test.mockReset().mockResolvedValue({
+    ok: true,
+    user_id: "bot-user",
+    bot_id: "bot-id",
+    user: "test-bot",
+    team_id: "team-id",
+    team: "Test Team",
+    api_app_id: "APP-ID",
+  });
+  slackTestState.probeMock.mockReset().mockImplementation(async () => {
+    const result = await client.auth.test();
+    if (result.ok === false) {
+      return { ok: false, status: 200, error: result.error ?? "unknown" };
+    }
+    return {
+      ok: true,
+      status: 200,
+      bot: { id: result.user_id, botId: result.bot_id, name: result.user },
+      team: { id: result.team_id, name: result.team },
+      apiAppId: result.api_app_id,
+    };
+  });
+  slackTestState.appConstructorMock.mockReset();
+  slackTestState.appStartMock.mockReset().mockResolvedValue(undefined);
+  slackTestState.appStopMock.mockReset().mockResolvedValue(undefined);
+  slackTestState.appErrorHandler = null;
   slackTestState.sendMock.mockReset().mockResolvedValue(undefined);
   slackTestState.replyMock.mockReset();
   slackTestState.updateLastRouteMock.mockReset();
@@ -239,6 +276,10 @@ vi.mock("./resolve-users.js", () => ({
     entries.map((input) => ({ input, resolved: false })),
 }));
 
+vi.mock("./probe.js", () => ({
+  probeSlack: (...args: unknown[]) => slackTestState.probeMock(...args),
+}));
+
 vi.mock("./send.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./send.js")>();
   return {
@@ -262,14 +303,20 @@ vi.mock("@slack/bolt", () => {
   const { handlers, client: slackClient } = ensureSlackTestRuntime();
   class App {
     client = slackClient;
+    constructor(...args: unknown[]) {
+      slackTestState.appConstructorMock(...args);
+    }
     event(name: string, handler: SlackHandler) {
       handlers.set(name, handler);
+    }
+    error(handler: (error: Error) => Promise<void>) {
+      slackTestState.appErrorHandler = handler;
     }
     command() {
       /* no-op */
     }
-    start = vi.fn().mockResolvedValue(undefined);
-    stop = vi.fn().mockResolvedValue(undefined);
+    start = (...args: unknown[]) => slackTestState.appStartMock(...args);
+    stop = (...args: unknown[]) => slackTestState.appStopMock(...args);
   }
   class HTTPReceiver {
     requestListener = vi.fn();

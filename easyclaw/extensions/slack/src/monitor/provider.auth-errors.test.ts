@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { isNonRecoverableSlackAuthError } from "./provider.js";
+import { describe, expect, it, vi } from "vitest";
+import { __testing, isNonRecoverableSlackAuthError } from "./provider.js";
 
 describe("isNonRecoverableSlackAuthError", () => {
   it.each([
@@ -47,5 +47,19 @@ describe("isNonRecoverableSlackAuthError", () => {
   it("returns false for empty string", () => {
     expect(isNonRecoverableSlackAuthError("")).toBe(false);
     expect(isNonRecoverableSlackAuthError(new Error(""))).toBe(false);
+  });
+});
+
+describe("Slack unhandled authentication rejection guard", () => {
+  it("handles Slack auth failures without suppressing unrelated rejections", () => {
+    const log = vi.fn();
+    const handler = __testing.createSlackUnhandledAuthRejectionHandler({ log });
+
+    expect(handler(new Error("An API error occurred: invalid_auth"))).toBe(true);
+    expect(handler(new Error("database write failed"))).toBe(false);
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("suppressed unhandled Slack authentication rejection"),
+    );
   });
 });

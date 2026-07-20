@@ -21,14 +21,19 @@ import { installRequestBodyLimitGuard } from "openclaw/plugin-sdk/infra-runtime"
 import { DEFAULT_GROUP_HISTORY_LIMIT } from "openclaw/plugin-sdk/reply-history";
 import { resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
 import { normalizeMainKey } from "openclaw/plugin-sdk/routing";
-import { warn } from "openclaw/plugin-sdk/runtime-env";
-import { createNonExitingRuntime, type RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
+import {
+  createNonExitingRuntime,
+  registerUnhandledRejectionHandler,
+  type RuntimeEnv,
+  warn,
+} from "openclaw/plugin-sdk/runtime-env";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
 import { normalizeStringEntries } from "openclaw/plugin-sdk/text-runtime";
 import { resolveSlackAccount } from "../accounts.js";
 import { resolveSlackWebClientOptions } from "../client.js";
 import { normalizeSlackWebhookPath, registerSlackHttpHandler } from "../http/index.js";
 import { SLACK_TEXT_LIMIT } from "../limits.js";
+import { probeSlack, type SlackProbe } from "../probe.js";
 import { resolveSlackChannelAllowlist } from "../resolve-channels.js";
 import { resolveSlackUserAllowlist } from "../resolve-users.js";
 import { resolveSlackAppToken, resolveSlackBotToken } from "../token.js";
@@ -122,6 +127,82 @@ const { App, HTTPReceiver } = resolveSlackBoltInterop({
 const SLACK_WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 const SLACK_WEBHOOK_BODY_TIMEOUT_MS = 30_000;
 
+type SlackUnhandledAuthLog = (message: string) => void;
+
+const activeSlackUnhandledAuthLogs = new Set<SlackUnhandledAuthLog>();
+let unregisterSlackUnhandledAuthHandler: (() => void) | null = null;
+
+function createSlackUnhandledAuthRejectionHandler(params: {
+  log: SlackUnhandledAuthLog;
+}): (reason: unknown) => boolean {
+  return (reason) => {
+    if (!isNonRecoverableSlackAuthError(reason)) {
+      return false;
+    }
+    params.log(
+      `[slack] suppressed unhandled Slack authentication rejection (${formatUnknownError(reason)})`,
+    );
+    return true;
+  };
+}
+
+function acquireSlackUnhandledAuthGuard(log: SlackUnhandledAuthLog): () => void {
+  activeSlackUnhandledAuthLogs.add(log);
+  if (!unregisterSlackUnhandledAuthHandler) {
+    unregisterSlackUnhandledAuthHandler = registerUnhandledRejectionHandler(
+      createSlackUnhandledAuthRejectionHandler({
+        log: (message) => {
+          const activeLog = activeSlackUnhandledAuthLogs.values().next().value;
+          if (activeLog) {
+            activeLog(message);
+          } else {
+            console.error(message);
+          }
+        },
+      }),
+    );
+  }
+
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    activeSlackUnhandledAuthLogs.delete(log);
+    if (activeSlackUnhandledAuthLogs.size === 0) {
+      unregisterSlackUnhandledAuthHandler?.();
+      unregisterSlackUnhandledAuthHandler = null;
+    }
+  };
+}
+
+function asSlackAuthError(accountId: string, reason: unknown): Error {
+  return new Error(
+    `Slack authentication failed for account "${accountId}": ${formatUnknownError(reason)}`,
+  );
+}
+
+function createSlackProbeError(accountId: string, probe: SlackProbe): Error {
+  return new Error(
+    `Slack authentication failed for account "${accountId}": ${probe.error ?? "unknown error"}`,
+  );
+}
+
+async function raceWithSlackAuthFailure<T>(
+  operation: Promise<T>,
+  authFailureSignal: Promise<Error>,
+): Promise<T> {
+  const outcome = await Promise.race([
+    operation.then((value) => ({ kind: "value" as const, value })),
+    authFailureSignal.then((error) => ({ kind: "auth-failure" as const, error })),
+  ]);
+  if (outcome.kind === "auth-failure") {
+    throw outcome.error;
+  }
+  return outcome.value;
+}
+
 function parseApiAppIdFromAppToken(raw?: string) {
   const token = raw?.trim();
   if (!token) {
@@ -158,6 +239,23 @@ function publishSlackDisconnectedStatus(
   });
 }
 
+function publishSlackAuthFailureStatus(
+  setStatus: ((next: Record<string, unknown>) => void) | undefined,
+  error: unknown,
+) {
+  if (!setStatus) {
+    return;
+  }
+  const at = Date.now();
+  const message = formatUnknownError(error);
+  setStatus({
+    connected: false,
+    healthState: "logged-out",
+    lastDisconnect: { at, error: message },
+    lastError: message,
+  });
+}
+
 function resolveSlackModeCredentials(params: {
   mode: "http" | "socket";
   accountId: string;
@@ -177,8 +275,23 @@ function resolveSlackModeCredentials(params: {
 }
 
 export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
-  const cfg = opts.config ?? loadConfig();
   const runtime: RuntimeEnv = opts.runtime ?? createNonExitingRuntime();
+  const releaseUnhandledAuthGuard = acquireSlackUnhandledAuthGuard((message) => {
+    if (runtime.error) {
+      runtime.error(message);
+    } else {
+      console.error(message);
+    }
+  });
+  try {
+    await monitorSlackAccount(opts, runtime);
+  } finally {
+    releaseUnhandledAuthGuard();
+  }
+}
+
+async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) {
+  const cfg = opts.config ?? loadConfig();
 
   let account = resolveSlackAccount({
     cfg,
@@ -230,6 +343,22 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
       `Slack signing secret missing for account "${account.accountId}" (set channels.slack.signingSecret or channels.slack.accounts.${account.accountId}.signingSecret).`,
     );
   }
+
+  const authProbe = await probeSlack(botToken);
+  if (!authProbe.ok) {
+    const error = createSlackProbeError(account.accountId, authProbe);
+    if (isNonRecoverableSlackAuthError(error)) {
+      publishSlackAuthFailureStatus(opts.setStatus, error);
+    } else {
+      publishSlackDisconnectedStatus(opts.setStatus, error);
+    }
+    runtime.error?.(`[${account.accountId}] ${error.message}`);
+    throw error;
+  }
+  const botUserId = authProbe.bot?.id ?? "";
+  const botId = authProbe.bot?.botId ?? "";
+  const teamId = authProbe.team?.id ?? "";
+  const apiAppId = authProbe.apiAppId ?? "";
 
   const slackCfg = account.config;
   const dmConfig = slackCfg.dm;
@@ -284,14 +413,43 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
           token: botToken,
           appToken,
           socketMode: true,
+          botId: botId || undefined,
+          botUserId: botUserId || undefined,
+          tokenVerificationEnabled: false,
           clientOptions,
         }
       : {
           token: botToken,
           receiver: receiver ?? undefined,
+          botId: botId || undefined,
+          botUserId: botUserId || undefined,
+          tokenVerificationEnabled: false,
           clientOptions,
         },
   );
+  let authFailure: Error | null = null;
+  let resolveAuthFailure!: (error: Error) => void;
+  const authFailureSignal = new Promise<Error>((resolve) => {
+    resolveAuthFailure = resolve;
+  });
+  const signalSlackAuthFailure = (reason: unknown): Error => {
+    if (authFailure) {
+      return authFailure;
+    }
+    authFailure = asSlackAuthError(account.accountId, reason);
+    publishSlackAuthFailureStatus(opts.setStatus, authFailure);
+    runtime.error?.(`[${account.accountId}] ${authFailure.message}`);
+    resolveAuthFailure(authFailure);
+    void app.stop().catch(() => undefined);
+    return authFailure;
+  };
+  app.error(async (error) => {
+    if (isNonRecoverableSlackAuthError(error)) {
+      signalSlackAuthFailure(error);
+      return;
+    }
+    runtime.error?.(`[${account.accountId}] Slack app error: ${formatUnknownError(error)}`);
+  });
   const slackHttpHandler =
     slackMode === "http" && receiver
       ? async (req: IncomingMessage, res: ServerResponse) => {
@@ -316,18 +474,7 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
       : null;
   let unregisterHttpHandler: (() => void) | null = null;
 
-  let botUserId = "";
-  let teamId = "";
-  let apiAppId = "";
   const expectedApiAppIdFromAppToken = parseApiAppIdFromAppToken(appToken);
-  try {
-    const auth = await app.client.auth.test({ token: botToken });
-    botUserId = auth.user_id ?? "";
-    teamId = auth.team_id ?? "";
-    apiAppId = (auth as { api_app_id?: string }).api_app_id ?? "";
-  } catch {
-    // auth test failing is non-fatal; message handler falls back to regex mentions.
-  }
 
   if (apiAppId && expectedApiAppIdFromAppToken && apiAppId !== expectedApiAppIdFromAppToken) {
     runtime.error?.(
@@ -486,12 +633,16 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
           }
         }
       }
-    })();
+    })().catch((err) => {
+      runtime.error?.(
+        `[${account.accountId}] Slack startup metadata resolution failed: ${formatUnknownError(err)}`,
+      );
+    });
   }
 
   const stopOnAbort = () => {
     if (opts.abortSignal?.aborted && slackMode === "socket") {
-      void app.stop();
+      void app.stop().catch(() => undefined);
     }
   };
   opts.abortSignal?.addEventListener("abort", stopOnAbort, { once: true });
@@ -501,7 +652,7 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
       let reconnectAttempts = 0;
       while (!opts.abortSignal?.aborted) {
         try {
-          await app.start();
+          await raceWithSlackAuthFailure(app.start(), authFailureSignal);
           reconnectAttempts = 0;
           publishSlackConnectedStatus(opts.setStatus);
           runtime.log?.("slack socket mode connected");
@@ -509,10 +660,7 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
           // Auth errors (account_inactive, invalid_auth, etc.) are permanent —
           // retrying will never succeed and blocks the entire gateway.  Fail fast.
           if (isNonRecoverableSlackAuthError(err)) {
-            runtime.error?.(
-              `slack socket mode failed to start due to non-recoverable auth error — skipping channel (${formatUnknownError(err)})`,
-            );
-            throw err;
+            throw signalSlackAuthFailure(err);
           }
           reconnectAttempts += 1;
           if (
@@ -537,21 +685,19 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
           break;
         }
 
-        const disconnect = await waitForSlackSocketDisconnect(app, opts.abortSignal);
+        const disconnect = await raceWithSlackAuthFailure(
+          waitForSlackSocketDisconnect(app, opts.abortSignal),
+          authFailureSignal,
+        );
         if (opts.abortSignal?.aborted) {
           break;
         }
-        publishSlackDisconnectedStatus(opts.setStatus, disconnect.error);
 
         // Bail immediately on non-recoverable auth errors during reconnect too.
         if (disconnect.error && isNonRecoverableSlackAuthError(disconnect.error)) {
-          runtime.error?.(
-            `slack socket mode disconnected due to non-recoverable auth error — skipping channel (${formatUnknownError(disconnect.error)})`,
-          );
-          throw disconnect.error instanceof Error
-            ? disconnect.error
-            : new Error(formatUnknownError(disconnect.error));
+          throw signalSlackAuthFailure(disconnect.error);
         }
+        publishSlackDisconnectedStatus(opts.setStatus, disconnect.error);
 
         reconnectAttempts += 1;
         if (
@@ -579,11 +725,14 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
     } else {
       runtime.log?.(`slack http mode listening at ${slackWebhookPath}`);
       if (!opts.abortSignal?.aborted) {
-        await new Promise<void>((resolve) => {
-          opts.abortSignal?.addEventListener("abort", () => resolve(), {
-            once: true,
-          });
-        });
+        await raceWithSlackAuthFailure(
+          new Promise<void>((resolve) => {
+            opts.abortSignal?.addEventListener("abort", () => resolve(), {
+              once: true,
+            });
+          }),
+          authFailureSignal,
+        );
       }
     }
   } finally {
@@ -596,8 +745,10 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
 export { isNonRecoverableSlackAuthError } from "./reconnect-policy.js";
 
 export const __testing = {
+  createSlackUnhandledAuthRejectionHandler,
   publishSlackConnectedStatus,
   publishSlackDisconnectedStatus,
+  publishSlackAuthFailureStatus,
   resolveSlackRuntimeGroupPolicy: resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   resolveSlackBoltInterop,

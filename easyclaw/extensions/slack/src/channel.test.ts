@@ -515,6 +515,29 @@ describe("slackPlugin config", () => {
     expect(snapshot?.configured).toBe(false);
   });
 
+  it("does not configure an account whose explicit token overrides failed to resolve", () => {
+    const cfg = {
+      channels: {
+        slack: {
+          botToken: "xoxb-base", // secret-scan-ok: dummy test credential
+          appToken: "xapp-base", // secret-scan-ok: dummy test credential
+          accounts: {
+            broken: {
+              botToken: undefined,
+              appToken: undefined,
+            },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    const account = slackPlugin.config.resolveAccount(cfg, "broken");
+
+    expect(account.botToken).toBeUndefined();
+    expect(account.appToken).toBeUndefined();
+    expect(slackPlugin.config.isConfigured?.(account, cfg)).toBe(false);
+  });
+
   it("does not mark partial configured-unavailable token status as configured", async () => {
     const snapshot = await slackPlugin.status?.buildAccountSnapshot?.({
       account: {

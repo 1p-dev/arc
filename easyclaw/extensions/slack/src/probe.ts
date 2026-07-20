@@ -5,8 +5,9 @@ import { createSlackWebClient } from "./client.js";
 export type SlackProbe = BaseProbeResult & {
   status?: number | null;
   elapsedMs?: number | null;
-  bot?: { id?: string; name?: string };
+  bot?: { id?: string; botId?: string; name?: string };
   team?: { id?: string; name?: string };
+  apiAppId?: string;
 };
 
 export async function probeSlack(token: string, timeoutMs = 2500): Promise<SlackProbe> {
@@ -26,8 +27,9 @@ export async function probeSlack(token: string, timeoutMs = 2500): Promise<Slack
       ok: true,
       status: 200,
       elapsedMs: Date.now() - start,
-      bot: { id: result.user_id, name: result.user },
+      bot: { id: result.user_id, botId: result.bot_id, name: result.user },
       team: { id: result.team_id, name: result.team },
+      apiAppId: (result as { api_app_id?: string }).api_app_id,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

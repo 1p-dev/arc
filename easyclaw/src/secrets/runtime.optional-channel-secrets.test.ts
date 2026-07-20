@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveSlackAccount } from "../../extensions/slack/src/accounts.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { OpenClawConfig } from "../config/config.js";
 
@@ -229,6 +230,63 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(((snapshot.config.channels?.discord ?? {}) as { token?: unknown }).token).toBe(
       "discord-secret",
     );
+  });
+
+  it("does not inherit top-level Slack credentials when an account's own refs fail", async () => {
+    const config = asConfig({
+      channels: {
+        slack: {
+          botToken: envRef("TEST_SLACK_BASE_BOT"),
+          appToken: envRef("TEST_SLACK_BASE_APP"),
+          accounts: {
+            healthy: {
+              botToken: envRef("TEST_SLACK_HEALTHY_BOT"),
+              appToken: envRef("TEST_SLACK_HEALTHY_APP"),
+            },
+            broken: {
+              botToken: envRef("TEST_SLACK_BROKEN_BOT_MISSING"),
+              appToken: envRef("TEST_SLACK_BROKEN_APP_MISSING"),
+            },
+          },
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_SLACK_BASE_BOT: "xoxb-base", // secret-scan-ok: dummy test credential
+        TEST_SLACK_BASE_APP: "xapp-base", // secret-scan-ok: dummy test credential
+        TEST_SLACK_HEALTHY_BOT: "xoxb-healthy", // secret-scan-ok: dummy test credential
+        TEST_SLACK_HEALTHY_APP: "xapp-healthy", // secret-scan-ok: dummy test credential
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const brokenConfig = snapshot.config.channels?.slack?.accounts?.broken;
+    expect(brokenConfig).toHaveProperty("botToken", undefined);
+    expect(brokenConfig).toHaveProperty("appToken", undefined);
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: CHANNEL_DEGRADED,
+          path: "channels.slack.accounts.broken.botToken",
+        }),
+        expect.objectContaining({
+          code: CHANNEL_DEGRADED,
+          path: "channels.slack.accounts.broken.appToken",
+        }),
+      ]),
+    );
+
+    const brokenAccount = resolveSlackAccount({
+      cfg: snapshot.config,
+      accountId: "broken",
+    });
+    expect(brokenAccount.botToken).toBeUndefined();
+    expect(brokenAccount.appToken).toBeUndefined();
+    expect(brokenAccount.botTokenSource).toBe("none");
+    expect(brokenAccount.appTokenSource).toBe("none");
   });
 
   it.skipIf(incidentConfig === null)(
