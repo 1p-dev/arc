@@ -169,6 +169,8 @@ type GatewaySubagentState = {
   subagent: PluginRuntime["subagent"] | undefined;
   sessionInput: PluginRuntime["sessionInput"] | undefined;
   connections: PluginRuntime["connections"] | undefined;
+  unavailableConnections?: PluginRuntime["connections"];
+  gatewayConnectionsFacade?: PluginRuntime["connections"];
 };
 
 const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
@@ -261,14 +263,16 @@ function createLateBindingConnections(
   allowGatewayBinding = false,
 ): PluginRuntime["connections"] {
   if (explicit) return explicit;
-  const unavailable = createUnavailableConnectionsRuntime();
+  gatewaySubagentState.unavailableConnections ??= createUnavailableConnectionsRuntime();
+  const unavailable = gatewaySubagentState.unavailableConnections;
   if (!allowGatewayBinding) return unavailable;
-  return new Proxy(unavailable, {
+  gatewaySubagentState.gatewayConnectionsFacade ??= new Proxy(unavailable, {
     get(_target, prop, _receiver) {
       const resolved = gatewaySubagentState.connections ?? unavailable;
       return Reflect.get(resolved, prop, resolved);
     },
   });
+  return gatewaySubagentState.gatewayConnectionsFacade;
 }
 
 export type CreatePluginRuntimeOptions = {

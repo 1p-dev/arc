@@ -206,6 +206,11 @@ describe("plugin runtime command execution", () => {
     };
     const ordinary = createPluginRuntime();
     const gatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });
+    const secondOrdinary = createPluginRuntime();
+    const secondGatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });
+    expect(secondOrdinary.connections).toBe(ordinary.connections);
+    expect(secondGatewayBound.connections).toBe(gatewayBound.connections);
+    expect(gatewayBound.connections).not.toBe(ordinary.connections);
     setGatewayConnectionsRuntime(connections);
     const request = { adapter: "google-workspace", options: { services: ["calendar"] } };
 

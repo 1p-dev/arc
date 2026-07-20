@@ -132,7 +132,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("keeps the gateway runtime when a hook-only plugin context registers later", async () => {
-    const gatewayCredentials = vi.fn(async () => ({
+    const gatewayCredentials = vi.fn(async () => ({ // secret-scan-ok -- mock function
       connectionId: "vault-item-1",
       accountEmail: DRIVE_USER_EMAIL,
       clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
@@ -168,6 +168,45 @@ describe("Google Workspace Drive rclone bridge", () => {
 
     expect(hookOnlyCredentials).toHaveBeenCalledOnce();
     expect(gatewayCredentials).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the gateway connection runtime through repeated hook evaluations", async () => {
+    const gatewayCredentials = vi.fn(async () => ({ // secret-scan-ok -- mock function
+      connectionId: "vault-item-1",
+      accountEmail: DRIVE_USER_EMAIL,
+      clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+      clientSecret: "client-secret", // secret-scan-ok: fixture
+      refreshToken: "refresh-token", // secret-scan-ok: fixture
+      accessToken: "access-token", // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+    }));
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: gatewayCredentials, // secret-scan-ok -- mock function binding
+    });
+    let unavailableCalls = 0;
+    for (let index = 0; index < 64; index += 1) {
+      const unavailable = vi.fn(async () => {
+        unavailableCalls += 1;
+        throw new Error(
+          "Plugin runtime connections are only available while the gateway is running.",
+        );
+      });
+      configureGoogleWorkspaceDriveRuntime({
+        googleWorkspaceDriveCredentials: unavailable, // secret-scan-ok -- mock function binding
+      });
+    }
+
+    await expect(resolveGoogleWorkspaceDriveFs({
+      id: "remote-1",
+      remoteName: "gdrive-global-logical",
+      provider: "gdrive",
+      connectionRefId: "vault-item-1",
+      connectionProjectId: "project-a",
+      createdAt: "2026-07-20T00:00:00.000Z",
+    })).resolves.toMatchObject({ memoryOnlyConfig: true });
+
+    expect(gatewayCredentials).toHaveBeenCalledOnce();
+    expect(unavailableCalls).toBe(64);
   });
 
   it("does not hide a genuine credential failure behind another runtime", async () => {
