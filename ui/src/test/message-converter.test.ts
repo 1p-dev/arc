@@ -1021,6 +1021,31 @@ describe("message-converter system entries", () => {
     ]);
   });
 
+  it("keeps a gateway restart card after an empty failed assistant row", () => {
+    const out = convertToThreadMessages(
+      mapRawChatMessages([
+        { role: "user", content: "Start", __openclaw: { id: "u-restart", seq: 73 } },
+        { role: "assistant", content: [], __openclaw: { id: "a-failed", seq: 74 } },
+        {
+          role: "user",
+          content: "[system] The gateway restarted while this conversation was mid-response.",
+          openclawSystem: { type: "gateway-restart", severity: "warn" },
+          __openclaw: { id: "gateway-restart", seq: 75 },
+        },
+        { role: "assistant", content: "Resumed", __openclaw: { id: "a-resumed", seq: 76 } },
+      ]),
+    );
+
+    expect(out.map((message) => message.id)).toEqual(["msg-seq-73", "msg-seq-76"]);
+    expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
+      {
+        id: "msg-seq-75",
+        content: "The gateway restarted while this conversation was mid-response.",
+        custom: { system: { type: "gateway-restart", severity: "warn" } },
+      },
+    ]);
+  });
+
   it.each([
     {
       source: "raw openclawSystem field",

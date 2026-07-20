@@ -1583,20 +1583,33 @@ function canCarrySystemTimeline(message: RawChatMessage): boolean {
   return (message.role === "user" || message.role === "assistant") && !message.system;
 }
 
+function findSystemTimelineCarrier(rows: FoldedTimelineRow[]): FoldedTimelineRow | undefined {
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    // Empty/error assistant rows are retained in transcripts but convert to no
+    // UI message. Skip them here: attaching a notice to one would drop the
+    // notice when that empty row is later filtered out.
+    if (convertMessage(row.message, row.sourceIndex, row.timelineAfter) === null) {
+      continue;
+    }
+    return canCarrySystemTimeline(row.message) ? row : undefined;
+  }
+  return undefined;
+}
+
 function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRow[] {
   const rows: FoldedTimelineRow[] = [];
 
   for (let sourceIndex = 0; sourceIndex < messages.length; sourceIndex++) {
     const message = messages[sourceIndex];
-    const previous = rows.at(-1);
-    if (
-      isVisibleSystemTimelineEntry(message) &&
-      previous &&
-      canCarrySystemTimeline(previous.message)
-    ) {
-      previous.timelineAfter.push({ message, sourceIndex });
+    const carrier = isVisibleSystemTimelineEntry(message)
+      ? findSystemTimelineCarrier(rows)
+      : undefined;
+    if (carrier) {
+      carrier.timelineAfter.push({ message, sourceIndex });
       continue;
     }
+
     rows.push({ message, sourceIndex, timelineAfter: [] });
   }
 
