@@ -330,6 +330,7 @@ function ItemRow({
   onRotate,
   onDetails,
   onDelete,
+  onSearch,
 }: {
   item: VaultItem;
   projectName: string;
@@ -339,6 +340,7 @@ function ItemRow({
   onRotate: () => void;
   onDetails: () => void;
   onDelete: () => void;
+  onSearch: (value: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -423,7 +425,15 @@ function ItemRow({
           {chips.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
               {chips.slice(0, 4).map((chip) => (
-                <Badge key={chip.key} variant={chip.alias ? "outline" : "secondary"}>{chip.value}</Badge>
+                <button
+                  key={chip.key}
+                  type="button"
+                  title={`Search for ${chip.value}`}
+                  onClick={() => onSearch(chip.value)}
+                  className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
+                >
+                  <Badge variant={chip.alias ? "outline" : "secondary"}>{chip.value}</Badge>
+                </button>
               ))}
               {chips.length > 4 && <Badge variant="outline">+{chips.length - 4}</Badge>}
             </div>
@@ -585,7 +595,8 @@ export function VaultSection({
   const [runtimeStatus, setRuntimeStatus] = useState<VaultRuntimeStatus | null>(null);
   const [migration, setMigration] = useState<VaultMigrationStatus | null>(null);
   const [audit, setAudit] = useState<VaultAuditRecord[]>([]);
-  const [query, setQuery] = useState("");
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(() => searchParams.get("query") ?? "");
   const [kindFilter, setKindFilter] = useState<"all" | VaultItemKind>("all");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -596,7 +607,6 @@ export function VaultSection({
   const [allProjects, setAllProjects] = useState(true);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim());
-  const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
   const setTab = useTabNavigate("/manage/vault", "items");
   const access = useAccessRequests({ allProjects, highlightId: highlightRequestId });
@@ -898,6 +908,7 @@ export function VaultSection({
                     onRotate={() => setEditor({ mode: "rotate", item })}
                     onDetails={() => navigate(`/manage/vault/${encodeURIComponent(item.ref.id)}`)}
                     onDelete={() => setDeleteTarget(item)}
+                    onSearch={setQuery}
                   />
                 ))}
                 <div ref={sentinelRef} className="h-px" aria-hidden="true" />

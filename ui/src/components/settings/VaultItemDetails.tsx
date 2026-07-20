@@ -500,10 +500,26 @@ export function VaultItemDetails({
         {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
           <div className="mt-2 flex flex-wrap gap-1">
             {item.metadata.tags.map((tag) => (
-              <Badge key={`tag:${tag}`} variant="secondary">{tag}</Badge>
+              <button
+                key={`tag:${tag}`}
+                type="button"
+                title={`Search for ${tag}`}
+                onClick={() => navigate(`/manage/vault/items?query=${encodeURIComponent(tag)}`)}
+                className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
+              >
+                <Badge variant="secondary">{tag}</Badge>
+              </button>
             ))}
             {item.metadata.aliases.map((alias) => (
-              <Badge key={`alias:${alias}`} variant="outline">{alias}</Badge>
+              <button
+                key={`alias:${alias}`}
+                type="button"
+                title={`Search for ${alias}`}
+                onClick={() => navigate(`/manage/vault/items?query=${encodeURIComponent(alias)}`)}
+                className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
+              >
+                <Badge variant="outline">{alias}</Badge>
+              </button>
             ))}
           </div>
         )}
