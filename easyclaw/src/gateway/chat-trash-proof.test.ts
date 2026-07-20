@@ -42,6 +42,53 @@ function writeTranscript(filePath: string, sessionId: string, timestamp: string)
   );
 }
 
+function writeRestartHeaderRaceTranscript(filePath: string, provenanceKind = "internal_system") {
+  const leadingId = "44444444-4444-4444-8444-444444444444";
+  const leadingTimestamp = "2026-07-18T12:00:00.750Z";
+  const runId = "interrupted-run";
+  fs.writeFileSync(
+    filePath,
+    [
+      {
+        type: "session",
+        version: 3,
+        id: leadingId,
+        timestamp: leadingTimestamp,
+        cwd: "/gateway",
+      },
+      {
+        type: "message",
+        id: "restart-notice",
+        parentId: null,
+        timestamp: leadingTimestamp,
+        message: {
+          role: "user",
+          content: "[system] The gateway restarted.",
+          timestamp: Date.parse(leadingTimestamp),
+          idempotencyKey: `${runId}:gateway-restart`,
+          provenance: { kind: provenanceKind },
+          openclawSystem: {
+            type: "gateway-restart",
+            severity: "warn",
+            rollupKey: "gateway-restart",
+            data: { runId, interruptedAt: Date.parse(CURRENT_CREATED_AT) },
+          },
+        },
+      },
+      {
+        type: "session",
+        version: 3,
+        id: CURRENT_ID,
+        timestamp: CURRENT_CREATED_AT,
+        cwd: "/workspace",
+      },
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join("\n") + "\n",
+    "utf8",
+  );
+}
+
 function resetArchivePath(
   directory: string,
   sessionId: string,
@@ -168,6 +215,40 @@ describe("chat Trash transcript proof", () => {
         code: "transcript_header_session_id_mismatch",
         sessionId: CURRENT_ID,
       }),
+    ]);
+  });
+
+  it("accepts only the known gateway-restart duplicate-header race", () => {
+    const transcriptPath = path.join(sessionsDir, `${CURRENT_ID}.jsonl`);
+    writeRestartHeaderRaceTranscript(transcriptPath);
+
+    const snapshot = capture();
+
+    expect(snapshot.lineageStatus).toBe("complete");
+    expect(snapshot.issues).toEqual([]);
+    expect(snapshot.generations[0]?.variants).toEqual([
+      expect.objectContaining({
+        path: fs.realpathSync(transcriptPath),
+        header: expect.objectContaining({ id: CURRENT_ID }),
+        headerAnomaly: {
+          code: "gateway_restart_duplicate_header",
+          leadingSessionId: "44444444-4444-4444-8444-444444444444",
+        },
+      }),
+    ]);
+  });
+
+  it("does not accept user content between mismatched and expected headers", () => {
+    writeRestartHeaderRaceTranscript(
+      path.join(sessionsDir, `${CURRENT_ID}.jsonl`),
+      "external_user",
+    );
+
+    const snapshot = capture();
+
+    expect(snapshot.lineageStatus).toBe("ambiguous");
+    expect(snapshot.issues).toEqual([
+      expect.objectContaining({ code: "transcript_header_session_id_mismatch" }),
     ]);
   });
 

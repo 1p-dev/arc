@@ -28,7 +28,11 @@ import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
-import { appendSystemEntry } from "./system-entry.js";
+import {
+  appendSystemEntry,
+  appendSystemEntryInSessionLane,
+  type AppendSystemEntryParams,
+} from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
 
@@ -102,15 +106,8 @@ function writeActiveRuns(runs: ActiveRun[]): void {
  * entry and drop the stale entries. Returns the runs list with stale entries for
  * this session removed (caller writes it).
  */
-function detectInterruptedRun(runs: ActiveRun[], sessionKey: string): ActiveRun[] {
-  const stale = runs.filter(
-    (r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID,
-  );
-  if (stale.length === 0) {
-    return runs;
-  }
-  const marker = stale[0];
-  appendSystemEntry({
+function buildGatewayRestartEntry(sessionKey: string, marker: ActiveRun): AppendSystemEntryParams {
+  return {
     sessionKey,
     type: "gateway-restart",
     severity: "warn",
@@ -125,8 +122,69 @@ function detectInterruptedRun(runs: ActiveRun[], sessionKey: string): ActiveRun[
     rollupKey: "gateway-restart",
     data: { runId: marker.runId, interruptedAt: marker.startedAt },
     idempotencyKey: `${marker.runId}:gateway-restart`,
+  };
+}
+
+function logRestartNoticeFailure(sessionKey: string, error: string | undefined): void {
+  log.warn(
+    `gateway-restart: failed to surface interrupted run on ${sessionKey}: ${error ?? "unknown error"}`,
+  );
+}
+
+function surfaceInterruptedRunNotice(params: {
+  sessionKey: string;
+  marker: ActiveRun;
+  mode: "before-dispatch" | "after-active-run";
+}): void {
+  const entry = buildGatewayRestartEntry(params.sessionKey, params.marker);
+  if (params.mode === "before-dispatch") {
+    const result = appendSystemEntry(entry);
+    if (!result.ok) {
+      logRestartNoticeFailure(params.sessionKey, result.error);
+      return;
+    }
+    log.info(`gateway-restart: surfaced interrupted run on ${params.sessionKey}`);
+    return;
+  }
+
+  // The lifecycle fallback fires after the embedded runner has opened its own
+  // SessionManager. Opening the transcript here with a second writer can create
+  // a second session header or fork the parent chain. Queue behind that run so
+  // it fully releases transcript ownership before the notice is appended.
+  void appendSystemEntryInSessionLane(entry)
+    .then((result) => {
+      if (!result.ok) {
+        logRestartNoticeFailure(params.sessionKey, result.error);
+        return;
+      }
+      log.info(`gateway-restart: surfaced interrupted run on ${params.sessionKey}`);
+    })
+    .catch((error: unknown) => {
+      logRestartNoticeFailure(
+        params.sessionKey,
+        error instanceof Error ? error.message : String(error),
+      );
+    });
+  log.info(`gateway-restart: queued interrupted run notice on ${params.sessionKey}`);
+}
+
+function detectInterruptedRun(
+  runs: ActiveRun[],
+  sessionKey: string,
+  mode: "before-dispatch" | "after-active-run",
+): ActiveRun[] {
+  const stale = runs.filter(
+    (r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID,
+  );
+  if (stale.length === 0) {
+    return runs;
+  }
+  const marker = stale[0];
+  surfaceInterruptedRunNotice({
+    sessionKey,
+    marker,
+    mode,
   });
-  log.info(`gateway-restart: surfaced interrupted run on ${sessionKey}`);
   return runs.filter((r) => !(r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID));
 }
 
@@ -146,7 +204,7 @@ export function surfaceInterruptedRun(sessionKey: string): void {
   }
   try {
     const runs = readActiveRuns();
-    const next = detectInterruptedRun(runs, sessionKey);
+    const next = detectInterruptedRun(runs, sessionKey, "before-dispatch");
     if (next.length !== runs.length) {
       writeActiveRuns(next);
     }
@@ -158,11 +216,10 @@ export function surfaceInterruptedRun(sessionKey: string): void {
 /**
  * Record a run as in-flight (called on lifecycle start). Also surfaces any
  * restart-interrupted run as a fallback for surfaces that do not go through
- * chat.send -- placement is imperfect there (the runner has usually already
- * loaded the session, so the notice can land off the leaf path and reach only
- * the UI), but a UI-only notice beats none. The webchat path surfaces it
- * correctly via surfaceInterruptedRun() before dispatch, which also clears the
- * stale entry so this fallback no-ops.
+ * chat.send. At this point the runner already owns the transcript, so the
+ * fallback queues its notice behind the active session lane. The webchat path
+ * surfaces it before dispatch, which clears the stale entry and makes this
+ * fallback a no-op.
  */
 export function markRunActive(params: { sessionKey: string; runId: string }): void {
   if (!params.sessionKey || !params.runId) {
@@ -170,7 +227,7 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
   }
   try {
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
-    runs = detectInterruptedRun(runs, params.sessionKey);
+    runs = detectInterruptedRun(runs, params.sessionKey, "after-active-run");
     runs.push({
       sessionKey: params.sessionKey,
       runId: params.runId,

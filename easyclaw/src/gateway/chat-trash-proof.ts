@@ -28,6 +28,11 @@ export type ChatTrashTranscriptHeaderProof = Readonly<{
   parentSession: string | null;
 }>;
 
+export type ChatTrashTranscriptHeaderAnomaly = Readonly<{
+  code: "gateway_restart_duplicate_header";
+  leadingSessionId: string;
+}>;
+
 export type ChatTrashTranscriptVariantProof = Readonly<{
   path: string;
   kind: ChatTrashTranscriptVariantKind;
@@ -35,6 +40,7 @@ export type ChatTrashTranscriptVariantProof = Readonly<{
   size: number;
   mtimeMs: number;
   header: ChatTrashTranscriptHeaderProof;
+  headerAnomaly?: ChatTrashTranscriptHeaderAnomaly;
 }>;
 
 export type ChatTrashGenerationProof = Readonly<{
@@ -137,7 +143,11 @@ type MutableEvidence = {
 };
 
 type HeaderReadResult =
-  | { status: "ok"; header: ChatTrashTranscriptHeaderProof }
+  | {
+      status: "ok";
+      header: ChatTrashTranscriptHeaderProof;
+      headerAnomaly?: ChatTrashTranscriptHeaderAnomaly;
+    }
   | { status: "missing" }
   | { status: "error" }
   | { status: "mismatch" };
@@ -150,6 +160,7 @@ type VariantReadResult =
 
 const MAX_HEADER_BYTES = 64 * 1024;
 const MAX_GENERATIONS = 128;
+const RESTART_HEADER_RACE_WINDOW_MS = 10_000;
 
 function cleanRequired(value: string, name: string): string {
   const cleaned = value.trim();
@@ -218,6 +229,114 @@ function variantKind(fileName: string): {
   return { kind: "live", archiveTimestampMs: null };
 }
 
+function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
+  if (!record || typeof record !== "object") return null;
+  const row = record as Record<string, unknown>;
+  if (
+    row.type !== "session" ||
+    typeof row.id !== "string" ||
+    !row.id.trim() ||
+    typeof row.timestamp !== "string" ||
+    !row.timestamp.trim()
+  ) {
+    return null;
+  }
+  const timestamp = row.timestamp.trim();
+  const timestampMs = Date.parse(timestamp);
+  if (!Number.isFinite(timestampMs)) return null;
+  return {
+    id: row.id.trim(),
+    timestamp,
+    timestampMs,
+    parentSession:
+      typeof row.parentSession === "string" && row.parentSession.trim()
+        ? row.parentSession.trim()
+        : null,
+  };
+}
+
+/**
+ * Recognize the exact duplicate-header prefix produced by the old restart
+ * fallback race: a fabricated header, its gateway-restart system entry, then
+ * the runner-owned header matching the transcript filename. No user or agent
+ * content may appear under the fabricated identity.
+ */
+function knownGatewayRestartHeaderRace(
+  text: string,
+  expectedSessionId: string,
+): HeaderReadResult | null {
+  const lines = text.split(/\r?\n/).slice(0, 3);
+  if (lines.length < 3 || lines.some((line) => !line.trim())) return null;
+
+  let leadingRecord: unknown;
+  let noticeRecord: unknown;
+  let expectedRecord: unknown;
+  try {
+    leadingRecord = JSON.parse(lines[0]!);
+    noticeRecord = JSON.parse(lines[1]!);
+    expectedRecord = JSON.parse(lines[2]!);
+  } catch {
+    return null;
+  }
+
+  const leadingHeader = parsedHeader(leadingRecord);
+  const expectedHeader = parsedHeader(expectedRecord);
+  if (
+    !leadingHeader ||
+    leadingHeader.id === expectedSessionId ||
+    !expectedHeader ||
+    expectedHeader.id !== expectedSessionId ||
+    expectedHeader.timestampMs > leadingHeader.timestampMs ||
+    leadingHeader.timestampMs - expectedHeader.timestampMs > RESTART_HEADER_RACE_WINDOW_MS ||
+    !noticeRecord ||
+    typeof noticeRecord !== "object"
+  ) {
+    return null;
+  }
+
+  const notice = noticeRecord as Record<string, unknown>;
+  const message =
+    notice.message && typeof notice.message === "object"
+      ? (notice.message as Record<string, unknown>)
+      : null;
+  const provenance =
+    message?.provenance && typeof message.provenance === "object"
+      ? (message.provenance as Record<string, unknown>)
+      : null;
+  const system =
+    message?.openclawSystem && typeof message.openclawSystem === "object"
+      ? (message.openclawSystem as Record<string, unknown>)
+      : null;
+  const data =
+    system?.data && typeof system.data === "object"
+      ? (system.data as Record<string, unknown>)
+      : null;
+  const runId = typeof data?.runId === "string" ? data.runId.trim() : "";
+  if (
+    notice.type !== "message" ||
+    notice.parentId !== null ||
+    notice.timestamp !== leadingHeader.timestamp ||
+    message?.role !== "user" ||
+    message.timestamp !== leadingHeader.timestampMs ||
+    provenance?.kind !== "internal_system" ||
+    system?.type !== "gateway-restart" ||
+    system.rollupKey !== "gateway-restart" ||
+    !runId ||
+    message.idempotencyKey !== `${runId}:gateway-restart`
+  ) {
+    return null;
+  }
+
+  return {
+    status: "ok",
+    header: expectedHeader,
+    headerAnomaly: {
+      code: "gateway_restart_duplicate_header",
+      leadingSessionId: leadingHeader.id,
+    },
+  };
+}
+
 function readTranscriptHeader(
   filePath: string,
   expectedSessionId: string,
@@ -263,6 +382,8 @@ function readTranscriptHeader(
     }
     const headerId = parsed.id.trim();
     if (headerId !== expectedSessionId) {
+      const knownRestartRace = knownGatewayRestartHeaderRace(text, expectedSessionId);
+      if (knownRestartRace) return knownRestartRace;
       addIssue(evidence, {
         code: "transcript_header_session_id_mismatch",
         sessionId: expectedSessionId,
@@ -335,6 +456,7 @@ function readVariant(
       size: stat.size,
       mtimeMs: stat.mtimeMs,
       header: header.header,
+      ...(header.headerAnomaly ? { headerAnomaly: header.headerAnomaly } : {}),
     },
   };
 }
