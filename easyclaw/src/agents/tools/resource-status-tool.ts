@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { getDiskTestOverrideStatus } from "../../infra/resource-disk-test-override.js";
+import { getExecMemoryReservationDiagnostics } from "../../infra/resource-exec-budget.js";
 import {
   getDiskSafeguardStatus,
   getResourceMonitorSnapshot,
@@ -28,6 +29,26 @@ function mib(bytes: number | null | undefined): number | null {
   return typeof bytes === "number" && Number.isFinite(bytes)
     ? Math.round(bytes / (1024 * 1024))
     : null;
+}
+
+function execReservationPayload(nowMs: number) {
+  const diagnostics = getExecMemoryReservationDiagnostics({ nowMs });
+  return {
+    count: diagnostics.reservationCount,
+    reservedMiB: mib(diagnostics.activeReservedBytes),
+    reservations: diagnostics.reservations.map((reservation) => ({
+      id: reservation.reservationId,
+      state: reservation.state,
+      reservedMiB: mib(reservation.reservedBytes),
+      createdAtMs: reservation.createdAtMs,
+      ageMs: reservation.ageMs,
+      owner: {
+        agentId: reservation.owner.agentId,
+        pid: reservation.owner.pid,
+      },
+    })),
+    reconciled: diagnostics.reconciliation.released,
+  };
 }
 
 function recommendationFor(snapshot: ResourceSnapshot): string {
@@ -95,11 +116,13 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
   const snapshot = getResourceMonitorSnapshot();
   const diskSafeguard = getDiskSafeguardStatus();
   const diskTestOverride = getDiskTestOverrideStatus();
+  const execReservations = execReservationPayload(nowMs);
   if (!snapshot) {
     return {
       available: false,
       diskSafeguard,
       diskTestOverride,
+      execReservations,
       note:
         "Resource monitoring is not available (no snapshot). The monitor may be disabled. " +
         "Treat resources as unknown, not as healthy.",
@@ -154,6 +177,7 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
       : undefined,
     diskSafeguard,
     diskTestOverride,
+    execReservations,
     recommendation: stale ? undefined : recommendationFor(snapshot),
     diskRecommendation: stale ? undefined : diskRecommendationFor(snapshot),
   };
@@ -170,7 +194,8 @@ export function createResourceStatusTool(): AnyAgentTool {
       "breakdown of what is taking the space). Pass refresh=true to take a fresh disk reading after " +
       "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
-      "builds), and whenever the system warns about memory or disk pressure. Includes a plain " +
+      "builds), and whenever the system warns about memory or disk pressure. Includes active protected " +
+      "exec reservations with their safe ownership diagnostics, plus a plain " +
       "recommendation for the current level.",
     parameters: ResourceStatusToolSchema,
     execute: async (_toolCallId, args) => {

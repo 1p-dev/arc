@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { OpenClawConfig } from "../config/config.js";
+import { getProcessSupervisor, type RunRecord } from "../process/supervisor/index.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const MIB = 1024 * 1024;
@@ -11,6 +12,9 @@ export const DEFAULT_EXEC_MIN_RESERVE_MIB = 1024;
 export const DEFAULT_EXEC_MEMORY_MIN_MIB = 384;
 export const DEFAULT_EXEC_MEMORY_SAMPLE_MS = 500;
 const EXEC_NODE_HEADROOM_MIB = 256;
+/** A reservation should bind to a supervisor run almost immediately after spawn. */
+export const EXEC_MEMORY_RESERVATION_PENDING_TTL_MS = 60_000;
+const EXEC_MEMORY_RESERVATION_OWNER_MAX_LENGTH = 160;
 
 export interface ResolvedExecMemoryConfig {
   enabled: boolean;
@@ -30,6 +34,45 @@ export interface ExecMemoryBudget {
   memoryLimitBytes: number;
   nodeHeapMiB: number;
   sampleMilliseconds: number;
+}
+
+/**
+ * Safe-to-display ownership only. Command text, environment values and credentials
+ * deliberately never enter reservation state.
+ */
+export interface ExecMemoryReservationOwner {
+  agentId?: string;
+  sessionKey?: string;
+  runId?: string;
+  pid?: number;
+}
+
+export type ExecMemoryReservationState = "pending" | "running";
+
+export interface ExecMemoryReservationDiagnostic {
+  reservationId: string;
+  reservedBytes: number;
+  createdAtMs: number;
+  ageMs: number;
+  state: ExecMemoryReservationState;
+  owner: ExecMemoryReservationOwner;
+}
+
+export type ExecMemoryReservationReconciliationReason = "settled" | "orphaned" | "invalid";
+
+export interface ExecMemoryReservationReconciliation {
+  reservationId: string;
+  reason: ExecMemoryReservationReconciliationReason;
+}
+
+export interface ExecMemoryReservationDiagnostics {
+  reservationCount: number;
+  activeReservedBytes: number;
+  reservations: ExecMemoryReservationDiagnostic[];
+  reconciliation: {
+    checkedAtMs: number;
+    released: ExecMemoryReservationReconciliation[];
+  };
 }
 
 export type ExecMemoryAdmission =
@@ -112,6 +155,25 @@ function mib(bytes: number): number {
   return Math.max(0, Math.floor(bytes / MIB));
 }
 
+function admissionConstraintNote(params: {
+  aggregateRemainingBytes: number;
+  safeHeadroomBytes: number;
+  minimumBytes: number;
+}): string {
+  const reservationsConstrain = params.aggregateRemainingBytes < params.minimumBytes;
+  const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
+  if (reservationsConstrain && measuredMemoryConstrains) {
+    return "Both measured cgroup memory and active protected-exec reservations consume the budget.";
+  }
+  if (reservationsConstrain) {
+    return "Active protected-exec reservations consume the remaining shared budget.";
+  }
+  if (measuredMemoryConstrains) {
+    return "Measured cgroup memory leaves insufficient protected headroom.";
+  }
+  return "The configured per-command protected-exec policy limits this command.";
+}
+
 export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): ExecMemoryAdmission {
   const resolved = resolveExecMemoryConfig(params.cfg);
   const containerLimitBytes = params.containerLimitBytes;
@@ -156,6 +218,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       reason:
         `Command not started: ${mib(availableBytes)} MiB remains in Easy's protected exec ` +
         `budget, below the ${resolved.minMemoryMiB} MiB command minimum. ` +
+        `${admissionConstraintNote({ aggregateRemainingBytes, safeHeadroomBytes, minimumBytes })} ` +
         "This is an admission limit, not a report of free system memory. " +
         "Wait for other commands to finish or reduce memory load, then try again.",
     };
@@ -176,16 +239,144 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
 }
 
 const EXEC_MEMORY_RESERVATIONS_KEY = Symbol.for("openclaw.execMemoryReservations");
+
+type ExecMemoryReservation = {
+  reservedBytes: number;
+  createdAtMs: number;
+  state: ExecMemoryReservationState;
+  owner: ExecMemoryReservationOwner;
+};
+
 const reservationState = resolveGlobalSingleton(EXEC_MEMORY_RESERVATIONS_KEY, () => ({
-  reservations: new Map<string, number>(),
+  reservations: new Map<string, ExecMemoryReservation>(),
 }));
 
 function activeReservedBytes(): number {
   let total = 0;
-  for (const bytes of reservationState.reservations.values()) {
-    total += bytes;
+  for (const reservation of reservationState.reservations.values()) {
+    total += reservation.reservedBytes;
   }
   return total;
+}
+
+function boundedOwnerValue(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return normalized ? normalized.slice(0, EXEC_MEMORY_RESERVATION_OWNER_MAX_LENGTH) : undefined;
+}
+
+function normalizeReservationOwner(
+  owner: ExecMemoryReservationOwner | undefined,
+): ExecMemoryReservationOwner {
+  const pid =
+    typeof owner?.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0
+      ? owner.pid
+      : undefined;
+  const normalized: ExecMemoryReservationOwner = {};
+  const agentId = boundedOwnerValue(owner?.agentId);
+  const sessionKey = boundedOwnerValue(owner?.sessionKey);
+  const runId = boundedOwnerValue(owner?.runId);
+  if (agentId) normalized.agentId = agentId;
+  if (sessionKey) normalized.sessionKey = sessionKey;
+  if (runId) normalized.runId = runId;
+  if (pid) normalized.pid = pid;
+  return normalized;
+}
+
+type ReservationRunRecord = Pick<RunRecord, "state" | "pid">;
+
+export interface ExecMemoryReservationReconciliationOptions {
+  nowMs?: number;
+  getRunRecord?: (runId: string) => ReservationRunRecord | undefined;
+  isProcessAlive?: (pid: number) => boolean;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === "EPERM";
+  }
+}
+
+/**
+ * Reclaim reservations only when the process supervisor has recorded a settled
+ * run, a bound PID is demonstrably dead, or an unbound reservation outlives the
+ * short spawn window. A live but unrecognised PID remains reserved fail-closed.
+ */
+export function reconcileExecMemoryReservations(
+  options: ExecMemoryReservationReconciliationOptions = {},
+): { checkedAtMs: number; released: ExecMemoryReservationReconciliation[] } {
+  const checkedAtMs = options.nowMs ?? Date.now();
+  const getRunRecord =
+    options.getRunRecord ?? ((runId: string) => getProcessSupervisor().getRecord(runId));
+  const checkProcessAlive = options.isProcessAlive ?? isProcessAlive;
+  const released: ExecMemoryReservationReconciliation[] = [];
+
+  for (const [reservationId, reservation] of reservationState.reservations) {
+    const ageMs = Math.max(0, checkedAtMs - reservation.createdAtMs);
+    const runId = reservation.owner.runId;
+    if (!runId) {
+      if (ageMs >= EXEC_MEMORY_RESERVATION_PENDING_TTL_MS) {
+        reservationState.reservations.delete(reservationId);
+        released.push({ reservationId, reason: "invalid" });
+      }
+      continue;
+    }
+
+    const run = getRunRecord(runId);
+    if (run) {
+      if (run.state === "exited") {
+        reservationState.reservations.delete(reservationId);
+        released.push({ reservationId, reason: "settled" });
+        continue;
+      }
+      if (typeof run.pid === "number" && run.pid > 0) {
+        reservation.owner.pid = run.pid;
+      }
+      reservation.state = "running";
+      continue;
+    }
+
+    if (reservation.owner.pid && !checkProcessAlive(reservation.owner.pid)) {
+      reservationState.reservations.delete(reservationId);
+      released.push({ reservationId, reason: "orphaned" });
+      continue;
+    }
+    if (!reservation.owner.pid && ageMs >= EXEC_MEMORY_RESERVATION_PENDING_TTL_MS) {
+      reservationState.reservations.delete(reservationId);
+      released.push({ reservationId, reason: "invalid" });
+    }
+  }
+
+  return { checkedAtMs, released };
+}
+
+export function getExecMemoryReservationDiagnostics(
+  options: ExecMemoryReservationReconciliationOptions = {},
+): ExecMemoryReservationDiagnostics {
+  const reconciliation = reconcileExecMemoryReservations(options);
+  const nowMs = reconciliation.checkedAtMs;
+  const reservations = Array.from(reservationState.reservations.entries())
+    .map(([reservationId, reservation]) => ({
+      reservationId,
+      reservedBytes: reservation.reservedBytes,
+      createdAtMs: reservation.createdAtMs,
+      ageMs: Math.max(0, nowMs - reservation.createdAtMs),
+      state: reservation.state,
+      owner: { ...reservation.owner },
+    }))
+    .sort((left, right) => left.createdAtMs - right.createdAtMs);
+  return {
+    reservationCount: reservations.length,
+    activeReservedBytes: activeReservedBytes(),
+    reservations,
+    reconciliation,
+  };
 }
 
 /** Atomically decide and reserve from the shared command pool. JavaScript's
@@ -193,7 +384,11 @@ function activeReservedBytes(): number {
  * before either child has had time to appear in cgroup measurements. */
 export function reserveExecMemoryBudget(
   params: Omit<ExecMemoryAdmissionInput, "activeReservedBytes">,
+  owner?: ExecMemoryReservationOwner,
 ): ExecMemoryAdmission {
+  // A new admission is the critical recovery point: reclaim only reservations
+  // that can be proven settled, orphaned or invalid before calculating capacity.
+  reconcileExecMemoryReservations();
   const admission = resolveExecMemoryAdmission({
     ...params,
     activeReservedBytes: activeReservedBytes(),
@@ -202,14 +397,47 @@ export function reserveExecMemoryBudget(
     return admission;
   }
   const reservationId = randomUUID();
-  reservationState.reservations.set(reservationId, admission.budget.memoryLimitBytes);
+  reservationState.reservations.set(reservationId, {
+    reservedBytes: admission.budget.memoryLimitBytes,
+    createdAtMs: Date.now(),
+    state: "pending",
+    owner: normalizeReservationOwner(owner),
+  });
   return { ...admission, reservationId };
+}
+
+/** Bind the pre-spawn reservation to the supervisor run that now owns it. */
+export function bindExecMemoryReservation(
+  reservationId: string | undefined,
+  owner: Pick<ExecMemoryReservationOwner, "runId" | "pid">,
+): boolean {
+  if (!reservationId) {
+    return false;
+  }
+  const reservation = reservationState.reservations.get(reservationId);
+  if (!reservation) {
+    return false;
+  }
+  reservation.owner = { ...reservation.owner, ...normalizeReservationOwner(owner) };
+  reservation.state = reservation.owner.runId ? "running" : "pending";
+  return true;
 }
 
 export function releaseExecMemoryReservation(reservationId: string | undefined): void {
   if (reservationId) {
     reservationState.reservations.delete(reservationId);
   }
+}
+
+/** Ensure every terminal process outcome, including an aborted or failed run, releases its budget. */
+export function releaseExecMemoryReservationWhenSettled(
+  reservationId: string | undefined,
+  settled: Promise<unknown>,
+): void {
+  void settled.then(
+    () => releaseExecMemoryReservation(reservationId),
+    () => releaseExecMemoryReservation(reservationId),
+  );
 }
 
 export function resetExecMemoryReservationsForTests(): void {

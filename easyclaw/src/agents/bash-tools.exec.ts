@@ -16,7 +16,9 @@ import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.j
 import { CgroupReader } from "../infra/resource-cgroup.js";
 import {
   applyExecNodeHeap,
+  bindExecMemoryReservation,
   releaseExecMemoryReservation,
+  releaseExecMemoryReservationWhenSettled,
   reserveExecMemoryBudget,
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
@@ -640,37 +642,6 @@ export function createExecTool(
 
       let memoryBudget: ExecMemoryBudget | null = null;
       let memoryReservationId: string | undefined;
-      if (!sandbox) {
-        try {
-          const memory = new CgroupReader().readMemory();
-          const admission = reserveExecMemoryBudget({
-            cfg: loadConfig(),
-            containerLimitBytes: memory?.limitBytes,
-            containerWorkingSetBytes: memory?.workingSetBytes,
-          });
-          if (!admission.allowed) {
-            return failedTextResult(`${getWarningText()}${admission.reason}`, {
-              status: "failed",
-              exitCode: null,
-              durationMs: 0,
-              aggregated: "",
-              cwd: workdir,
-            });
-          }
-          memoryBudget = admission.budget;
-          memoryReservationId = admission.reservationId;
-          if (memoryBudget) {
-            applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);
-          }
-        } catch (err) {
-          releaseExecMemoryReservation(memoryReservationId);
-          memoryReservationId = undefined;
-          memoryBudget = null;
-          // Fail open: an unreadable config/cgroup must make neither the
-          // gateway nor command execution unavailable.
-          logInfo(`exec: memory budget unavailable (${String(err)})`);
-        }
-      }
 
       let runtimeExecCommand = execCommandOverride;
       let preparedVaultUse: AgentExecVaultUse | undefined;
@@ -681,7 +652,7 @@ export function createExecTool(
         );
       }
       if (!sandbox && host === "gateway" && agentId) {
-        try {
+        await (async () => {
           const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
           const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
           if (cronJobId) {
@@ -795,14 +766,47 @@ export function createExecTool(
               `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
             );
           }
-        } catch (err) {
-          releaseExecMemoryReservation(memoryReservationId);
-          memoryReservationId = undefined;
-          throw err;
-        }
+        })();
       }
 
       let run: Awaited<ReturnType<typeof runExecProcess>>;
+      if (!sandbox) {
+        try {
+          const memory = new CgroupReader().readMemory();
+          const admission = reserveExecMemoryBudget(
+            {
+              cfg: loadConfig(),
+              containerLimitBytes: memory?.limitBytes,
+              containerWorkingSetBytes: memory?.workingSetBytes,
+            },
+            {
+              agentId,
+              sessionKey: defaults?.sessionKey ?? notifySessionKey,
+            },
+          );
+          if (!admission.allowed) {
+            return failedTextResult(`${getWarningText()}${admission.reason}`, {
+              status: "failed",
+              exitCode: null,
+              durationMs: 0,
+              aggregated: "",
+              cwd: workdir,
+            });
+          }
+          memoryBudget = admission.budget;
+          memoryReservationId = admission.reservationId;
+          if (memoryBudget) {
+            applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);
+          }
+        } catch (err) {
+          releaseExecMemoryReservation(memoryReservationId);
+          memoryReservationId = undefined;
+          memoryBudget = null;
+          // Fail open: an unreadable config/cgroup must make neither the
+          // gateway nor command execution unavailable.
+          logInfo(`exec: memory budget unavailable (${String(err)})`);
+        }
+      }
       try {
         run = await runExecProcess({
           command: params.command,
@@ -827,11 +831,16 @@ export function createExecTool(
         releaseExecMemoryReservation(memoryReservationId);
         throw err;
       }
+      if (
+        memoryReservationId &&
+        !bindExecMemoryReservation(memoryReservationId, { runId: run.session.id, pid: run.pid })
+      ) {
+        run.kill();
+        await run.promise;
+        throw new Error("Protected exec reservation expired before the command could start.");
+      }
       if (memoryReservationId) {
-        void run.promise.then(
-          () => releaseExecMemoryReservation(memoryReservationId),
-          () => releaseExecMemoryReservation(memoryReservationId),
-        );
+        releaseExecMemoryReservationWhenSettled(memoryReservationId, run.promise);
       }
 
       let yielded = false;

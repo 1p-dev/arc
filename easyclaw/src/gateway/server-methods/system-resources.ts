@@ -4,6 +4,7 @@ import {
   getDiskTestOverrideStatus,
   setDiskTestOverride,
 } from "../../infra/resource-disk-test-override.js";
+import { getExecMemoryReservationDiagnostics } from "../../infra/resource-exec-budget.js";
 import { getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import {
   getDiskSafeguardStatus,
@@ -61,6 +62,9 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         safeMode: getSafeModeStatus(),
         diskSafeguard: getDiskSafeguardStatus(),
         diskTestOverride: getDiskTestOverrideStatus(),
+        // Operator-read diagnostic for protected exec admission. Reservation
+        // records intentionally exclude command text, environment and credentials.
+        execReservations: getExecMemoryReservationDiagnostics(),
       },
       undefined,
     );

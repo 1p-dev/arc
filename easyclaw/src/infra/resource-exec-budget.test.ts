@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   applyExecNodeHeap,
+  bindExecMemoryReservation,
+  EXEC_MEMORY_RESERVATION_PENDING_TTL_MS,
+  getExecMemoryReservationDiagnostics,
   releaseExecMemoryReservation,
+  releaseExecMemoryReservationWhenSettled,
+  reconcileExecMemoryReservations,
   reserveExecMemoryBudget,
   resetExecMemoryReservationsForTests,
   resolveExecMemoryAdmission,
@@ -60,6 +65,24 @@ describe("exec memory admission", () => {
       expect(exhausted.reason).toContain("not a report of free system memory");
       expect(exhausted.reason).toContain("other commands");
     }
+  });
+
+  it("explains whether measured memory, reservations, or both blocked admission", () => {
+    const measured = decide({ containerWorkingSetBytes: 5.5 * GIB });
+    expect(!measured.allowed && measured.reason).toContain("Measured cgroup memory");
+
+    const reservations = decide({ activeReservedBytes: Math.floor(6 * GIB * 0.5) });
+    expect(!reservations.allowed && reservations.reason).toContain(
+      "Active protected-exec reservations",
+    );
+
+    const both = decide({
+      containerWorkingSetBytes: 5.5 * GIB,
+      activeReservedBytes: Math.floor(6 * GIB * 0.5),
+    });
+    expect(!both.allowed && both.reason).toContain(
+      "Both measured cgroup memory and active protected-exec reservations",
+    );
   });
 
   it("admits a second command within the protected pool on a 4 GiB instance", () => {
@@ -151,6 +174,112 @@ describe("exec memory admission", () => {
     }
     const third = reserveExecMemoryBudget(params);
     expect(third.allowed && third.budget?.memoryLimitBytes).toBeGreaterThan(2 * GIB);
+  });
+
+  it("records bounded ownership diagnostics without command content", () => {
+    const admission = reserveExecMemoryBudget(
+      {
+        containerLimitBytes: 6 * GIB,
+        containerWorkingSetBytes: 0.8 * GIB,
+      },
+      {
+        agentId: `agent-${"x".repeat(200)}`,
+        sessionKey: "agent:worker:session",
+      },
+    );
+    expect(admission.allowed && admission.reservationId).toBeTruthy();
+
+    const diagnostics = getExecMemoryReservationDiagnostics({ nowMs: Date.now() });
+    expect(diagnostics).toMatchObject({
+      reservationCount: 1,
+      activeReservedBytes: Math.floor(2.4 * GIB),
+    });
+    expect(diagnostics.reservations[0]).toMatchObject({
+      state: "pending",
+      owner: { sessionKey: "agent:worker:session" },
+    });
+    expect(diagnostics.reservations[0]?.owner.agentId?.length).toBeLessThanOrEqual(160);
+    expect(JSON.stringify(diagnostics)).not.toContain("command");
+  });
+
+  it("releases normal, aborted and failed reservations when the process settles", async () => {
+    const params = {
+      containerLimitBytes: 6 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    const normal = reserveExecMemoryBudget(params);
+    const aborted = reserveExecMemoryBudget(params);
+    expect(normal.allowed && normal.reservationId).toBeTruthy();
+    expect(aborted.allowed && aborted.reservationId).toBeTruthy();
+
+    if (normal.allowed) {
+      releaseExecMemoryReservationWhenSettled(normal.reservationId, Promise.resolve());
+    }
+    if (aborted.allowed) {
+      releaseExecMemoryReservationWhenSettled(aborted.reservationId, Promise.resolve("aborted"));
+    }
+    await Promise.resolve();
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(0);
+
+    const failed = reserveExecMemoryBudget(params);
+    if (failed.allowed) {
+      const processFailure = Promise.reject(new Error("process failed"));
+      releaseExecMemoryReservationWhenSettled(failed.reservationId, processFailure);
+      await expect(processFailure).rejects.toThrow("process failed");
+      await Promise.resolve();
+    }
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(0);
+  });
+
+  it("does not create a reservation for a rejected execution", () => {
+    const params = {
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    reserveExecMemoryBudget(params);
+    reserveExecMemoryBudget(params);
+    const rejected = reserveExecMemoryBudget(params);
+    expect(rejected.allowed).toBe(false);
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(2);
+  });
+
+  it("reconciles settled, orphaned and expired-unbound reservations deterministically", () => {
+    const params = {
+      cfg: { resources: { exec: { memoryFraction: 0.1 } } } as unknown as OpenClawConfig,
+      containerLimitBytes: 6 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    const settled = reserveExecMemoryBudget(params);
+    const orphaned = reserveExecMemoryBudget(params);
+    const invalid = reserveExecMemoryBudget(params);
+    if (!settled.allowed || !orphaned.allowed || !invalid.allowed) {
+      throw new Error("expected three test reservations");
+    }
+    bindExecMemoryReservation(settled.reservationId, { runId: "settled-run", pid: 101 });
+    bindExecMemoryReservation(orphaned.reservationId, { runId: "orphaned-run", pid: 102 });
+
+    const createdAtMs = getExecMemoryReservationDiagnostics({
+      nowMs: Date.now(),
+      getRunRecord: (runId) =>
+        runId === "settled-run" || runId === "orphaned-run" ? { state: "running" } : undefined,
+      isProcessAlive: () => true,
+    }).reservations.find(
+      (reservation) => reservation.reservationId === invalid.reservationId,
+    )?.createdAtMs;
+    expect(createdAtMs).toBeTypeOf("number");
+    const result = reconcileExecMemoryReservations({
+      nowMs: (createdAtMs ?? 0) + EXEC_MEMORY_RESERVATION_PENDING_TTL_MS,
+      getRunRecord: (runId) => (runId === "settled-run" ? { state: "exited" } : undefined),
+      isProcessAlive: (pid) => pid === 101,
+    });
+    expect(result.released).toEqual(
+      expect.arrayContaining([
+        { reservationId: settled.reservationId, reason: "settled" },
+        { reservationId: orphaned.reservationId, reason: "orphaned" },
+        { reservationId: invalid.reservationId, reason: "invalid" },
+      ]),
+    );
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(0);
   });
 });
 
