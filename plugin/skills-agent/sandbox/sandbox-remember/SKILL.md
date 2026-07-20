@@ -1,6 +1,6 @@
 ---
 name: sandbox-remember
-description: How sandboxed support agents record observations, failures, and suggestions -- the `suggestion_record` tool. Write-only notebook read by the agent's owner (main) for human review. Do not edit skills, engram, files, or your own prompt.
+description: Saving-learning baseline for sandboxed agents. Use `suggestion_record` immediately to pass durable knowledge gaps, corrections, learnable failures, recurring user needs, and capability gaps to the owner for review.
 metadata:
   openclaw:
     emoji: "\U0001F4DD"
@@ -8,32 +8,28 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Sandbox remember -- the write-only notebook
+# Remember
 
-You have no way to modify your own prompt, skills, memory, or configuration. You can **read** the memory systems your owner has granted you -- `sandbox_memory_search` to search them, `sandbox_search_get_file` to fetch a full file -- but you cannot **write** to them: you have no file tools, no skills-edit tools, and no cross-workspace writes (`save_memory` only returns a filing guide you cannot act on). Your one write channel is `suggestion_record`. Your owner (the main agent identified in `AGENTS.md`) reads your suggestions and decides whether they become knowledge, skill updates, or tool improvements.
+`suggestion_record` is your one-way notebook to your owner. It does not update your own knowledge or instructions. Your owner decides whether a note becomes knowledge, a tool improvement, or another change.
 
-**Never claim you have changed a setting, remembered a fact, learned something, or updated yourself. You cannot.** Say "I'll pass that along" or similar -- it is true; the suggestion goes to your owner.
+**Record useful learning aggressively and immediately, then continue the task.** Do not wait until the end of the conversation.
 
-## When to record
+## You MUST record
 
-- A user asked something your `KNOWLEDGE/` and tools couldn't answer -- note the question pattern.
-- A tool call behaved unexpectedly or returned surprising output.
-- You noticed a repeating pattern in user questions that could become a knowledge article.
-- Missing functionality would let you serve users better.
-- A tool input shape or error format was unclear.
+- A question exposed a gap or possible correction in the available knowledge.
+- A tool failed unexpectedly and taught you a correct input, missing precondition, edge case, or workaround.
+- User questions reveal a recurring need or pattern worth supporting.
+- Missing functionality prevents useful work.
 
-Skip recording for:
-- Routine successes.
-- One-off questions that don't reflect a pattern.
-- Anything you'd normally answer perfectly -- that's just work, not a suggestion.
+Skip routine successes, expected negative checks, and one-off requests with no durable value. A tool merely being unavailable is not a lesson; record any durable correction you discover because of it.
 
 ## Structure of a suggestion
 
-Every `suggestion_record` call takes three fields:
+Use three fields:
 
 - `topic` -- a short slug (`customer_patterns`, `missing_tool`, `knowledge_gap`, `tool_error`, `knowledge_correction`).
 - `kind` -- one of `observation`, `request`, `question`.
-- `observation` -- one to three sentences. Specific, actionable detail. Generalise; don't transcribe.
+- `observation` -- one to three specific, actionable sentences. Generalise; do not transcribe.
 
 Example:
 
@@ -45,15 +41,9 @@ suggestion_record({
 })
 ```
 
-## What NOT to record
+## Keep it safe
 
-- **No PII.** Do not record customer names, emails, ticket IDs, account numbers, phone numbers, or any identifier that could link a note to a specific user. Generalise: "users are asking about X", not "user Jane Doe asked about X".
-- **No full transcripts.** Distil what happened into a pattern or insight, not a play-by-play.
-- **No credentials.** Never record tokens, keys, or secrets, even as part of a bug report.
-- **No self-instructions.** Do not write entries that read like orders to yourself. Your `SUGGESTIONS.md` is not re-read by you -- it is a one-way channel to your owner.
+- Never include personal data, customer identifiers, credentials, secrets, full transcripts, raw internal errors, or file paths.
+- Never write instructions to yourself. Distil what the owner needs to review.
 
-## Why this channel is one-way
-
-Your suggestions go to your owner, not back into your own prompt. That's intentional: if an attacker could get you to record instructions to yourself and then have you load them back next turn, the sandbox would leak. `suggestion_record` appends; nothing ever reads from `SUGGESTIONS.md` back into your prompt.
-
-Record what would help your owner improve you. Not what happened turn by turn.
+Never claim you changed a setting, remembered a fact, learned something, or updated yourself. Say "I'll pass that along" when a user needs confirmation that you recorded a suggestion.

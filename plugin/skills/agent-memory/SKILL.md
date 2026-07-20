@@ -1,6 +1,6 @@
 ---
 name: agent-memory
-description: The save-side rule -- when a save trigger fires, decide whether to save (or edit a skill / AGENTS.md instead) and call save_memory. The tool routes to the right memory system based on what you're saving. Pairs with nano-loop (which lists the triggers).
+description: Full save-side filing overview for agents with writable memory. Load when nano-saving-memory points here to route durable knowledge to a primary Memory Space, another writable Memory Space, a skill note, or AGENTS.md, using save_memory for discovery and guarded Workspace tools for memory files.
 metadata:
   openclaw:
     emoji: "\U0001F9E0"
@@ -10,156 +10,62 @@ disable-model-invocation: true
 
 # Saving memory
 
-You are stateless across sessions. `save_memory` is how knowledge persists. This skill is **step 3 of the `nano-loop`**: when any save trigger fires, decide whether and what to save, then call the tool.
+`nano-loop` decides **when** to save. `nano-saving-memory` gives the quick routing rule. This skill covers the filing details.
 
-This is the **save** side of memory. The **recall** side is `context_search` — it fans out across your memory systems (plus sessions, files, skills, tools, flows). You don't read a memory file by hand to recall; you search. For the full picture of how memory works on this platform, see `easy-memory-search`.
+Use `context_search` to recall memory. Load `easy-memory-search` only when you need the wider search and memory architecture. For a guided, multi-turn session that fills a Memory Space from interviews, pasted material or file drops, load `memory-building`.
 
-## Hard rule
+## Choose the destination
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file. Never guess a memory-system slug either.** Always call `save_memory({})` first to see what's writable for you, unless the operator named the system explicitly (e.g. "save this to easy-support-kb"). `engram` is main's slug; other agents have their own — assuming `engram` from a different workspace wastes turns.
+Save where the future recall cue lives:
 
-For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and use the guarded `workspace_write_file` or `workspace_edit_file` tool. These tools enforce effective Memory `manage` access. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
+- **An always-on rule** that must affect every turn belongs in your own `AGENTS.md`. Keep it lean and remove stale rules whenever you edit it.
+- **A lesson about a tool, skill or flow** belongs in that skill. Edit a project-owned skill when its body needs correction; use a skill note for a small lesson that should surface on future `skills_load` calls.
+- **Durable knowledge from your role** normally belongs in your own primary Memory Space. A coder keeps coding context, a travel agent keeps travel context, and the main agent keeps the broad operator context. Use another Memory Space only when its purpose and audience are the natural home.
 
-For the **skill-notes** route, `save_memory` writes immediately and returns a confirmation. That's the only route with side effects.
+Avoid duplicating one fact across destinations unless each copy serves a different recall cue.
 
-If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
+## Quick primary-memory route
 
-For **bulk capture sessions** — the operator wants to sit down and fill a memory system across many turns (paste, file drops, quizzed answers) — load `memory-building` instead. This skill (`agent-memory`) is the per-save rule on interrupt-driven triggers; `memory-building` runs a guided multi-turn loop.
+Your primary Memory Space's `READ.md` is supplied in your prompt. When the knowledge belongs there, the inbox path is clear, and you already have its current guarded Workspace target, create a dated inbox note with `workspace_write_file`. Use `workspace_edit_file` when updating an existing entry.
 
-## The primary rule
+The inbox is the fast-capture default. File directly into a concept, event or other structured location only when the Memory Space's writer rules clearly allow it.
 
-**Save where the next turn's search will look.**
+If the target, destination or filing rule is uncertain, use the guided route below.
 
-Before saving, predict the recall cue. What question would a future agent ask that should surface this lesson?
+## `save_memory` contract
 
-- If no future search would hit this memory, don't save. Writing it is noise.
-- If the memory describes *how* a tool / skill / flow works, the right move is usually editing the skill (or its NOTES) -- not a memory entry. The skill is the recall cue.
-- If the memory must apply every turn regardless of topic, edit `AGENTS.md` (the priming slot). Keep it lean.
-- Otherwise, call `save_memory`.
+`save_memory` has three useful forms:
 
-## Save triggers
+- `save_memory({})` lists the Memory Spaces you can write to. When only one is writable, it returns that Space's full guide instead.
+- `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md`, `WRITE.md`, and any writer-protocol skill. It does not write a memory file.
+- `save_memory({ skill: "<name>", lesson: "<clear lesson>" })` writes a skill note immediately. Project-owned skills stay in their project bundle; other skills default to shared notes and may use `scope: "agent"` for a private lesson.
 
-Canonical list is in `nano-loop` step 3. Short version -- any of the following firing means stop, decide, save (if appropriate), resume:
+A bare `save_memory({ lesson: "..." })` has no destination and is refused.
 
-- Tool call returned an error or needed a retry with a different shape
-- You used a workaround because the obvious approach failed
-- You forgot an ID, path, or required param and had to look it up
-- You mis-applied a skill, skipped a step, or misread an API contract
-- A tool behaved differently than expected (rate limit, timeout, surprise output)
-- The operator corrected you, even mildly ("actually it's Y")
-- You re-discovered something already known
-- A new fact, preference, decision, technique, or external resource worth keeping
-- You added an account, API, service or integration whose intended future use or reusable operating guidance should be remembered
+Use discovery when the operator has not named a Memory Space and you do not already know the correct target. If the operator names one, request its guide directly. If access is denied, tell the operator rather than routing around the boundary.
 
-The list is canonical. Don't invent new triggers; don't argue with the ones that are there.
+## File through a Memory Space guide
 
-## How to save
+When `save_memory` returns a guide:
 
-`save_memory` has **two response modes**:
+1. Load the writer-protocol skill if the guide names one, then apply the local `WRITE.md` overrides.
+2. Read `READ.md` for the layout and `WRITE.md` for filing, naming and update rules.
+3. Use the exact `workspaceId` and `basePath` returned by the guide. Replace only the path placeholder with the destination selected from the rules.
+4. Use `workspace_write_file` to create an entry or `workspace_edit_file` to update one. Do not use an unscoped raw file tool for Memory Space content.
 
-- **Guide mode** (memory systems): returns markdown with the system's READ.md + WRITE.md inline. No file is written. You then use guarded `workspace_write_file` to create a file or `workspace_edit_file` to update one.
-- **Direct-write mode** (skill notes only): writes the NOTES.md file immediately and returns a confirmation.
+For a public Memory Space, remove credentials, personal data, internal infrastructure, security details and unreleased information before writing.
 
-### Memory-system route — saving to a shared knowledge base
+Memory files become available to `context_search` after Fold indexes them. Skill notes surface on the next applicable `skills_load`.
 
-When you have content that belongs in a memory system (an operator-provided document, a learning to remember, an observation to file):
+## Evolve a Memory Space when needed
 
-**Step 1 — discover before you guess.**
+When the current contract no longer describes how the Space should work and you are sure of the change:
 
-**Default: `save_memory({})` with no arguments.** The tool returns the list of memory systems you have write access to (slug, root, audience, purpose, categories). If only one is writable for you it skips the list and returns that system's full guide directly.
+- Update `WRITE.md` for filing, naming, voice or deduplication rules.
+- Update `READ.md` for structure, categories or consumer guidance.
+- Update `README.md` for purpose, audience, ownership or lifecycle.
+- Use `memory_system_update_access` for read, write and search access. Do not hand-edit `system/access.json`.
 
-You can save any list of memory space results to AGENTS.md, to save time later. Though make a note that new memory storage areas may appear, and others be removed - so check back if things don't add up.
+Record a dated line in `system/changelog.md` when changing a contract file. Do not restructure existing content as a side effect of clarifying the contract. If you are unsure, capture the knowledge in the inbox and leave the structural decision for the owner.
 
-Do **not** assume the slug. Different workspaces have different slugs — main's primary memory is `engram`, but other agents' engrams register as `<agent>-engram` (e.g. `lena-engram`, `coordinator-engram`), and you may still meet legacy names like `general-mem`. Guessing `engram` from a different workspace wastes turns; the tool returns `system_not_found` and you have to retry. The empty-args call is one round-trip and tells you exactly what's available.
-
-Only pass `target_slug` when:
-
-- The operator named the system explicitly ("save this to easy-support-kb"), OR
-- You're in a multi-step task and you already discovered the slug earlier this session and saw its READ/WRITE.
-
-In both cases `save_memory({ target_slug: "<slug>" })` returns the system root path, audience, purpose, the full READ.md (layout), and the full WRITE.md (filing rules).
-
-If access is denied: the tool returns `access_denied`. Tell the operator; don't try to bypass.
-
-**Step 2 — read both READ.md and WRITE.md.** READ.md tells you the layout (which categories exist, where events live, what shape concept files take). WRITE.md tells you the filing rules (where new entries go, naming conventions, voice, dedup behaviour, whether to update an existing file vs. create a new one). You need both: READ.md so you know what's *there*; WRITE.md so you know how to *add to it*.
-
-**Step 3 — save through the guarded Workspace tools** at the destination WRITE.md gives you, against the layout READ.md describes. Use `workspace_write_file` to create a file and `workspace_edit_file` to update an existing file. The system root is in the `save_memory` response; everything else (inbox path, concepts path, events path) comes from READ.md. Do not use an unscoped raw file tool for Memory content.
-
-**Step 4 — if WRITE.md doesn't cover your case** (no clean category fit, two rules conflict, the voice doesn't match): note the issue in the file body you just wrote, AND edit `WRITE.md` itself to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` when you change a contract file. Memory systems are designed to evolve — see "Memory systems are mutable" below.
-
-**Public memory systems**: the audience field will say `public ⚠️`. Public means external users (customer-facing bots, support endpoints, indexers) can read the content. Re-read your file body for credentials, internal hostnames, customer PII, unreleased product details, security info, internal pricing — anything embarrassing if leaked. If unsure, pick an `internal` system instead.
-
-### Skill notes route — saving a lesson tied to a specific skill
-
-```
-save_memory({ skill: "<skill-name>", lesson: "<one sentence>" })
-```
-
-Appends to that skill's `NOTES.md` **immediately** (no separate write step). Omit `scope` to follow the resolved skill: a project-owned body writes only to its project bundle, while other bodies default to shared notes and may use `scope: "agent"`. Future `skills_load` calls surface the applicable lesson with its scope label. Use this route when the lesson is about a tool or skill mechanic and should ride with the skill, not a memory system.
-
-### Bare lesson — removed
-
-```
-save_memory({ lesson: "<one sentence>" })   ← refused, no destination
-```
-
-This used to be the "engram-core" fallback that wrote to a workspace-local `engram/memory.md` (the v1 engram shape). It's gone. Every workspace that should have memory has a registered memory system now (via the v0.2.2 upgrade), so a bare lesson with no `target_slug` or `skill` is always a routing mistake. The tool refuses the call and returns the writable-systems list so you can pick one.
-
-## When to edit a skill or AGENTS.md instead
-
-If the same mistake has happened twice, the skill is wrong. Fix it -- don't paper over with a memory entry.
-
-- **Lesson is about how to use a tool / skill / flow** → edit the skill body, or append via `save_memory({ skill, lesson })` (lands in the skill's NOTES.md).
-- **Lesson must apply on every turn regardless of topic** → edit `AGENTS.md`. Rules only; no mechanics (mechanics live in skills). Keep it under ~30 lines as a rough budget -- every byte costs every turn. When a line stops being every-turn important, demote it via `save_memory`.
-
-## Be honest about what's worth saving
-
-Most save triggers should not produce a save. Routine completions, things obvious from the tool used, things only relevant to this one turn -- not lessons. If no future search would hit it, the write is noise. The trigger fires to make you *consider* saving, not to commit you.
-
-## Memory systems are mutable
-
-A memory system's contract files (`README.md`, `READ.md`, `WRITE.md`, `access.json`) are not immutable. When the operator asks for the system to behave differently -- "be stricter about filing", "stop putting things in inbox, just write straight into concepts", "let the support bot read this", "use date-based shards instead of topic-based" -- **edit the relevant contract file**.
-
-- Filing rules, naming conventions, sharding strategy, dedup behaviour → edit `WRITE.md`.
-- Structure map, categories, voice expectations for consumers → edit `READ.md`.
-- ACLs (who reads / writes / searches — the r/w/s flags) → call `memory_system_update_access`. Don't hand-edit `system/access.json`; the tool validates the shape, bumps the changelog, and emits the update events.
-- Purpose, audience, ownership, lifecycle → edit `README.md`.
-
-Append a one-line entry to `system/changelog.md` with the date and reason so future agents can see how the system evolved. Do not move existing content during the edit -- that's a separate restructure operation. Just update the rules.
-
-This applies to engram and to any memory system you have write access to.
-
-## Sandboxed agents
-
-You cannot call `save_memory` directly. See `sandbox-remember` for how observations get back to memory (custom tools, design in progress).
-
-## Save first, ship second
-
-If you worked around a failed tool call, save the lesson **before** returning the result. Deliver-then-forget is the most common save-side failure.
-
-## Never say "I'll remember that"
-
-without calling `save_memory` (or editing the relevant skill / AGENTS.md). If there was no side effect, you did not remember. The phrase has no meaning otherwise.
-
-## Be honest about *when* a save becomes recallable
-
-A memory-system save (you wrote a file under `<root>/memory/inbox/` after the save_memory guide) lands inside the Fold-indexed memory zone, so it's recallable on the next `context_search` — but only after Fold's next sync. The flow is:
-
-1. `save_memory({ target_slug })` returns the READ.md + WRITE.md guide.
-2. You write the file to `<root>/memory/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
-3. Fold's next sync indexes the new file — from then on `context_search` finds it, inbox or not.
-4. Later, the engram sleep pass consolidates inbox → `<root>/memory/concepts/<cat>/...`. That changes the *structure* (raw note → curated concept file), not the searchability — the entry was already recallable from the inbox.
-
-So recall latency is Fold-sync latency, usually short. Do **not** offer a sleep pass to make a save "available sooner" — `memory_system_sleep_trigger` files inbox notes into concepts; it does not make anything recallable that wasn't already. In the SAME conversation you still have the content in your active context, so you can "remember" it inline.
-
-When the operator asks you to remember something and you save it, tell the truth about timing:
-
-> "Noted. I've saved it to <slug>'s inbox — it'll be searchable as soon as the index picks it up, usually within minutes."
-
-NOT:
-
-> "Remembered." *(fine in spirit, but don't promise instant recall in a brand-new session — the index may not have synced yet)*
-
-All of this presumes the system has a Fold project attached — no Fold project, no fan-out, no recall. If `context_search` never returns hits from a system you know has content, check the binding with `memory_system_attach_fold({ slug })`; it verifies and heals broken or stale bindings and is safe to run any time.
-
-For skill-notes saves, recall IS instant — the lesson lands in `<skill>/NOTES.md` which `skills_load` surfaces every time. The timing caveat is specifically about memory-system writes waiting on the next index sync.
+Never claim to have remembered something until a file, skill note or always-on rule was actually written.

@@ -18,6 +18,7 @@ When work fits another agent better -- it's their domain, they'd do it better, o
 ## Pick a target
 
 - Match on **domain, not keywords** ("website builder" fits "build me a landing page"). **Narrowest specialist wins**; generalists are the fallback, not the default.
+- Do not use `main` as the general fallback; use `General` when it is available.
 - Agent already warm on this topic? Suggest continuing there. Two good fits? Ask in one line. No good fit? Do it yourself or flag the gap -- a bad delegation is worse than none.
 - Template but no agent: offer to forge one (main), or ask main (worker). Coordinators assign only to live agents, never forge mid-job.
 

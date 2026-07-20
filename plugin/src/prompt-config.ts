@@ -309,7 +309,8 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
-  "nano-loop",                // 1-2-3 search/work/save skeleton + inline save triggers
+  "nano-loop",                // 1-2-3 search/work/save skeleton
+  "nano-saving-memory",       // universal Memory Space baseline; agent-memory owns detailed filing
   "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
   "nano-delegate",            // detect specialists + delegate (spawn as background helper, cross-agent)
   "nano-team",                // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
