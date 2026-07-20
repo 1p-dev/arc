@@ -64,4 +64,24 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("Reuse the exact connected `oauth-bundle` ref");
     expect(shared).toContain("Search is discovery, not validation");
   });
+
+  it("shares only the public gws cache across the secure execution boundary", async () => {
+    const [shared, agenda] = await Promise.all([
+      readFile(path.join(repoRoot, "plugin", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
+      readFile(
+        path.join(repoRoot, "plugin", "skill-data", "gws-calendar-agenda", "SKILL.md"),
+        "utf8",
+      ),
+    ]);
+
+    expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$PWD/.easy/gws-cache"');
+    expect(shared).toContain("different `HOME`");
+    expect(shared).toContain("same working directory");
+    expect(shared).toContain("Keep only public `gws` cache data here");
+    expect(shared).toContain("Do not add a Discovery host or wildcard host or path");
+    expect(agenda).toContain("/calendar/v3/users/me/settings/timezone");
+    expect(agenda).toContain("/calendar/v3/users/me/calendarList");
+    expect(agenda).toContain("/calendar/v3/calendars/");
+    expect(agenda).toContain("--timezone");
+  });
 });

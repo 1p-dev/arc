@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.2
+version: 1.2.3
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -31,9 +31,9 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 For every operation:
 
 1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
-2. Prime the public Discovery cache outside the vault proxy immediately before the API call: `gws schema <service>.<resource>.<method> >/dev/null`. This request carries no credential and prevents the exact-host proxy from receiving a separate Discovery-host request.
-3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Derive the HTTPS host and path from the cached Discovery document, permit only the methods and paths needed by the task, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Never use wildcard hosts or paths.
-4. Run the unchanged `gws` command with the approved binding ID in `exec`'s `vaultBinding` field. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.
+2. Create a non-secret `gws` config directory inside the current trusted agent workspace, then prime its public Discovery cache outside the vault proxy immediately before the API call: `mkdir -p "$PWD/.easy/gws-cache" && GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$PWD/.easy/gws-cache" gws schema <service>.<resource>.<method> >/dev/null`. Secure commands run as a different principal with a different `HOME`, so the default cache is not shared. Keep only public `gws` cache data here; never store OAuth material or credentials in the workspace.
+3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Derive the real API HTTPS host and paths from the shared cached Discovery document, permit only the methods and paths needed by the task, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Do not add a Discovery host or wildcard host or path to compensate for a missing cache.
+4. From the same working directory, run the unchanged `gws` command with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$PWD/.easy/gws-cache"` and the approved binding ID in `exec`'s `vaultBinding` field. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.
 5. Follow `exec`'s vault-session release notice when the operation is finished.
 
 An approval is destination-specific. A different Google API host, additional path or write method needs its own exact approval. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.

@@ -1,6 +1,6 @@
 ---
 name: gws-calendar-agenda
-version: 1.0.0
+version: 1.0.1
 description: "Google Calendar: Show upcoming events across all calendars."
 metadata:
   openclaw:
@@ -47,6 +47,10 @@ gws calendar +agenda --days 3 --calendar 'Work'
 
 - Read-only — never modifies events.
 - Queries all calendars by default; use --calendar to filter.
+
+## Easy Vault proxy paths
+
+For `+agenda`, approve `GET` access to `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/`. It also requests `/calendar/v3/users/me/settings/timezone` unless a valid IANA timezone is supplied with `--timezone` or already cached. If the user's timezone is known, pass `--timezone` and omit the settings path from the approval.
 
 ## See Also
 
