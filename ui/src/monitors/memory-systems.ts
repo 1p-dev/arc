@@ -91,10 +91,16 @@ export interface MemorySystemDetailResponse {
   inbox_count: number;
   settings: MemorySystemSettings;
   sleep_running: boolean;
+  /** Session is available once the sleep worker has been accepted. */
+  sleep_session_key?: string | null;
 }
 
 export interface MemorySystemsState {
   systems: MemorySystemRow[];
+  /** Optional for compatibility with gateways predating live sleep details. */
+  runningSlug?: string | null;
+  runningSince?: string | null;
+  runningSessionKey?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,8 +144,18 @@ export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
     if (!res.ok || !res.payload) {
       throw new Error(res.error?.message ?? "memory_systems.list failed");
     }
-    const payload = res.payload as { systems?: MemorySystemRow[] };
-    return { systems: payload.systems ?? [] };
+    const payload = res.payload as {
+      systems?: MemorySystemRow[];
+      running_slug?: string | null;
+      running_since?: string | null;
+      running_session_key?: string | null;
+    };
+    return {
+      systems: payload.systems ?? [],
+      runningSlug: payload.running_slug,
+      runningSince: payload.running_since,
+      runningSessionKey: payload.running_session_key,
+    };
   }
 
   protected eventNames(): string[] {

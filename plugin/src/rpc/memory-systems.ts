@@ -62,6 +62,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         systems: rows,
         running_slug: sleeping?.slug ?? null,
         running_since: sleeping ? new Date(sleeping.startedAt).toISOString() : null,
+        running_session_key: sleeping?.sessionKey ?? null,
       });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list memory systems" });
@@ -81,7 +82,8 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       const settings = readSettings(detail.system_root);
       const sleeping = isAnyoneSleeping();
       const sleep_running = sleeping?.slug === detail.slug;
-      respond(true, { system: detail, inbox_count, settings, sleep_running });
+      const sleep_session_key = sleep_running ? sleeping.sessionKey : null;
+      respond(true, { system: detail, inbox_count, settings, sleep_running, sleep_session_key });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get memory system" });
     }

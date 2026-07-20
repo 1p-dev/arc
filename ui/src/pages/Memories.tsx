@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -1098,13 +1098,22 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
   const [detail, setDetail] = useState<MemorySystemDetail | null>(null);
   const [settings, setSettings] = useState<MemorySystemSettings | null>(null);
   const [inboxCount, setInboxCount] = useState<number>(0);
-  const [sleepRunning, setSleepRunning] = useState<boolean>(false);
+  const [detailSleepRunning, setDetailSleepRunning] = useState<boolean>(false);
+  const [detailSleepSessionKey, setDetailSleepSessionKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Refetch when the slug changes OR when the monitor fires an update event.
-  const systems = useMemorySystemList();
-  const lastUpdated = useMemo(() => systems.find((s) => s.slug === slug)?.updated_at, [systems, slug]);
+  // Registry timestamps drive full detail refreshes. The monitor's separate
+  // running fields keep sleep progress live without another detail RPC.
+  const { data: memorySystemsState } = useMemorySystemsMonitor();
+  const lastUpdated = memorySystemsState?.systems.find((s) => s.slug === slug)?.updated_at;
+  const monitorHasSleepState = memorySystemsState?.runningSlug !== undefined;
+  const sleepRunning = monitorHasSleepState
+    ? memorySystemsState.runningSlug === slug
+    : detailSleepRunning;
+  const sleepSessionKey = sleepRunning
+    ? memorySystemsState?.runningSessionKey ?? detailSleepSessionKey
+    : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -1115,7 +1124,8 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
         setDetail(resp.system);
         setSettings(resp.settings);
         setInboxCount(resp.inbox_count);
-        setSleepRunning(resp.sleep_running);
+        setDetailSleepRunning(resp.sleep_running);
+        setDetailSleepSessionKey(resp.sleep_session_key ?? null);
         setError(null);
         setLoading(false);
       },
@@ -1152,6 +1162,7 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
             settings={settings}
             inboxCount={inboxCount}
             sleepRunning={sleepRunning}
+            sleepSessionKey={sleepSessionKey}
             onDeleted={onBack}
           />
         )}
@@ -1165,12 +1176,14 @@ function MemoryDetailContent({
   settings,
   inboxCount,
   sleepRunning,
+  sleepSessionKey,
   onDeleted,
 }: {
   detail: MemorySystemDetail;
   settings: MemorySystemSettings | null;
   inboxCount: number;
   sleepRunning: boolean;
+  sleepSessionKey: string | null;
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
@@ -1431,6 +1444,7 @@ function MemoryDetailContent({
             settings={settings}
             inboxCount={inboxCount}
             sleepRunning={sleepRunning}
+            sleepSessionKey={sleepSessionKey}
             lastSleepAt={detail.last_sleep_at}
           />
         </TabsContent>
@@ -1454,12 +1468,14 @@ function SleepEditor({
   settings,
   inboxCount,
   sleepRunning,
+  sleepSessionKey,
   lastSleepAt,
 }: {
   slug: string;
   settings: MemorySystemSettings | null;
   inboxCount: number;
   sleepRunning: boolean;
+  sleepSessionKey: string | null;
   lastSleepAt: string | null;
 }) {
   const gw = useContext(GatewayContext);
@@ -1469,6 +1485,9 @@ function SleepEditor({
   const [styleSkill, setStyleSkill] = useState(settings?.memory_write_skill ?? "");
   const [saving, setSaving] = useState(false);
   const [triggering, setTriggering] = useState(false);
+  const sleepSessionPath = sleepSessionKey
+    ? `/chat/${sleepSessionKey.split(":").map(encodeURIComponent).join("/")}`
+    : null;
 
   // Reset when row updates (e.g. operator-edited settings.json on disk)
   useEffect(() => {
@@ -1507,6 +1526,8 @@ function SleepEditor({
       const result = (await triggerSleep(gw, slug)) as { status?: string; message?: string };
       if (result?.status === "completed") {
         toast.success(`Sleep run finished on "${slug}"`);
+      } else if (result?.status === "spawned") {
+        toast.success(`Sleep started on "${slug}"`);
       } else if (result?.status === "skipped") {
         toast.info(`Sleep skipped: ${result?.message ?? "another system is sleeping"}`);
       } else {
@@ -1527,12 +1548,22 @@ function SleepEditor({
       </blockquote>
 
       {sleepRunning && (
-        <div className="flex items-center gap-3 rounded-md bg-primary/5 border border-primary/30 px-4 py-3 mb-5">
-          <Loader2 className="w-4 h-4 animate-spin text-primary" />
-          <div className="text-sm">
-            <div className="font-medium text-foreground">Sleeping…</div>
-            <div className="text-xs text-muted-foreground">Reading inbox and organising into concepts via engram-style consolidation.</div>
+        <div className="flex flex-col gap-3 rounded-md bg-primary/5 border border-primary/30 px-4 py-3 mb-5 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Loader2 className="mt-0.5 w-4 h-4 shrink-0 animate-spin text-primary" />
+            <div className="min-w-0 text-sm">
+              <div className="font-medium text-foreground">Sleeping…</div>
+              <div className="text-xs text-muted-foreground">Reading inbox and organising into concepts via engram-style consolidation.</div>
+            </div>
           </div>
+          {sleepSessionPath ? (
+            <Button asChild variant="outline" size="sm" className="shrink-0 self-start bg-background/80 sm:self-center">
+              <Link to={sleepSessionPath}>
+                <MessageCircle className="mr-2 h-3.5 w-3.5" />
+                View sleep session
+              </Link>
+            </Button>
+          ) : null}
         </div>
       )}
 
