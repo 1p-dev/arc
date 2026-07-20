@@ -132,6 +132,13 @@ describe("gateway restart notices", () => {
         kind: "system",
         type: "gateway-restart",
         severity: "warn",
+        text:
+          "The gateway restarted while this conversation was mid-response. " +
+          "Resume the interrupted task from where it left off. Before acting, review " +
+          "the message before this notice, inspect the conversation, and verify the " +
+          "state of any files, tool calls, or external actions that may have been " +
+          "interrupted or completed. Check for any issues, avoid repeating completed " +
+          "actions, and continue the unfinished work.",
         data: { runId: "interrupted-a", interruptedAt: 123 },
       }),
       consumeOnClaim: true,

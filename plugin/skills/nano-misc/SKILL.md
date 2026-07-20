@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
+- A `gateway-restart` system entry is recorded → resume the interrupted task from where it left off. Before acting, inspect the conversation and verify the state of any files, tool calls or external actions that may have been interrupted or completed; check for any issues and continue.
+
 - A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious.
 
 - Anything involving a **sub-agent**, or reaching **another agent**: agents aren't siloed; you can put work on a *different* agent when it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, shared skills, config, channels). Also: spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). To reach a specific agent, use `oc_agent_chat` with its `agentId`; the runtime opens or reuses a proper team-chat thread and spawns the target correctly on first contact. Use `oc_sessions_spawn` for a separate task slice. Which agent fits: `nano-delegate`. Coordinators and job workers don't fan out their own; route extra work to the coordinator, and workers send platform-primitive asks back to `main`.

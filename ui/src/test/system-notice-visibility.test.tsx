@@ -19,19 +19,34 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
   });
 
-  it.each([
-    {
-      type: "gateway-restart",
-      severity: "warn" as const,
-      text: "The gateway restarted while this conversation was mid-response.",
-    },
-    {
-      type: "resource-pressure",
-      severity: "warn" as const,
-      text: "Memory pressure is high; reduce concurrent work.",
-    },
-  ])("renders the explicit $type notice widget", ({ type, severity, text }) => {
-    render(<SystemNoticeCard system={{ type, severity }} text={text} />);
+  it("renders concise operator copy for a gateway restart", () => {
+    const modelFacingText =
+      "Resume the interrupted task after checking any work that the restart may have interrupted.";
+
+    render(
+      <SystemNoticeCard
+        system={{ type: "gateway-restart", severity: "warn" }}
+        text={modelFacingText}
+      />,
+    );
+
+    expect(
+      screen
+        .getByText("The gateway restarted mid-response, the agent is aware of the situation")
+        .closest("div.my-2"),
+    ).not.toBeNull();
+    expect(screen.queryByText(modelFacingText)).not.toBeInTheDocument();
+  });
+
+  it("renders the explicit resource-pressure notice widget", () => {
+    const text = "Memory pressure is high; reduce concurrent work.";
+
+    render(
+      <SystemNoticeCard
+        system={{ type: "resource-pressure", severity: "warn" }}
+        text={text}
+      />,
+    );
 
     expect(screen.getByText(text).closest("div.my-2")).not.toBeNull();
   });

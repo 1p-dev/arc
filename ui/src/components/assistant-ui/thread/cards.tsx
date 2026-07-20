@@ -686,6 +686,8 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
 const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";
 const DISK_SAFEGUARD_NOTICE_BODY =
   "Agent-owned work has stopped to protect the remaining disk space. Use one main agent to coordinate recovery; main chats remain available for that purpose. Other sessions can continue after the safeguard clears.";
+const GATEWAY_RESTART_NOTICE_TEXT =
+  "The gateway restarted mid-response, the agent is aware of the situation";
 
 type ModelFallbackNoticeParts = { transition: string; reason: string };
 
@@ -948,7 +950,12 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     );
   }
   if (hasExplicitNoticeStrip(system)) {
-    return <SystemNoticeStrip severity={system.severity} text={text} />;
+    return (
+      <SystemNoticeStrip
+        severity={system.severity}
+        text={system.type === "gateway-restart" ? GATEWAY_RESTART_NOTICE_TEXT : text}
+      />
+    );
   }
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;

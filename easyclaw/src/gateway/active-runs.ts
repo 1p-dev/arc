@@ -159,14 +159,15 @@ function buildGatewayRestartInput(marker: ActiveRun): {
       kind: "system",
       type: "gateway-restart",
       severity: "warn",
-      // Addressed to the model as much as the user: the previous reply was cut
-      // off mid-run, so the message above this notice may be unanswered or only
-      // partially handled. Do NOT tell the model to "continue from here" -- that
-      // reads as permission to ignore the dangling message.
+      // Model-facing recovery guidance. The UI deliberately replaces this with
+      // concise operator copy in the typed gateway-restart notice card.
       text:
         "The gateway restarted while this conversation was mid-response. " +
-        "The reply to the message before this notice may be missing or " +
-        "incomplete -- review that message and address anything left unanswered.",
+        "Resume the interrupted task from where it left off. Before acting, review " +
+        "the message before this notice, inspect the conversation, and verify the " +
+        "state of any files, tool calls, or external actions that may have been " +
+        "interrupted or completed. Check for any issues, avoid repeating completed " +
+        "actions, and continue the unfinished work.",
       rollupKey: "gateway-restart",
       data: { runId: marker.runId, interruptedAt: marker.startedAt },
     },
