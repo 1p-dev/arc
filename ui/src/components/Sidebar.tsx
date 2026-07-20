@@ -1112,7 +1112,6 @@ const systemNavItems: NavItem[] = [
   { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
   { to: "/manage/alerts", label: "Alerts", icon: Bell },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
-  { to: "/manage/endpoints", label: "LLM Endpoints", icon: KeyRound },
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },
   { to: "/manage/vault", label: "Vault", icon: FileKey2 },
   { to: "/skills", label: "Skills", icon: Sparkles },
@@ -1128,9 +1127,11 @@ const devNavItems: NavItem[] = [
   { to: "/voice", label: "Voice", icon: Phone },
 ];
 
-// Always-on items under the Advanced menu (not gated by dev-mode). Devices and
-// Backups moved to System; Advanced now carries only dev/development tools.
-const advancedNavItems: NavItem[] = [];
+// Always-on items under the Advanced menu (not gated by dev-mode); the dev and
+// development arrays below append to it when their gates are on.
+const advancedNavItems: NavItem[] = [
+  { to: "/manage/endpoints", label: "LLM Endpoints", icon: KeyRound },
+];
 
 // Items shown under the Development menu (gated by VITE_ENABLE_DEVELOPMENT
 // at build time AND the per-user toggle in Settings > Site).
