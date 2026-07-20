@@ -388,10 +388,23 @@ export async function rcloneRc<T>(
   return (body ?? {}) as T;
 }
 
-function rcloneMemoryOnlyOptions(
-  options: Record<string, string> = {},
+type RcloneCommandOption = string | boolean;
+
+function encodeRcloneCommandOptions(
+  options: Record<string, RcloneCommandOption>,
 ): Record<string, string> {
-  return {
+  return Object.fromEntries(
+    Object.entries(options).flatMap(([name, value]) => {
+      if (value === false) return [];
+      return [[name, value === true ? "" : value]];
+    }),
+  );
+}
+
+function rcloneMemoryOnlyOptions(
+  options: Record<string, RcloneCommandOption> = {},
+): Record<string, string> {
+  return encodeRcloneCommandOptions({
     ...options,
     // OAuth refreshes remain inside the short-lived child process. An empty
     // config path makes rclone's config memory-only, so neither the Google
@@ -401,13 +414,13 @@ function rcloneMemoryOnlyOptions(
     // path that save cannot succeed, so avoid retry delays; the refreshed
     // token remains usable in the child process for the rest of the command.
     "low-level-retries": "0",
-  };
+  });
 }
 
 async function rcloneMemoryOnlyCommand(input: {
   command: string;
   arg: string[];
-  opt?: Record<string, string>;
+  opt?: Record<string, RcloneCommandOption>;
   redactions?: readonly string[];
 }): Promise<string> {
   const result = await rcloneRc<RcloneCoreCommandResult>(
@@ -1068,14 +1081,14 @@ function rcloneJobConfig(): Record<string, unknown> {
   return config;
 }
 
-function rcloneCliJobOptions(): Record<string, string> {
+function rcloneCliJobOptions(): Record<string, RcloneCommandOption> {
   const config = rcloneJobConfig();
-  return rcloneMemoryOnlyOptions({
+  return {
     transfers: String(config.Transfers),
     checkers: String(config.Checkers),
-    ...(config.UseListR ? { "fast-list": "true" } : {}),
+    "fast-list": Boolean(config.UseListR),
     ...(config.BwLimit ? { bwlimit: String(config.BwLimit) } : {}),
-  });
+  };
 }
 
 export function buildRcloneTransferRequest(input: {
@@ -1090,9 +1103,9 @@ export function buildRcloneTransferRequest(input: {
     const destination = input.direction === "pull" ? input.localPath : input.remotePath;
     const opt = rcloneCliJobOptions();
     if (input.direction === "bisync") {
-      opt["create-empty-src-dirs"] = "true";
-      opt.force = "true";
-      if (input.resync) opt.resync = "true";
+      opt["create-empty-src-dirs"] = true;
+      opt.force = true;
+      if (input.resync) opt.resync = true;
     }
     return {
       endpoint: "core/command",
@@ -1100,7 +1113,7 @@ export function buildRcloneTransferRequest(input: {
         _async: true,
         command: input.direction === "bisync" ? "bisync" : "sync",
         arg: [source, destination],
-        opt,
+        opt: rcloneMemoryOnlyOptions(opt),
       },
     };
   }
@@ -1385,10 +1398,10 @@ export async function workspaceRemoteListDir(params: {
       command: "lsjson",
       arg: [resolved.fs],
       opt: {
-        "dirs-only": "true",
+        "dirs-only": true,
         "log-level": "OFF",
-        "no-modtime": "true",
-        "no-mimetype": "true",
+        "no-modtime": true,
+        "no-mimetype": true,
       },
       redactions: resolved.redactions,
     });

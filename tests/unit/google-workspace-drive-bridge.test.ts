@@ -78,8 +78,11 @@ describe("Google Workspace Drive rclone bridge", () => {
       arg: ["/workspace", `${connection}Folder A`],
       opt: {
         config: "",
+        "create-empty-src-dirs": "",
+        "fast-list": "",
+        force: "",
         "low-level-retries": "0",
-        resync: "true",
+        resync: "",
       },
     });
 
@@ -307,6 +310,17 @@ describe("Google Workspace Drive rclone bridge", () => {
     for (const { body } of requests) {
       expect(body.opt).toMatchObject({ config: "", "low-level-retries": "0" });
     }
+    expect(requests[0]?.body).toMatchObject({
+      command: "lsjson",
+      opt: {
+        config: "",
+        "dirs-only": "",
+        "log-level": "OFF",
+        "low-level-retries": "0",
+        "no-mimetype": "",
+        "no-modtime": "",
+      },
+    });
   });
 
   it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {
