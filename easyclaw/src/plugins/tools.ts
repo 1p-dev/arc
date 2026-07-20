@@ -4,7 +4,11 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
 import { loadOpenClawPlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
-import { getActivePluginRegistry, getActivePluginRegistryKey } from "./runtime.js";
+import {
+  getActivePluginRegistry,
+  getActivePluginRegistryKey,
+  getGatewayPluginToolRegistry,
+} from "./runtime.js";
 import type { OpenClawPluginToolContext } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
@@ -61,8 +65,12 @@ export function resolvePluginTools(params: {
   }
 
   const activeRegistry = getActivePluginRegistry();
-  const registry =
-    getActivePluginRegistryKey() && activeRegistry
+  const gatewayRegistry = params.allowGatewaySubagentBinding
+    ? getGatewayPluginToolRegistry()
+    : null;
+  const registry = gatewayRegistry
+    ? gatewayRegistry
+    : !params.allowGatewaySubagentBinding && getActivePluginRegistryKey() && activeRegistry
       ? activeRegistry
       : loadOpenClawPlugins({
           config: effectiveConfig,
@@ -70,6 +78,8 @@ export function resolvePluginTools(params: {
           runtimeOptions: params.allowGatewaySubagentBinding
             ? {
                 allowGatewaySubagentBinding: true,
+                allowGatewaySessionInputBinding: true,
+                allowGatewayConnectionsBinding: true,
               }
             : undefined,
           env,

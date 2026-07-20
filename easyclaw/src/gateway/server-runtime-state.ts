@@ -7,6 +7,8 @@ import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import {
   pinActivePluginHttpRouteRegistry,
+  pinGatewayPluginToolRegistry,
+  releasePinnedGatewayPluginToolRegistry,
   releasePinnedPluginHttpRouteRegistry,
   resolveActivePluginHttpRouteRegistry,
 } from "../plugins/runtime.js";
@@ -130,6 +132,7 @@ export async function createGatewayRuntimeState(params: {
   toolEventRecipients: ReturnType<typeof createToolEventRecipientRegistry>;
 }> {
   pinActivePluginHttpRouteRegistry(params.pluginRegistry);
+  pinGatewayPluginToolRegistry(params.pluginRegistry);
   try {
     let canvasHost: CanvasHostHandler | null = null;
     if (params.canvasHostEnabled) {
@@ -340,7 +343,10 @@ export async function createGatewayRuntimeState(params: {
 
     return {
       canvasHost,
-      releasePluginRouteRegistry: () => releasePinnedPluginHttpRouteRegistry(params.pluginRegistry),
+      releasePluginRouteRegistry: () => {
+        releasePinnedPluginHttpRouteRegistry(params.pluginRegistry);
+        releasePinnedGatewayPluginToolRegistry();
+      },
       httpServer,
       httpServers,
       httpBindHosts,
@@ -361,6 +367,7 @@ export async function createGatewayRuntimeState(params: {
     };
   } catch (err) {
     releasePinnedPluginHttpRouteRegistry(params.pluginRegistry);
+    releasePinnedGatewayPluginToolRegistry(params.pluginRegistry);
     throw err;
   }
 }

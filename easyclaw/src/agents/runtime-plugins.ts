@@ -23,6 +23,8 @@ export function ensureRuntimePluginsLoaded(params: {
     runtimeOptions: params.allowGatewaySubagentBinding
       ? {
           allowGatewaySubagentBinding: true,
+          allowGatewaySessionInputBinding: true,
+          allowGatewayConnectionsBinding: true,
         }
       : undefined,
   });

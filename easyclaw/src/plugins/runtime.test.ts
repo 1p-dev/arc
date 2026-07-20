@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createEmptyPluginRegistry } from "./registry.js";
 import {
+  getGatewayPluginToolRegistry,
   pinActivePluginHttpRouteRegistry,
+  pinGatewayPluginToolRegistry,
+  releasePinnedGatewayPluginToolRegistry,
   releasePinnedPluginHttpRouteRegistry,
   resetPluginRuntimeStateForTest,
   resolveActivePluginHttpRouteRegistry,
@@ -11,7 +14,19 @@ import {
 describe("plugin runtime route registry", () => {
   afterEach(() => {
     releasePinnedPluginHttpRouteRegistry();
+    releasePinnedGatewayPluginToolRegistry();
     resetPluginRuntimeStateForTest();
+  });
+
+  it("keeps the gateway tool registry when the active plugin registry changes", () => {
+    const gatewayRegistry = createEmptyPluginRegistry();
+    const hookRegistry = createEmptyPluginRegistry();
+
+    setActivePluginRegistry(gatewayRegistry);
+    pinGatewayPluginToolRegistry(gatewayRegistry);
+    setActivePluginRegistry(hookRegistry);
+
+    expect(getGatewayPluginToolRegistry()).toBe(gatewayRegistry);
   });
 
   it("keeps the pinned route registry when the active plugin registry changes", () => {

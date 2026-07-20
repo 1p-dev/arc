@@ -87,6 +87,7 @@ import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
+import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
   clearGatewayConnectionsRuntime,
   clearGatewaySessionInputRuntime,
@@ -1757,6 +1758,7 @@ export async function startGatewayServer(
         baseMethods,
         logDiagnostics: false,
       }));
+      pinGatewayPluginToolRegistry(pluginRegistry);
     }
     coreBootMark("before-sidecars"); // session-lock cleanup, channels, model prewarm, plugin services
     ({ browserControl, pluginServices } = await startGatewaySidecars({

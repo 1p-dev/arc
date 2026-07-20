@@ -7,6 +7,7 @@ type RegistryState = {
   registry: PluginRegistry | null;
   httpRouteRegistry: PluginRegistry | null;
   httpRouteRegistryPinned: boolean;
+  gatewayToolRegistry: PluginRegistry | null;
   key: string | null;
   version: number;
 };
@@ -20,6 +21,7 @@ const state: RegistryState = (() => {
       registry: createEmptyPluginRegistry(),
       httpRouteRegistry: null,
       httpRouteRegistryPinned: false,
+      gatewayToolRegistry: null,
       key: null,
       version: 0,
     };
@@ -38,6 +40,21 @@ export function setActivePluginRegistry(registry: PluginRegistry, cacheKey?: str
 
 export function getActivePluginRegistry(): PluginRegistry | null {
   return state.registry;
+}
+
+export function pinGatewayPluginToolRegistry(registry: PluginRegistry): void {
+  state.gatewayToolRegistry = registry;
+}
+
+export function releasePinnedGatewayPluginToolRegistry(registry?: PluginRegistry): void {
+  if (registry && state.gatewayToolRegistry !== registry) {
+    return;
+  }
+  state.gatewayToolRegistry = null;
+}
+
+export function getGatewayPluginToolRegistry(): PluginRegistry | null {
+  return state.gatewayToolRegistry;
 }
 
 export function requireActivePluginRegistry(): PluginRegistry {
@@ -104,6 +121,7 @@ export function resetPluginRuntimeStateForTest(): void {
   state.registry = emptyRegistry;
   state.httpRouteRegistry = emptyRegistry;
   state.httpRouteRegistryPinned = false;
+  state.gatewayToolRegistry = null;
   state.key = null;
   state.version += 1;
 }

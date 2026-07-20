@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveUserPath } from "../utils.js";
 
 const hoisted = vi.hoisted(() => ({
   loadOpenClawPlugins: vi.fn(),
@@ -45,9 +46,11 @@ describe("ensureRuntimePluginsLoaded", () => {
 
     expect(hoisted.loadOpenClawPlugins).toHaveBeenCalledWith({
       config: {} as never,
-      workspaceDir: "/tmp/workspace",
+      workspaceDir: resolveUserPath("/tmp/workspace"),
       runtimeOptions: {
         allowGatewaySubagentBinding: true,
+        allowGatewaySessionInputBinding: true,
+        allowGatewayConnectionsBinding: true,
       },
     });
   });

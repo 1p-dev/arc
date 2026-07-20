@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  pinGatewayPluginToolRegistry,
+  resetPluginRuntimeStateForTest,
+  setActivePluginRegistry,
+} from "./runtime.js";
 
 type MockRegistryToolEntry = {
   pluginId: string;
@@ -92,6 +97,7 @@ function resolveOptionalDemoTools(toolAllowlist?: string[]) {
 
 describe("resolvePluginTools optional tools", () => {
   beforeEach(async () => {
+    resetPluginRuntimeStateForTest();
     vi.resetModules();
     loadOpenClawPluginsMock.mockClear();
     ({ resolvePluginTools } = await import("./tools.js"));
@@ -187,8 +193,55 @@ describe("resolvePluginTools optional tools", () => {
       expect.objectContaining({
         runtimeOptions: {
           allowGatewaySubagentBinding: true,
+          allowGatewaySessionInputBinding: true,
+          allowGatewayConnectionsBinding: true,
         },
       }),
     );
+  });
+
+  it("uses the pinned gateway tools after a hook-only registry becomes active", async () => {
+    const gatewayExecute = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: "gateway-bound" }],
+    }));
+    const hookExecute = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: "hook-only" }],
+    }));
+    const gatewayRegistry = {
+      tools: [
+        {
+          pluginId: "message",
+          optional: false,
+          source: "/tmp/gateway-plugin.js",
+          factory: () => ({ ...makeTool("connection_probe"), execute: gatewayExecute }),
+        },
+      ],
+      diagnostics: [],
+    };
+    const hookRegistry = {
+      tools: [
+        {
+          pluginId: "message",
+          optional: false,
+          source: "/tmp/hook-plugin.js",
+          factory: () => ({ ...makeTool("connection_probe"), execute: hookExecute }),
+        },
+      ],
+      diagnostics: [],
+    };
+
+    pinGatewayPluginToolRegistry(gatewayRegistry as never);
+    setActivePluginRegistry(hookRegistry as never, "hook-only");
+
+    const tools = resolvePluginTools({
+      context: createContext() as never,
+      allowGatewaySubagentBinding: true,
+    });
+    const output = await tools[0]?.execute("probe", {});
+
+    expect(output).toEqual({ content: [{ type: "text", text: "gateway-bound" }] });
+    expect(gatewayExecute).toHaveBeenCalledOnce();
+    expect(hookExecute).not.toHaveBeenCalled();
+    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
   });
 });
