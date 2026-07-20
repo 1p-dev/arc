@@ -29,6 +29,33 @@ export type ClassifiedSyncError = {
   detail: string;
 };
 
+export const WORKSPACE_MOUNT_CAPACITY_WARNING_FRACTION = 0.2;
+export const WORKSPACE_MOUNT_CAPACITY_BLOCK_FRACTION = 0.95;
+
+export type WorkspaceMountCapacityDecision = "ok" | "warn" | "block";
+
+export function assessWorkspaceMountCapacity(
+  remoteBytes: number,
+  availableBytes: number,
+): { decision: WorkspaceMountCapacityDecision; fractionOfAvailable: number } {
+  if (!Number.isFinite(remoteBytes) || remoteBytes < 0) {
+    throw new Error("Cloud folder size is invalid.");
+  }
+  if (!Number.isFinite(availableBytes) || availableBytes < 0) {
+    throw new Error("Available workspace storage is invalid.");
+  }
+  const fractionOfAvailable = availableBytes === 0
+    ? Number.POSITIVE_INFINITY
+    : remoteBytes / availableBytes;
+  if (fractionOfAvailable >= WORKSPACE_MOUNT_CAPACITY_BLOCK_FRACTION) {
+    return { decision: "block", fractionOfAvailable };
+  }
+  if (fractionOfAvailable > WORKSPACE_MOUNT_CAPACITY_WARNING_FRACTION) {
+    return { decision: "warn", fractionOfAvailable };
+  }
+  return { decision: "ok", fractionOfAvailable };
+}
+
 /** Strip ANSI colour codes (rclone bakes terminal colours into its errors). */
 export function stripAnsiCodes(text: string): string {
   // eslint-disable-next-line no-control-regex

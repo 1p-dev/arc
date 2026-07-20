@@ -15,6 +15,7 @@ import { getDb } from "../db.js";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,
+  WorkspaceMountCapacityError,
   workspaceMountList,
   workspaceMountRemove,
   workspaceSyncAll,
@@ -281,15 +282,18 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
       "'<Account>/<cloud path>' inside the workspace — the container convention that keeps shares tidy; pass localSubPath " +
       "only when the user explicitly wants a different sub-folder. Syncing onto the workspace ROOT is not allowed, and " +
       "shares can never nest (a share inside or containing another share is rejected with the reason). " +
-      "remotePath '' (or omitted) means the entire drive. The initial sync starts automatically in the background.",
+      "remotePath '' (or omitted) means the entire drive. Download and two-way shares are measured before attachment: " +
+      "more than 20% of available storage needs user confirmation, and 95% or more is blocked. " +
+      "The initial sync starts automatically in the background.",
     parameters: WorkspaceCloudAttachInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspace, remoteId, remotePath, localSubPath, direction } = params as {
+      const { workspace, remoteId, remotePath, localSubPath, direction, confirmLargeSync } = params as {
         workspace?: string;
         remoteId: string;
         remotePath?: string;
         localSubPath?: string;
         direction?: SyncDirection;
+        confirmLargeSync?: boolean;
       };
       try {
         const ws = await resolveWorkspace(workspace, context, "manage");
@@ -306,6 +310,7 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
           localSubPath: effectiveLocal,
           direction,
           projectId,
+          capacityConfirmed: confirmLargeSync,
         });
         return ok({
           mountId: mount.id,
@@ -318,6 +323,12 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
             "The initial sync started in the background — check progress with workspace_cloud_status.",
         });
       } catch (error) {
+        if (error instanceof WorkspaceMountCapacityError) {
+          const nextStep = error.code === "workspace_mount_capacity_confirmation_required"
+            ? " Ask the user to confirm this storage use, then call this tool again with confirmLargeSync=true."
+            : " This limit cannot be overridden.";
+          return err(error.code, `${error.message}${nextStep}`);
+        }
         return err("workspace_cloud_attach_failed", (error as Error).message);
       }
     },

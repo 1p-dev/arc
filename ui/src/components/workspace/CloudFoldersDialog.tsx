@@ -4,16 +4,28 @@ import { toast } from "sonner";
 import {
   useJobsApi,
   type SharePointSite,
+  type WorkspaceMountCapacityPreflight,
   type WorkspaceMountPoint,
   type WorkspaceRemote,
   type WorkspaceSyncDirection,
 } from "@/gateway/jobsApi";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useProject } from "@/contexts/ProjectContext";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -57,6 +69,11 @@ type AttachResult = {
   warnings?: string[];
 };
 
+type PendingCapacityWarning = {
+  paths: string[];
+  capacity: WorkspaceMountCapacityPreflight;
+};
+
 export default function CloudFoldersDialog({
   open,
   workspaceId,
@@ -74,8 +91,11 @@ export default function CloudFoldersDialog({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
-  const [attaching, setAttaching] = useState(false);
+  const [attachPhase, setAttachPhase] = useState<"idle" | "checking" | "attaching">("idle");
+  const attaching = attachPhase !== "idle";
   const [results, setResults] = useState<AttachResult[] | null>(null);
+  const [capacityBlock, setCapacityBlock] = useState<WorkspaceMountCapacityPreflight | null>(null);
+  const [capacityWarning, setCapacityWarning] = useState<PendingCapacityWarning | null>(null);
   const newFolderInputRef = useRef<HTMLInputElement | null>(null);
   // SharePoint: a site attaches as its OWN remote (reusing the OneDrive token),
   // so after adding one it simply appears in the account picker. extraRemotes
@@ -179,6 +199,8 @@ export default function CloudFoldersDialog({
     setDirection("bisync");
     setSelected(new Set());
     setResults(null);
+    setCapacityBlock(null);
+    setCapacityWarning(null);
     setCreatingIn(null);
     setNewFolderName("");
     setExtraRemotes([]);
@@ -194,6 +216,8 @@ export default function CloudFoldersDialog({
     setNodes({ "": { expanded: true, loading: true } });
     setSelected(new Set());
     setResults(null);
+    setCapacityBlock(null);
+    setCapacityWarning(null);
     loadChildren("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, remoteId]);
@@ -224,6 +248,7 @@ export default function CloudFoldersDialog({
   );
 
   const toggleSelect = (path: string) => {
+    setCapacityBlock(null);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(path)) {
@@ -272,10 +297,9 @@ export default function CloudFoldersDialog({
     }
   };
 
-  const attach = async () => {
-    if (!remote || selected.size === 0) return;
-    setAttaching(true);
-    const paths = [...selected].sort((a, b) => a.localeCompare(b));
+  const attachPaths = async (paths: string[], capacityConfirmed: boolean) => {
+    if (!remote || paths.length === 0) return;
+    setAttachPhase("attaching");
     const out: AttachResult[] = [];
     for (const path of paths) {
       try {
@@ -286,13 +310,14 @@ export default function CloudFoldersDialog({
           localSubPath: localSubPathFor(remote, path),
           direction,
           projectId: selectedProjectId,
+          capacityConfirmed,
         });
         out.push({ path, ok: true, warnings: res.warnings });
       } catch (err) {
         out.push({ path, ok: false, message: err instanceof Error ? err.message : "Failed to attach." });
       }
     }
-    setAttaching(false);
+    setAttachPhase("idle");
     setResults(out);
     setSelected(new Set());
     onChanged();
@@ -301,6 +326,35 @@ export default function CloudFoldersDialog({
       toast.success(
         `Attached ${out.length} folder${out.length !== 1 ? "s" : ""} — first sync started.`,
       );
+    }
+  };
+
+  const attach = async () => {
+    if (!remote || selected.size === 0) return;
+    const paths = [...selected].sort((a, b) => a.localeCompare(b));
+    setAttachPhase("checking");
+    setCapacityBlock(null);
+    try {
+      const capacity = await api.preflightMounts({
+        workspaceId,
+        remoteId,
+        remotePaths: paths,
+        direction,
+        projectId: selectedProjectId,
+      });
+      setAttachPhase("idle");
+      if (capacity.decision === "block") {
+        setCapacityBlock(capacity);
+        return;
+      }
+      if (capacity.decision === "warn") {
+        setCapacityWarning({ paths, capacity });
+        return;
+      }
+      await attachPaths(paths, false);
+    } catch (err) {
+      setAttachPhase("idle");
+      toast.error(err instanceof Error ? err.message : "Could not check workspace storage. No folders were attached.");
     }
   };
 
@@ -445,6 +499,9 @@ export default function CloudFoldersDialog({
           <div className="flex items-center gap-2 min-w-0">
             <Cloud className="h-4 w-4 shrink-0 text-muted-foreground" />
             <DialogTitle className="flex-1 truncate">Choose cloud folders to sync</DialogTitle>
+            <DialogDescription className="sr-only">
+              Choose cloud folders, check their storage requirements, and select how they sync with this workspace.
+            </DialogDescription>
           </div>
         </DialogHeader>
 
@@ -569,7 +626,10 @@ export default function CloudFoldersDialog({
               <label className="text-xs text-muted-foreground">Sync direction</label>
               <select
                 value={direction}
-                onChange={(e) => setDirection(e.target.value as WorkspaceSyncDirection)}
+                onChange={(e) => {
+                  setDirection(e.target.value as WorkspaceSyncDirection);
+                  setCapacityBlock(null);
+                }}
                 className="mt-1 w-full h-8 rounded-xl border border-border bg-background px-2 text-sm text-foreground"
                 disabled={attaching}
               >
@@ -578,6 +638,25 @@ export default function CloudFoldersDialog({
                 <option value="push">Upload only (workspace → cloud)</option>
               </select>
             </div>
+
+            {capacityBlock && (
+              <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-destructive">Not enough workspace storage</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {capacityBlock.message ?? "Choose smaller folders or free some space before syncing."}
+                    </div>
+                    {capacityBlock.sizelessFiles > 0 && (
+                      <div className="mt-1 text-[11px] text-muted-foreground">
+                        {capacityBlock.sizelessFiles} cloud item{capacityBlock.sizelessFiles === 1 ? "" : "s"} did not report a size, so the real total may be higher.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {results && (
               <div className="rounded-xl border border-border bg-background overflow-hidden max-h-40 overflow-y-auto">
@@ -611,9 +690,13 @@ export default function CloudFoldersDialog({
                 disabled={attaching || selectionCount === 0}
               >
                 {attaching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                {wholeDrive
-                  ? "Sync entire drive"
-                  : `Attach ${selectionCount || ""} folder${selectionCount !== 1 ? "s" : ""}`}
+                {attachPhase === "checking"
+                  ? "Checking storage…"
+                  : attachPhase === "attaching"
+                    ? "Attaching…"
+                    : wholeDrive
+                      ? "Sync entire drive"
+                      : `Attach ${selectionCount || ""} folder${selectionCount !== 1 ? "s" : ""}`}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={attaching}>
                 {results ? "Done" : "Cancel"}
@@ -622,6 +705,36 @@ export default function CloudFoldersDialog({
           </div>
         )}
       </DialogContent>
+
+      <AlertDialog
+        open={capacityWarning !== null}
+        onOpenChange={(next) => { if (!next) setCapacityWarning(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Use a large amount of workspace storage?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {capacityWarning?.capacity.message ?? "This sync may use more than 20% of the currently available workspace storage."}
+              {capacityWarning && capacityWarning.capacity.sizelessFiles > 0
+                ? ` ${capacityWarning.capacity.sizelessFiles} cloud item${capacityWarning.capacity.sizelessFiles === 1 ? "" : "s"} did not report a size, so the real total may be higher.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Choose different folders</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!capacityWarning) return;
+                const paths = capacityWarning.paths;
+                setCapacityWarning(null);
+                void attachPaths(paths, true);
+              }}
+            >
+              Attach and sync
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

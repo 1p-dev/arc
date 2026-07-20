@@ -419,6 +419,17 @@ export type WorkspaceMountPoint = {
   };
 };
 
+export type WorkspaceMountCapacityPreflight = {
+  applies: boolean;
+  decision: "ok" | "warn" | "block";
+  remoteBytes: number;
+  files: number;
+  sizelessFiles: number;
+  availableBytes?: number;
+  fractionOfAvailable?: number;
+  message?: string;
+};
+
 export type MountSyncRun = {
   id: string;
   status: "running" | "done" | "failed";
@@ -1466,6 +1477,21 @@ export function useJobsApi() {
       }
     },
 
+    preflightMounts: async (params: {
+      workspaceId: string;
+      remoteId: string;
+      remotePaths: string[];
+      direction?: WorkspaceSyncDirection;
+      projectId?: string;
+    }) => {
+      const res = await gw.request("workspace.mount.preflight", params);
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Could not check workspace storage. No sync was started.");
+      }
+      return res.payload as WorkspaceMountCapacityPreflight;
+    },
+
     addMountPoint: async (params: {
       workspaceId: string;
       remoteId: string;
@@ -1474,6 +1500,7 @@ export function useJobsApi() {
       direction?: WorkspaceSyncDirection;
       label?: string;
       projectId?: string;
+      capacityConfirmed?: boolean;
     }) => {
       const res = await gw.request("workspace.mount.add", params);
       if (!res.ok) {

@@ -1401,6 +1401,88 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
   }
 }
 
+export type WorkspaceRemoteSize = {
+  bytes: number;
+  files: number;
+  sizelessFiles: number;
+};
+
+type WorkspaceRemoteSizeCacheEntry = WorkspaceRemoteSize & { expiresAt: number };
+
+const WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS = 30_000;
+const WORKSPACE_REMOTE_SIZE_CACHE_MAX = 256;
+const workspaceRemoteSizeCache = new Map<string, WorkspaceRemoteSizeCacheEntry>();
+
+function normaliseRemoteSize(value: unknown): WorkspaceRemoteSize {
+  const record = typeof value === "object" && value !== null
+    ? value as Record<string, unknown>
+    : {};
+  const bytes = Number(record.bytes ?? 0);
+  const files = Number(record.count ?? 0);
+  const sizelessFiles = Number(record.sizeless ?? 0);
+  if (![bytes, files, sizelessFiles].every((entry) => Number.isFinite(entry) && entry >= 0)) {
+    throw new Error("Cloud folder returned an invalid size.");
+  }
+  return { bytes, files, sizelessFiles };
+}
+
+function cacheWorkspaceRemoteSize(key: string, size: WorkspaceRemoteSize): void {
+  const now = Date.now();
+  for (const [candidate, entry] of workspaceRemoteSizeCache) {
+    if (entry.expiresAt <= now) workspaceRemoteSizeCache.delete(candidate);
+  }
+  while (workspaceRemoteSizeCache.size >= WORKSPACE_REMOTE_SIZE_CACHE_MAX) {
+    const oldest = workspaceRemoteSizeCache.keys().next().value as string | undefined;
+    if (!oldest) break;
+    workspaceRemoteSizeCache.delete(oldest);
+  }
+  workspaceRemoteSizeCache.set(key, { ...size, expiresAt: now + WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS });
+}
+
+export function resetWorkspaceRemoteSizeCacheForTests(): void {
+  workspaceRemoteSizeCache.clear();
+}
+
+export async function workspaceRemoteSize(params: {
+  remoteId: string;
+  path?: string;
+  projectId?: string;
+}): Promise<WorkspaceRemoteSize> {
+  const remote = getRemoteOrThrow(params.remoteId);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
+  const remotePath = params.path ? params.path.replace(/^\/+|\/+$/g, "") : "";
+  const cacheKey = `${remote.id}\0${remotePath}`;
+  const cached = workspaceRemoteSizeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { bytes: cached.bytes, files: cached.files, sizelessFiles: cached.sizelessFiles };
+  }
+
+  const resolved = await resolveGoogleWorkspaceDriveFs(remote, remotePath);
+  let size: WorkspaceRemoteSize;
+  if (resolved.memoryOnlyConfig) {
+    const output = await rcloneMemoryOnlyCommand({
+      command: "size",
+      arg: [resolved.fs],
+      opt: { json: true, "log-level": "OFF" },
+      redactions: resolved.redactions,
+    });
+    try {
+      size = normaliseRemoteSize(JSON.parse(output) as unknown);
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new Error("Google Drive returned an invalid folder size");
+      throw error;
+    }
+  } else {
+    const result = await rcloneRc<Record<string, unknown>>(
+      "operations/size",
+      { fs: resolved.fs, remote: "" },
+    );
+    size = normaliseRemoteSize(result);
+  }
+  cacheWorkspaceRemoteSize(cacheKey, size);
+  return size;
+}
+
 export async function workspaceRemoteListDir(params: {
   remoteId: string;
   path?: string;

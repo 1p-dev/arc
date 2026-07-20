@@ -15,9 +15,11 @@ import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { workspaceSyncAll } from "../../plugin/src/tools/workspace-manager.js";
 import {
   buildRcloneTransferRequest,
+  resetWorkspaceRemoteSizeCacheForTests,
   workspaceGoogleDriveRemoteConnect,
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
+  workspaceRemoteSize,
   workspaceRemotesDisconnect,
   workspaceRemotesList,
 } from "../../plugin/src/tools/workspace-sync.js";
@@ -29,12 +31,14 @@ describe("Google Workspace Drive rclone bridge", () => {
 
   beforeEach(async () => {
     resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceRemoteSizeCacheForTests();
     root = await mkdtemp(path.join(tmpdir(), "easy-google-drive-bridge-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 
   afterEach(async () => {
     resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceRemoteSizeCacheForTests();
     closeDb();
     setDbPathForTests(null);
     vi.restoreAllMocks();
@@ -136,6 +140,49 @@ describe("Google Workspace Drive rclone bridge", () => {
     expect(resolved.redactions).toHaveLength(1);
     expect(resolved.redactions[0]).toContain("access-token"); // secret-scan-ok: fixture assertion
     expect(resolved.memoryOnlyConfig).toBe(true);
+  });
+
+  it("measures a Vault-backed folder with a memory-only rclone command", async () => {
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: async () => ({
+        connectionId: "vault-item-1",
+        accountEmail: DRIVE_USER_EMAIL,
+        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+        clientSecret: "client-secret", // secret-scan-ok: fixture
+        refreshToken: "refresh-token", // secret-scan-ok: fixture
+        accessToken: "access-token", // secret-scan-ok: fixture
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+      }),
+    });
+    const remote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    let request: Record<string, unknown> | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      request = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return new Response(JSON.stringify({
+        error: false,
+        result: JSON.stringify({ count: 14, bytes: 1_234_567, sizeless: 2 }),
+      }), { status: 200 });
+    });
+
+    await expect(workspaceRemoteSize({
+      remoteId: remote.id,
+      path: "Folder A",
+      projectId: "project-a",
+    })).resolves.toEqual({ bytes: 1_234_567, files: 14, sizelessFiles: 2 });
+    expect(request).toMatchObject({
+      command: "size",
+      arg: [
+        "--json",
+        "--log-level=OFF",
+        "--config=",
+        "--low-level-retries=0",
+        expect.stringMatching(/^:drive,/u),
+      ],
+    });
   });
 
   it("keeps the gateway runtime when a hook-only plugin context registers later", async () => {

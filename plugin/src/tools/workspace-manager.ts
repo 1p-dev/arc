@@ -21,6 +21,7 @@ import {
   workspaceMountHasSuccessfulSync,
   workspaceRemoteGetForProject,
   workspaceRemoteMkdir,
+  workspaceRemoteSize,
   workspaceSyncMount,
 } from "./workspace-sync.js";
 import { enqueueSync } from "./workspace-sync-queue.js";
@@ -29,8 +30,10 @@ import {
   cleanMountPath,
   describeMountConflict,
   findMountOverlaps,
+  assessWorkspaceMountCapacity,
   shouldSkipScheduledSync,
   type MountPathInfo,
+  type WorkspaceMountCapacityDecision,
 } from "./workspace-mounts.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
@@ -660,6 +663,119 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
 // Mount point management
 // ---------------------------------------------------------------------------
 
+export type WorkspaceMountCapacityPreflight = {
+  applies: boolean;
+  decision: WorkspaceMountCapacityDecision;
+  remoteBytes: number;
+  files: number;
+  sizelessFiles: number;
+  availableBytes?: number;
+  fractionOfAvailable?: number;
+  message?: string;
+};
+
+export class WorkspaceMountCapacityError extends Error {
+  readonly code: "workspace_mount_capacity_blocked" | "workspace_mount_capacity_confirmation_required";
+  readonly capacity: WorkspaceMountCapacityPreflight;
+
+  constructor(
+    code: "workspace_mount_capacity_blocked" | "workspace_mount_capacity_confirmation_required",
+    capacity: WorkspaceMountCapacityPreflight,
+  ) {
+    super(capacity.message ?? "Workspace storage capacity check failed.");
+    this.name = "WorkspaceMountCapacityError";
+    this.code = code;
+    this.capacity = capacity;
+  }
+}
+
+function formatCapacityBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
+
+export async function workspaceMountCapacityPreflight(params: {
+  workspaceId: string;
+  remoteId: string;
+  remotePaths: string[];
+  direction?: SyncDirection;
+  projectId?: string;
+}): Promise<WorkspaceMountCapacityPreflight> {
+  const direction = params.direction ?? "bisync";
+  if (direction === "push") {
+    return {
+      applies: false,
+      decision: "ok",
+      remoteBytes: 0,
+      files: 0,
+      sizelessFiles: 0,
+    };
+  }
+
+  const db = getDb();
+  const workspace = db
+    .prepare("SELECT localPath FROM workspaces WHERE id = ?")
+    .get(params.workspaceId) as { localPath?: string } | undefined;
+  if (!workspace) throw new Error("workspace_not_found");
+  if (!workspace.localPath) {
+    throw new Error("Workspace storage could not be measured. No sync was started.");
+  }
+  workspaceRemoteGetForProject(params.remoteId, params.projectId);
+
+  if (!Array.isArray(params.remotePaths)) throw new Error("Choose at least one cloud folder to sync.");
+  const remotePaths = [...new Set(params.remotePaths.map((path) => cleanMountPath(path)))];
+  if (remotePaths.length === 0) throw new Error("Choose at least one cloud folder to sync.");
+
+  let remoteBytes = 0;
+  let files = 0;
+  let sizelessFiles = 0;
+  for (const remotePath of remotePaths) {
+    const size = await workspaceRemoteSize({
+      remoteId: params.remoteId,
+      path: remotePath,
+      projectId: params.projectId,
+    });
+    remoteBytes += size.bytes;
+    files += size.files;
+    sizelessFiles += size.sizelessFiles;
+  }
+
+  let stats: Awaited<ReturnType<typeof fs.statfs>>;
+  try {
+    stats = await fs.statfs(workspace.localPath);
+  } catch {
+    throw new Error("Workspace storage could not be measured. No sync was started.");
+  }
+  const availableBytes = Number(stats.bavail) * Number(stats.bsize);
+  const assessment = assessWorkspaceMountCapacity(remoteBytes, availableBytes);
+  const selection = remotePaths.length === 1 ? "This cloud folder" : "These cloud folders";
+  const percentage = Number.isFinite(assessment.fractionOfAvailable)
+    ? Math.ceil(assessment.fractionOfAvailable * 100)
+    : 100;
+  const message = assessment.decision === "block"
+    ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which would use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available. Choose smaller folders or free some space before syncing.`
+    : assessment.decision === "warn"
+      ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which may use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available.`
+      : undefined;
+
+  return {
+    applies: true,
+    decision: assessment.decision,
+    remoteBytes,
+    files,
+    sizelessFiles,
+    availableBytes,
+    fractionOfAvailable: assessment.fractionOfAvailable,
+    ...(message ? { message } : {}),
+  };
+}
+
 export async function workspaceMountAdd(params: {
   workspaceId: string;
   remoteId: string;
@@ -668,6 +784,7 @@ export async function workspaceMountAdd(params: {
   direction?: SyncDirection;
   label?: string;
   projectId?: string;
+  capacityConfirmed?: boolean;
 }): Promise<WorkspaceMountPoint & { warnings?: string[] }> {
   const db = getDb();
 
@@ -704,9 +821,23 @@ export async function workspaceMountAdd(params: {
     return `This cloud folder overlaps one already synced into ${wsName} — changes will propagate between both workspaces.`;
   });
 
+  const direction = params.direction ?? "bisync";
+  const capacity = await workspaceMountCapacityPreflight({
+    workspaceId: params.workspaceId,
+    remoteId: params.remoteId,
+    remotePaths: [remotePath],
+    direction,
+    projectId: params.projectId,
+  });
+  if (capacity.decision === "block") {
+    throw new WorkspaceMountCapacityError("workspace_mount_capacity_blocked", capacity);
+  }
+  if (capacity.decision === "warn" && params.capacityConfirmed !== true) {
+    throw new WorkspaceMountCapacityError("workspace_mount_capacity_confirmation_required", capacity);
+  }
+
   const id = randomUUID();
   const now = toIsoNow();
-  const direction = params.direction ?? "bisync";
 
   db.prepare(
     `INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, localSubPath, direction, label, createdAt)
