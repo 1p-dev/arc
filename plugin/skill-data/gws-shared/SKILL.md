@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.6
+version: 1.2.7
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -31,25 +31,23 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 For every operation:
 
 1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
-2. Use the UUID from that exact Vault item ref as the stable connection cache key. Never use an email address, project ID or temporary binding ID. Easy automatically derives and supplies `EASY_AGENT_CACHE_DIR` outside every chat workspace, then grants both the ordinary and Vault-bound identities access to it. Create or reuse the connection's own `gws` directory, then prime its public Discovery cache outside the vault proxy:
+2. Prime public Discovery with a direct schema command and the exact Vault ref in `exec`'s structured `connectionRef` field:
 
-```bash
-GWS_CONNECTION_ID="<exact-vault-item-uuid>"
-: "${EASY_AGENT_CACHE_DIR:?Easy agent cache is unavailable; stop and report this once}"
-printf '%s' "$GWS_CONNECTION_ID" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || exit 2
-GWS_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/$GWS_CONNECTION_ID"
-mkdir -p "$GWS_CONFIG_DIR"
-chmod 770 "$GWS_CONFIG_DIR"
-GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_CONFIG_DIR" gws schema <service>.<resource>.<method> >/dev/null
-printf '%s\n' "$GWS_CONFIG_DIR"
+```json
+{
+  "command": "gws schema <service>.<resource>.<method>",
+  "connectionRef": {
+    "source": "vault",
+    "provider": "easy",
+    "id": "<exact-vault-item-id>"
+  }
+}
 ```
 
-The cache contains public Discovery documents and account-specific helper state such as `account_timezone`, not OAuth material. One Vault connection gets one subdirectory, so different Google accounts never share helper state. Kubernetes keeps the platform cache on ephemeral container storage; a normal bare-metal home retains it. Losing it is harmless because `gws` rebuilds it.
-3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Derive the real API HTTPS host and paths from this operation's cached Discovery document, permit only the methods and paths needed by the task, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Do not add a Discovery host or wildcard host or path to compensate for a missing cache.
-4. Run the unchanged `gws` command with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/<same-vault-item-uuid>"` and the approved binding ID in `exec`'s `vaultBinding` field. Repeat the UUID validation above before using the path. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.
-5. After success or failure, follow `exec`'s vault-session release notice. Keep the connection cache for later operations. If `gws` reports that this exact cache is corrupt, remove only `$EASY_AGENT_CACHE_DIR/gws/<same-vault-item-uuid>` and retry once; never loop on cache recovery.
-
-Never reuse one connection directory for another Vault item. A reset failure is non-fatal: report it once and continue without retrying indefinitely.
+Easy validates access to that connected item without opening its OAuth material, runs the schema lookup as the isolated connected-tool identity and automatically selects the connection's private GWS state. The returned schema includes an `easyVaultPolicyHint` with the public API `scheme`, `host`, `port`, HTTP `method` and full `pathTemplate`; use that hint when requesting access. Never construct, inspect or pass a cache path or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
+3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Use the schema's `easyVaultPolicyHint` for the real API destination, substitute known path parameters as narrowly as the task allows, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Do not add a Discovery host or wildcard host or path to compensate for missing platform state.
+4. Run the unchanged `gws` command with the approved binding ID in `exec`'s `vaultBinding` field. Easy derives the same connection state from the binding's Vault item ID. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` yourself, and do not place the binding ID in command text, files or notes.
+5. After success or failure, follow `exec`'s vault-session release notice. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
 
 An approval is destination-specific. A different Google API host, additional path or write method needs its own exact approval. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 
@@ -63,7 +61,7 @@ For a generic request such as "send me an email" or "notify me", use the native 
 
 On load, inspect the attached skill notes for the newest `gws update check YYYY-MM-DD` entry. Check at most once per calendar month, after the active Workspace operation or during setup, never in the middle of a user task.
 
-When due, compare `gws --version` with the stable `@googleworkspace/cli` release and review the official release notes for breaking changes. If safe, update through `npm install -g @googleworkspace/cli@<version>`, then verify `gws --version` and a public schema command such as `gws schema drive.files.list`. If verification fails, reinstall and verify the previous version.
+When due, compare `gws --version` with the stable `@googleworkspace/cli` release and review the official release notes for breaking changes. If safe, update through `npm install -g @googleworkspace/cli@<version>`, then verify `gws --version` and use the current connection ref with a public schema command such as `gws schema drive.files.list`. If verification fails, reinstall and verify the previous version.
 
 Record every due check with `save_memory({ skill: "gws-shared", lesson: "gws update check YYYY-MM-DD: installed <version>; available <version>; outcome <updated|current|deferred|rolled back>." })`. Record a deferred or failed check too, so another agent does not repeat it in the same month.
 

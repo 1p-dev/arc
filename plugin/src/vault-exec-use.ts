@@ -1,8 +1,11 @@
 import {
   VaultAccessDeniedError,
   getVaultService,
+  registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
+  type AgentExecVaultConnection,
+  type AgentExecVaultConnectionInput,
   type AgentExecVaultUse,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
@@ -18,6 +21,8 @@ type VaultExecUseDependencies = {
 
 const COMMAND_CONSUMER = "exec";
 const COMMAND_PURPOSE = "run agent-authored commands with vault references";
+const GOOGLE_WORKSPACE_CONSUMER = "google-workspace";
+const GOOGLE_WORKSPACE_PURPOSE = "prepare isolated Google Workspace CLI state";
 const MAX_COMMAND_REFS = 32;
 
 const SAFE_ALIAS = /^[A-Z][A-Z0-9_]{1,127}$/u;
@@ -106,8 +111,50 @@ export async function prepareVaultExecUse(
   return {
     bindingId: opened.binding.id,
     sessionId: opened.session.id,
+    itemId: opened.session.itemId,
+    consumer: opened.binding.consumer,
     environment,
   };
+}
+
+export async function prepareVaultExecConnection(
+  input: AgentExecVaultConnectionInput,
+  dependencies: VaultExecUseDependencies = {},
+): Promise<AgentExecVaultConnection> {
+  const ref = input.connectionRef;
+  if (ref.source !== "vault" || ref.provider !== "easy" || !ref.id.trim()) {
+    throw new Error("Google Workspace connection ref is invalid");
+  }
+  const context = {
+    agentId: input.agentId,
+    sessionKey: input.sessionKey,
+    workspaceDir: input.workspaceRoot,
+  };
+  const service = await (dependencies.getService ?? getVaultService)();
+  const authorization = createVaultAgentContext(context, {
+    consumer: GOOGLE_WORKSPACE_CONSUMER,
+    purpose: GOOGLE_WORKSPACE_PURPOSE,
+  });
+  const access = await service
+    .checkItemAccess(authorization, { itemId: ref.id.trim(), mode: "use" })
+    .catch((error) => {
+      if (error instanceof VaultAccessDeniedError) return undefined;
+      throw error;
+    });
+  if (!access?.allowed) {
+    throw new Error(
+      "Google Workspace connection use is not granted for this agent. Restore access to the same Vault item, then retry once.",
+    );
+  }
+  const item = access.item;
+  if (
+    item.kind !== "oauth-bundle" ||
+    !item.tags.includes("google-workspace") ||
+    item.provenance?.provider !== GOOGLE_WORKSPACE_CONSUMER
+  ) {
+    throw new Error("The selected Vault item is not a connected Google Workspace OAuth bundle.");
+  }
+  return { itemId: item.id, consumer: GOOGLE_WORKSPACE_CONSUMER };
 }
 
 export async function prepareVaultExecReferenceUse(
@@ -210,4 +257,5 @@ export async function prepareVaultExecReferenceUse(
 export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
+  registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
 }

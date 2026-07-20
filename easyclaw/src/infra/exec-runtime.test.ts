@@ -109,57 +109,6 @@ describe("agent exec runtime", () => {
     expect(result.transportArgv?.at(-1)).toContain("opaque-capability");
   });
 
-  it("exposes an approved per-agent cache only after the helper grants it", async () => {
-    const resolvePrincipal = vi.fn(async () => ({
-      ...isolatedPrincipal,
-      principal: {
-        ...isolatedPrincipal.principal,
-        agentCacheReady: true,
-      },
-    }));
-    const agentCache = {
-      rootDir: "/tmp/easy/agent-cache",
-      agentKey: "b".repeat(64),
-      agentDir: `/tmp/easy/agent-cache/${"b".repeat(64)}`,
-    };
-    const result = await prepareAgentExecRuntime({
-      ...baseParams(),
-      agentCache,
-      resolvePrincipal,
-    });
-
-    expect(resolvePrincipal).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentCacheRoot: agentCache.rootDir,
-        agentCacheKey: agentCache.agentKey,
-      }),
-    );
-    expect(result.env.EASY_AGENT_CACHE_DIR).toBe(agentCache.agentDir);
-    expect(result.transportEnv.EASY_AGENT_CACHE_DIR).toBeUndefined();
-  });
-
-  it("keeps isolation available when optional cache provisioning fails", async () => {
-    const agentCache = {
-      rootDir: "/tmp/easy/agent-cache",
-      agentKey: "b".repeat(64),
-      agentDir: `/tmp/easy/agent-cache/${"b".repeat(64)}`,
-    };
-    const result = await prepareAgentExecRuntime({
-      ...baseParams(),
-      agentCache,
-      resolvePrincipal: async () => ({
-        ...isolatedPrincipal,
-        principal: {
-          ...isolatedPrincipal.principal,
-          agentCacheReady: false,
-        },
-      }),
-    });
-
-    expect(result.mode).toBe("isolated");
-    expect(result.env.EASY_AGENT_CACHE_DIR).toBeUndefined();
-  });
-
   it("passes ordinary sh commands as one unchanged shell argument", async () => {
     const command = 'printf "%s" "$HOME"; exit 7';
     const result = await prepareAgentExecRuntime({

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findVaultCommandRefs,
+  prepareAgentExecVaultConnection,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
@@ -48,6 +50,24 @@ describe("agent exec vault-use bridge", () => {
     expect(handler).toHaveBeenCalledWith(input);
     unregister();
     await expect(prepareAgentExecVaultUse(input)).rejects.toThrow(/not registered/i);
+  });
+
+  it("resolves connected-account metadata through its own trusted bridge", async () => {
+    const handler = vi.fn(async () => ({ itemId: "item-1", consumer: "google-workspace" }));
+    registerAgentExecVaultConnectionHandler(handler);
+    const input = {
+      connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:connection",
+      workspaceRoot: "/workspace/worker-a",
+      workdir: "/workspace/worker-a",
+    };
+
+    await expect(prepareAgentExecVaultConnection(input)).resolves.toEqual({
+      itemId: "item-1",
+      consumer: "google-workspace",
+    });
+    expect(handler).toHaveBeenCalledWith(input);
   });
 
   it("finds deduplicated refs only in explicit easy-vault commands", () => {

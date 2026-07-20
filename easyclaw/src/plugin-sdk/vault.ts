@@ -68,11 +68,16 @@ export {
 } from "../infra/exec-runtime.js";
 export {
   findVaultCommandRefs,
+  prepareAgentExecVaultConnection,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
+  type AgentExecVaultConnection,
+  type AgentExecVaultConnectionHandler,
+  type AgentExecVaultConnectionInput,
   type AgentExecVaultUse,
   type AgentExecVaultReferenceUseHandler,
   type AgentExecVaultReferenceUseInput,

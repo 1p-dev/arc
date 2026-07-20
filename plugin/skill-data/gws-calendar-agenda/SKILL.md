@@ -1,6 +1,6 @@
 ---
 name: gws-calendar-agenda
-version: 1.0.2
+version: 1.0.3
 description: "Google Calendar: Show upcoming events across all calendars."
 metadata:
   openclaw:
@@ -50,7 +50,7 @@ gws calendar +agenda --days 3 --calendar 'Work'
 
 ## Easy Vault proxy paths
 
-For `+agenda`, approve `GET` access to `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/`. It also requests `/calendar/v3/users/me/settings/timezone` unless a valid IANA timezone is supplied with `--timezone`. If the user's timezone is known, pass `--timezone` and omit the settings path from the approval. Keep its `account_timezone` state inside the per-connection cache from `gws-shared`; never reuse it for another Vault item.
+For `+agenda`, approve `GET` access to `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/`. It also requests `/calendar/v3/users/me/settings/timezone` unless a valid IANA timezone is supplied with `--timezone`. If the user's timezone is known, pass `--timezone` and omit the settings path from the approval. Easy keeps `account_timezone` in the platform-managed state for the selected connection; the agent must not select or reuse that state itself.
 
 ## See Also
 

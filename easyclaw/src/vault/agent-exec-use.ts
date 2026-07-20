@@ -1,3 +1,5 @@
+import type { VaultRef } from "./types.js";
+
 export type AgentExecVaultUseInput = {
   bindingId: string;
   agentId: string;
@@ -10,10 +12,29 @@ export type AgentExecVaultUseInput = {
 export type AgentExecVaultUse = {
   bindingId: string;
   sessionId: string;
+  itemId?: string;
+  consumer?: string;
   bindingIds?: string[];
   sessionIds?: string[];
   environment: Record<string, string>;
 };
+
+export type AgentExecVaultConnectionInput = {
+  connectionRef: VaultRef;
+  agentId: string;
+  sessionKey?: string;
+  workspaceRoot: string;
+  workdir: string;
+};
+
+export type AgentExecVaultConnection = {
+  itemId: string;
+  consumer: string;
+};
+
+export type AgentExecVaultConnectionHandler = (
+  input: AgentExecVaultConnectionInput,
+) => Promise<AgentExecVaultConnection>;
 
 export type AgentExecVaultReferenceUseInput = {
   itemIds: string[];
@@ -36,6 +57,7 @@ export type AgentExecVaultUseHandler = (
 
 let handler: AgentExecVaultUseHandler | undefined;
 let referenceHandler: AgentExecVaultReferenceUseHandler | undefined;
+let connectionHandler: AgentExecVaultConnectionHandler | undefined;
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
@@ -69,6 +91,15 @@ export function registerAgentExecVaultReferenceUseHandler(
   };
 }
 
+export function registerAgentExecVaultConnectionHandler(
+  next: AgentExecVaultConnectionHandler,
+): () => void {
+  connectionHandler = next;
+  return () => {
+    if (connectionHandler === next) connectionHandler = undefined;
+  };
+}
+
 /** Prepare an approved broker binding without exposing item material to exec. */
 export async function prepareAgentExecVaultUse(
   input: AgentExecVaultUseInput,
@@ -90,7 +121,18 @@ export async function prepareAgentExecVaultReferenceUse(
   return await referenceHandler(input);
 }
 
+/** Resolve metadata for one accessible connected account without opening its material. */
+export async function prepareAgentExecVaultConnection(
+  input: AgentExecVaultConnectionInput,
+): Promise<AgentExecVaultConnection> {
+  if (!connectionHandler) {
+    throw new Error("Connected exec use is unavailable because the vault bridge is not registered");
+  }
+  return await connectionHandler(input);
+}
+
 export function resetAgentExecVaultUseHandlerForTests(): void {
   handler = undefined;
   referenceHandler = undefined;
+  connectionHandler = undefined;
 }

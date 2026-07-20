@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service";
-import { prepareVaultExecReferenceUse, prepareVaultExecUse } from "../../plugin/src/vault-exec-use";
+import {
+  prepareVaultExecConnection,
+  prepareVaultExecReferenceUse,
+  prepareVaultExecUse,
+} from "../../plugin/src/vault-exec-use";
 
 const binding = {
   id: "binding-1",
@@ -79,6 +83,8 @@ describe("trusted vault exec bridge", () => {
     expect(prepared).toEqual({
       bindingId: binding.id,
       sessionId: "session-1",
+      itemId: binding.itemId,
+      consumer: binding.consumer,
       environment: {
         EASY_VAULT_CAPABILITY: "vault-session:test-capability",
         EASY_VAULT_SESSION_ID: "session-1",
@@ -89,6 +95,71 @@ describe("trusted vault exec bridge", () => {
     });
     expect(prepared.environment).not.toHaveProperty("PATH");
     expect(prepared.environment).not.toHaveProperty("LD_PRELOAD");
+  });
+
+  it("validates an accessible Google Workspace connection without opening material", async () => {
+    const service = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: true,
+        item: {
+          id: "item-1",
+          kind: "oauth-bundle",
+          tags: ["google-workspace", "oauth"],
+          provenance: { provider: "google-workspace" },
+        },
+      })),
+    };
+
+    await expect(
+      prepareVaultExecConnection(
+        {
+          connectionRef: { source: "vault", provider: "easy", id: "item-1" },
+          agentId: "worker-a",
+          sessionKey: "agent:worker-a:test:gws-connection",
+          workspaceRoot: "/workspace/worker-a",
+          workdir: "/workspace/worker-a",
+        },
+        { getService: async () => service as any },
+      ),
+    ).resolves.toEqual({ itemId: "item-1", consumer: "google-workspace" });
+    expect(service.checkItemAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ principalId: "worker-a", consumer: "google-workspace" }),
+      { itemId: "item-1", mode: "use" },
+    );
+  });
+
+  it("fails clearly when the selected connection is inaccessible or not Google Workspace", async () => {
+    const deniedService = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: false,
+        item: { id: "item-1" },
+      })),
+    };
+    const wrongService = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: true,
+        item: {
+          id: "item-1",
+          kind: "oauth-bundle",
+          tags: ["another-provider"],
+          provenance: { provider: "another-provider" },
+        },
+      })),
+    };
+    const input = {
+      connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:gws-connection-error",
+      workspaceRoot: "/workspace/worker-a",
+      workdir: "/workspace/worker-a",
+    };
+
+    await expect(
+      prepareVaultExecConnection(input, { getService: async () => deniedService as any }),
+    ).rejects.toThrow(/Restore access to the same Vault item/u);
+    await expect(
+      prepareVaultExecConnection(input, { getService: async () => wrongService as any }),
+    ).rejects.toThrow(/not a connected Google Workspace OAuth bundle/u);
   });
 
   it("releases the gateway session when broker registration fails", async () => {

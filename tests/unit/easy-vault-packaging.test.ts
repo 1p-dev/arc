@@ -115,9 +115,6 @@ describe("easy-vault packaging contract", () => {
     expect(helper).toContain('"helper request"|"helper release"');
     expect(helper).toContain("--no-new-privs");
     expect(helper).toContain('/usr/local/bin/easy-vault "$@"');
-    expect(helper).toContain("--agent-cache-root");
-    expect(helper).toContain("--agent-cache-key");
-    expect(helper).toContain("agent cache unavailable; continuing without it");
   });
 
   it("does not reclaim broker or runtime-principal files", () => {

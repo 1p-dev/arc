@@ -1,8 +1,4 @@
 import {
-  AGENT_CACHE_DIR_ENV,
-  type AgentRuntimeCacheLocation,
-} from "../runtime-principals/cache.js";
-import {
   ensureAgentRuntimePrincipal,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
@@ -25,7 +21,6 @@ type PrepareAgentExecRuntimeParams = {
   stateDir?: string;
   cliPath?: string;
   legacyCredentialAccess?: boolean;
-  agentCache?: AgentRuntimeCacheLocation;
   augmentEnvironment?: (input: {
     env: Record<string, string>;
     runtimeIdentity: string;
@@ -38,8 +33,6 @@ type PrepareAgentExecRuntimeParams = {
     platform: NodeJS.Platform;
     cliPath?: string;
     legacyCredentialAccess?: boolean;
-    agentCacheRoot?: string;
-    agentCacheKey?: string;
   }) => Promise<RuntimePrincipalResolution>;
 };
 
@@ -112,10 +105,6 @@ function directResult(
   status: "unsupported" | "unavailable",
   reason: string,
 ): PreparedAgentExecRuntime {
-  const env = { ...params.env };
-  if (params.agentCache) {
-    env[AGENT_CACHE_DIR_ENV] = params.agentCache.agentDir;
-  }
   return {
     mode: "direct",
     identityStatus: status,
@@ -123,8 +112,8 @@ function directResult(
     command: params.command,
     execCommand: params.command,
     workdir: params.workdir,
-    transportEnv: { ...env },
-    env,
+    transportEnv: { ...params.env },
+    env: { ...params.env },
     usePty: params.usePty,
     runtimeIdentity: undefined,
   };
@@ -163,8 +152,6 @@ export async function prepareAgentExecRuntime(
       platform,
       cliPath: params.cliPath,
       legacyCredentialAccess: params.legacyCredentialAccess,
-      agentCacheRoot: params.agentCache?.rootDir,
-      agentCacheKey: params.agentCache?.agentKey,
     });
   } catch {
     return directResult(params, "unavailable", "runtime principal resolution failed");
@@ -180,10 +167,6 @@ export async function prepareAgentExecRuntime(
   const principal = resolution.principal;
   const transportEnv = { ...params.env };
   let env = applyAgentRuntimePrincipalEnv(params.env, principal);
-  delete env[AGENT_CACHE_DIR_ENV];
-  if (params.agentCache && principal.agentCacheReady === true) {
-    env[AGENT_CACHE_DIR_ENV] = params.agentCache.agentDir;
-  }
   if (params.augmentEnvironment) {
     env = await params.augmentEnvironment({
       env: { ...env },

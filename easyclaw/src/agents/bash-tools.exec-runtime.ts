@@ -113,6 +113,20 @@ export const execSchema = Type.Object({
         "Internal destination-scoped HTTP proxy binding returned by oc_vault. General secret commands should use easy-vault with vault:{item-id} placeholders instead.",
     }),
   ),
+  connectionRef: Type.Optional(
+    Type.Object(
+      {
+        source: Type.Literal("vault"),
+        provider: Type.Literal("easy"),
+        id: Type.String({ minLength: 1 }),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Connected account whose tool-owned runtime state should be prepared. Currently accepted only for a direct gws schema command; authenticated gws commands derive it from vaultBinding.",
+      },
+    ),
+  ),
   yieldMs: Type.Optional(
     Type.Number({
       description: "Milliseconds to wait before backgrounding (default 10000)",
