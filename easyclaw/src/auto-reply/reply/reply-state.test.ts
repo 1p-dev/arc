@@ -15,7 +15,8 @@ import {
   recordPendingHistoryEntryIfEnabled,
 } from "./history.js";
 import {
-  DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+  DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+  DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
   DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
   MEMORY_REMINDER_TEXT,
   resolveMemoryReminderDecision,
@@ -201,12 +202,14 @@ describe("memory reminder", () => {
     expect(MEMORY_REMINDER_TEXT).toBe("[system-message] Reminder to remember");
   });
 
-  it("defaults to six completed replies and a 20-minute minimum interval", () => {
+  it("defaults to six completed replies, a five-minute first delay, and 15-minute repeats", () => {
     expect(resolveMemoryReminderSettings()).toEqual({
-      intervalMs: DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+      initialDelayMs: DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+      repeatIntervalMs: DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
       replyThreshold: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
     });
-    expect(DEFAULT_MEMORY_REMINDER_INTERVAL_MS).toBe(20 * 60 * 1000);
+    expect(DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS).toBe(5 * 60 * 1000);
+    expect(DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS).toBe(15 * 60 * 1000);
     expect(DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD).toBe(6);
   });
 
@@ -216,7 +219,7 @@ describe("memory reminder", () => {
         entry: {},
         nowMs,
       }),
-    ).toEqual({ action: "schedule", nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS });
+    ).toEqual({ action: "schedule", nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS });
   });
 
   it("does not remind after an idle interval with too few replies", () => {
@@ -236,7 +239,7 @@ describe("memory reminder", () => {
       resolveMemoryReminderDecision({
         entry: {
           memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
-          memoryReminderNextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+          memoryReminderNextAt: nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
         },
         nowMs,
       }),
@@ -254,7 +257,7 @@ describe("memory reminder", () => {
       }),
     ).toEqual({
       action: "remind",
-      nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+      nextAt: nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
     });
   });
 });

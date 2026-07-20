@@ -1,18 +1,21 @@
 import type { SessionEntry } from "../../config/sessions.js";
 
-export const DEFAULT_MEMORY_REMINDER_INTERVAL_MS = 20 * 60 * 1000;
+export const DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS = 5 * 60 * 1000;
+export const DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD = 6;
 export const MEMORY_REMINDER_ROLLUP_KEY = "memory:conversation-reminder";
 export const MEMORY_REMINDER_TEXT = "[system-message] Reminder to remember";
 
 export type MemoryReminderSettings = {
-  intervalMs: number;
+  initialDelayMs: number;
+  repeatIntervalMs: number;
   replyThreshold: number;
 };
 
 export function resolveMemoryReminderSettings(): MemoryReminderSettings {
   return {
-    intervalMs: DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+    initialDelayMs: DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+    repeatIntervalMs: DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
     replyThreshold: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
   };
 }
@@ -42,21 +45,23 @@ export function resolveMemoryReminderDecision(params: {
   }
 
   const settings = params.settings ?? {
-    intervalMs: DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+    initialDelayMs: DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+    repeatIntervalMs: DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
     replyThreshold: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
   };
   const nowMs = Math.floor(params.nowMs);
-  const intervalMs = Math.max(1, Math.floor(settings.intervalMs));
+  const initialDelayMs = Math.max(1, Math.floor(settings.initialDelayMs));
+  const repeatIntervalMs = Math.max(1, Math.floor(settings.repeatIntervalMs));
   const replyThreshold = Math.max(1, Math.floor(settings.replyThreshold));
   const nextAt = normalizeTimestamp(entry.memoryReminderNextAt);
 
   if (nextAt === undefined) {
-    return { action: "schedule", nextAt: nowMs + intervalMs };
+    return { action: "schedule", nextAt: nowMs + initialDelayMs };
   }
   if (nowMs >= nextAt && (entry.memoryReminderReplyCount ?? 0) >= replyThreshold) {
     return {
       action: "remind",
-      nextAt: nowMs + intervalMs,
+      nextAt: nowMs + repeatIntervalMs,
     };
   }
   return { action: "none" };

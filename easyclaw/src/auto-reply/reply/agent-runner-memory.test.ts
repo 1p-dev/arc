@@ -10,7 +10,8 @@ import {
 } from "../../config/sessions.js";
 import { recordMemoryReminderReply, runMemoryReminderIfNeeded } from "./agent-runner-memory.js";
 import {
-  DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+  DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+  DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
   DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
   MEMORY_REMINDER_TEXT,
 } from "./memory-reminder.js";
@@ -108,7 +109,9 @@ describe("runMemoryReminderIfNeeded", () => {
       },
     });
     const stored = loadSessionStore(fixture.storePath)[fixture.sessionKey];
-    expect(stored.memoryReminderNextAt).toBe(nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS);
+    expect(stored.memoryReminderNextAt).toBe(
+      nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
+    );
     expect(stored.memoryReminderReplyCount).toBe(0);
   });
 
@@ -136,7 +139,7 @@ describe("runMemoryReminderIfNeeded", () => {
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
     expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderNextAt).toBe(
-      nowMs + DEFAULT_MEMORY_REMINDER_INTERVAL_MS,
+      nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
     );
   });
 
