@@ -165,6 +165,25 @@ describe("createReadinessChecker", () => {
     });
   });
 
+  it("keeps the gateway ready when one channel account is quarantined", () => {
+    withReadinessClock(() => {
+      const { readiness } = createReadinessHarness({
+        startedAgoMs: 5 * 60_000,
+        accounts: {
+          discord: {
+            running: false,
+            restartPending: false,
+            enabled: true,
+            configured: true,
+            healthState: "plugin-error",
+            lastError: "channel plugin unhandled rejection: bad extension",
+          },
+        },
+      });
+      expect(readiness()).toEqual({ ready: true, failing: [], uptimeMs: 300_000 });
+    });
+  });
+
   it("treats stale-socket channels as ready to avoid pulling healthy idle pods", () => {
     withReadinessClock(() => {
       const startedAt = Date.now() - 31 * 60_000;

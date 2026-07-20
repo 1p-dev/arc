@@ -219,6 +219,15 @@ describe("channel-health-monitor", () => {
     await expectNoRestart(manager);
   });
 
+  it("does not restart an account quarantined after a plugin error", async () => {
+    const manager = createSnapshotManager({
+      discord: {
+        default: { running: false, enabled: true, configured: true, healthState: "plugin-error" },
+      },
+    });
+    await expectNoRestart(manager);
+  });
+
   it("restarts an account in a Web session conflict (recoverable, not terminal)", async () => {
     // A 440 conflict keeps credentials valid and self-heals once the competing
     // session yields, so it must flow through the bounded auto-restart, unlike a

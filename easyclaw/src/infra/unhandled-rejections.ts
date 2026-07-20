@@ -1,4 +1,5 @@
 import process from "node:process";
+import { handleScopedChannelError } from "./channel-error-boundary.js";
 import {
   collectErrorGraphCandidates,
   extractErrorCode,
@@ -220,6 +221,14 @@ export function isUnhandledRejectionHandled(reason: unknown): boolean {
 
 export function installUnhandledRejectionHandler(): void {
   process.on("unhandledRejection", (reason, _promise) => {
+    // Runtime-corruption signals remain process-fatal even when a plugin created
+    // them. An account boundary must never hide an exhausted or broken runtime.
+    if (isFatalError(reason)) {
+      console.error("[openclaw] FATAL unhandled rejection:", formatUncaughtError(reason));
+      process.exit(1);
+      return;
+    }
+
     if (isUnhandledRejectionHandled(reason)) {
       return;
     }
@@ -231,9 +240,7 @@ export function installUnhandledRejectionHandler(): void {
       return;
     }
 
-    if (isFatalError(reason)) {
-      console.error("[openclaw] FATAL unhandled rejection:", formatUncaughtError(reason));
-      process.exit(1);
+    if (handleScopedChannelError(reason, "unhandledRejection")) {
       return;
     }
 
@@ -264,8 +271,17 @@ export function installUncaughtExceptionHandler(): void {
     // as an uncaughtException -- must NOT take down the whole gateway, the same
     // way the identical ECONNRESET is tolerated when it arrives as a promise
     // rejection. Without this, a single channel's transient network blip could
-    // crash-loop the entire tenant. Genuinely fatal/config/unknown errors still
-    // exit(1) exactly as before.
+    // crash-loop the entire tenant. Fatal runtime failures remain process-wide;
+    // channel-owned config and unknown failures are isolated below, while other
+    // gateway-owned config and unknown failures still exit.
+    // Runtime-corruption signals remain process-fatal even when a plugin created
+    // them. An account boundary must never hide an exhausted or broken runtime.
+    if (isFatalError(error)) {
+      console.error("[openclaw] FATAL uncaught exception:", formatUncaughtError(error));
+      process.exit(1);
+      return;
+    }
+
     if (isUnhandledRejectionHandled(error)) {
       return;
     }
@@ -275,9 +291,7 @@ export function installUncaughtExceptionHandler(): void {
       return;
     }
 
-    if (isFatalError(error)) {
-      console.error("[openclaw] FATAL uncaught exception:", formatUncaughtError(error));
-      process.exit(1);
+    if (handleScopedChannelError(error, "uncaughtException")) {
       return;
     }
 

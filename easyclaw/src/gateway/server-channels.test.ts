@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChannelId, type ChannelPlugin } from "../channels/plugins/types.js";
+import { handleScopedChannelError } from "../infra/channel-error-boundary.js";
 import {
   createSubsystemLogger,
   type SubsystemLogger,
@@ -47,12 +48,13 @@ function createTestPlugin(params?: {
   includeDescribeAccount?: boolean;
   resolveAccount?: ChannelPlugin<TestAccount>["config"]["resolveAccount"];
   isConfigured?: ChannelPlugin<TestAccount>["config"]["isConfigured"];
+  accountIds?: string[];
 }): ChannelPlugin<TestAccount> {
   const id = params?.id ?? "discord";
   const account = params?.account ?? { enabled: true, configured: true };
   const includeDescribeAccount = params?.includeDescribeAccount !== false;
   const config: ChannelPlugin<TestAccount>["config"] = {
-    listAccountIds: () => [DEFAULT_ACCOUNT_ID],
+    listAccountIds: () => params?.accountIds ?? [DEFAULT_ACCOUNT_ID],
     resolveAccount: params?.resolveAccount ?? (() => account),
     isEnabled: (resolved) => resolved.enabled !== false,
     ...(params?.isConfigured ? { isConfigured: params.isConfigured } : {}),
@@ -233,6 +235,50 @@ describe("server-channels auto restart", () => {
 
     await expect(manager.startChannels()).resolves.toBeUndefined();
     expect(slackStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("quarantines a channel account whose detached work escapes its task", async () => {
+    const brokenLifetime = createDeferred();
+    const healthyLifetime = createDeferred();
+    let brokenAbortSignal: AbortSignal | undefined;
+    const startAccount = vi.fn((ctx) => {
+      if (ctx.accountId === "broken-account") {
+        brokenAbortSignal = ctx.abortSignal;
+        queueMicrotask(() => {
+          handleScopedChannelError(new Error("detached plugin failure"), "unhandledRejection");
+        });
+        return brokenLifetime.promise;
+      }
+      return healthyLifetime.promise;
+    });
+    installTestRegistry(
+      createTestPlugin({
+        accountIds: ["broken-account", "healthy-account"],
+        startAccount,
+      }),
+    );
+    const manager = createManager();
+
+    await manager.startChannels();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const snapshot = manager.getRuntimeSnapshot();
+    expect(brokenAbortSignal?.aborted).toBe(true);
+    expect(snapshot.channelAccounts.discord?.["broken-account"]).toMatchObject({
+      running: false,
+      restartPending: false,
+      healthState: "plugin-error",
+      lastError: expect.stringContaining("detached plugin failure"),
+    });
+    expect(snapshot.channelAccounts.discord?.["healthy-account"]?.running).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(startAccount).toHaveBeenCalledTimes(2);
+
+    brokenLifetime.resolve();
+    healthyLifetime.resolve();
   });
 
   it("passes channelRuntime through channel gateway context when provided", async () => {

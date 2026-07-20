@@ -1,5 +1,6 @@
 import process from "node:process";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { withChannelErrorBoundary } from "./channel-error-boundary.js";
 import {
   installUncaughtExceptionHandler,
   installUnhandledRejectionHandler,
@@ -139,6 +140,29 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
       );
     });
 
+    it("contains an unknown rejection created by a channel account", () => {
+      const onError = vi.fn();
+      withChannelErrorBoundary({ channelId: "discord", accountId: "broken-account", onError }, () =>
+        emitUnhandled(new Error("detached channel failure")),
+      );
+
+      expect(exitCalls).toEqual([]);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "detached channel failure" }),
+        "unhandledRejection",
+      );
+    });
+
+    it("does not let a channel boundary suppress fatal runtime failures", () => {
+      const onError = vi.fn();
+      withChannelErrorBoundary({ channelId: "discord", accountId: "broken-account", onError }, () =>
+        emitUnhandled(Object.assign(new Error("Out of memory"), { code: "ERR_OUT_OF_MEMORY" })),
+      );
+
+      expect(exitCalls).toEqual([1]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it("exits on non-transient Slack request errors", () => {
       const slackErr = Object.assign(
         new Error("A request error occurred: invalid request payload"),
@@ -207,7 +231,10 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   }
 
   it("does NOT exit on a transient socket ECONNRESET (the email/IMAP crash)", () => {
-    expectExitCodeFromUncaught(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }), []);
+    expectExitCodeFromUncaught(
+      Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
+      [],
+    );
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[openclaw] Non-fatal uncaught exception (continuing):",
       expect.stringContaining("ECONNRESET"),
@@ -226,6 +253,19 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "[openclaw] Uncaught exception:",
       expect.stringContaining("Something went wrong"),
+    );
+  });
+
+  it("contains an unknown exception created by a channel account", () => {
+    const onError = vi.fn();
+    withChannelErrorBoundary({ channelId: "discord", accountId: "broken-account", onError }, () =>
+      process.emit("uncaughtException", new Error("channel callback failed")),
+    );
+
+    expect(exitCalls).toEqual([]);
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "channel callback failed" }),
+      "uncaughtException",
     );
   });
 

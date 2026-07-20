@@ -3,6 +3,10 @@ import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channel
 import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { type BackoffPolicy, computeBackoff, sleepWithAbort } from "../infra/backoff.js";
+import {
+  type ChannelErrorOrigin,
+  withChannelErrorBoundary,
+} from "../infra/channel-error-boundary.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
@@ -14,7 +18,11 @@ import {
   normalizeOptionalAccountId,
 } from "../routing/session-key.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { isTerminalAuthHealthState } from "./channel-health-policy.js";
+import {
+  CHANNEL_PLUGIN_ERROR_HEALTH_STATE,
+  describeTerminalChannelRecovery,
+  isTerminalChannelHealthState,
+} from "./channel-health-policy.js";
 
 const CHANNEL_RESTART_POLICY: BackoffPolicy = {
   initialMs: 5_000,
@@ -360,31 +368,77 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             restartPending: false,
             lastStartAt: Date.now(),
             lastError: null,
-            // Clear any prior terminal auth state (logged-out) so a re-link
-            // recovers the account instead of the health monitor and the
-            // auto-restart loop continuing to treat it as unrecoverable.
+            // An explicit start follows the operator's re-link, plugin update or
+            // configuration repair, so it opens a new lifecycle and clears the
+            // previous terminal state.
             healthState: undefined,
             reconnectAttempts: preserveRestartAttempts ? (restartAttempts.get(rKey) ?? 0) : 0,
           });
 
           const log = channelLogs[channelId];
           const resolvedChannelRuntime = getChannelRuntime();
-          const task = startAccount({
-            cfg,
-            accountId: id,
-            account,
-            runtime: channelRuntimeEnvs[channelId],
-            abortSignal: abort.signal,
-            log,
-            getStatus: () => getRuntime(channelId, id),
-            setStatus: (next) => setRuntime(channelId, id, next),
-            ...(resolvedChannelRuntime ? { channelRuntime: resolvedChannelRuntime } : {}),
+          let signalEscapedError: (error: Error) => void = () => {};
+          const escapedError = new Promise<Error>((resolve) => {
+            signalEscapedError = resolve;
           });
-          const trackedPromise = Promise.resolve(task)
+          let escapedErrorHandled = false;
+          const handleEscapedError = (reason: unknown, origin: ChannelErrorOrigin) => {
+            if (escapedErrorHandled) {
+              return;
+            }
+            escapedErrorHandled = true;
+            const message = `channel plugin ${origin === "uncaughtException" ? "uncaught exception" : "unhandled rejection"}: ${formatErrorMessage(reason)}`;
+
+            // Ignore stale resources from an older lifecycle after an explicit
+            // restart, but still claim their process-level error so they cannot
+            // take down the replacement account or the gateway.
+            if (store.aborts.get(id) !== abort) {
+              log.warn?.(`[${id}] suppressed stale ${message}`);
+              return;
+            }
+
+            setRuntime(channelId, id, {
+              accountId: id,
+              running: false,
+              restartPending: false,
+              healthState: CHANNEL_PLUGIN_ERROR_HEALTH_STATE,
+              lastError: message,
+              lastStopAt: Date.now(),
+            });
+            log.error?.(`[${id}] ${message}; quarantining this account`);
+            signalEscapedError(new Error(message));
+            abort.abort(reason);
+          };
+          const task = withChannelErrorBoundary(
+            { channelId, accountId: id, onError: handleEscapedError },
+            () =>
+              Promise.resolve().then(() =>
+                startAccount({
+                  cfg,
+                  accountId: id,
+                  account,
+                  runtime: channelRuntimeEnvs[channelId],
+                  abortSignal: abort.signal,
+                  log,
+                  getStatus: () => getRuntime(channelId, id),
+                  setStatus: (next) => setRuntime(channelId, id, next),
+                  ...(resolvedChannelRuntime ? { channelRuntime: resolvedChannelRuntime } : {}),
+                }),
+              ),
+          );
+          const trackedPromise = Promise.race([
+            task,
+            escapedError.then((error) => {
+              throw error;
+            }),
+          ])
             .catch((err) => {
               const message = formatErrorMessage(err);
-              setRuntime(channelId, id, { accountId: id, lastError: message });
-              log.error?.(`[${id}] channel exited: ${message}`);
+              const current = getRuntime(channelId, id);
+              if (current.healthState !== CHANNEL_PLUGIN_ERROR_HEALTH_STATE) {
+                setRuntime(channelId, id, { accountId: id, lastError: message });
+                log.error?.(`[${id}] channel exited: ${message}`);
+              }
             })
             .finally(() => {
               setRuntime(channelId, id, {
@@ -397,19 +451,15 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
               if (manuallyStopped.has(rKey)) {
                 return;
               }
-              // A revoked session (logged-out) can't be fixed by restarting — the
-              // credentials are gone. Stop the auto-restart loop and wait for a
-              // manual re-link rather than hammering the upstream API (for WhatsApp
-              // this deepens the account's link throttle). The health monitor also
-              // skips this state, so it stays stopped until an explicit start clears
-              // it. A recoverable Web-session conflict is intentionally NOT terminal
-              // and still flows through the bounded auto-restart below.
+              // Terminal accounts cannot recover through blind restart. Revoked
+              // credentials need a re-link; an escaped plugin error needs a plugin
+              // or configuration fix. Explicit start clears the state once the
+              // operator has corrected the cause.
               const terminalHealthState = getRuntime(channelId, id).healthState;
-              if (isTerminalAuthHealthState(terminalHealthState)) {
+              if (isTerminalChannelHealthState(terminalHealthState)) {
                 setRuntime(channelId, id, { accountId: id, restartPending: false });
-                log.warn?.(
-                  `[${id}] not auto-restarting (${terminalHealthState}); manual re-link required`,
-                );
+                const recovery = describeTerminalChannelRecovery(terminalHealthState);
+                log.warn?.(`[${id}] not auto-restarting (${terminalHealthState}); ${recovery}`);
                 return;
               }
               const attempt = (restartAttempts.get(rKey) ?? 0) + 1;
@@ -435,6 +485,10 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
               try {
                 await sleepWithAbort(delayMs, abort.signal);
                 if (manuallyStopped.has(rKey)) {
+                  return;
+                }
+                if (isTerminalChannelHealthState(getRuntime(channelId, id).healthState)) {
+                  setRuntime(channelId, id, { accountId: id, restartPending: false });
                   return;
                 }
                 if (store.tasks.get(id) === trackedPromise) {

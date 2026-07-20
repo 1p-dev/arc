@@ -3,8 +3,9 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
   DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
+  describeTerminalChannelRecovery,
   evaluateChannelHealth,
-  isTerminalAuthHealthState,
+  isTerminalChannelHealthState,
   resolveChannelRestartReason,
   type ChannelHealthPolicy,
 } from "./channel-health-policy.js";
@@ -86,9 +87,9 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
 
   const cooldownMs = cooldownCycles * checkIntervalMs;
   const restartRecords = new Map<string, RestartRecord>();
-  // Accounts we've already logged a terminal-auth skip for, so we warn once per
-  // logged-out episode instead of every check cycle. Cleared when the account
-  // recovers (becomes healthy) so a later re-logout logs again.
+  // Accounts we've already logged a terminal-state skip for, so we warn once per
+  // failure episode instead of every check cycle. Cleared when the account
+  // recovers so a later terminal failure logs again.
   const terminalSkipLogged = new Set<string>();
   const startedAt = Date.now();
   let stopped = false;
@@ -148,15 +149,16 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             continue;
           }
 
-          // A revoked session (logged-out) can't be fixed by restarting, so leave
-          // it stopped and wait for a manual re-link instead of resurrecting it
-          // every cycle and hammering the upstream API. A recoverable Web-session
-          // conflict is intentionally excluded — it self-heals via auto-restart.
-          if (isTerminalAuthHealthState(status.healthState)) {
+          // A terminal account cannot recover through a blind restart. Revoked
+          // credentials need a re-link, while an escaped plugin error needs a
+          // plugin or configuration fix. A recoverable Web-session conflict is
+          // intentionally excluded because it can self-heal through restart.
+          if (isTerminalChannelHealthState(status.healthState)) {
             if (!terminalSkipLogged.has(key)) {
               terminalSkipLogged.add(key);
+              const recovery = describeTerminalChannelRecovery(status.healthState);
               log.warn?.(
-                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); manual re-link required`,
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); ${recovery}`,
               );
             }
             continue;

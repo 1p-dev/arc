@@ -31,9 +31,23 @@ export type ChannelHealthSnapshot = {
  * health-monitor rate limit) rather than being killed permanently.
  */
 export const TERMINAL_AUTH_HEALTH_STATES: ReadonlySet<string> = new Set(["logged-out"]);
+export const CHANNEL_PLUGIN_ERROR_HEALTH_STATE = "plugin-error";
 
 export function isTerminalAuthHealthState(healthState: string | undefined | null): boolean {
   return healthState != null && TERMINAL_AUTH_HEALTH_STATES.has(healthState);
+}
+
+/** Accounts in these states need an operator or plugin/configuration change. */
+export function isTerminalChannelHealthState(healthState: string | undefined | null): boolean {
+  return (
+    isTerminalAuthHealthState(healthState) || healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE
+  );
+}
+
+export function describeTerminalChannelRecovery(healthState: string | undefined | null): string {
+  return healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE
+    ? "plugin or configuration fix required"
+    : "manual re-link required";
 }
 
 export type ChannelHealthEvaluationReason =
