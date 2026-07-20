@@ -79,6 +79,7 @@ describe("Google Workspace skill contract", () => {
     ]);
 
     expect(shared).toContain('GWS_CONNECTION_ID="<exact-vault-item-uuid>"');
+    expect(shared).toContain("automatically derives and supplies `EASY_AGENT_CACHE_DIR`");
     expect(shared).toContain("EASY_AGENT_CACHE_DIR");
     expect(shared).toContain('GWS_CONFIG_DIR="$EASY_AGENT_CACHE_DIR/gws/$GWS_CONNECTION_ID"');
     expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_CONFIG_DIR"');

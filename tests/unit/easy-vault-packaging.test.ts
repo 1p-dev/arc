@@ -101,7 +101,7 @@ describe("easy-vault packaging contract", () => {
     }
     expect(dockerfile).toContain("test -x /usr/local/bin/runtime-principal");
     expect(dockerfile).toContain("/usr/sbin/sshd -t");
-    expect(dockerfile).toContain("ENV EASY_AGENT_CACHE_ROOT=/tmp/easy/agent-cache");
+    expect(dockerfile).not.toContain("ENV EASY_AGENT_CACHE_ROOT=");
 
     expect(start).toContain("RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal");
     expect(start).toContain("supervise_local_ssh &");

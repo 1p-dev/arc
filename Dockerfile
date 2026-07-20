@@ -499,10 +499,6 @@ COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 ENV OPENCLAW_STATE_DIR=/data/state
-# Platform-managed agent caches belong on the container overlay, not the tenant
-# PVC or a chat workspace. Bare-metal installs without this override use the
-# gateway user's normal ~/.cache directory instead.
-ENV EASY_AGENT_CACHE_ROOT=/tmp/easy/agent-cache
 ENV HOME=/home/node
 ENV NODE_ENV=production
 # Cap glibc malloc arenas. On glibc (this base is node:24-bookworm) the default
@@ -587,7 +583,7 @@ ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
 # and it persists because the install prefix above is now on the PVC. These gws
 # config variables remain only for legacy direct-login tenants. New brokered
 # connections override the config directory with a per-connection cache beneath
-# EASY_AGENT_CACHE_ROOT and never store OAuth material there.
+# the gateway-derived agent cache and never store OAuth material there.
 ENV GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws
 ENV GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
 # Mirror the install-redirect env into login shells too, so SSH-based sandbox

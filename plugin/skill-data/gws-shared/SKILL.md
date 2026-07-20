@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.5
+version: 1.2.6
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -31,7 +31,7 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 For every operation:
 
 1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
-2. Use the UUID from that exact Vault item ref as the stable connection cache key. Never use an email address, project ID or temporary binding ID. Easy supplies `EASY_AGENT_CACHE_DIR` outside every chat workspace and grants both the ordinary and Vault-bound identities access to it. Create or reuse the connection's own `gws` directory, then prime its public Discovery cache outside the vault proxy:
+2. Use the UUID from that exact Vault item ref as the stable connection cache key. Never use an email address, project ID or temporary binding ID. Easy automatically derives and supplies `EASY_AGENT_CACHE_DIR` outside every chat workspace, then grants both the ordinary and Vault-bound identities access to it. Create or reuse the connection's own `gws` directory, then prime its public Discovery cache outside the vault proxy:
 
 ```bash
 GWS_CONNECTION_ID="<exact-vault-item-uuid>"
