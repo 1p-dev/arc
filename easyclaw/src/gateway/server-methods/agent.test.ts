@@ -23,7 +23,12 @@ const mocks = vi.hoisted(() => ({
   performGatewaySessionReset: vi.fn(),
   getSubagentRunByChildSessionKey: vi.fn(),
   replaceSubagentRunAfterSteer: vi.fn(),
+  isGatewayRestartRecoveryRunSuperseded: vi.fn(() => false),
   loadConfigReturn: {} as Record<string, unknown>,
+}));
+
+vi.mock("../active-runs.js", () => ({
+  isGatewayRestartRecoveryRunSuperseded: mocks.isGatewayRestartRecoveryRunSuperseded,
 }));
 
 vi.mock("../session-utils.js", async () => {
@@ -334,6 +339,39 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("completes a superseded restart recovery without entering the session lane", async () => {
+    const runId = "superseded-restart-recovery";
+    const context = makeContext();
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+    mocks.isGatewayRestartRecoveryRunSuperseded.mockReturnValueOnce(true);
+    const respond = vi.fn();
+
+    await invokeAgent(
+      {
+        message: "Resume the interrupted turn",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: runId,
+      },
+      { respond, reqId: runId, context },
+    );
+
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+    expect(context.chatAbortControllers.has(runId)).toBe(false);
+    expect(respond).toHaveBeenCalledTimes(2);
+    expect(respond).toHaveBeenLastCalledWith(
+      true,
+      {
+        runId,
+        status: "ok",
+        summary: "superseded by newer operator turn",
+      },
+      undefined,
+      { runId },
+    );
+  });
+
   it("records a pre-lifecycle dispatch failure before releasing its terminal event", async () => {
     const runId = "agent-pre-lifecycle-failure";
     const persistence = deferred<{ ok: true; recorded: true }>();

@@ -46,6 +46,7 @@ import {
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
+import { isGatewayRestartRecoveryRunSuperseded } from "../active-runs.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
@@ -192,6 +193,30 @@ function dispatchAgentRunFromGateway(params: {
     origin: "agent",
   });
   params.ingressOpts.abortSignal = abortController.signal;
+
+  // A newer operator turn owns the session. Complete this internal recovery
+  // without entering the per-session lane, where it would otherwise run stale
+  // after that newer instruction.
+  if (isGatewayRestartRecoveryRunSuperseded(params.runId)) {
+    params.context.chatAbortControllers.delete(params.runId);
+    clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
+    const payload = {
+      runId: params.runId,
+      status: "ok" as const,
+      summary: "superseded by newer operator turn",
+    };
+    setGatewayDedupeEntry({
+      dedupe: params.context.dedupe,
+      key: `agent:${params.idempotencyKey}`,
+      entry: {
+        ts: Date.now(),
+        ok: true,
+        payload,
+      },
+    });
+    params.respond(true, payload, undefined, { runId: params.runId });
+    return;
+  }
 
   let terminalLifecycleSeen = false;
   const stopObservingLifecycle = onAgentEvent((event) => {

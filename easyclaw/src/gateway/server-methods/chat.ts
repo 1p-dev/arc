@@ -40,7 +40,7 @@ import {
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
 import { peekAcceptPending } from "../accept-pending.js";
-import { markRunEnded, surfaceInterruptedRun } from "../active-runs.js";
+import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
@@ -1467,7 +1467,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     // forks and the model never sees it). Skipped for Stop presses -- they abort
     // rather than start a turn.
     if (!stopCommand) {
-      surfaceInterruptedRun(sessionKey);
+      prepareGatewayRestartRecoveryForOperatorTurn({
+        sessionKey,
+        chatAbortControllers: context.chatAbortControllers,
+      });
     }
     const timeoutMs = resolveAgentTimeoutMs({
       cfg,

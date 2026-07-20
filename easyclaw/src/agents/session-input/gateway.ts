@@ -10,7 +10,11 @@ import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
-import { toInputSystemEntry, type QueuedSessionInput } from "./types.js";
+import {
+  SessionInputTargetNotFoundError,
+  toInputSystemEntry,
+  type QueuedSessionInput,
+} from "./types.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const WAIT_SLICE_MS = 30_000;
@@ -148,7 +152,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     runTurn: async (item, signal) => {
       if (!loadSessionEntry(item.sessionKey).entry?.sessionId) {
-        throw new Error("target chat no longer exists");
+        throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
       const finishRunRegistration = params.beforeRunTurn?.(item);
@@ -212,7 +216,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     deliver(delivery: Parameters<typeof service.deliver>[0]) {
       const loaded = loadSessionEntry(delivery.sessionKey);
       if (!loaded.entry?.sessionId) {
-        throw new Error("target chat does not exist");
+        throw new SessionInputTargetNotFoundError();
       }
       // Aliases of one chat must share one FIFO rather than advancing as
       // apparently separate queues.

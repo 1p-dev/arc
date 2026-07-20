@@ -14,8 +14,8 @@
  *     the queue consumes its continuation atomically on claim, before attempting
  *     it, so the same restart can never be replayed.
  *   - A later restart is a new event and can recover an interrupted continuation.
- *     Consecutive restart count is carried forward so the agent stops rather than
- *     repeating unfinished actions when the gateway appears to be crash-looping.
+ *     Consecutive restart count is carried forward so automatic recovery pauses
+ *     when the gateway appears to be crash-looping, unless the operator overrides it.
  *   - If the durable handoff fails, the existing pre-dispatch and lifecycle
  *     checks retain the marker and surface the same canonical restart input on
  *     the next run.
@@ -29,15 +29,18 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { makeAbortReason } from "../agents/abort-reason.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
   SessionSystemInput,
 } from "../agents/session-input/types.js";
+import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import {
   appendSystemEntry,
   appendSystemEntryInSessionLane,
@@ -61,12 +64,20 @@ type ActiveRun = {
   recoveryRestartCount?: number;
 };
 
-type GatewayRestartRecoveryMetadata = {
+type GatewayRestartChainMetadata = {
   rootRunId: string;
   restartCount: number;
 };
 
-const gatewayRestartRecoveryRuns = new Map<string, GatewayRestartRecoveryMetadata>();
+type GatewayRestartRecoveryRegistration = GatewayRestartChainMetadata & {
+  sessionKey: string;
+  entry: AppendSystemEntryParams;
+  started: boolean;
+  superseded: boolean;
+};
+
+const gatewayRestartRecoveryRuns = new Map<string, GatewayRestartRecoveryRegistration>();
+const gatewayRestartOperatorTurnSessions = new Set<string>();
 
 export type InterruptedRunRecoverySummary = {
   found: number;
@@ -109,7 +120,7 @@ function isGatewayRestartRecoveryRun(run: ActiveRun): boolean {
   return run.recovery === "gateway-restart";
 }
 
-function gatewayRestartRecoveryMetadata(run: ActiveRun): GatewayRestartRecoveryMetadata {
+function gatewayRestartRecoveryMetadata(run: ActiveRun): GatewayRestartChainMetadata {
   return {
     rootRunId:
       isGatewayRestartRecoveryRun(run) && run.recoveryRootRunId ? run.recoveryRootRunId : run.runId,
@@ -162,10 +173,31 @@ export function registerGatewayRestartRecoveryRun(
   ) {
     return undefined;
   }
-  const metadata: GatewayRestartRecoveryMetadata = isCurrentRestartItem
+  const chain: GatewayRestartChainMetadata = isCurrentRestartItem
     ? { rootRunId: rootRunId!, restartCount: restartCount! }
     : { rootRunId: interruptedRunId, restartCount: 1 };
+  const metadata: GatewayRestartRecoveryRegistration = {
+    ...chain,
+    sessionKey: item.sessionKey,
+    entry: {
+      sessionKey: item.sessionKey,
+      type: input.type,
+      text: input.text,
+      ...(input.severity ? { severity: input.severity } : {}),
+      ...(input.rollupKey ? { rollupKey: input.rollupKey } : {}),
+      ...(input.modelContextLimit !== undefined
+        ? { modelContextLimit: input.modelContextLimit }
+        : {}),
+      ...(input.data ? { data: input.data } : {}),
+      idempotencyKey: item.idempotencyKey,
+    },
+    started: false,
+    superseded: gatewayRestartOperatorTurnSessions.has(item.sessionKey),
+  };
   gatewayRestartRecoveryRuns.set(item.idempotencyKey, metadata);
+  if (metadata.superseded) {
+    surfaceGatewayRestartEntry({ entry: metadata.entry, mode: "after-active-run" });
+  }
   return () => {
     if (gatewayRestartRecoveryRuns.get(item.idempotencyKey) === metadata) {
       gatewayRestartRecoveryRuns.delete(item.idempotencyKey);
@@ -215,20 +247,22 @@ function buildGatewayRestartText(restartCount: number): string {
   if (restartCount >= RESTART_LOOP_WARNING_AT) {
     return (
       `The gateway has restarted ${restartCount} times while this conversation was ` +
-      "recovering from the same interrupted response. Treat this as a restart loop. " +
-      "Do not resume or repeat the unfinished actions. Tell the operator that repeated " +
-      "gateway restarts prevented safe automatic continuation, then stop and wait for " +
-      "a fresh instruction."
+      "recovering from the same interrupted response. Treat this as a potential restart " +
+      "loop. Unless the operator has explicitly instructed you to continue despite the " +
+      "repeated restarts, do not resume or repeat the unfinished actions. Tell the operator " +
+      "that repeated gateway restarts prevented safe automatic continuation, then stop and " +
+      "wait for a fresh instruction. An explicit operator instruction to continue overrides " +
+      "this automatic safeguard."
     );
   }
   if (restartCount === 2) {
     return (
       "The gateway restarted again while this conversation was recovering from an " +
-      "interrupted response. Resume the interrupted task from where it left off. Before " +
-      "acting, inspect the conversation and verify the state of any files, tool calls, " +
+      "interrupted response. This is only the second recovery event, and the automatic stop " +
+      "threshold has not been reached. Resume the interrupted task from where it left off. " +
+      "Before acting, inspect the conversation and verify the state of any files, tool calls, " +
       "or external actions that may have been interrupted or completed. Avoid repeating " +
-      "completed actions. If another restart makes this appear to be a loop, stop rather " +
-      "than repeatedly retrying the same work."
+      "completed actions."
     );
   }
   return (
@@ -290,19 +324,18 @@ function logRestartNoticeFailure(sessionKey: string, error: string | undefined):
   );
 }
 
-function surfaceInterruptedRunNotice(params: {
-  sessionKey: string;
-  marker: ActiveRun;
+function surfaceGatewayRestartEntry(params: {
+  entry: AppendSystemEntryParams;
   mode: "before-dispatch" | "after-active-run";
 }): void {
-  const entry = buildGatewayRestartEntry(params.sessionKey, params.marker);
+  const entry = params.entry;
   if (params.mode === "before-dispatch") {
     const result = appendSystemEntry(entry);
     if (!result.ok) {
-      logRestartNoticeFailure(params.sessionKey, result.error);
+      logRestartNoticeFailure(entry.sessionKey, result.error);
       return;
     }
-    log.info(`gateway-restart: surfaced interrupted run on ${params.sessionKey}`);
+    log.info(`gateway-restart: surfaced interrupted run on ${entry.sessionKey}`);
     return;
   }
 
@@ -313,18 +346,29 @@ function surfaceInterruptedRunNotice(params: {
   void appendSystemEntryInSessionLane(entry)
     .then((result) => {
       if (!result.ok) {
-        logRestartNoticeFailure(params.sessionKey, result.error);
+        logRestartNoticeFailure(entry.sessionKey, result.error);
         return;
       }
-      log.info(`gateway-restart: surfaced interrupted run on ${params.sessionKey}`);
+      log.info(`gateway-restart: surfaced interrupted run on ${entry.sessionKey}`);
     })
     .catch((error: unknown) => {
       logRestartNoticeFailure(
-        params.sessionKey,
+        entry.sessionKey,
         error instanceof Error ? error.message : String(error),
       );
     });
-  log.info(`gateway-restart: queued interrupted run notice on ${params.sessionKey}`);
+  log.info(`gateway-restart: queued interrupted run notice on ${entry.sessionKey}`);
+}
+
+function surfaceInterruptedRunNotice(params: {
+  sessionKey: string;
+  marker: ActiveRun;
+  mode: "before-dispatch" | "after-active-run";
+}): void {
+  surfaceGatewayRestartEntry({
+    entry: buildGatewayRestartEntry(params.sessionKey, params.marker),
+    mode: params.mode,
+  });
 }
 
 function detectInterruptedRun(
@@ -370,6 +414,46 @@ export function surfaceInterruptedRun(sessionKey: string): void {
   } catch {
     // best-effort
   }
+}
+
+/**
+ * Admit an operator-authored turn ahead of any automatic restart continuation.
+ * The restart notice is still persisted, but the queued recovery becomes a
+ * no-op so it cannot run after the newer instruction.
+ */
+export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
+  sessionKey: string;
+  chatAbortControllers: Map<string, ChatAbortControllerEntry>;
+}): void {
+  const sessionKey = params.sessionKey.trim();
+  if (!sessionKey) return;
+
+  gatewayRestartOperatorTurnSessions.add(sessionKey);
+  surfaceInterruptedRun(sessionKey);
+  const sessionHasActiveRun = [...params.chatAbortControllers.values()].some(
+    (active) => active.sessionKey === sessionKey,
+  );
+
+  for (const [runId, recovery] of gatewayRestartRecoveryRuns) {
+    if (recovery.sessionKey !== sessionKey) continue;
+    recovery.superseded = true;
+    surfaceGatewayRestartEntry({
+      entry: recovery.entry,
+      mode: recovery.started || sessionHasActiveRun ? "after-active-run" : "before-dispatch",
+    });
+    const active = params.chatAbortControllers.get(runId);
+    if (active && !active.controller.signal.aborted) {
+      active.controller.abort(
+        makeAbortReason("superseded", "gateway restart recovery replaced by operator turn"),
+      );
+      log.info(`gateway-restart: operator turn superseded automatic recovery on ${sessionKey}`);
+    }
+  }
+}
+
+/** Checked at the agent dispatch boundary after its abort controller is registered. */
+export function isGatewayRestartRecoveryRunSuperseded(runId: string): boolean {
+  return gatewayRestartRecoveryRuns.get(runId)?.superseded === true;
 }
 
 /**
@@ -427,6 +511,12 @@ export async function recoverInterruptedRuns(
         summary.alreadyOwned += 1;
       }
     } catch (error) {
+      if (error instanceof SessionInputTargetNotFoundError) {
+        settledSessions.add(sessionKey);
+        summary.suppressed += 1;
+        log.info(`gateway-restart: discarded stale marker for missing chat ${sessionKey}`);
+        continue;
+      }
       summary.failed += 1;
       log.warn(
         `gateway-restart: failed to queue continuation for ${sessionKey}: ${
@@ -460,6 +550,9 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
   }
   try {
     const recovery = gatewayRestartRecoveryRuns.get(params.runId);
+    if (recovery) {
+      recovery.started = true;
+    }
     const isRecovery = recovery !== undefined;
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery

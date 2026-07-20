@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readAbortReason } from "../agents/abort-reason.js";
+import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 
 const systemEntryMocks = vi.hoisted(() => ({
   appendSystemEntry: vi.fn(() => ({ ok: true })),
@@ -12,8 +14,10 @@ vi.mock("./system-entry.js", () => systemEntryMocks);
 
 import {
   countActiveAgentsForInstance,
+  isGatewayRestartRecoveryRunSuperseded,
   markRunActive,
   markRunEnded,
+  prepareGatewayRestartRecoveryForOperatorTurn,
   recoverInterruptedRuns,
   registerGatewayRestartRecoveryRun,
   surfaceInterruptedRun,
@@ -229,6 +233,23 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
+  it("discards markers for chats that no longer exist", async () => {
+    seedInterruptedRun("agent:main:deleted-chat");
+
+    const summary = await recoverInterruptedRuns(() => {
+      throw new SessionInputTargetNotFoundError();
+    });
+
+    expect(summary).toEqual({
+      found: 1,
+      queued: 0,
+      alreadyOwned: 0,
+      suppressed: 1,
+      failed: 0,
+    });
+    expect(readStoredRuns()).toEqual([]);
+  });
+
   it("reuses the same restart identity until the durable queue accepts ownership", async () => {
     seedInterruptedRun("agent:main:main");
     const idempotencyKeys: string[] = [];
@@ -277,6 +298,9 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         idempotencyKey: "interrupted-run:gateway-restart:second-gateway",
         input: expect.objectContaining({
+          text: expect.stringMatching(
+            /second recovery event.*threshold has not been reached.*Resume/i,
+          ),
           data: expect.objectContaining({
             restartId: "second-gateway",
             restartCount: 2,
@@ -309,7 +333,9 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         idempotencyKey: "interrupted-run:gateway-restart:third-gateway",
         input: expect.objectContaining({
-          text: expect.stringMatching(/restart loop.*Do not resume.*stop and wait/i),
+          text: expect.stringMatching(
+            /restart loop.*operator has explicitly instructed.*do not resume.*stop and wait.*overrides/i,
+          ),
           data: expect.objectContaining({ restartCount: 3 }),
         }),
       }),
@@ -448,5 +474,111 @@ describe("gateway restart notices", () => {
       }),
     ]);
     markRunEnded({ runId });
+  });
+
+  it("supersedes a registered automatic recovery when an operator turn arrives", () => {
+    const sessionKey = "agent:main:operator-supersedes-registered";
+    const runId = "interrupted-run:gateway-restart:previous-gateway";
+    const finishRegistration = registerGatewayRestartRecoveryRun({
+      deliveryId: "restart-delivery",
+      sessionKey,
+      idempotencyKey: runId,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        input: {
+          kind: "system",
+          type: "gateway-restart",
+          text: "Resume the interrupted turn",
+          data: {
+            runId: "interrupted-run",
+            restartId: "previous-gateway",
+            restartCount: 1,
+            rootRunId: "interrupted-run",
+          },
+        },
+        consumeOnClaim: true,
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    });
+    const controller = new AbortController();
+
+    prepareGatewayRestartRecoveryForOperatorTurn({
+      sessionKey,
+      chatAbortControllers: new Map([
+        [
+          runId,
+          {
+            controller,
+            sessionId: "session-id",
+            sessionKey,
+            startedAtMs: 1,
+            expiresAtMs: 2,
+            origin: "agent" as const,
+          },
+        ],
+      ]),
+    });
+
+    expect(isGatewayRestartRecoveryRunSuperseded(runId)).toBe(true);
+    expect(readAbortReason(controller.signal.reason)).toBe("superseded");
+    expect(systemEntryMocks.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        type: "gateway-restart",
+        idempotencyKey: runId,
+      }),
+    );
+    finishRegistration?.();
+  });
+
+  it("supersedes a recovery claimed after the operator turn was admitted", () => {
+    const sessionKey = "agent:main:operator-before-claim";
+    const runId = "late-run:gateway-restart:late-gateway";
+    prepareGatewayRestartRecoveryForOperatorTurn({
+      sessionKey,
+      chatAbortControllers: new Map(),
+    });
+
+    const finishRegistration = registerGatewayRestartRecoveryRun({
+      deliveryId: "late-delivery",
+      sessionKey,
+      idempotencyKey: runId,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        input: {
+          kind: "system",
+          type: "gateway-restart",
+          text: "Resume the interrupted turn",
+          data: {
+            runId: "late-run",
+            restartId: "late-gateway",
+            restartCount: 1,
+            rootRunId: "late-run",
+          },
+        },
+        consumeOnClaim: true,
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    });
+
+    expect(isGatewayRestartRecoveryRunSuperseded(runId)).toBe(true);
+    expect(systemEntryMocks.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        type: "gateway-restart",
+        idempotencyKey: runId,
+      }),
+    );
+    finishRegistration?.();
   });
 });

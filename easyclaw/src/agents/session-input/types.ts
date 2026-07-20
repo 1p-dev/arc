@@ -53,6 +53,14 @@ export type DeliverSessionInputResult = {
   status: SessionInputReceiptStatus;
 };
 
+/** Permanent delivery failure: the target no longer has a session record. */
+export class SessionInputTargetNotFoundError extends Error {
+  constructor(message = "target chat does not exist") {
+    super(message);
+    this.name = "SessionInputTargetNotFoundError";
+  }
+}
+
 export type StoredSessionInputPayload = {
   version: 1;
   input: SessionInput;
