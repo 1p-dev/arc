@@ -1112,7 +1112,7 @@ const systemNavItems: NavItem[] = [
   { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
   { to: "/manage/alerts", label: "Alerts", icon: Bell },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
-  { to: "/manage/endpoints", label: "Endpoints", icon: KeyRound },
+  { to: "/manage/endpoints", label: "LLM Endpoints", icon: KeyRound },
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },
   { to: "/manage/vault", label: "Vault", icon: FileKey2 },
   { to: "/skills", label: "Skills", icon: Sparkles },

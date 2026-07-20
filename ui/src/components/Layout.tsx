@@ -74,7 +74,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
   "/manage/active-agents/by-project": { title: "Active agents", subtitle: "Live conversations by project" },
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
-  "/manage/endpoints": { title: "Endpoints", subtitle: "API endpoints and access keys for calling Easy models from external apps" },
+  "/manage/endpoints": { title: "LLM Endpoints", subtitle: "API endpoints and access keys for calling Easy models from external apps" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },

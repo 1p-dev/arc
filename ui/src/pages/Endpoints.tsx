@@ -163,7 +163,7 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
 
 const ENDPOINTS_ASSIST_DEF = defineAssist({
   id: "endpoints",
-  title: "Endpoints",
+  title: "LLM Endpoints",
   coverage: {
     level: "partial",
     notes:
@@ -171,7 +171,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       "operator-only security action -- no agent tool is wired for it.",
   },
   summary:
-    "The Endpoints page: the OpenAI-compatible and Anthropic-compatible HTTP endpoints that let external " +
+    "The LLM Endpoints page: the OpenAI-compatible and Anthropic-compatible HTTP endpoints that let external " +
     "apps call this instance's models directly, plus the access keys those apps authenticate with. Each " +
     "endpoint card shows its URL, how many models it serves, and a copy-paste quickstart; the table below " +
     "manages the keys (create, expiry, revoke).",
@@ -180,7 +180,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
     "completions access grants. Key creation and revocation are deliberate operator security actions; " +
     "explain and guide, but leave the clicks to the operator.",
   panel: {
-    title: "Endpoints",
+    title: "LLM Endpoints",
     placeholder: "Ask about endpoints and API keys…",
   },
 });
@@ -312,7 +312,7 @@ export default function Endpoints() {
       <div className="flex flex-col gap-6 p-4 md:p-6">
         <PageHeader
           icon={KeyRound}
-          title="Endpoints"
+          title="LLM Endpoints"
           description="API endpoints and access keys for calling Easy models from external apps."
           actions={
             <Button
@@ -351,7 +351,7 @@ export default function Endpoints() {
             {/* Endpoint cards -- genuinely heterogeneous per-protocol panels,
                 so cards are warranted here (the keys below stay a flat table). */}
             <section className="space-y-2">
-              <h2 className="text-base font-semibold">Endpoints</h2>
+              <h2 className="text-base font-semibold">LLM Endpoints</h2>
               {endpoints === null && loading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
                   <Loader2 className="animate-spin" size={16} /> Loading endpoints…
@@ -480,7 +480,7 @@ export default function Endpoints() {
 
       {/* Create key */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md" data-assist-surface="Endpoints > Create API key">
+        <DialogContent className="sm:max-w-md" data-assist-surface="LLM Endpoints > Create API key">
           <DialogHeader>
             <DialogTitle>New API key</DialogTitle>
             <DialogDescription>
@@ -550,7 +550,7 @@ export default function Endpoints() {
 
       {/* Show-once: the full key, exactly once */}
       <Dialog open={createdKey !== null} onOpenChange={(open) => { if (!open) setCreatedKey(null); }}>
-        <DialogContent className="sm:max-w-md" data-assist-surface="Endpoints > API key created">
+        <DialogContent className="sm:max-w-md" data-assist-surface="LLM Endpoints > API key created">
           <DialogHeader>
             <DialogTitle>Key created{createdKey ? `: ${createdKey.name}` : ""}</DialogTitle>
             <DialogDescription>
