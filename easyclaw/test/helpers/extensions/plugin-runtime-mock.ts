@@ -331,6 +331,12 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       resolveApiKeyForProvider:
         vi.fn() as unknown as PluginRuntime["modelAuth"]["resolveApiKeyForProvider"],
     },
+    connections: {
+      requirements: vi.fn(),
+      start: vi.fn(),
+      status: vi.fn(),
+      disconnect: vi.fn(),
+    },
     sessionInput: {
       deliver: vi.fn(),
     },

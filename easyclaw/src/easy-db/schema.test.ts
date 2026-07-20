@@ -18,7 +18,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "16",
+      value: "17",
     });
     db.close();
   });
@@ -45,6 +45,31 @@ describe("easy.db schema", () => {
         expect.objectContaining({ name: "lease_expires_at" }),
         expect.objectContaining({ name: "attempts", dflt_value: "0" }),
       ]),
+    );
+    db.close();
+  });
+
+  it("creates gateway-owned OAuth intents without secret-bearing columns", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const columns = db.prepare("PRAGMA table_info(connection_oauth_intents)").all() as Array<{
+      name: string;
+    }>;
+    expect(columns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "adapter" }),
+        expect.objectContaining({ name: "session_key" }),
+        expect.objectContaining({ name: "credential_item_id" }),
+        expect.objectContaining({ name: "options_json" }),
+        expect.objectContaining({ name: "expires_at" }),
+      ]),
+    );
+    expect(columns.map((column) => column.name)).not.toEqual(
+      expect.arrayContaining(["code", "access_token", "refresh_token", "client_secret"]),
     );
     db.close();
   });
@@ -505,7 +530,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "16",
+      value: "17",
     });
     db.close();
   });

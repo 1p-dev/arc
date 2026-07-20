@@ -5,9 +5,11 @@ import { requestSentryNow } from "../../infra/sentry-wake.js";
 import * as execModule from "../../process/exec.js";
 import { onSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import {
+  clearGatewayConnectionsRuntime,
   clearGatewaySessionInputRuntime,
   clearGatewaySubagentRuntime,
   createPluginRuntime,
+  setGatewayConnectionsRuntime,
   setGatewaySessionInputRuntime,
   setGatewaySubagentRuntime,
 } from "./index.js";
@@ -17,6 +19,7 @@ describe("plugin runtime command execution", () => {
     vi.restoreAllMocks();
     clearGatewaySubagentRuntime();
     clearGatewaySessionInputRuntime();
+    clearGatewayConnectionsRuntime();
   });
 
   it("exposes runtime.system.runCommandWithTimeout by default", async () => {
@@ -189,5 +192,27 @@ describe("plugin runtime command execution", () => {
       status: "queued",
     });
     expect(deliver).toHaveBeenCalledWith(request);
+  });
+
+  it("late-binds gateway connections only when explicitly enabled", async () => {
+    const requirements = vi.fn().mockResolvedValue({ callbackUrl: "https://tenant.test/callback" });
+    const connections = {
+      requirements,
+      start: vi.fn(),
+      status: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const ordinary = createPluginRuntime();
+    const gatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });
+    setGatewayConnectionsRuntime(connections);
+    const request = { adapter: "google-workspace", options: { services: ["calendar"] } };
+
+    await expect(ordinary.connections.requirements(request)).rejects.toThrow(
+      "Plugin runtime connections are only available while the gateway is running.",
+    );
+    await expect(gatewayBound.connections.requirements(request)).resolves.toEqual({
+      callbackUrl: "https://tenant.test/callback",
+    });
+    expect(requirements).toHaveBeenCalledWith(request);
   });
 });

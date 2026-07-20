@@ -37,6 +37,8 @@ import { formatConfigIssueLines } from "../config/issue-format.js";
 import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
+import { createConnectionOAuthHttpHandler } from "../connections/http.js";
+import { createConnectionService } from "../connections/service.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
@@ -86,8 +88,10 @@ import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-pl
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import {
+  clearGatewayConnectionsRuntime,
   clearGatewaySessionInputRuntime,
   createPluginRuntime,
+  setGatewayConnectionsRuntime,
   setGatewaySessionInputRuntime,
 } from "../plugins/runtime/index.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
@@ -234,6 +238,7 @@ const logPlugins = log.child("plugins");
 const logWsControl = log.child("ws");
 const logSecrets = log.child("secrets");
 const logSessionInput = log.child("session-input");
+const logConnections = log.child("connections");
 const gatewayRuntime = runtimeForLogger(log);
 const canvasRuntime = runtimeForLogger(logCanvas);
 
@@ -807,6 +812,20 @@ export async function startGatewayServer(
         env: process.env,
       });
   const baseMethods = listGatewayMethods();
+  clearGatewayConnectionsRuntime();
+  const connectionSessionInput = createPluginRuntime({
+    allowGatewaySessionInputBinding: true,
+  }).sessionInput;
+  const connectionService = minimalTestGateway
+    ? null
+    : createConnectionService({
+        deliver: async (params) => await connectionSessionInput.deliver(params),
+        logger: logConnections,
+      });
+  if (connectionService) setGatewayConnectionsRuntime(connectionService.runtime);
+  const handleConnectionRequest = connectionService
+    ? createConnectionOAuthHttpHandler({ service: connectionService, logger: logConnections })
+    : undefined;
   // Providers store: seed provider CONNECTION into providers.db + stamp the marker
   // BEFORE plugins boot, so the plugin's connection scrub (gated on that marker)
   // runs the SAME boot instead of deferring to the next restart. One-shot,
@@ -1008,6 +1027,7 @@ export async function startGatewayServer(
     resolvedAuth,
     rateLimiter: authRateLimiter,
     gatewayTls,
+    handleConnectionRequest,
     hooksConfig: () => hooksConfig,
     getHookClientIpConfig: () => hookClientIpConfig,
     pluginRegistry,
@@ -1863,6 +1883,7 @@ export async function startGatewayServer(
     sessionInputStop: () => {
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();
+      clearGatewayConnectionsRuntime();
     },
     nodePresenceTimers,
     broadcast,

@@ -2,6 +2,7 @@ import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
+import type { ConnectionRuntime } from "../../connections/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type {
@@ -168,6 +169,7 @@ export type SubagentDeleteSessionParams = {
 
 /** Trusted in-process runtime surface injected into native plugins. */
 export type PluginRuntime = PluginRuntimeCore & {
+  connections: ConnectionRuntime;
   sessionInput: {
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */
     deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
@@ -181,9 +183,7 @@ export type PluginRuntime = PluginRuntimeCore & {
     getSessionMessages: (
       params: SubagentGetSessionMessagesParams,
     ) => Promise<SubagentGetSessionMessagesResult>;
-    getSessionGroup: (
-      params: SubagentGetSessionGroupParams,
-    ) => SubagentGetSessionGroupResult;
+    getSessionGroup: (params: SubagentGetSessionGroupParams) => SubagentGetSessionGroupResult;
     /** @deprecated Use getSessionMessages. */
     getSession: (params: SubagentGetSessionParams) => Promise<SubagentGetSessionResult>;
     deleteSession: (params: SubagentDeleteSessionParams) => Promise<void>;

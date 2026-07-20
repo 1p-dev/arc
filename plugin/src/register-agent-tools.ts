@@ -124,6 +124,7 @@ import { createDebugJobTraceTool } from "./tools/debug-job-trace.js";
 import { createLogsQueryTool } from "./tools/logs-query.js";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
+import { createConnectionsTool } from "./tools/connections.js";
 import { createOcVaultTool } from "./tools/oc-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import {
@@ -356,6 +357,21 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createServeFileTool());
   api.registerTool((ctx: any) => createHostSiteTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createConnectionsTool(
+      {
+        agentId: ctx?.agentId,
+        sessionKey: ctx?.sessionKey,
+        projectId: ctx?.projectId,
+        senderIsOwner: ctx?.senderIsOwner,
+        messageChannel: ctx?.messageChannel,
+        agentAccountId: ctx?.agentAccountId,
+        messageTo: ctx?.messageTo,
+        messageThreadId: ctx?.messageThreadId,
+      },
+      api.runtime.connections,
+    ),
+  );
 
   // --- Workspace management (agent tools) ---
   api.registerTool((ctx: any) => createWorkspaceCreateTool(ctx.sessionKey));

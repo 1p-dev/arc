@@ -101,6 +101,10 @@
       "types": "./dist/plugin-sdk/vault.d.ts",
       "default": "./dist/plugin-sdk/vault.js"
     },
+    "./plugin-sdk/connections": {
+      "types": "./dist/plugin-sdk/connections.d.ts",
+      "default": "./dist/plugin-sdk/connections.js"
+    },
     "./plugin-sdk/projects": {
       "types": "./dist/plugin-sdk/projects.d.ts",
       "default": "./dist/plugin-sdk/projects.js"

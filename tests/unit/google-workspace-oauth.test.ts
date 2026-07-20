@@ -3,7 +3,7 @@ import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   GoogleWorkspaceAccessTokenProjector,
   serializeGoogleWorkspaceOAuthBundle,
-} from "../../plugin/src/google-workspace-oauth";
+} from "../../easyclaw/src/connections/google-workspace-oauth";
 
 function projectionInput(material: Buffer, itemVersion = 1) {
   return {
@@ -75,6 +75,23 @@ describe("Google Workspace OAuth material projection", () => {
         accountEmail: "invalid-email",
       }),
     ).toThrow("Google Workspace OAuth material is incomplete");
+    material.fill(0);
+  });
+
+  it("never projects a Google refresh bundle through another consumer", async () => {
+    const projector = new GoogleWorkspaceAccessTokenProjector({ fetch: vi.fn() as any });
+    const material = serializeGoogleWorkspaceOAuthBundle({
+      clientId: "client-id.apps.googleusercontent.com", // secret-scan-ok
+      clientSecret: "client-secret", // secret-scan-ok
+      refreshToken: "refresh-token", // secret-scan-ok
+      scopes: ["https://www.googleapis.com/auth/calendar"],
+    });
+    const input = projectionInput(material);
+    input.binding.consumer = "another-consumer";
+
+    await expect(projector.project(input)).rejects.toThrow(
+      "Google Workspace OAuth material requires the Google Workspace consumer",
+    );
     material.fill(0);
   });
 

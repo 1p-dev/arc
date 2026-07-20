@@ -598,6 +598,7 @@ export function loadGatewayPlugins(params: {
     runtimeOptions: {
       allowGatewaySubagentBinding: true,
       allowGatewaySessionInputBinding: true,
+      allowGatewayConnectionsBinding: true,
     },
     preferSetupRuntimeForChannelPlugins: params.preferSetupRuntimeForChannelPlugins,
   });

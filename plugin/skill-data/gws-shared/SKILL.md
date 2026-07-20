@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.1.0
+version: 1.2.0
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -26,7 +26,7 @@ If the npm-installed binary is incompatible with the image, install the matching
 
 New connections use the tenant's Google Workspace OAuth app. The encrypted vault stores only the durable client ID, client secret, refresh token and granted scopes. The trusted gateway refreshes short-lived access tokens in memory and projects only the current token into approved Google API requests. The child process receives a harmless marker in `GOOGLE_WORKSPACE_CLI_TOKEN`, never the real token or refresh bundle.
 
-Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace vault item exists, stop and tell the operator that the account must first be connected through Easy.
+Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus secure `user_prompt`; it does not require a separate Easy settings page.
 
 For every operation:
 

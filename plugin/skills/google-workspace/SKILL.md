@@ -17,7 +17,7 @@ This is a router skill. When the user's request involves Google Workspace, find 
 **1. Is this actually a Google Workspace job?**
 "Send me an email", "notify me" or "remind me" normally means the platform's own email or notification path. Use `email-connect`, `communication` or `operator_message`. Continue here when the operator explicitly wants to act through a Google Workspace account they have connected, including Gmail, Drive, Docs, Sheets, Calendar or Admin.
 
-**2. Is `gws` available and Workspace connected?** Run only the installation preflight here:
+**2. Is `gws` available and Workspace connected?** Check connection metadata first as described in `gws-shared`. If connected, run the installation preflight only when an API operation is needed:
 
 ```bash
 command -v gws || npm install -g @googleworkspace/cli
@@ -25,8 +25,50 @@ gws --version
 ```
 
 - Installing `gws` on demand is correct because the tools area persists. Do not install `gcloud` or run interactive Google authentication on the instance.
-- Check connection through vault metadata as described in `gws-shared`, not with `gws auth status`. If there is no connected Google Workspace item, stop and direct the operator to connect it through Easy.
+- Check connection through Vault metadata as described in `gws-shared`, not with `gws auth status`. If there is no connected Google Workspace item, use the guided setup below in the same chat.
 - Every API call uses the approved Easy vault proxy binding described in `gws-shared`. Never pass a credential file or token to `gws`.
+
+## Guided setup from this chat
+
+There is no separate Easy settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted gateway handles OAuth and returns the result to this exact chat.
+
+New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. This is separate from Drive folder sync and rclone. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
+
+1. Choose only the services required for the user's request and choose `readonly` unless writes are necessary. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and the chosen `access`.
+2. Give the administrator the returned callback URL, API list and scope list. Guide them through Google Cloud: create or select a project owned by their organisation, configure the OAuth consent audience as **Internal**, enable exactly the returned APIs, create an OAuth client of type **Web application**, add the exact callback URL as an authorised redirect URI, then download the client JSON. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
+3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
+
+```json
+{
+  "title": "Connect Google Workspace",
+  "description": "Paste the complete downloaded Web OAuth client JSON. It goes directly to this tenant's encrypted Vault and is not shown to me.",
+  "fields": [
+    {
+      "type": "secret",
+      "id": "google_workspace_client",
+      "label": "Google Web OAuth client JSON",
+      "required": true,
+      "disablePasswordManager": true,
+      "persist": {
+        "name": "google-workspace-client",
+        "label": "Save securely for this connection",
+        "default": true,
+        "title": "Google Workspace OAuth client",
+        "description": "Tenant-owned Google Web OAuth client used by Easy.",
+        "kind": "credential-bundle",
+        "tags": ["google-workspace", "oauth-client"],
+        "aliases": ["gws client", "google oauth client"]
+      }
+    }
+  ],
+  "skippable": false,
+  "submitLabel": "Save and continue"
+}
+```
+
+4. Stop immediately after `user_prompt`. On the next turn, pass only its returned native Vault reference to `connections` with `action:"start"`, the same services and access. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
+5. Give the user the returned Google authorisation URL. Do not poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
+6. When the `connected` system card arrives, continue the original Workspace request. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect.
 
 ## Prerequisites
 

@@ -235,6 +235,7 @@ function buildCacheKey(params: {
   preferSetupRuntimeForChannelPlugins?: boolean;
   runtimeSubagentMode?: "default" | "explicit" | "gateway-bindable";
   runtimeSessionInputMode?: "default" | "explicit" | "gateway-bindable";
+  runtimeConnectionsMode?: "default" | "explicit" | "gateway-bindable";
 }): string {
   const { roots, loadPaths } = resolvePluginCacheInputs({
     workspaceDir: params.workspaceDir,
@@ -265,7 +266,7 @@ function buildCacheKey(params: {
     ...params.plugins,
     installs,
     loadPaths,
-  })}::${scopeKey}::${setupOnlyKey}::${startupChannelMode}::${params.runtimeSubagentMode ?? "default"}::${params.runtimeSessionInputMode ?? "default"}`;
+  })}::${scopeKey}::${setupOnlyKey}::${startupChannelMode}::${params.runtimeSubagentMode ?? "default"}::${params.runtimeSessionInputMode ?? "default"}::${params.runtimeConnectionsMode ?? "default"}`;
 }
 
 function normalizeScopedPluginIds(ids?: string[]): string[] | undefined {
@@ -781,6 +782,12 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       options.runtimeOptions?.allowGatewaySessionInputBinding === true
         ? "gateway-bindable"
         : options.runtimeOptions?.sessionInput
+          ? "explicit"
+          : "default",
+    runtimeConnectionsMode:
+      options.runtimeOptions?.allowGatewayConnectionsBinding === true
+        ? "gateway-bindable"
+        : options.runtimeOptions?.connections
           ? "explicit"
           : "default",
   });

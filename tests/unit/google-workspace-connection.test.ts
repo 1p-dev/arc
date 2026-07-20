@@ -1,0 +1,443 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getEasyDb,
+  closeEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
+import { ConnectionOAuthIntentStore } from "../../easyclaw/src/connections/store.js";
+import {
+  createGoogleWorkspaceConnectionAdapter,
+  type GoogleWorkspaceConnectionAdapterDependencies,
+} from "../../easyclaw/src/connections/google-workspace.js";
+import { getGoogleWorkspaceConnectionRequirements } from "../../easyclaw/src/connections/google-workspace-config.js";
+import {
+  GOOGLE_WORKSPACE_BROKER_CONSUMER,
+  parseGoogleWorkspaceOAuthBundle,
+} from "../../easyclaw/src/connections/google-workspace-oauth.js";
+import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+import {
+  closeVaultRuntimeForTests,
+  getVaultService,
+  setVaultRuntimeOptionsForTests,
+} from "../../easyclaw/src/vault/runtime.js";
+
+const CALLBACK_URL = "https://tenant.example.test/oauth/google-workspace/callback";
+const PROJECT_ID = "project-current";
+const SESSION_KEY = "agent:main:workspace-setup";
+
+function operatorContext() {
+  return {
+    principalType: "operator" as const,
+    principalId: "workspace-connection-test",
+    projectId: PROJECT_ID,
+    consumer: "workspace-connection-test",
+    purpose: "test Google Workspace connection",
+    operator: true,
+  };
+}
+
+function runtimeContext() {
+  return {
+    principalType: "integration" as const,
+    principalId: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+    projectId: PROJECT_ID,
+    consumer: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+    purpose: "verify stored Google Workspace OAuth material",
+  };
+}
+
+function caller() {
+  return {
+    sessionKey: SESSION_KEY,
+    agentId: "main",
+    projectId: PROJECT_ID,
+    origin: { provider: "webchat", accountId: "owner", to: "chat-a" },
+  };
+}
+
+function clientJson(redirectUris = [CALLBACK_URL]): Buffer {
+  return Buffer.from(
+    JSON.stringify({
+      web: {
+        client_id: "workspace-client.apps.googleusercontent.com", // secret-scan-ok
+        client_secret: "workspace-client-secret", // secret-scan-ok
+        auth_uri: "https://accounts.google.com/o/oauth2/auth",
+        token_uri: "https://oauth2.googleapis.com/token",
+        redirect_uris: redirectUris,
+      },
+    }),
+    "utf8",
+  );
+}
+
+describe("gateway-owned Google Workspace connection journey", () => {
+  let root: string;
+  let dbPath: string;
+  let baseNow: number;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "easy-google-workspace-connection-"));
+    dbPath = path.join(root, "easy.db");
+    baseNow = Date.now();
+    setEasyDbPathForTests(dbPath);
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-v1",
+        keys: { "test-v1": Buffer.alloc(32, 9) },
+        protection: "memory",
+      }),
+    });
+  });
+
+  afterEach(async () => {
+    closeEasyDb();
+    setEasyDbPathForTests(null);
+    closeVaultRuntimeForTests();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
+  });
+
+  function adapter(overrides: Partial<GoogleWorkspaceConnectionAdapterDependencies> = {}) {
+    return createGoogleWorkspaceConnectionAdapter({
+      store: new ConnectionOAuthIntentStore(getEasyDb()),
+      callbackUrl: CALLBACK_URL,
+      deliver: async () => ({ deliveryId: "delivery-default", status: "queued" }),
+      ...overrides,
+    });
+  }
+
+  async function createCapturedClient(redirectUris = [CALLBACK_URL]) {
+    const service = await getVaultService();
+    const material = clientJson(redirectUris);
+    try {
+      const item = await service.createItem(operatorContext(), {
+        metadata: {
+          kind: "credential-bundle",
+          title: "Google Workspace OAuth client",
+          tags: ["user-prompt", "user-supplied", "google-workspace"],
+          aliases: ["google-workspace-client"],
+          provenance: {
+            sourceType: "user-prompt",
+            sourceId: "user-prompt:project:project-current:google-workspace-client",
+            sourceName: "google-workspace-client",
+          },
+        },
+        material,
+      });
+      await service.grantItem(operatorContext(), {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: "main",
+        projectId: PROJECT_ID,
+        actions: ["discover", "use", "manage", "share", "delete"],
+      });
+      return { item, service };
+    } finally {
+      material.fill(0);
+    }
+  }
+
+  it("returns the exact callback, APIs and least scopes for selected core services", () => {
+    const requirements = getGoogleWorkspaceConnectionRequirements(
+      { services: ["calendar", "drive"], access: "readonly" },
+      { callbackUrl: CALLBACK_URL },
+    );
+
+    expect(requirements).toMatchObject({
+      callbackUrl: CALLBACK_URL,
+      access: "readonly",
+      services: ["calendar", "drive"],
+      apis: ["Google Calendar API", "Google Drive API"],
+    });
+    expect(requirements.scopes).toEqual([
+      "openid",
+      "https://www.googleapis.com/auth/calendar.readonly",
+      "https://www.googleapis.com/auth/drive.readonly",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
+    ]);
+  });
+
+  it("derives only an HTTPS callback from the tenant's configured public URL", () => {
+    expect(
+      getGoogleWorkspaceConnectionRequirements(
+        { services: ["calendar"], access: "readonly" },
+        { env: { OPENCLAW_PUBLIC_URL: "https://tenant.example.test/" } },
+      ).callbackUrl,
+    ).toBe(CALLBACK_URL);
+    expect(() =>
+      getGoogleWorkspaceConnectionRequirements(
+        { services: ["calendar"], access: "readonly" },
+        { env: { OPENCLAW_PUBLIC_URL: "http://tenant.example.test" } },
+      ),
+    ).toThrow("public gateway URL must be a valid HTTPS URL");
+  });
+
+  it("rejects a non-web client and a web client missing the exact tenant callback", async () => {
+    const { item, service } = await createCapturedClient(["https://wrong.example.test/callback"]);
+    await expect(
+      adapter({ service }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["drive"], access: "readonly" },
+        caller: caller(),
+      }),
+    ).rejects.toThrow(`add ${CALLBACK_URL} as an authorised redirect URI`);
+
+    const installedMaterial = Buffer.from(
+      JSON.stringify({
+        installed: {
+          client_id: "installed.apps.googleusercontent.com", // secret-scan-ok
+          client_secret: "installed-secret", // secret-scan-ok
+          redirect_uris: ["http://localhost"],
+        },
+      }),
+      "utf8",
+    );
+    try {
+      await service.replaceItem(operatorContext(), item.id, {
+        metadata: item.metadata,
+        material: installedMaterial,
+      });
+    } finally {
+      installedMaterial.fill(0);
+    }
+
+    await expect(
+      adapter({ service }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["drive"], access: "readonly" },
+        caller: caller(),
+      }),
+    ).rejects.toThrow("Google OAuth client must be a Web application client");
+  });
+
+  it("survives restart, stores only durable OAuth material and wakes the originating chat", async () => {
+    const { item, service } = await createCapturedClient();
+    const state = "restart-safe-state-token-1234567890";
+    const started = (await adapter({
+      service,
+      stateToken: () => state,
+      now: () => baseNow,
+    }).start({
+      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      options: { services: ["calendar", "drive"], access: "readonly" },
+      caller: caller(),
+    })) as {
+      authorizationUrl: string;
+      scopes: string[];
+    };
+
+    const authorisationUrl = new URL(started.authorizationUrl);
+    expect(authorisationUrl.origin).toBe("https://accounts.google.com");
+    expect(authorisationUrl.searchParams.get("state")).toBe(state);
+    expect(authorisationUrl.searchParams.get("access_type")).toBe("offline");
+    expect(authorisationUrl.searchParams.get("prompt")).toBe("consent");
+    expect(authorisationUrl.searchParams.get("redirect_uri")).toBe(CALLBACK_URL);
+
+    const intentRow = getEasyDb()
+      .prepare("SELECT * FROM connection_oauth_intents WHERE id = ?")
+      .get(state) as Record<string, unknown>;
+    expect(JSON.stringify(intentRow)).not.toContain("workspace-client-secret");
+    closeEasyDb();
+    setEasyDbPathForTests(dbPath);
+
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        expect(init?.method).toBe("POST");
+        expect(String(init?.body)).toContain("code=google-code"); // secret-scan-ok
+        expect(String(init?.body)).toContain("client_secret=workspace-client-secret"); // secret-scan-ok
+        return new Response(
+          JSON.stringify({
+            access_token: "temporary-google-access-token", // secret-scan-ok
+            refresh_token: "durable-google-refresh-token", // secret-scan-ok
+            expires_in: 3600,
+            token_type: "Bearer",
+            scope: started.scopes.join(" "),
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          "Bearer temporary-google-access-token", // secret-scan-ok
+        );
+        return new Response(
+          JSON.stringify({ email: "workspace-admin@example.test", email_verified: true }), // pii-ok: reserved test domain
+          { status: 200 },
+        );
+      }
+      if (url === "https://oauth2.googleapis.com/revoke") {
+        expect(String(init?.body)).toContain("token=durable-google-refresh-token"); // secret-scan-ok
+        return new Response("", { status: 200 });
+      }
+      throw new Error(`unexpected URL: ${url}`);
+    });
+    const deliver = vi.fn(async () => ({ deliveryId: "delivery-1", status: "queued" as const }));
+    const callbackAdapter = adapter({
+      service,
+      fetch: fetch as typeof globalThis.fetch,
+      deliver,
+      now: () => baseNow + 1_000,
+    });
+    const callback = await callbackAdapter.oauthCallback({ state, code: "google-code" }); // secret-scan-ok
+
+    expect(callback.statusCode).toBe(200);
+    expect(callback.html).toContain("Google Workspace connected");
+    expect(callback.html).not.toContain("google-code");
+    expect(callback.html).not.toContain("temporary-google-access-token");
+    expect(callback.html).not.toContain("durable-google-refresh-token");
+
+    const finalItem = await service.getManagedItem(operatorContext(), item.id);
+    expect(finalItem.metadata).toMatchObject({
+      kind: "oauth-bundle",
+      tags: expect.arrayContaining(["google-workspace", "oauth"]),
+      provenance: {
+        provider: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+        accountHint: "workspace-admin@example.test", // pii-ok: reserved test domain
+        consumers: expect.arrayContaining([GOOGLE_WORKSPACE_BROKER_CONSUMER]),
+      },
+    });
+    const storedMaterial = await service.resolveForIntegration(runtimeContext(), item.id);
+    try {
+      expect(parseGoogleWorkspaceOAuthBundle(storedMaterial)).toEqual({
+        version: 1,
+        provider: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+        clientId: "workspace-client.apps.googleusercontent.com", // secret-scan-ok
+        clientSecret: "workspace-client-secret", // secret-scan-ok
+        refreshToken: "durable-google-refresh-token", // secret-scan-ok
+        scopes: [...started.scopes].sort(),
+        accountEmail: "workspace-admin@example.test", // pii-ok: reserved test domain
+      });
+      expect(storedMaterial.toString("utf8")).not.toContain("temporary-google-access-token");
+    } finally {
+      storedMaterial.fill(0);
+    }
+
+    expect(deliver).toHaveBeenCalledWith({
+      sessionKey: SESSION_KEY,
+      idempotencyKey: `google-workspace:${state}:connected`,
+      input: {
+        kind: "system",
+        type: "connection-status",
+        text: "Google Workspace connected as workspace-admin@example.test", // pii-ok: reserved test domain
+        severity: "info",
+        rollupKey: "connection:google-workspace",
+        data: {
+          adapter: "google-workspace",
+          provider: "Google Workspace",
+          status: "connected",
+          accountEmail: "workspace-admin@example.test", // pii-ok: reserved test domain
+          services: ["calendar", "drive"],
+        },
+      },
+      origin: { provider: "webchat", accountId: "owner", to: "chat-a" },
+    });
+    await expect(
+      callbackAdapter.status({ connectionId: state, caller: caller() }),
+    ).resolves.toMatchObject({
+      status: "complete",
+      accountEmail: "workspace-admin@example.test", // pii-ok: reserved test domain
+    });
+
+    const duplicate = await callbackAdapter.oauthCallback({ state, code: "same-code-again" }); // secret-scan-ok
+    expect(duplicate.statusCode).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(deliver).toHaveBeenLastCalledWith(
+      expect.objectContaining({ idempotencyKey: `google-workspace:${state}:connected` }),
+    );
+
+    await expect(
+      callbackAdapter.disconnect({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        caller: caller(),
+      }),
+    ).resolves.toMatchObject({ status: "disconnected", remoteRevocation: "confirmed" });
+    expect((await service.getManagedItem(operatorContext(), item.id)).metadata.kind).toBe(
+      "credential-bundle",
+    );
+    expect(await service.listItemGrants(operatorContext(), item.id)).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "integration",
+          principalId: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+        }),
+      ]),
+    );
+    await expect(
+      callbackAdapter.status({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        caller: caller(),
+      }),
+    ).resolves.toMatchObject({ status: "not_connected" });
+  });
+
+  it("drops an unusable response, cleans the temporary grant and delivers a safe failure", async () => {
+    const { item, service } = await createCapturedClient();
+    const state = "missing-refresh-token-state-1234567890";
+    await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      options: { services: ["drive"], access: "readwrite" },
+      caller: caller(),
+    });
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: "temporary-token-without-refresh", // secret-scan-ok
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+          { status: 200 },
+        ),
+    );
+    const deliver = vi.fn(async () => ({
+      deliveryId: "delivery-failed",
+      status: "queued" as const,
+    }));
+    const failedAdapter = adapter({
+      service,
+      fetch: fetch as typeof globalThis.fetch,
+      deliver,
+      now: () => baseNow + 1_000,
+    });
+    const callback = await failedAdapter.oauthCallback({ state, code: "single-use-code" }); // secret-scan-ok
+
+    expect(callback.statusCode).toBe(200);
+    expect(callback.html).toContain("Connection not completed");
+    expect(callback.html).not.toContain("temporary-token-without-refresh");
+    expect((await service.getManagedItem(operatorContext(), item.id)).metadata.kind).toBe(
+      "credential-bundle",
+    );
+    expect(await service.listItemGrants(operatorContext(), item.id)).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "integration",
+          principalId: "google-workspace-setup",
+        }),
+      ]),
+    );
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: SESSION_KEY,
+        idempotencyKey: `google-workspace:${state}:failed`,
+        input: expect.objectContaining({
+          kind: "system",
+          type: "connection-status",
+          severity: "error",
+          data: expect.objectContaining({
+            provider: "Google Workspace",
+            status: "failed",
+            errorCode: "missing_refresh_token",
+          }),
+        }),
+      }),
+    );
+    await expect(
+      failedAdapter.status({ connectionId: state, caller: caller() }),
+    ).resolves.toMatchObject({ status: "failed", errorCode: "missing_refresh_token" });
+  });
+});

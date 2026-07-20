@@ -329,6 +329,7 @@ function writeUpgradeAuthFailure(
 }
 
 export type HooksRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
+export type ConnectionRequestHandler = HooksRequestHandler;
 
 type GatewayHttpRequestStage = {
   name: string;
@@ -918,6 +919,7 @@ export function createGatewayHttpServer(opts: {
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
   strictTransportSecurityHeader?: string;
   handleEasyRequest?: EasyHttpRequestHandler;
+  handleConnectionRequest?: ConnectionRequestHandler;
   handleHooksRequest: HooksRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
   shouldEnforcePluginGatewayAuth?: (pathContext: PluginRoutePathContext) => boolean;
@@ -939,6 +941,7 @@ export function createGatewayHttpServer(opts: {
     openResponsesConfig,
     strictTransportSecurityHeader,
     handleEasyRequest,
+    handleConnectionRequest,
     handleHooksRequest,
     handlePluginRequest,
     shouldEnforcePluginGatewayAuth,
@@ -1002,6 +1005,14 @@ export function createGatewayHttpServer(opts: {
         ? resolvePluginRoutePathContext(requestPath)
         : null;
       const requestStages: GatewayHttpRequestStage[] = [
+        ...(handleConnectionRequest
+          ? [
+              {
+                name: "connections",
+                run: () => handleConnectionRequest(req, res),
+              },
+            ]
+          : []),
         {
           name: "hooks",
           run: () => handleHooksRequest(req, res),

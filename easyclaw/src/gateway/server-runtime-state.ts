@@ -34,6 +34,7 @@ import {
   attachGatewayUpgradeHandler,
   createEasyCompatibilityHttpServer,
   createGatewayHttpServer,
+  type ConnectionRequestHandler,
   type HookClientIpConfig,
 } from "./server-http.js";
 import type { DedupeEntry } from "./server-shared.js";
@@ -91,6 +92,7 @@ export async function createGatewayRuntimeState(params: {
   rateLimiter?: AuthRateLimiter;
   gatewayTls?: GatewayTlsRuntime;
   hooksConfig: () => HooksConfigResolved | null;
+  handleConnectionRequest?: ConnectionRequestHandler;
   getHookClientIpConfig: () => HookClientIpConfig;
   pluginRegistry: PluginRegistry;
   deps: CliDeps;
@@ -217,6 +219,7 @@ export async function createGatewayRuntimeState(params: {
         openResponsesConfig: params.openResponsesConfig,
         strictTransportSecurityHeader: params.strictTransportSecurityHeader,
         handleEasyRequest: handleEasyPublicRequest,
+        handleConnectionRequest: params.handleConnectionRequest,
         handleHooksRequest,
         handlePluginRequest,
         shouldEnforcePluginGatewayAuth,

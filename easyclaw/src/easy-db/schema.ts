@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 16;
+const EASY_DB_SCHEMA_VERSION = 17;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -596,6 +596,37 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    -- Gateway-owned OAuth connection state. The opaque state token is the row
+    -- identity. Codes, client material and access or refresh tokens never enter
+    -- easy.db; adapter options here are non-secret routing metadata only.
+    CREATE TABLE IF NOT EXISTS connection_oauth_intents (
+      id                 TEXT PRIMARY KEY,
+      adapter            TEXT NOT NULL,
+      session_key        TEXT NOT NULL,
+      agent_id           TEXT,
+      project_id         TEXT,
+      origin_json        TEXT CHECK (origin_json IS NULL OR json_valid(origin_json)),
+      credential_item_id TEXT NOT NULL,
+      setup_grant_id     TEXT,
+      options_json       TEXT NOT NULL CHECK (json_valid(options_json)),
+      scopes_json        TEXT NOT NULL CHECK (json_valid(scopes_json)),
+      callback_url       TEXT NOT NULL,
+      status             TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'processing', 'complete', 'failed', 'expired')),
+      expires_at         INTEGER NOT NULL,
+      processing_until   INTEGER,
+      account_hint       TEXT,
+      error_code         TEXT,
+      created_at         INTEGER NOT NULL,
+      updated_at         INTEGER NOT NULL,
+      completed_at       INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_connection_oauth_ready
+      ON connection_oauth_intents(adapter, status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_connection_oauth_credential
+      ON connection_oauth_intents(adapter, credential_item_id, created_at DESC);
   `);
 
   ensureProjectAvatarColumns(db);

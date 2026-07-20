@@ -140,6 +140,18 @@ function createUnavailableSessionInputRuntime(): PluginRuntime["sessionInput"] {
   };
 }
 
+function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
+  const unavailable = async () => {
+    throw new Error("Plugin runtime connections are only available while the gateway is running.");
+  };
+  return {
+    requirements: unavailable,
+    start: unavailable,
+    status: unavailable,
+    disconnect: unavailable,
+  };
+}
+
 // ── Process-global gateway subagent runtime ─────────────────────────
 // The gateway creates a real subagent runtime during startup, but gateway-owned
 // plugin registries may be loaded (and cached) before the gateway path runs.
@@ -154,6 +166,7 @@ const GATEWAY_SUBAGENT_SYMBOL: unique symbol = Symbol.for(
 type GatewaySubagentState = {
   subagent: PluginRuntime["subagent"] | undefined;
   sessionInput: PluginRuntime["sessionInput"] | undefined;
+  connections: PluginRuntime["connections"] | undefined;
 };
 
 const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
@@ -161,6 +174,7 @@ const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
   () => ({
     subagent: undefined,
     sessionInput: undefined,
+    connections: undefined,
   }),
 );
 
@@ -188,6 +202,14 @@ export function setGatewaySessionInputRuntime(sessionInput: PluginRuntime["sessi
 
 export function clearGatewaySessionInputRuntime(): void {
   gatewaySubagentState.sessionInput = undefined;
+}
+
+export function setGatewayConnectionsRuntime(connections: PluginRuntime["connections"]): void {
+  gatewaySubagentState.connections = connections;
+}
+
+export function clearGatewayConnectionsRuntime(): void {
+  gatewaySubagentState.connections = undefined;
 }
 
 /**
@@ -232,11 +254,28 @@ function createLateBindingSessionInput(
   });
 }
 
+function createLateBindingConnections(
+  explicit?: PluginRuntime["connections"],
+  allowGatewayBinding = false,
+): PluginRuntime["connections"] {
+  if (explicit) return explicit;
+  const unavailable = createUnavailableConnectionsRuntime();
+  if (!allowGatewayBinding) return unavailable;
+  return new Proxy(unavailable, {
+    get(_target, prop, _receiver) {
+      const resolved = gatewaySubagentState.connections ?? unavailable;
+      return Reflect.get(resolved, prop, resolved);
+    },
+  });
+}
+
 export type CreatePluginRuntimeOptions = {
   subagent?: PluginRuntime["subagent"];
   sessionInput?: PluginRuntime["sessionInput"];
+  connections?: PluginRuntime["connections"];
   allowGatewaySubagentBinding?: boolean;
   allowGatewaySessionInputBinding?: boolean;
+  allowGatewayConnectionsBinding?: boolean;
 };
 
 export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): PluginRuntime {
@@ -252,6 +291,10 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
     sessionInput: createLateBindingSessionInput(
       _options.sessionInput,
       _options.allowGatewaySessionInputBinding === true,
+    ),
+    connections: createLateBindingConnections(
+      _options.connections,
+      _options.allowGatewayConnectionsBinding === true,
     ),
     system: createRuntimeSystem(),
     media: createRuntimeMedia(),

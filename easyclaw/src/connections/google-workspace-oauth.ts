@@ -1,4 +1,15 @@
-import type { VaultBrokerMaterialProjectionInput } from "./vault-broker-control.js";
+import type {
+  VaultAuthorizationContext,
+  VaultUseBinding,
+  VaultUseSession,
+} from "../vault/types.js";
+
+export type GoogleWorkspaceMaterialProjectionInput = {
+  material: Buffer; // secret-scan-ok
+  binding: VaultUseBinding;
+  session: VaultUseSession;
+  context: VaultAuthorizationContext;
+};
 
 export const GOOGLE_WORKSPACE_BROKER_CONSUMER = "google-workspace";
 export const GOOGLE_WORKSPACE_TOKEN_ENV = "GOOGLE_WORKSPACE_CLI_TOKEN";
@@ -86,7 +97,7 @@ function normalizedScopes(value: unknown): string[] | undefined {
   return [...new Set(scopes)].sort();
 }
 
-function parseGoogleWorkspaceOAuthBundle(material: Uint8Array): GoogleWorkspaceOAuthBundle {
+export function parseGoogleWorkspaceOAuthBundle(material: Uint8Array): GoogleWorkspaceOAuthBundle {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(material).toString("utf8")) as unknown;
@@ -179,7 +190,7 @@ function isGoogleApiHost(host: string): boolean {
   return host.endsWith(".googleapis.com") && host.length > ".googleapis.com".length;
 }
 
-function validateProjectionBinding(input: VaultBrokerMaterialProjectionInput): void {
+function validateProjectionBinding(input: GoogleWorkspaceMaterialProjectionInput): void {
   const policy = input.binding.policy;
   if (
     input.session.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER ||
@@ -251,8 +262,19 @@ export class GoogleWorkspaceAccessTokenProjector {
     this.#requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
 
-  async project(input: VaultBrokerMaterialProjectionInput): Promise<Buffer> {
-    if (input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) return input.material;
+  async project(input: GoogleWorkspaceMaterialProjectionInput): Promise<Buffer> {
+    if (input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) {
+      // An OAuth bundle must never fall through as ordinary broker material.
+      // Agents retain a `use` grant so they can request tightly-bound Google
+      // proxy sessions, but a mismatched consumer must not be able to project
+      // the durable client secret and refresh token into a process.
+      try {
+        parseGoogleWorkspaceOAuthBundle(input.material);
+      } catch {
+        return input.material;
+      }
+      throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
+    }
     validateProjectionBinding(input);
     this.#prune(input.session.itemId, input.session.itemVersion);
     const key = cacheKey(input.session.itemId, input.session.itemVersion);
@@ -291,7 +313,10 @@ export class GoogleWorkspaceAccessTokenProjector {
   #prune(itemId: string, itemVersion: number): void {
     const now = this.#now();
     for (const [key, cached] of this.#cache) {
-      if (cached.expiresAt > now && (cached.itemId !== itemId || cached.itemVersion === itemVersion)) {
+      if (
+        cached.expiresAt > now &&
+        (cached.itemId !== itemId || cached.itemVersion === itemVersion)
+      ) {
         continue;
       }
       this.#discard(cached);
@@ -365,11 +390,14 @@ export class GoogleWorkspaceAccessTokenProjector {
     const previous = this.#cache.get(key);
     if (previous) this.#discard(previous);
     this.#cache.set(key, cached);
-    cached.cleanupTimer = setTimeout(() => {
-      if (this.#cache.get(key) !== cached) return;
-      cached.token.fill(0);
-      this.#cache.delete(key);
-    }, Math.floor(expiresIn * 1_000));
+    cached.cleanupTimer = setTimeout(
+      () => {
+        if (this.#cache.get(key) !== cached) return;
+        cached.token.fill(0);
+        this.#cache.delete(key);
+      },
+      Math.floor(expiresIn * 1_000),
+    );
     cached.cleanupTimer.unref?.();
     return cached;
   }
@@ -378,7 +406,7 @@ export class GoogleWorkspaceAccessTokenProjector {
 const googleWorkspaceAccessTokenProjector = new GoogleWorkspaceAccessTokenProjector();
 
 export async function projectGoogleWorkspaceBrokerMaterial(
-  input: VaultBrokerMaterialProjectionInput,
+  input: GoogleWorkspaceMaterialProjectionInput,
 ): Promise<Buffer> {
   return await googleWorkspaceAccessTokenProjector.project(input);
 }
