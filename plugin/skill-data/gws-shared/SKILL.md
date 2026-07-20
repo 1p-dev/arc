@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.7
+version: 1.2.8
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -50,6 +50,8 @@ Easy validates access to that connected item without opening its OAuth material,
 5. After success or failure, follow `exec`'s vault-session release notice. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
 
 An approval is destination-specific. A different Google API host, additional path or write method needs its own exact approval. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+
+If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 
 If an older tenant already uses `/data/state/gws`, `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE`, `GOOGLE_APPLICATION_CREDENTIALS` or a file keyring, leave that source working and load `heal-vault-migration` before changing its consumers.
 

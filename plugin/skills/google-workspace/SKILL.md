@@ -36,13 +36,16 @@ New guided connections currently support Calendar, Docs, Drive API access, Gmail
 
 ### Ask before setup
 
-Before calling `connections` with `action:"requirements"`, ask all three questions together and wait for the answers:
+Before calling `connections` with `action:"requirements"`, ask all four questions together and wait for the answers:
 
 1. "Are you a Google Workspace or Google Cloud administrator who can create a Cloud project and OAuth client, or will another administrator do that part?"
 2. "Is this connection only for this Easy instance, or do you want to prepare several Easy instances in the same Workspace organisation?"
-3. "Should Easy have read/write access, which is recommended for most day-to-day use, or read-only access for viewing and searching only?"
+3. "Which services should this Easy instance access? Choose any that you need: Calendar for events and scheduling; Gmail for mail; Drive for files, folders and sharing; Tasks for task lists; Docs for documents; Sheets for spreadsheets; Slides for presentations."
+4. "Should Easy have read/write access, which is recommended for most day-to-day use, or read-only access for viewing and searching only?"
 
-Explain that read/write lets Easy carry out actions the user requests, such as creating calendar events, sending mail or editing files, while read-only prevents those changes. Recommend read/write for most people, but never choose it silently or infer the answer from the original task. Wait for the user's explicit choice and pass `readwrite` or `readonly` unchanged to both `requirements` and `start`.
+Tell the user they can start with only what they need and add services later. Never select every service by default. If the original request clearly needs one service, suggest it while still asking for confirmation. Docs, Sheets and Slides can work from a link or resource ID without Drive; also select Drive when the user wants Easy to find those files by name or browse folders.
+
+Explain that read/write lets Easy carry out actions the user requests, such as creating calendar events, sending mail or editing files, while read-only prevents those changes. The chosen access level applies to every service in this connection request. Recommend read/write for most people, but never choose it silently or infer the answer from the original task. Wait for the user's explicit choice and pass `readwrite` or `readonly` unchanged to both `requirements` and `start`.
 
 If the user is not an administrator, explain that an administrator must complete the Google Cloud steps. Once the administrator is available, generate this instance's requirements and give the user a concise handoff checklist; the downloaded client JSON must still return through this chat's secure form, never ordinary chat.
 
@@ -60,6 +63,22 @@ Offer names that make the owner and instance obvious, using the organisation nam
 
 For a single Easy instance, recommend one organisation-owned project, Internal app and Web client for the simplest ownership and isolation. For the multi-instance case, follow the shared-project and separate-client recommendation above. A single client can list several exact redirect URIs, but that shares one client secret across instances and is not the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Easy instance, where its OAuth state is stored.
 
+### Selected services and Google API links
+
+Google requires each selected Workspace API to be enabled separately in the same Cloud project that owns the OAuth client. Give the customer only the links for services they selected, one at a time:
+
+| Service | What Easy can use it for | Direct Google Cloud enable link |
+|---------|--------------------------|---------------------------------|
+| Calendar | Events, availability and scheduling | [Enable Google Calendar API](https://console.cloud.google.com/apis/enableflow;apiid=calendar-json.googleapis.com) |
+| Gmail | Reading, searching, organising and sending mail | [Enable Gmail API](https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com) |
+| Drive | Finding, reading, uploading and sharing files and folders | [Enable Google Drive API](https://console.cloud.google.com/apis/enableflow;apiid=drive.googleapis.com) |
+| Tasks | Task lists and tasks | [Enable Google Tasks API](https://console.cloud.google.com/apis/enableflow;apiid=tasks.googleapis.com) |
+| Docs | Reading and editing a known Google document | [Enable Google Docs API](https://console.cloud.google.com/apis/enableflow;apiid=docs.googleapis.com) |
+| Sheets | Reading and editing a known spreadsheet | [Enable Google Sheets API](https://console.cloud.google.com/apis/enableflow;apiid=sheets.googleapis.com) |
+| Slides | Reading and editing a known presentation | [Enable Google Slides API](https://console.cloud.google.com/apis/enableflow;apiid=slides.googleapis.com) |
+
+The general [Google Workspace API enablement guide](https://developers.google.com/workspace/guides/enable-apis) is the fallback when a direct link changes or does not open correctly.
+
 ### Guide one Google page at a time
 
 Never say only "go to Google Cloud" or assume the user knows where a setting lives. Treat setup as an interactive walkthrough. At each stage, give the direct link, name the page heading and control they should see, give only the next few actions, then ask them to reply when done before moving on. Remind them to check the project selector in Google's top bar after opening every link because Google may reopen the last project they used.
@@ -67,7 +86,7 @@ Never say only "go to Google Cloud" or assume the user knows where a setting liv
 Use these stages and links:
 
 1. [Manage resources](https://console.cloud.google.com/cloud-resource-manager): under the page heading **Manage resources**, select the customer's organisation at the top. Select an existing project or click **Create Project**. For a new project, enter the suggested display name, make sure **Location** is the customer's organisation or intended folder, then click **Create**. Do not use **No organisation** for an Internal app. If the name is too long, shorten the organisation or instance label rather than adding personal information.
-2. [API Library](https://console.cloud.google.com/apis/library): first confirm the intended project appears in the top project selector. For each API returned by `connections requirements`, use the page search box, open the matching result and click **Enable**. Guide one API at a time and do not add APIs that were not returned.
+2. For each API returned by `connections requirements`, give its direct enable link from the table above. Ask the administrator to open one link, confirm the intended project in Google's top project selector, confirm the page names the expected API, then click **Enable**. When it shows **Manage** or reports that the API is enabled, move to the next selected service. If the direct link opens the generic [API Library](https://console.cloud.google.com/apis/library), search for the exact API name returned by Easy. Do not enable APIs that were not returned.
 3. [Google Auth Platform - Branding](https://console.cloud.google.com/auth/branding): if the page says **Google Auth platform not configured yet**, click **Get Started**. Under **App Information**, enter the suggested app name and choose the organisation's support email. Complete the contact email when Google asks for it.
 4. [Google Auth Platform - Audience](https://console.cloud.google.com/auth/audience): under **User type**, choose **Internal**. If **Internal** is unavailable, stop and explain that the project is not attached to the Workspace organisation or the signed-in account lacks the required access; do not choose External as a workaround.
 5. [Google Auth Platform - Data Access](https://console.cloud.google.com/auth/scopes): if Google asks for scopes, click **Add or Remove Scopes**, select only the exact scopes returned by `connections requirements`, then save. If Google says the Internal app does not require scope configuration, leave it unchanged.
@@ -76,7 +95,7 @@ Use these stages and links:
 
 If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.
 
-1. Choose only the services required for the user's request. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and that `access`.
+1. Use only the services the user explicitly selected. Never send all services as a convenience default. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and that `access`.
 2. Give the administrator the returned callback URL, API list and scope list, then follow the page-by-page walkthrough above. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
 3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
 
@@ -115,6 +134,20 @@ Treat the returned native Vault ref as the canonical item identity. Sharing, rot
 6. When the `connected` system card arrives, reuse the checkpointed Vault ref and continue the original Workspace request without searching for the item again. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
 
 Once connected, load `agent-memory` and record the human context future agents need: what the user plans to use this Workspace connection for, which Workspace services matter, and any lasting read-only or write preference or account label they supplied. Put reusable setup or operating lessons in the relevant Google Workspace skill notes instead. Do not save Vault refs, connection IDs, OAuth details or other technical setup state as memory.
+
+### Adding services or access later
+
+An existing connected OAuth bundle is also the reusable client for consent expansion. Ask the same service and access questions, call `requirements`, help the administrator enable the newly selected APIs in the original Google Cloud project, then call `start` with the same canonical Vault ref. Do not create another Cloud project, OAuth client or secure client-JSON capture. The callback replaces the same Vault item only after Google returns a complete new grant.
+
+### Verify selected services after connection
+
+A successful `connected` card and Vault binding prove the account is authorised; they do not prove that every selected API is enabled in Google Cloud. Before reporting setup complete, verify each selected service separately with the smallest safe read unless the user declines. Calendar can list a small event page, Gmail can read the mailbox profile, Drive can list one file's metadata, and Tasks can list one task list.
+
+Docs, Sheets and Slides need a concrete resource before their APIs can be read. Ask the user for a document, spreadsheet or presentation link, or its ID, then use a read-only metadata request. If they want Easy to locate the resource by name or folder instead, Drive must also be selected and enabled. Do not create a test file without explicit approval.
+
+If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says the API has not been used in the project or is disabled, the OAuth connection and Vault binding may already be healthy. Give the customer that service's direct enable link above, remind them to select the Cloud project that owns this OAuth client, guide them through **Enable**, then retry the same safe read once. Do not restart OAuth, replace the Vault item or request another binding for an API-disabled error. If it remains disabled, ask for a cropped screenshot of the API page and check the selected project.
+
+An insufficient-scope error is different. Run `requirements` for the additional services or access, then start consent expansion with the same connected Vault ref as described above.
 
 ## Prerequisites
 

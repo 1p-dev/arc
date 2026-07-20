@@ -29,6 +29,9 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("Individual employees do not each create an app");
     expect(skill).toContain("Are you a Google Workspace or Google Cloud administrator");
     expect(skill).toContain("several Easy instances in the same Workspace organisation");
+    expect(skill).toContain("Which services should this Easy instance access?");
+    expect(skill).toContain("Never select every service by default");
+    expect(skill).toContain("also select Drive when the user wants Easy to find those files");
     expect(skill).toContain("read/write access, which is recommended for most day-to-day use");
     expect(skill).toContain("read-only access for viewing and searching only");
     expect(skill).toContain("never choose it silently");
@@ -42,6 +45,14 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("Guide one Google page at a time");
     expect(skill).toContain("https://console.cloud.google.com/cloud-resource-manager");
     expect(skill).toContain("https://console.cloud.google.com/apis/library");
+    expect(skill).toContain("apiid=calendar-json.googleapis.com");
+    expect(skill).toContain("apiid=gmail.googleapis.com");
+    expect(skill).toContain("apiid=drive.googleapis.com");
+    expect(skill).toContain("apiid=tasks.googleapis.com");
+    expect(skill).toContain("apiid=docs.googleapis.com");
+    expect(skill).toContain("apiid=sheets.googleapis.com");
+    expect(skill).toContain("apiid=slides.googleapis.com");
+    expect(skill).toContain("Google Workspace API enablement guide");
     expect(skill).toContain("https://console.cloud.google.com/auth/branding");
     expect(skill).toContain("https://console.cloud.google.com/auth/audience");
     expect(skill).toContain("https://console.cloud.google.com/auth/scopes");
@@ -51,6 +62,11 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("never include the downloaded client JSON");
     expect(skill).toContain("There is no separate Easy settings page");
     expect(skill).toContain("This is separate from Drive folder sync and rclone");
+    expect(skill).toContain("same canonical Vault ref");
+    expect(skill).toContain("do not prove that every selected API is enabled");
+    expect(skill).toContain("Docs, Sheets and Slides need a concrete resource");
+    expect(skill).toContain("`SERVICE_DISABLED`, `accessNotConfigured`");
+    expect(skill).toContain("Do not restart OAuth, replace the Vault item");
     expect(skill).not.toContain("gws auth login");
   });
 
@@ -67,6 +83,8 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("same-chat guided setup");
     expect(shared).toContain("Reuse the exact connected `oauth-bundle` ref");
     expect(shared).toContain("Search is discovery, not validation");
+    expect(shared).toContain("version: 1.2.8");
+    expect(shared).toContain("Follow the selected-service enablement and verification flow");
   });
 
   it("keeps per-connection GWS state inside the connected-tool runtime", async () => {
