@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { createConnectionsTool } from "../../easyclaw/src/agents/tools/connections-tool.js";
 import { MAIN_EXTRA_TOOLS } from "../../plugin/src/agent-groups-access.js";
-import { createConnectionsTool } from "../../plugin/src/tools/connections.js";
+import { searchTools } from "../../plugin/src/tool-registry.js";
 
 function output(result: { content: Array<{ text: string }> }) {
   return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
@@ -21,6 +22,11 @@ function runtime() {
 describe("connections tool", () => {
   it("is provisioned to the owner-facing main agent", () => {
     expect(MAIN_EXTRA_TOOLS).toContain("connections");
+    expect(searchTools("connections")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "connections", source: "openclaw", ownerOnly: true }),
+      ]),
+    );
   });
 
   it("passes the trusted registration chat context to the gateway runtime", async () => {
@@ -29,14 +35,13 @@ describe("connections tool", () => {
       {
         agentId: "main",
         sessionKey: "agent:main:real-chat",
-        projectId: "project-a",
         senderIsOwner: true,
         messageChannel: "webchat",
         agentAccountId: "owner",
         messageTo: "chat-a",
         messageThreadId: "thread-a",
       },
-      calls as never,
+      { getRuntime: () => calls as never, getProjectId: () => "project-a" },
     );
     const ref = { source: "vault", provider: "easy", id: "vault-item-1" };
 
@@ -73,7 +78,7 @@ describe("connections tool", () => {
     const calls = runtime();
     const mainTool = createConnectionsTool(
       { agentId: "main", sessionKey: "agent:main:chat", senderIsOwner: true },
-      calls as never,
+      { getRuntime: () => calls as never, getProjectId: () => "project-a" },
     );
     const bad = await mainTool.execute("call-2", {
       action: "start",
@@ -86,7 +91,7 @@ describe("connections tool", () => {
 
     const workerTool = createConnectionsTool(
       { agentId: "worker", sessionKey: "agent:worker:chat", senderIsOwner: true },
-      calls as never,
+      { getRuntime: () => calls as never, getProjectId: () => "project-a" },
     );
     const denied = await workerTool.execute("call-3", {
       action: "requirements",
@@ -95,5 +100,65 @@ describe("connections tool", () => {
     });
     expect(output(denied)).toMatchObject({ status: "error", error: "access_denied" });
     expect(calls.requirements).not.toHaveBeenCalled();
+  });
+
+  it("returns a normal non-retriable result when the gateway service is unavailable", async () => {
+    const getRuntime = vi.fn(() => undefined);
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat", senderIsOwner: true },
+      { getRuntime },
+    );
+
+    const first = output(
+      await tool.execute("call-4", {
+        action: "requirements",
+        adapter: "google-workspace",
+        services: ["calendar"],
+      }),
+    );
+    const second = output(
+      await tool.execute("call-5", {
+        action: "requirements",
+        adapter: "google-workspace",
+        services: ["calendar"],
+      }),
+    );
+
+    expect(first).toMatchObject({
+      status: "error",
+      error: "connection_unavailable",
+      errorContext: { kind: "config", retriable: false },
+    });
+    expect(second).toMatchObject({
+      status: "error",
+      error: "connection_unavailable",
+      errorContext: { kind: "config", retriable: false },
+    });
+    expect(getRuntime).toHaveBeenCalledTimes(2);
+  });
+
+  it("contains a runtime exception instead of throwing or retrying", async () => {
+    const calls = runtime();
+    calls.requirements.mockRejectedValueOnce(new Error("adapter unavailable"));
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat", senderIsOwner: true },
+      { getRuntime: () => calls as never },
+    );
+
+    const failed = output(
+      await tool.execute("call-6", {
+        action: "requirements",
+        adapter: "google-workspace",
+        services: ["calendar"],
+      }),
+    );
+
+    expect(failed).toMatchObject({
+      status: "error",
+      error: "connection_failed",
+      message: "adapter unavailable",
+      errorContext: { kind: "config", retriable: false },
+    });
+    expect(calls.requirements).toHaveBeenCalledTimes(1);
   });
 });

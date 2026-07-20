@@ -13,6 +13,7 @@ import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 import { createCanvasTool } from "./tools/canvas-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { createConnectionsTool } from "./tools/connections-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
 import { createGatewayTool } from "./tools/gateway-tool.js";
 import { createImageGenerateTool } from "./tools/image-generate-tool.js";
@@ -179,6 +180,10 @@ export function createOpenClawTools(
         requireExplicitTarget: options?.requireExplicitMessageTarget,
         requesterSenderId: options?.requesterSenderId ?? undefined,
       });
+  const requesterAgentId = resolveSessionAgentId({
+    sessionKey: options?.agentSessionKey,
+    config: options?.config,
+  });
   const tools: AnyAgentTool[] = [
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
@@ -201,6 +206,15 @@ export function createOpenClawTools(
     }),
     createWebhookTool({
       agentSessionKey: options?.agentSessionKey,
+    }),
+    createConnectionsTool({
+      agentId: requesterAgentId,
+      sessionKey: options?.agentSessionKey,
+      senderIsOwner: options?.senderIsOwner,
+      messageChannel: options?.agentChannel,
+      agentAccountId: options?.agentAccountId,
+      messageTo: options?.agentTo,
+      messageThreadId: options?.agentThreadId,
     }),
     ...(messageTool ? [messageTool] : []),
     createTtsTool({
@@ -297,10 +311,7 @@ export function createOpenClawTools(
       config: options?.config,
       workspaceDir,
       agentDir: options?.agentDir,
-      agentId: resolveSessionAgentId({
-        sessionKey: options?.agentSessionKey,
-        config: options?.config,
-      }),
+      agentId: requesterAgentId,
       sessionKey: options?.agentSessionKey,
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
@@ -324,8 +335,15 @@ export function createOpenClawTools(
   });
 
   // [patch] Rename core tool names with oc_ prefix to avoid LLM confusion.
-  // Keep list: gateway, web_search, web_fetch, image_generate stay unprefixed.
-  const KEEP_NAMES = new Set(["gateway", "web_search", "web_fetch", "image_generate", "webhook"]);
+  // Keep list: gateway, web_search, web_fetch, image_generate, webhook and connections stay unprefixed.
+  const KEEP_NAMES = new Set([
+    "gateway",
+    "web_search",
+    "web_fetch",
+    "image_generate",
+    "webhook",
+    "connections",
+  ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {
       (tool as { name: string }).name = `oc_${tool.name}`;

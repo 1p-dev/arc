@@ -9,14 +9,16 @@ function readToolByName() {
 describe("createOpenClawTools owner authorization", () => {
   it("marks owner-only core tools in raw registration", () => {
     const tools = readToolByName();
-    expect(tools.get("cron")?.ownerOnly).toBe(true);
+    expect(tools.get("oc_cron")?.ownerOnly).toBe(true);
     expect(tools.get("gateway")?.ownerOnly).toBe(true);
-    expect(tools.get("nodes")?.ownerOnly).toBe(true);
+    expect(tools.get("oc_nodes")?.ownerOnly).toBe(true);
+    expect(tools.get("connections")?.ownerOnly).toBe(true);
+    expect(tools.has("oc_connections")).toBe(false);
   });
 
   it("keeps canvas non-owner-only in raw registration", () => {
     const tools = readToolByName();
-    expect(tools.get("canvas")).toBeDefined();
-    expect(tools.get("canvas")?.ownerOnly).not.toBe(true);
+    expect(tools.get("oc_canvas")).toBeDefined();
+    expect(tools.get("oc_canvas")?.ownerOnly).not.toBe(true);
   });
 });

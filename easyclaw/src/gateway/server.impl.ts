@@ -38,7 +38,10 @@ import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
-import { createConnectionService } from "../connections/service.js";
+import {
+  clearGatewayConnectionRuntime,
+  initializeGatewayConnectionService,
+} from "../connections/runtime.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
@@ -817,10 +820,14 @@ export async function startGatewayServer(
   const connectionSessionInput = createPluginRuntime({
     allowGatewaySessionInputBinding: true,
   }).sessionInput;
+  clearGatewayConnectionRuntime();
   const connectionService = minimalTestGateway
     ? null
-    : createConnectionService({
-        deliver: async (params) => await connectionSessionInput.deliver(params),
+    : initializeGatewayConnectionService({
+        dependencies: {
+          deliver: async (params) => await connectionSessionInput.deliver(params),
+          logger: logConnections,
+        },
         logger: logConnections,
       });
   if (connectionService) setGatewayConnectionsRuntime(connectionService.runtime);
@@ -1885,6 +1892,7 @@ export async function startGatewayServer(
     sessionInputStop: () => {
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();
+      clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();
     },
     nodePresenceTimers,
