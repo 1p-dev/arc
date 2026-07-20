@@ -7,6 +7,7 @@ import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js"
 import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js";
 import * as authProfilesModule from "../agents/auth-profiles.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
+import { updateSessionStoreAfterAgentRun } from "../agents/command/session-store.js";
 import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
@@ -340,6 +341,34 @@ afterEach(() => {
 });
 
 describe("agentCommand", () => {
+  it("runs conversation-memory reminder accounting on the homepage chat path", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:memory-reminder";
+      const sessionId = "memory-reminder-session";
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId,
+          updatedAt: Date.now(),
+          memoryReminderNextAt: Date.now() - 1,
+          memoryReminderReplyCount: 6,
+        },
+      });
+      mockConfig(home, store);
+
+      await agentCommand({ message: "continue", sessionKey }, runtime);
+
+      const call = getLastEmbeddedCall();
+      expect(call?.sessionFile).toBeTruthy();
+      expect(fs.readFileSync(call?.sessionFile ?? "", "utf8")).toContain(
+        '"source":"memory-reminder"',
+      );
+      expect(vi.mocked(updateSessionStoreAfterAgentRun)).toHaveBeenCalledWith(
+        expect.objectContaining({ incrementMemoryReminderReply: true }),
+      );
+    });
+  });
+
   it("sets runtime snapshots from source config before embedded agent run", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

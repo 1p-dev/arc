@@ -107,6 +107,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
   fallbackProvider?: string;
   fallbackModel?: string;
   result: RunResult;
+  incrementMemoryReminderReply?: boolean;
 }) {
   const {
     cfg,
@@ -227,6 +228,10 @@ export async function updateSessionStoreAfterAgentRun(params: {
       }
       if (compactionsThisRun > 0) {
         next.compactionCount = (base.compactionCount ?? 0) + compactionsThisRun;
+      }
+      if (params.incrementMemoryReminderReply) {
+        next.memoryReminderReplyCount =
+          Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
       }
       return next;
     },

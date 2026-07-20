@@ -83,6 +83,10 @@ import {
   buildFallbackReasonSummary,
 } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
+import {
+  runMemoryReminderIfNeeded,
+  shouldTrackMemoryReminderReplies,
+} from "../auto-reply/reply/agent-runner-memory.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import {
   formatThinkingLevels,
@@ -1636,6 +1640,24 @@ async function agentCommandInternal(
       sessionEntry = resolvedSessionFile.sessionEntry;
     }
 
+    if (!opts.inputSystemEntry) {
+      const entryBeforeReminder = sessionEntry;
+      sessionEntry = await runMemoryReminderIfNeeded({
+        cfg,
+        provider,
+        sessionId,
+        sessionFile,
+        sessionEntry,
+        sessionStore,
+        sessionKey,
+        storePath,
+        isSentry: false,
+      });
+      if (sessionEntryForRun === entryBeforeReminder) {
+        sessionEntryForRun = sessionEntry;
+      }
+    }
+
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
     let postRunExpectedSelection = fallbackPromotionExpectedSelection;
     const startedAt = Date.now();
@@ -1880,6 +1902,14 @@ async function agentCommandInternal(
 
     // Update token+model fields in the session store.
     if (sessionStore && sessionKey) {
+      const incrementMemoryReminderReply =
+        !opts.inputSystemEntry &&
+        didAgentRunAnswerSuccessfully(result) &&
+        shouldTrackMemoryReminderReplies({
+          cfg,
+          provider: fallbackProvider,
+          isSentry: false,
+        });
       await updateSessionStoreAfterAgentRun({
         cfg,
         contextTokensOverride: agentCfg?.contextTokens,
@@ -1893,6 +1923,7 @@ async function agentCommandInternal(
         fallbackProvider,
         fallbackModel,
         result,
+        incrementMemoryReminderReply,
       });
     }
 

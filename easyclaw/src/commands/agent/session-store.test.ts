@@ -23,6 +23,47 @@ function acpMeta() {
 }
 
 describe("updateSessionStoreAfterAgentRun", () => {
+  it("increments the memory reminder reply count from the live session row", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:main:aa:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const liveEntry: SessionEntry = {
+      sessionId,
+      updatedAt: Date.now(),
+      memoryReminderReplyCount: 5,
+    };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: liveEntry }, null, 2), "utf8");
+    const sessionStore: Record<string, SessionEntry> = {
+      [sessionKey]: { ...liveEntry, memoryReminderReplyCount: 1 },
+    };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(sessionStore[sessionKey]),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      incrementMemoryReminderReply: true,
+      result: {
+        payloads: [{ text: "done" }],
+        meta: {
+          aborted: false,
+          stopReason: "end_turn",
+          agentMeta: { provider: "openai", model: "gpt-5.4" },
+        },
+      } as never,
+    });
+
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+      memoryReminderReplyCount: 6,
+    });
+    expect(sessionStore[sessionKey]).toMatchObject({ memoryReminderReplyCount: 6 });
+  });
+
   it("preserves ACP metadata when caller has a stale session snapshot", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
     const storePath = path.join(dir, "sessions.json");
