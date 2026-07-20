@@ -28,6 +28,7 @@ import {
   sessionIndexGet,
   sessionIndexGetProjectId,
   sessionIndexOnEnd,
+  sessionIndexOnFork,
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetProjectId,
@@ -344,6 +345,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         agentId: sourceAgentId,
         easySessionVersion: sourceEasySessionVersion,
       });
+      sessionIndexOnFork({ sessionKey: newSessionKey, messageCount: msgCount });
       const sourceProjectId = sessionIndexGetProjectId(sourceSessionKey);
       sessionIndexSetProjectId(newSessionKey, sourceProjectId);
 

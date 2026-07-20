@@ -257,10 +257,19 @@ describe("chat.fork project inheritance", () => {
     });
     const forkSessionKey = response!.payload.sessionKey as string;
     expect(getSessionProjectId(forkSessionKey)).toBe(project.id);
-    expect(sessionIndexGet(forkSessionKey)).toMatchObject({ projectId: project.id });
-    expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey)).toContain(
-      forkSessionKey,
-    );
+    expect(sessionIndexGet(forkSessionKey)).toMatchObject({
+      projectId: project.id,
+      messageCount: 2,
+    });
+    expect(sessionIndexGet(forkSessionKey)?.lastTextAt).not.toBeNull();
+    expect(
+      sessionIndexList({
+        projectId: project.id,
+        minMessages: 1,
+        orderBy: "lastTextAt",
+        order: "desc",
+      }).map((row) => row.sessionKey),
+    ).toContain(forkSessionKey);
     expect(
       sessionIndexList({ projectId: DEFAULT_PROJECT_ID }).map((row) => row.sessionKey),
     ).not.toContain(forkSessionKey);

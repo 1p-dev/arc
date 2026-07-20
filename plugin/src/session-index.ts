@@ -568,6 +568,32 @@ export function sessionIndexOnEnd(params: {
   ));
 }
 
+/** Register the copied conversation content of a newly-created fork. */
+export function sessionIndexOnFork(params: {
+  sessionKey: string;
+  messageCount: number;
+}): void {
+  if (!params.sessionKey) return;
+  const db = getDb();
+  const ts = now();
+  const messageCount = Number.isFinite(params.messageCount)
+    ? Math.max(0, Math.floor(params.messageCount))
+    : 0;
+
+  // The fork already contains conversation history, but no before_message_write
+  // event runs while those records are copied. Seed both its eligibility for
+  // minMessages queries and its activity ordering so it appears in recents as
+  // soon as it is created. Keep any newer values if this is retried after the
+  // fork has already received a message.
+  db.prepare(
+    `UPDATE session_index SET
+       messageCount = CASE WHEN messageCount < ? THEN ? ELSE messageCount END,
+       lastTextAt  = COALESCE(lastTextAt, ?),
+       updatedAt   = CASE WHEN updatedAt > ? THEN updatedAt ELSE ? END
+     WHERE sessionKey = ?`,
+  ).run(...sqlParams(messageCount, messageCount, ts, ts, ts, params.sessionKey));
+}
+
 /** Sync pin state into the index. */
 export function sessionIndexSetPinned(
   sessionKey: string,
