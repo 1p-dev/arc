@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 17;
+const EASY_DB_SCHEMA_VERSION = 18;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -627,6 +627,23 @@ export function migrateEasyDb(db: DatabaseSync): void {
       ON connection_oauth_intents(adapter, status, expires_at);
     CREATE INDEX IF NOT EXISTS idx_connection_oauth_credential
       ON connection_oauth_intents(adapter, credential_item_id, created_at DESC);
+
+    -- Scoped gateway API keys for the native protocol proxy endpoints. Only the
+    -- sha256/base64url token hash is stored; the plaintext token is shown once
+    -- at creation and never persisted. key_prefix is display-only. The UNIQUE
+    -- constraint on key_hash doubles as the token-lookup index.
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id           TEXT PRIMARY KEY,
+      name         TEXT NOT NULL,
+      key_prefix   TEXT NOT NULL,
+      key_hash     TEXT NOT NULL UNIQUE,
+      scopes_json  TEXT NOT NULL CHECK (json_valid(scopes_json)),
+      created_at   INTEGER NOT NULL,
+      expires_at   INTEGER,
+      revoked_at   INTEGER,
+      last_used_at INTEGER,
+      use_count    INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0)
+    );
   `);
 
   ensureProjectAvatarColumns(db);

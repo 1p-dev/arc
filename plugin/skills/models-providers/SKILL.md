@@ -108,6 +108,21 @@ service — see the `image-generation` skill.
   — the differences are fit (speed, reasoning depth, window, vision), not a
   capability floor.
 
+## Calling Easy models from an external app — the proxy endpoints
+
+When a user asks how to call this instance's models from their own app or script, the gateway exposes thin native-protocol proxy endpoints: no agent turn, the request goes straight upstream using Easy's stored provider credentials. Point their SDK at the gateway origin with one of these base URLs:
+
+- **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `GET .../models`.
+- **Anthropic-compatible**: `<gateway-origin>/proxy/anthropic/v1` — `POST .../messages`, `GET .../models`.
+
+Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...` (Anthropic clients can send it as `x-api-key`). Keys are created and revoked in the web UI at `/manage/endpoints`, with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
+
+Each endpoint serves only models of its own protocol from the catalogue, and only when the tenant has credentials for the provider: the Anthropic endpoint covers Anthropic and Kimi models; the OpenAI endpoint covers xAI, Z.AI, Moonshot, OpenRouter, OpenAI and any custom OpenAI-compatible providers. `GET .../models` lists exactly what the caller may use. Request bodies take a bare model id, or the `provider/model` form to disambiguate when a bare id matches more than one provider.
+
+OAuth caveats: Anthropic subscription (Claude OAuth) models ARE proxied — the gateway applies the required Claude Code request conventions automatically — but in rare cases Anthropic rejects automated-looking traffic with a 400 about extra usage or plan limits, which is passed through verbatim. Codex (ChatGPT OAuth) and Google OAuth models are not available on these endpoints.
+
+The older `/v1/chat/completions` passthrough (an agent turn, not a direct proxy) still works unchanged, but the proxy endpoints are the recommended path for external apps.
+
 ## Which skill owns what
 
 | Task | Load |

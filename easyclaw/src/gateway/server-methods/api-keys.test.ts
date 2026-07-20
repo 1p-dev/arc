@@ -1,0 +1,212 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { API_KEY_TOKEN_PREFIX } from "../api-keys-store.js";
+import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
+import { ErrorCodes } from "../protocol/index.js";
+import { apiKeysHandlers } from "./api-keys.js";
+
+// The auth single-store resolver auto-detects ON from the dev machine's real
+// ~/.openclaw state and would redirect endpoints.list's hasAuthForProvider
+// probes to the canonical store. Force per-agent resolution before the first
+// path resolution (the decision is cached per-process). Mirrors
+// src/secrets/apply.test.ts.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+type RespondCall = [boolean, unknown?, { code: string; message: string }?];
+
+function call(method: string, params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const broadcast = vi.fn();
+  const handler = apiKeysHandlers[method];
+  return {
+    respond,
+    broadcast,
+    run: async () =>
+      await handler({
+        params,
+        respond: respond as never,
+        context: { broadcast } as never,
+        client: null,
+        req: { type: "req", id: "req-1", method },
+        isWebchatConnect: () => false,
+      }),
+  };
+}
+
+const ok = (respond: ReturnType<typeof vi.fn>) => respond.mock.calls[0] as RespondCall | undefined;
+
+async function createKey(params: Record<string, unknown> = { name: "key" }) {
+  const created = call("apikeys.create", params);
+  await created.run();
+  return created;
+}
+
+let root = "";
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "api-keys-rpc-"));
+  setEasyDbPathForTests(join(root, "easy.db"));
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("apikeys.create", () => {
+  it("rejects invalid params with INVALID_REQUEST and persists nothing", async () => {
+    for (const params of [
+      { name: "   " },
+      { name: 42 },
+      { name: "x", scopes: "completions" },
+      { name: "x", scopes: [] },
+      { name: "x", scopes: ["bogus"] },
+      { name: "x", scopes: ["completions", "responses"] },
+      { name: "x", expiresAt: Date.now() - 1_000 },
+      { name: "x", expiresAt: 1.5 },
+      { name: "x", expiresAt: "tomorrow" },
+      { name: "x", unexpected: true },
+    ]) {
+      const { respond, broadcast, run } = call("apikeys.create", params);
+      await run();
+      expect(ok(respond)?.[0]).toBe(false);
+      expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+    const listed = call("apikeys.list", {});
+    await listed.run();
+    expect((ok(listed.respond)?.[1] as { keys: unknown[] }).keys).toHaveLength(0);
+  });
+
+  it("returns the plaintext token once, a redacted record, and broadcasts", async () => {
+    const { respond, broadcast, run } = call("apikeys.create", { name: "  cli key  " });
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const payload = ok(respond)?.[1] as { record: Record<string, unknown>; token: string };
+    expect(payload.token.startsWith(API_KEY_TOKEN_PREFIX)).toBe(true);
+    expect(payload.record["name"]).toBe("cli key"); // Trimmed.
+    expect(payload.record["scopes"]).toEqual(["completions"]); // Default scope.
+    expect(payload.record["keyPrefix"]).toBe(payload.token.slice(0, 12));
+    for (const field of ["token", "keyHash", "key_hash"]) {
+      expect(field in payload.record).toBe(false);
+    }
+    expect(broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+  });
+
+  it("accepts an explicit scope list and a future expiry", async () => {
+    const expiresAt = Date.now() + 60_000;
+    const { respond, run } = call("apikeys.create", {
+      name: "scoped",
+      scopes: ["completions"],
+      expiresAt,
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const payload = ok(respond)?.[1] as { record: { scopes: string[]; expiresAt: number } };
+    expect(payload.record.scopes).toEqual(["completions"]);
+    expect(payload.record.expiresAt).toBe(expiresAt);
+  });
+});
+
+describe("apikeys.list", () => {
+  it("returns an empty list before any key exists", async () => {
+    const { respond, run } = call("apikeys.list", {});
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    expect((ok(respond)?.[1] as { keys: unknown[] }).keys).toEqual([]);
+  });
+
+  it("lists every key newest first, in the redacted record shape", async () => {
+    const first = await createKey({ name: "first" });
+    await createKey({ name: "second" });
+    await createKey({ name: "third" });
+    const firstId = (ok(first.respond)?.[1] as { record: { id: string } }).record.id;
+    await call("apikeys.revoke", { id: firstId }).run(); // Revoked rows stay listed.
+
+    const { respond, run } = call("apikeys.list", {});
+    await run();
+    const { keys } = ok(respond)?.[1] as { keys: Array<Record<string, unknown>> };
+    expect(keys.map((key) => key["name"]).sort()).toEqual(["first", "second", "third"]);
+    expect(Number(keys[0]!["createdAt"])).toBeGreaterThanOrEqual(Number(keys[1]!["createdAt"]));
+    expect(Number(keys[1]!["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]!["createdAt"]));
+    for (const key of keys) {
+      expect(Object.keys(key).sort()).toEqual([
+        "createdAt",
+        "expiresAt",
+        "id",
+        "keyPrefix",
+        "lastUsedAt",
+        "name",
+        "revokedAt",
+        "scopes",
+        "useCount",
+      ]);
+    }
+    const revoked = keys.find((key) => key["id"] === firstId);
+    expect(revoked?.["revokedAt"]).not.toBeNull();
+  });
+});
+
+describe("apikeys.revoke", () => {
+  it("revokes a key once and broadcasts; a second revoke errors", async () => {
+    const created = await createKey();
+    const id = (ok(created.respond)?.[1] as { record: { id: string } }).record.id;
+
+    const revoked = call("apikeys.revoke", { id });
+    await revoked.run();
+    expect(ok(revoked.respond)?.[0]).toBe(true);
+    expect(ok(revoked.respond)?.[1]).toEqual({ ok: true });
+    expect(revoked.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+
+    const again = call("apikeys.revoke", { id });
+    await again.run();
+    expect(ok(again.respond)?.[0]).toBe(false);
+    expect(ok(again.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(again.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("errors for unknown and missing ids", async () => {
+    for (const params of [{ id: "ak_missing" }, { id: "  " }, {}]) {
+      const { respond, broadcast, run } = call("apikeys.revoke", params);
+      await run();
+      expect(ok(respond)?.[0]).toBe(false);
+      expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("endpoints.list", () => {
+  it("returns one descriptor per protocol proxy endpoint, in table order", async () => {
+    const { respond, run } = call("endpoints.list", {});
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const { endpoints } = ok(respond)?.[1] as { endpoints: Array<Record<string, unknown>> };
+    expect(endpoints).toHaveLength(PROTOCOL_PROXY_ENDPOINTS.length);
+    for (const [index, endpoint] of PROTOCOL_PROXY_ENDPOINTS.entries()) {
+      const descriptor = endpoints[index]!;
+      expect(descriptor).toMatchObject({
+        id: endpoint.id,
+        label: endpoint.label,
+        basePath: endpoint.basePath,
+        completionsPath: endpoint.completionsPath,
+        modelsPath: endpoint.modelsPath,
+        scope: "completions",
+        enabled: true, // No proxy config in the isolated test home -> default on.
+      });
+      // Auth-aware count depends on the environment; assert the shape only.
+      expect(typeof descriptor["modelCount"]).toBe("number");
+      expect(Number(descriptor["modelCount"])).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("is a pure read: it never broadcasts", async () => {
+    const { broadcast, run } = call("endpoints.list", {});
+    await run();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+});

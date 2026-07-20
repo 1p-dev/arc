@@ -73,6 +73,7 @@ import {
 import { resolveRequestClientIp } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
+import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
 import {
   authorizeCanvasRequest,
@@ -917,6 +918,9 @@ export function createGatewayHttpServer(opts: {
   openAiChatCompletionsConfig?: import("../config/types.gateway.js").GatewayHttpChatCompletionsConfig;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
+  /** Native protocol proxy endpoints (`/proxy/openai/v1/*`, `/proxy/anthropic/v1/*`). Default: true. */
+  protocolProxyEnabled?: boolean;
+  protocolProxyConfig?: import("../config/types.gateway.js").GatewayHttpProxyConfig;
   strictTransportSecurityHeader?: string;
   handleEasyRequest?: EasyHttpRequestHandler;
   handleConnectionRequest?: ConnectionRequestHandler;
@@ -939,6 +943,8 @@ export function createGatewayHttpServer(opts: {
     openAiChatCompletionsConfig,
     openResponsesEnabled,
     openResponsesConfig,
+    protocolProxyEnabled = true,
+    protocolProxyConfig,
     strictTransportSecurityHeader,
     handleEasyRequest,
     handleConnectionRequest,
@@ -970,8 +976,14 @@ export function createGatewayHttpServer(opts: {
     try {
       const initialRequestPath = new URL(req.url ?? "/", "http://localhost").pathname;
       const bearerToken = getBearerToken(req);
+      // The /proxy/* protocol endpoints carry their own auth (scoped ek_ API
+      // keys or the shared gateway bearer), so the elrc capability-path gate
+      // must not reject them here; an elrc token presented there simply fails
+      // the proxy's own auth check.
+      const isProtocolProxyPath = initialRequestPath.startsWith("/proxy/");
       if (
         isLocalRuntimeGatewayCapabilityToken(bearerToken) &&
+        !isProtocolProxyPath &&
         (!openAiChatCompletionsEnabled ||
           !resolveLocalRuntimeGatewayHttpOperation({
             method: req.method,
@@ -1072,6 +1084,20 @@ export function createGatewayHttpServer(opts: {
             handleOpenAiHttpRequest(req, res, {
               auth: resolvedAuth,
               config: openAiChatCompletionsConfig,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
+        });
+      }
+      if (protocolProxyEnabled) {
+        requestStages.push({
+          name: "protocol-proxy",
+          run: () =>
+            handleProtocolProxyHttpRequest(req, res, {
+              auth: resolvedAuth,
+              config: protocolProxyConfig,
+              cfg: configSnapshot,
               trustedProxies,
               allowRealIpFallback,
               rateLimiter,

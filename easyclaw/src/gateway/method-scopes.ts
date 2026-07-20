@@ -79,6 +79,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).
     "providers.discover",
+    // Key listing and proxy-endpoint descriptors for /manage/endpoints are
+    // reads; key lifecycle mutations gate ADMIN below.
+    "apikeys.list",
+    "endpoints.list",
     "tools.catalog",
     "agents.list",
     "agent.identity.get",
@@ -240,6 +244,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
     // connection, so it is admin-gated like the other provider mutations.
     "providers.connect",
+    // API-key lifecycle mutates gateway auth material (creates/revokes
+    // credential grants) -- owner/admin territory, same gate as provider writes.
+    "apikeys.create",
+    "apikeys.revoke",
     "skills.install",
     "skills.update",
     "secrets.reload",

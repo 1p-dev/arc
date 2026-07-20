@@ -1,0 +1,195 @@
+import { createHash, randomBytes } from "node:crypto";
+import { getEasyDb } from "../easy-db/database.js";
+
+// Scoped gateway API keys for the native protocol proxy endpoints. Tokens are
+// shown in plaintext exactly once at creation; only the sha256/base64url hash
+// persists in easy.db (api_keys table, easy-db/schema.ts).
+//
+// Tests point the store at a temp database via setEasyDbPathForTests
+// (easy-db/database.ts). The easy.db handle is shared, so a separate
+// store-path override would be redundant and is deliberately not exported.
+
+export type ApiKeyScope = "completions";
+
+export type ApiKeyRecord = {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: ApiKeyScope[];
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  lastUsedAt: number | null;
+  useCount: number;
+};
+
+export const API_KEY_TOKEN_PREFIX = "ek_";
+
+const API_KEY_ID_PREFIX = "ak_";
+const KEY_PREFIX_DISPLAY_LENGTH = 12;
+const LAST_USED_WRITE_THROTTLE_MS = 60_000;
+
+const KNOWN_SCOPES = new Set<string>(["completions"]);
+
+type ApiKeyRow = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  scopes_json: string;
+  created_at: number;
+  expires_at: number | null;
+  revoked_at: number | null;
+  last_used_at: number | null;
+  use_count: number;
+};
+
+export function hashApiKey(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("base64url");
+}
+
+export function generateApiKey(): { token: string; keyPrefix: string; keyHash: string } {
+  const token = `${API_KEY_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`; // secret-scan-ok
+  return {
+    token,
+    keyPrefix: token.slice(0, KEY_PREFIX_DISPLAY_LENGTH),
+    keyHash: hashApiKey(token),
+  };
+}
+
+function parseScopes(value: string): ApiKeyScope[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const items: unknown[] = parsed;
+    return items.filter(
+      (scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function toRecord(row: ApiKeyRow): ApiKeyRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    keyPrefix: row.key_prefix,
+    scopes: parseScopes(row.scopes_json),
+    createdAt: Number(row.created_at),
+    expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+    revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
+    lastUsedAt: row.last_used_at === null ? null : Number(row.last_used_at),
+    useCount: Number(row.use_count),
+  };
+}
+
+export function createApiKey(input: {
+  name: string;
+  scopes?: ApiKeyScope[];
+  expiresAt?: number | null;
+}): { record: ApiKeyRecord; token: string } {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error("name is required");
+  }
+  const scopes = input.scopes ?? ["completions"];
+  for (const scope of scopes) {
+    if (!KNOWN_SCOPES.has(scope)) {
+      throw new Error(`unknown API key scope: ${String(scope)}`);
+    }
+  }
+  const expiresAt = input.expiresAt ?? null;
+  if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
+    throw new Error("expiresAt must be a positive integer ms epoch");
+  }
+
+  const { token, keyPrefix, keyHash } = generateApiKey();
+  const id = `${API_KEY_ID_PREFIX}${randomBytes(16).toString("base64url")}`;
+  const createdAt = Date.now();
+  getEasyDb()
+    .prepare(
+      `INSERT INTO api_keys
+         (id, name, key_prefix, key_hash, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0)`,
+    )
+    .run(id, name, keyPrefix, keyHash, JSON.stringify(scopes), createdAt, expiresAt);
+
+  return {
+    record: {
+      id,
+      name,
+      keyPrefix,
+      scopes,
+      createdAt,
+      expiresAt,
+      revokedAt: null,
+      lastUsedAt: null,
+      useCount: 0,
+    },
+    token,
+  };
+}
+
+/** All keys, including revoked ones, newest first. Never exposes key_hash. */
+export function listApiKeys(): ApiKeyRecord[] {
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count
+         FROM api_keys
+        ORDER BY created_at DESC, id DESC`,
+    )
+    .all() as ApiKeyRow[];
+  return rows.map(toRecord);
+}
+
+/** Sets revoked_at. Returns false when the id is unknown or already revoked. */
+export function revokeApiKey(id: string): boolean {
+  const result = getEasyDb()
+    .prepare("UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+    .run(Date.now(), id);
+  return Number(result.changes) > 0;
+}
+
+/**
+ * Resolves a presented bearer token to its key record. Fails closed: unknown,
+ * wrong-prefix, revoked and expired tokens all return null, as does any
+ * storage error — a lookup failure must never authenticate.
+ */
+export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
+  if (!token.startsWith(API_KEY_TOKEN_PREFIX)) return null;
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count
+           FROM api_keys
+          WHERE key_hash = ?`,
+      )
+      .get(hashApiKey(token)) as ApiKeyRow | undefined;
+    if (!row) return null;
+    if (row.revoked_at !== null) return null;
+    if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) return null;
+    return toRecord(row);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort usage metering for the proxy hot path. use_count increments on
+ * every call; last_used_at is written at most once per 60s per key (stale
+ * window inclusive) to avoid a row write per request. Callers should treat
+ * this as fire-and-forget — a metering failure must not fail a request.
+ */
+export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
+  getEasyDb()
+    .prepare(
+      `UPDATE api_keys
+          SET use_count = use_count + 1,
+              last_used_at = CASE
+                WHEN last_used_at IS NULL OR last_used_at <= ? THEN ?
+                ELSE last_used_at
+              END
+        WHERE id = ?`,
+    )
+    .run(nowMs - LAST_USED_WRITE_THROTTLE_MS, nowMs, id);
+}

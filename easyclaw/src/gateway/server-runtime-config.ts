@@ -27,6 +27,8 @@ export type GatewayRuntimeConfig = {
   openAiChatCompletionsConfig?: import("../config/types.gateway.js").GatewayHttpChatCompletionsConfig;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
+  protocolProxyEnabled: boolean;
+  protocolProxyConfig?: import("../config/types.gateway.js").GatewayHttpProxyConfig;
   strictTransportSecurityHeader?: string;
   controlUiBasePath: string;
   controlUiRoot?: string;
@@ -46,6 +48,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   controlUiEnabled?: boolean;
   openAiChatCompletionsEnabled?: boolean;
   openResponsesEnabled?: boolean;
+  protocolProxyEnabled?: boolean;
   auth?: GatewayAuthConfig;
   tailscale?: GatewayTailscaleConfig;
 }): Promise<GatewayRuntimeConfig> {
@@ -80,6 +83,11 @@ export async function resolveGatewayRuntimeConfig(params: {
     params.openAiChatCompletionsEnabled ?? openAiChatCompletionsConfig?.enabled ?? false;
   const openResponsesConfig = params.cfg.gateway?.http?.endpoints?.responses;
   const openResponsesEnabled = params.openResponsesEnabled ?? openResponsesConfig?.enabled ?? false;
+  // Unlike the legacy agent-turn endpoints (default off), the thin protocol
+  // proxy defaults ON: it carries no agent machinery and auth is mandatory
+  // (scoped API key or the shared gateway bearer) on every request.
+  const protocolProxyConfig = params.cfg.gateway?.http?.endpoints?.proxy;
+  const protocolProxyEnabled = params.protocolProxyEnabled ?? protocolProxyConfig?.enabled ?? true;
   const strictTransportSecurityConfig =
     params.cfg.gateway?.http?.securityHeaders?.strictTransportSecurity;
   const strictTransportSecurityHeader =
@@ -179,6 +187,10 @@ export async function resolveGatewayRuntimeConfig(params: {
     openResponsesEnabled,
     openResponsesConfig: openResponsesConfig
       ? { ...openResponsesConfig, enabled: openResponsesEnabled }
+      : undefined,
+    protocolProxyEnabled,
+    protocolProxyConfig: protocolProxyConfig
+      ? { ...protocolProxyConfig, enabled: protocolProxyEnabled }
       : undefined,
     strictTransportSecurityHeader,
     controlUiBasePath,

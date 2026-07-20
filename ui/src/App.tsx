@@ -62,6 +62,7 @@ const FlowRunDetail = lazyWithRetry(() => import("./pages/FlowRunDetail"));
 const Alerts = lazyWithRetry(() => import("./pages/Alerts"));
 const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
+const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
 const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
@@ -163,6 +164,7 @@ const App = () => (
                     <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
                     <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
                     <Route path="/manage/webhooks" element={<Webhooks />} />
+                    <Route path="/manage/endpoints" element={<Endpoints />} />
                     <Route path="/manage/memories" element={<Memories />} />
                     <Route path="/manage/memories/:slug" element={<Memories />} />
                     <Route path="/manage/messaging" element={<Messaging />} />

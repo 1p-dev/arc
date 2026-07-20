@@ -88,6 +88,8 @@ export async function createGatewayRuntimeState(params: {
   openAiChatCompletionsConfig?: import("../config/types.gateway.js").GatewayHttpChatCompletionsConfig;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
+  protocolProxyEnabled: boolean;
+  protocolProxyConfig?: import("../config/types.gateway.js").GatewayHttpProxyConfig;
   strictTransportSecurityHeader?: string;
   resolvedAuth: ResolvedGatewayAuth;
   /** Optional rate limiter for auth brute-force protection. */
@@ -220,6 +222,8 @@ export async function createGatewayRuntimeState(params: {
         openAiChatCompletionsConfig: params.openAiChatCompletionsConfig,
         openResponsesEnabled: params.openResponsesEnabled,
         openResponsesConfig: params.openResponsesConfig,
+        protocolProxyEnabled: params.protocolProxyEnabled,
+        protocolProxyConfig: params.protocolProxyConfig,
         strictTransportSecurityHeader: params.strictTransportSecurityHeader,
         handleEasyRequest: handleEasyPublicRequest,
         handleConnectionRequest: params.handleConnectionRequest,
