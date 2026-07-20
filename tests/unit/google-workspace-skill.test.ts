@@ -29,6 +29,10 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("Individual employees do not each create an app");
     expect(skill).toContain("Are you a Google Workspace or Google Cloud administrator");
     expect(skill).toContain("several Easy instances in the same Workspace organisation");
+    expect(skill).toContain("read/write access, which is recommended for most day-to-day use");
+    expect(skill).toContain("read-only access for viewing and searching only");
+    expect(skill).toContain("never choose it silently");
+    expect(skill).toContain("pass `readwrite` or `readonly` unchanged");
     expect(skill).toContain("this flow configures only the current instance");
     expect(skill).toContain("must be repeated from each instance");
     expect(skill).toContain("Easy - <organisation> - <instance>");

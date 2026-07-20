@@ -144,11 +144,14 @@ async function recoverStoredConnection(
   service: VaultService,
   intent: ConnectionOAuthIntent,
 ): Promise<{ item: VaultStoredItem; accountHint?: string } | undefined> {
-  const management = connectionOperatorContext(intent.projectId);
-  const item = await service.getManagedItem(management, intent.credentialItemId);
+  const item = await service.getManagedItem(
+    connectionOperatorContext(intent.projectId),
+    intent.credentialItemId,
+  );
   if (item.metadata.kind !== "oauth-bundle" || !metadataHasGoogleIntent(item.metadata, intent.id)) {
     return undefined;
   }
+  const management = connectionOperatorContext(item.projectId);
   await ensureGoogleRuntimeGrant(service, management, item);
   return { item, accountHint: optionalEmail(item.metadata.provenance?.accountHint) };
 }
@@ -164,9 +167,12 @@ async function completeCallback(input: {
   now: number;
   logger?: Logger;
 }): Promise<void> {
-  const management = connectionOperatorContext(input.intent.projectId);
-  const item = await input.service.getManagedItem(management, input.intent.credentialItemId);
-  assertCapturedGoogleClient(item, input.intent.projectId);
+  const item = await input.service.getManagedItem(
+    connectionOperatorContext(input.intent.projectId),
+    input.intent.credentialItemId,
+  );
+  const management = connectionOperatorContext(item.projectId);
+  assertCapturedGoogleClient(item);
   let capturedMaterial: Buffer | undefined;
   let client: GoogleOAuthWebClient;
   try {

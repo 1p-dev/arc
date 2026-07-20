@@ -36,10 +36,13 @@ New guided connections currently support Calendar, Docs, Drive API access, Gmail
 
 ### Ask before setup
 
-Before calling `connections` with `action:"requirements"`, ask both questions together and wait for the answers:
+Before calling `connections` with `action:"requirements"`, ask all three questions together and wait for the answers:
 
 1. "Are you a Google Workspace or Google Cloud administrator who can create a Cloud project and OAuth client, or will another administrator do that part?"
 2. "Is this connection only for this Easy instance, or do you want to prepare several Easy instances in the same Workspace organisation?"
+3. "Should Easy have read/write access, which is recommended for most day-to-day use, or read-only access for viewing and searching only?"
+
+Explain that read/write lets Easy carry out actions the user requests, such as creating calendar events, sending mail or editing files, while read-only prevents those changes. Recommend read/write for most people, but never choose it silently or infer the answer from the original task. Wait for the user's explicit choice and pass `readwrite` or `readonly` unchanged to both `requirements` and `start`.
 
 If the user is not an administrator, explain that an administrator must complete the Google Cloud steps. Once the administrator is available, generate this instance's requirements and give the user a concise handoff checklist; the downloaded client JSON must still return through this chat's secure form, never ordinary chat.
 
@@ -73,7 +76,7 @@ Use these stages and links:
 
 If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.
 
-1. Choose only the services required for the user's request and choose `readonly` unless writes are necessary. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and the chosen `access`.
+1. Choose only the services required for the user's request. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and that `access`.
 2. Give the administrator the returned callback URL, API list and scope list, then follow the page-by-page walkthrough above. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
 3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
 

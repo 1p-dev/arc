@@ -329,14 +329,11 @@ export function googleSetupContext(projectId?: string): VaultAuthorizationContex
   };
 }
 
-export function assertCapturedGoogleClient(item: VaultStoredItem, projectId?: string): void {
+export function assertCapturedGoogleClient(item: VaultStoredItem): void {
   if (item.status !== "active")
     throw new Error("credentialRef must reference an active Vault item");
   if (item.expiresAt !== undefined) {
     throw new Error("save the Google OAuth client permanently before starting the connection");
-  }
-  if (projectId && item.projectId !== projectId) {
-    throw new Error("credentialRef belongs to a different Easy project");
   }
   if (item.metadata.kind !== "credential-bundle" && item.metadata.kind !== "secret-text") {
     throw new Error("credentialRef must reference captured Google OAuth client JSON");

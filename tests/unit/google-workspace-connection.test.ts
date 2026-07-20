@@ -23,37 +23,39 @@ import {
   getVaultService,
   setVaultRuntimeOptionsForTests,
 } from "../../easyclaw/src/vault/runtime.js";
+import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
 
 const CALLBACK_URL = "https://tenant.example.test/oauth/google-workspace/callback";
 const PROJECT_ID = "project-current";
+const HOME_PROJECT_ID = "project-home";
 const SESSION_KEY = "agent:main:workspace-setup";
 
-function operatorContext() {
+function operatorContext(projectId = PROJECT_ID) {
   return {
     principalType: "operator" as const,
     principalId: "workspace-connection-test",
-    projectId: PROJECT_ID,
+    projectId,
     consumer: "workspace-connection-test",
     purpose: "test Google Workspace connection",
     operator: true,
   };
 }
 
-function runtimeContext() {
+function runtimeContext(projectId = PROJECT_ID) {
   return {
     principalType: "integration" as const,
     principalId: GOOGLE_WORKSPACE_BROKER_CONSUMER,
-    projectId: PROJECT_ID,
+    projectId,
     consumer: GOOGLE_WORKSPACE_BROKER_CONSUMER,
     purpose: "verify stored Google Workspace OAuth material",
   };
 }
 
-function caller() {
+function caller(projectId = PROJECT_ID) {
   return {
     sessionKey: SESSION_KEY,
     agentId: "main",
-    projectId: PROJECT_ID,
+    projectId,
     origin: { provider: "webchat", accountId: "owner", to: "chat-a" },
   };
 }
@@ -109,11 +111,12 @@ describe("gateway-owned Google Workspace connection journey", () => {
     });
   }
 
-  async function createCapturedClient(redirectUris = [CALLBACK_URL]) {
+  async function createCapturedClient(redirectUris = [CALLBACK_URL], projectId = PROJECT_ID) {
     const service = await getVaultService();
     const material = clientJson(redirectUris);
     try {
-      const item = await service.createItem(operatorContext(), {
+      const management = operatorContext(projectId);
+      const item = await service.createItem(management, {
         metadata: {
           kind: "credential-bundle",
           title: "Google Workspace OAuth client",
@@ -121,17 +124,17 @@ describe("gateway-owned Google Workspace connection journey", () => {
           aliases: ["google-workspace-client"],
           provenance: {
             sourceType: "user-prompt",
-            sourceId: "user-prompt:project:project-current:google-workspace-client",
+            sourceId: `user-prompt:project:${projectId}:google-workspace-client`,
             sourceName: "google-workspace-client",
           },
         },
         material,
       });
-      await service.grantItem(operatorContext(), {
+      await service.grantItem(management, {
         itemId: item.id,
         principalType: "agent",
         principalId: "main",
-        projectId: PROJECT_ID,
+        projectId,
         actions: ["discover", "use", "manage", "share", "delete"],
       });
       return { item, service };
@@ -212,6 +215,91 @@ describe("gateway-owned Google Workspace connection journey", () => {
         caller: caller(),
       }),
     ).rejects.toThrow("Google OAuth client must be a Web application client");
+  });
+
+  it("lets a Vault-authorised project share complete while leaving disconnect owner-controlled", async () => {
+    const { item, service } = await createCapturedClient([CALLBACK_URL], HOME_PROJECT_ID);
+    await service.grantItem(operatorContext(HOME_PROJECT_ID), {
+      itemId: item.id,
+      principalType: "project",
+      principalId: PROJECT_ID,
+      projectId: PROJECT_ID,
+      actions: ["discover", "use"],
+    });
+    const state = "cross-project-state-token-1234567890";
+    const started = (await adapter({
+      service,
+      stateToken: () => state,
+      now: () => baseNow,
+    }).start({
+      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      options: { services: ["calendar"], access: "readwrite" },
+      caller: caller(),
+    })) as { scopes: string[] };
+
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "cross-project-access-token", // secret-scan-ok
+            refresh_token: "cross-project-refresh-token", // secret-scan-ok
+            expires_in: 3600,
+            token_type: "Bearer",
+            scope: started.scopes.join(" "),
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return new Response(
+          JSON.stringify({ email: "shared-workspace@example.test", email_verified: true }), // pii-ok: reserved test domain
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected URL: ${url}`);
+    });
+    const callbackAdapter = adapter({
+      service,
+      fetch: fetch as typeof globalThis.fetch,
+      now: () => baseNow + 1_000,
+    });
+
+    await expect(
+      callbackAdapter.oauthCallback({ state, code: "cross-project-code" }), // secret-scan-ok
+    ).resolves.toMatchObject({ statusCode: 200 });
+    const connected = await service.getManagedItem(operatorContext(HOME_PROJECT_ID), item.id);
+    expect(connected).toMatchObject({
+      projectId: HOME_PROJECT_ID,
+      metadata: { kind: "oauth-bundle" },
+    });
+    await expect(
+      callbackAdapter.status({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        caller: caller(),
+      }),
+    ).resolves.toMatchObject({
+      status: "connected",
+      accountEmail: "shared-workspace@example.test", // pii-ok: reserved test domain
+    });
+    await expect(
+      callbackAdapter.disconnect({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        caller: caller(),
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
+  it("leaves an unshared cross-project Vault item blocked", async () => {
+    const { item, service } = await createCapturedClient([CALLBACK_URL], HOME_PROJECT_ID);
+
+    await expect(
+      adapter({ service }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["calendar"], access: "readwrite" },
+        caller: caller(),
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
   });
 
   it("survives restart, stores only durable OAuth material and wakes the originating chat", async () => {

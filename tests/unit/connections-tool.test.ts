@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createConnectionsTool } from "../../easyclaw/src/agents/tools/connections-tool.js";
+import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
 import { MAIN_EXTRA_TOOLS } from "../../plugin/src/agent-groups-access.js";
 import { searchTools } from "../../plugin/src/tool-registry.js";
 
@@ -160,5 +161,32 @@ describe("connections tool", () => {
       errorContext: { kind: "config", retriable: false },
     });
     expect(calls.requirements).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces Vault policy denial without inviting an automatic retry", async () => {
+    const calls = runtime();
+    calls.start.mockRejectedValueOnce(new VaultAccessDeniedError());
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat", senderIsOwner: true },
+      { getRuntime: () => calls as never, getProjectId: () => "project-testing" },
+    );
+
+    const failed = output(
+      await tool.execute("call-7", {
+        action: "start",
+        adapter: "google-workspace",
+        services: ["calendar"],
+        access: "readwrite",
+        credentialRef: { source: "vault", provider: "easy", id: "vault-item-home" },
+      }),
+    );
+
+    expect(failed).toMatchObject({
+      status: "error",
+      error: "vault_access_denied",
+      errorContext: { kind: "policy", retriable: false },
+    });
+    expect(JSON.stringify(failed)).toContain("same Vault reference");
+    expect(calls.start).toHaveBeenCalledTimes(1);
   });
 });

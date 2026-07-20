@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
@@ -50,7 +51,8 @@ const ConnectionsInput = Type.Object(
     ),
     access: Type.Optional(
       stringEnum(["readonly", "readwrite"] as const, {
-        description: "Use readonly whenever the requested work does not need writes.",
+        description:
+          "Ask the user to choose. Recommend readwrite for normal day-to-day use; readonly limits Easy to viewing and searching. Pass the user's explicit choice unchanged.",
       }),
     ),
     credentialRef: Type.Optional(VaultRefSchema),
@@ -232,6 +234,14 @@ export function createConnectionsTool(
           "config",
         );
       } catch (error) {
+        if (error instanceof VaultAccessDeniedError) {
+          return failure(
+            "vault_access_denied",
+            "Vault has not granted this chat permission to use or manage that connection item.",
+            "Keep the same Vault reference. Request or restore the required Vault access for this project, then retry only after approval.",
+            "policy",
+          );
+        }
         return failure(
           "connection_failed",
           error instanceof Error ? error.message : "Connection request failed.",

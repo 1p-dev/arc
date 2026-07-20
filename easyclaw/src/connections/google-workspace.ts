@@ -1,6 +1,10 @@
 import { getVaultService } from "../vault/runtime.js";
-import type { VaultService } from "../vault/service.js";
-import type { VaultRef, VaultStoredItem } from "../vault/types.js";
+import {
+  VaultAccessDeniedError,
+  type VaultSearchResult,
+  type VaultService,
+} from "../vault/service.js";
+import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import {
   GOOGLE_WORKSPACE_ADAPTER_ID,
@@ -62,6 +66,37 @@ function callbackUrl(dependencies: GoogleWorkspaceConnectionAdapterDependencies)
   return dependencies.callbackUrl ?? resolveGoogleWorkspaceCallbackUrl(dependencies.env);
 }
 
+function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorizationContext {
+  const sessionKey = callerSession(caller);
+  const agentId = optionalText(caller.agentId, 200);
+  if (!agentId) throw new Error("a current agent is required to manage connections");
+  return {
+    principalType: "agent",
+    principalId: agentId,
+    agentId,
+    projectId: optionalText(caller.projectId, 200),
+    sessionKey,
+    consumer: "connections",
+    purpose: "manage a tenant-owned external connection",
+    mainAgent: agentId === "main",
+    sandboxed: false,
+    passthrough: false,
+  };
+}
+
+async function requireVaultUse(
+  service: VaultService,
+  caller: ConnectionCallerContext,
+  itemId: string,
+): Promise<VaultSearchResult> {
+  const access = await service.checkItemAccess(callerVaultContext(caller), {
+    itemId,
+    mode: "use",
+  });
+  if (!access.allowed) throw new VaultAccessDeniedError();
+  return access.item;
+}
+
 async function startConnection(
   input: {
     credentialRef: VaultRef;
@@ -82,9 +117,10 @@ async function startConnection(
   const now = (deps.now ?? Date.now)();
   const expiresAt = now + INTENT_TTL_MS;
   const service = deps.service ?? (await getVaultService());
-  const management = connectionOperatorContext(projectId);
-  const item = await service.getManagedItem(management, ref.id);
-  assertCapturedGoogleClient(item, projectId);
+  const authorisedItem = await requireVaultUse(service, input.caller, ref.id);
+  const management = connectionOperatorContext(authorisedItem.projectId);
+  const item = await service.getManagedItem(management, authorisedItem.id);
+  assertCapturedGoogleClient(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,
     principalType: "integration",
@@ -161,14 +197,13 @@ async function status(
   if (!input.credentialRef) throw new Error("connectionId or credentialRef is required");
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
-  const item = await service.getManagedItem(connectionOperatorContext(projectId), ref.id);
-  if (projectId && item.projectId !== projectId) return { status: "not_found" };
+  const item = await requireVaultUse(service, input.caller, ref.id);
+  const connected = isConnectedGoogleWorkspaceItem(item);
+  const provenance = googleWorkspaceItemProvenance(item);
   return {
-    status: isConnectedGoogleWorkspaceItem(item) ? "connected" : "not_connected",
+    status: connected ? "connected" : "not_connected",
     credentialRef: ref,
-    ...(isConnectedGoogleWorkspaceItem(item) && item.metadata.provenance?.accountHint
-      ? { accountEmail: item.metadata.provenance.accountHint }
-      : {}),
+    ...(connected && provenance?.accountHint ? { accountEmail: provenance.accountHint } : {}),
   };
 }
 
@@ -177,12 +212,9 @@ async function disconnect(
   deps: GoogleWorkspaceConnectionAdapterDependencies,
 ): Promise<Record<string, unknown>> {
   const ref = parseVaultRef(input.credentialRef);
-  const projectId = optionalText(input.caller.projectId, 200);
   const service = deps.service ?? (await getVaultService());
-  const management = connectionOperatorContext(projectId);
-  const item = await service.getManagedItem(management, ref.id);
-  if (projectId && item.projectId !== projectId)
-    throw new Error("credentialRef belongs to a different Easy project");
+  const item = await service.getManagedItem(callerVaultContext(input.caller), ref.id);
+  const management = connectionOperatorContext(item.projectId);
   if (!isConnectedGoogleWorkspaceItem(item)) return { status: "not_connected", credentialRef: ref };
   const expiresAt = (deps.now ?? Date.now)() + 60_000;
   const setupGrant = await service.grantItem(management, {
@@ -226,11 +258,21 @@ async function disconnect(
   }
 }
 
-export function isConnectedGoogleWorkspaceItem(item: VaultStoredItem): boolean {
+type GoogleWorkspaceItemView = VaultStoredItem | VaultSearchResult;
+
+function googleWorkspaceItemKind(item: GoogleWorkspaceItemView) {
+  return "metadata" in item ? item.metadata.kind : item.kind;
+}
+
+function googleWorkspaceItemProvenance(item: GoogleWorkspaceItemView) {
+  return "metadata" in item ? item.metadata.provenance : item.provenance;
+}
+
+export function isConnectedGoogleWorkspaceItem(item: GoogleWorkspaceItemView): boolean {
   return (
     item.status === "active" &&
-    item.metadata.kind === "oauth-bundle" &&
-    item.metadata.provenance?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER
+    googleWorkspaceItemKind(item) === "oauth-bundle" &&
+    googleWorkspaceItemProvenance(item)?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER
   );
 }
 
