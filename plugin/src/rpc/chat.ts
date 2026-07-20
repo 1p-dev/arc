@@ -64,6 +64,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       role?: string;
       displayText?: string;
       idempotencyKey?: string;
+      startTurn?: boolean;
     };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const message = typeof p.message === "string" ? p.message : "";
@@ -81,11 +82,19 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       typeof p.idempotencyKey === "string" && p.idempotencyKey.trim().length > 0
         ? p.idempotencyKey.trim()
         : undefined;
+    const startTurn = p.startTurn === true;
 
     if (!sessionKey || !message.trim() || !role) {
       respond(false, {
         error: "invalid_params",
         message: "sessionKey, message, and role ('user' or 'assistant') are required",
+      });
+      return;
+    }
+    if (startTurn && (role !== "user" || !idempotencyKey)) {
+      respond(false, {
+        error: "invalid_params",
+        message: "startTurn requires a user message and a stable idempotencyKey",
       });
       return;
     }
@@ -127,6 +136,25 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
             effectiveDisplayText = resolvedText;
           }
         }
+      }
+
+      if (startTurn) {
+        const receipt = await api.runtime.sessionInput.deliver({
+          sessionKey,
+          idempotencyKey: idempotencyKey!,
+          input: { kind: "user", text: finalMessage },
+        });
+        if (receipt.status === "dropped") {
+          throw new Error("The voice message could not be queued for the agent");
+        }
+        respond(true, {
+          ok: true,
+          deliveryId: receipt.deliveryId,
+          deliveryStatus: receipt.status,
+          sessionId,
+          createdSession: created,
+        });
+        return;
       }
 
       const timestamp = Date.now();

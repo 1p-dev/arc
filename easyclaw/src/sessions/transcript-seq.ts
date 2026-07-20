@@ -75,6 +75,7 @@ type PersistedSeqSeed = {
 
 const TRACKER_STATES = new WeakMap<SessionManager, TranscriptSeqState>();
 const PERSISTED_SEED_CACHE = new Map<string, PersistedSeqSeed>();
+let FULL_REWRITE_RECOVERY = new WeakSet<SessionManager>();
 let persistedSeedFullScans = 0;
 
 onSessionTranscriptMutation((mutation) => {
@@ -609,20 +610,25 @@ export function installSessionTranscriptSeqTracker(sessionManager: SessionManage
   internals[TRACKER_INSTALLED] = true;
 }
 
+/** Allow one authoritative rescan after a known full-file SessionManager rewrite. */
+export function markSessionTranscriptSeqFullRewrite(sessionManager: SessionManager): void {
+  FULL_REWRITE_RECOVERY.add(sessionManager);
+}
+
 /** Return an exact sequence only for the most recently tracked append. */
 export function getSessionTranscriptSeqForEntry(
   sessionManager: SessionManager,
   entryId: string,
 ): number | undefined {
   let state = ensureTranscriptSeqState(sessionManager);
-  // A new disk-backed Pi session is intentionally kept in memory until its
-  // first assistant row. That initial append flushes the header and every
-  // buffered row together, so it cannot satisfy the normal one-line append
-  // proof. Recover once from the now-stable file instead of leaving the
-  // tracker permanently unreliable for the rest of the run.
+  // A new disk-backed Pi session, or a preserved user-only branch, is rewritten
+  // in full when its first assistant arrives. That cannot satisfy the normal
+  // one-line append proof. Recover once from the now-stable file instead of
+  // leaving the tracker permanently unreliable for the rest of the run.
+  const knownFullRewrite = FULL_REWRITE_RECOVERY.delete(sessionManager);
   if (
     !state.reliable &&
-    !state.snapshot &&
+    (!state.snapshot || knownFullRewrite) &&
     state.sessionFile &&
     snapshotTranscriptPath(state.sessionFile)
   ) {
@@ -646,6 +652,7 @@ export function getSessionTranscriptSeqForEntry(
 
 export function resetSessionTranscriptSeqSeedCacheForTest(): void {
   PERSISTED_SEED_CACHE.clear();
+  FULL_REWRITE_RECOVERY = new WeakSet<SessionManager>();
   persistedSeedFullScans = 0;
 }
 

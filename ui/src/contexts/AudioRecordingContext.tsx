@@ -18,7 +18,7 @@ export interface AudioChunkMeta {
 interface AudioRecordingContextValue {
   /** Send an audio blob as a chat message. Wired by AgentRuntimeProvider. */
   sendAudio: (blob: Blob) => Promise<void>;
-  /** Append a streaming audio chunk to the session transcript without starting a turn. */
+  /** Append a streaming audio chunk; the final chunk starts one durable agent turn. */
   sendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => Promise<void>;
 }
 

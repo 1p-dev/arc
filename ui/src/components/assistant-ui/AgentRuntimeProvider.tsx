@@ -972,9 +972,9 @@ export function AgentRuntimeProvider({
     stampNewChatProject,
   ]);
 
-  // Streaming audio chunk: upload + append to the session transcript without
-  // starting a new turn. Skip the global upload-progress UI churn because one
-  // indicator per chunk would be unusable.
+  // Streaming audio chunks append in order without interrupting the agent. The
+  // final chunk goes through the durable session-input queue so the recording
+  // starts exactly one turn, even across a gateway restart.
   const handleSendAudioChunk = useCallback(async (blob: Blob, meta: { seq: number; isFinal: boolean }) => {
     if (!chatActiveFiredRef.current) {
       chatActiveFiredRef.current = true;
@@ -1004,6 +1004,7 @@ export function AgentRuntimeProvider({
         message: appendAttachmentManifest("", [voiceRef]),
         displayText: "Voice note",
         idempotencyKey: `audio-chunk:${fileName}`,
+        startTurn: meta.isFinal,
       });
       if (!res.ok) {
         const errMsg =

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import { markSessionTranscriptSeqFullRewrite } from "../../sessions/transcript-seq.js";
 type SessionHeaderEntry = {
   type: "session";
   id?: string;
@@ -7,6 +8,45 @@ type SessionHeaderEntry = {
   easySessionVersion?: number;
 };
 type SessionMessageEntry = { type: "message"; message?: { role?: string } };
+type SessionManagerInternals = {
+  flushed: boolean;
+  fileEntries: Array<SessionHeaderEntry | SessionMessageEntry | { type: string }>;
+  _persist?: (entry: unknown) => void;
+  _rewriteFile?: () => void;
+};
+
+function preserveExistingUnansweredBranch(sessionManager: SessionManagerInternals): void {
+  const originalPersist = Reflect.get(sessionManager, "_persist");
+  const rewriteFile = Reflect.get(sessionManager, "_rewriteFile");
+  if (typeof originalPersist !== "function" || typeof rewriteFile !== "function") {
+    throw new Error("SessionManager unanswered-branch writer is unavailable");
+  }
+
+  // Pi appends every in-memory entry when `flushed=false`. That is correct for
+  // a new empty file, but duplicates an already-persisted user-only branch.
+  // Rewrite once when its first assistant arrives, then restore Pi's method.
+  const persistWithoutDuplication = (entry: unknown) => {
+    const hasAssistant = sessionManager.fileEntries.some(
+      (candidate) =>
+        candidate.type === "message" &&
+        (candidate as SessionMessageEntry).message?.role === "assistant",
+    );
+    if (!hasAssistant) {
+      Reflect.apply(originalPersist, sessionManager, [entry]);
+      return;
+    }
+
+    Reflect.set(sessionManager, "_persist", originalPersist);
+    if (!sessionManager.flushed) {
+      Reflect.apply(rewriteFile, sessionManager, []);
+      sessionManager.flushed = true;
+      markSessionTranscriptSeqFullRewrite(sessionManager as unknown as SessionManager);
+      return;
+    }
+    Reflect.apply(originalPersist, sessionManager, [entry]);
+  };
+  Reflect.set(sessionManager, "_persist", persistWithoutDuplication);
+}
 
 /**
  * pi-coding-agent SessionManager persistence quirk:
@@ -28,10 +68,8 @@ export async function prepareSessionManagerForRun(params: {
    * legacy rows whose transcript happens to be missing. */
   easySessionVersion?: number;
 }): Promise<void> {
-  const sm = params.sessionManager as {
+  const sm = params.sessionManager as SessionManagerInternals & {
     sessionId: string;
-    flushed: boolean;
-    fileEntries: Array<SessionHeaderEntry | SessionMessageEntry | { type: string }>;
     byId?: Map<string, unknown>;
     labelsById?: Map<string, unknown>;
     leafId?: string | null;
@@ -41,6 +79,7 @@ export async function prepareSessionManagerForRun(params: {
   const hasAssistant = sm.fileEntries.some(
     (e) => e.type === "message" && (e as SessionMessageEntry).message?.role === "assistant",
   );
+  const hasTranscriptEntries = sm.fileEntries.some((entry) => entry.type !== "session");
 
   if (header && !hasAssistant) {
     header.id = params.sessionId;
@@ -54,6 +93,13 @@ export async function prepareSessionManagerForRun(params: {
     }
     sm.sessionId = params.sessionId;
     if (!params.hadSessionFile) {
+      return;
+    }
+    // A user/system-only branch was deliberately persisted before this run.
+    // Keep it as history; the incoming user append marks Pi unflushed, so the
+    // first assistant rewrite will preserve the whole branch in order.
+    if (hasTranscriptEntries) {
+      preserveExistingUnansweredBranch(sm);
       return;
     }
     // Reset file so the first assistant flush includes header+user+assistant in order.
@@ -87,5 +133,6 @@ export function flushSessionManagerWithoutAssistant(sessionManager: SessionManag
   }
   Reflect.apply(rewriteFile, writable, []);
   writable.flushed = true;
+  markSessionTranscriptSeqFullRewrite(sessionManager);
   return true;
 }

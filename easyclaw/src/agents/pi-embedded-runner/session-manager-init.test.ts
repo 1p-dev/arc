@@ -1,9 +1,18 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import { createEasySessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import { CURRENT_EASY_SESSION_VERSION } from "../../config/sessions/types.js";
-import { prepareSessionManagerForRun } from "./session-manager-init.js";
+import {
+  getSessionTranscriptSeqForEntry,
+  installSessionTranscriptSeqTracker,
+} from "../../sessions/transcript-seq.js";
+import {
+  flushSessionManagerWithoutAssistant,
+  prepareSessionManagerForRun,
+} from "./session-manager-init.js";
 
 describe("prepareSessionManagerForRun session metadata", () => {
   it("stamps the Easy session version on a newly created transcript header", async () => {
@@ -105,5 +114,80 @@ describe("prepareSessionManagerForRun session metadata", () => {
     expect(sessionManager.leafId).toBeNull();
     expect(sessionManager.byId.size).toBe(0);
     expect(sessionManager.labelsById.size).toBe(0);
+  });
+
+  it("preserves injected user-only history when the first agent turn starts", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "session-manager-user-history-"));
+    const sessionFile = path.join(dir, "session.jsonl");
+    const sessionId = "voice-session";
+    await fs.writeFile(
+      sessionFile,
+      `${JSON.stringify(
+        createEasySessionTranscriptHeader({
+          sessionId,
+          cwd: dir,
+          timestamp: "2026-07-20T00:00:00.000Z",
+        }),
+      )}\n`,
+      "utf8",
+    );
+
+    try {
+      const initial = SessionManager.open(sessionFile);
+      const firstMessageId = initial.appendMessage({
+        role: "user",
+        content: "First voice chunk",
+        timestamp: 1,
+      });
+      flushSessionManagerWithoutAssistant(initial);
+
+      const sessionManager = SessionManager.open(sessionFile);
+      installSessionTranscriptSeqTracker(sessionManager);
+      await prepareSessionManagerForRun({
+        sessionManager,
+        sessionFile,
+        hadSessionFile: true,
+        sessionId,
+        cwd: dir,
+        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      });
+      expect(sessionManager.getEntries().some((entry) => entry.id === firstMessageId)).toBe(true);
+
+      sessionManager.appendMessage({
+        role: "user",
+        content: "Final voice chunk",
+        timestamp: 2,
+      });
+      const assistantMessageId = sessionManager.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "Reply" }],
+        api: "openai-responses",
+        provider: "openclaw",
+        model: "test",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: 3,
+      });
+      expect(getSessionTranscriptSeqForEntry(sessionManager, assistantMessageId)).toBe(3);
+
+      const messages = SessionManager.open(sessionFile)
+        .getEntries()
+        .filter((entry) => entry.type === "message")
+        .map((entry) => entry.message);
+      expect(messages).toMatchObject([
+        { role: "user", content: "First voice chunk" },
+        { role: "user", content: "Final voice chunk" },
+        { role: "assistant", content: [{ type: "text", text: "Reply" }] },
+      ]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

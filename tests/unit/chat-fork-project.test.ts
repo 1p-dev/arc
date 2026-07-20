@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   appendTranscriptMessage: vi.fn(),
+  deliverSessionInput: vi.fn(),
+  ensureAppendableSession: vi.fn(),
   sessionStoreUpsert: vi.fn(async () => undefined),
   extractCoherentPath: vi.fn(),
   writeRangesFromSource: vi.fn(async () => undefined),
@@ -36,7 +38,7 @@ vi.mock("../../plugin/src/transcript-tree.js", () => ({
 vi.mock("../../plugin/src/chat-attachments.js", () => ({
   appendAttachmentManifestToText: vi.fn((text: string) => text),
   buildAppendedTranscriptMessage: vi.fn(),
-  ensureAppendableSession: vi.fn(),
+  ensureAppendableSession: mocks.ensureAppendableSession,
   extractAttachmentManifestFromText: vi.fn(() => ({ text: "", attachments: [] })),
   transcribeAudioAttachmentRefs: vi.fn(async () => []),
 }));
@@ -100,6 +102,9 @@ beforeEach(() => {
     totalMessageCount: 2,
   });
   mocks.sessionStoreUpsert.mockClear();
+  mocks.appendTranscriptMessage.mockReset();
+  mocks.deliverSessionInput.mockReset();
+  mocks.ensureAppendableSession.mockReset();
   mocks.writeRangesFromSource.mockClear();
   mocks.emitSessionIndexUpdated.mockClear();
 });
@@ -123,6 +128,100 @@ function forkHandler(): (request: any) => Promise<void> {
   } as any);
   return methods.get("chat.fork")!;
 }
+
+function appendHandler(): (request: any) => Promise<void> {
+  const methods = new Map<string, (request: any) => Promise<void>>();
+  registerChatRpcs({
+    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+      methods.set(name, handler);
+    },
+    config: {},
+    logger: { warn: vi.fn() },
+    runtime: { sessionInput: { deliver: mocks.deliverSessionInput } },
+  } as any);
+  return methods.get("chat.appendMessage")!;
+}
+
+describe("chat.appendMessage persistence failure", () => {
+  it("fails instead of acknowledging an append that was not persisted", async () => {
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "header-only-session",
+      filePath: join(directory, "header-only.jsonl"),
+      created: true,
+      easySessionVersion: 1,
+    });
+    mocks.appendTranscriptMessage.mockImplementation(() => {
+      throw new Error("Transcript append was not persisted: message-id");
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message: "Voice transcript",
+        role: "user",
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "append_failed",
+        message: "Transcript append was not persisted: message-id",
+      },
+    });
+    expect(mocks.emitSessionIndexUpdated).not.toHaveBeenCalled();
+  });
+
+  it("delivers the final streaming chunk as one durable agent turn", async () => {
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "header-only-session",
+      filePath: join(directory, "header-only.jsonl"),
+      created: true,
+      easySessionVersion: 1,
+    });
+    mocks.deliverSessionInput.mockResolvedValue({
+      deliveryId: "voice-delivery-id",
+      status: "queued",
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message: "Final voice transcript",
+        role: "user",
+        idempotencyKey: "audio-chunk:final",
+        startTurn: true,
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.deliverSessionInput).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:voice-chat",
+      idempotencyKey: "audio-chunk:final",
+      input: { kind: "user", text: "Final voice transcript" },
+    });
+    expect(mocks.appendTranscriptMessage).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        ok: true,
+        deliveryId: "voice-delivery-id",
+        deliveryStatus: "queued",
+        sessionId: "header-only-session",
+        createdSession: true,
+      },
+    });
+  });
+});
 
 describe("chat.fork project inheritance", () => {
   it("copies the source project's authoritative assignment to the fork", async () => {
