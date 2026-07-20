@@ -628,7 +628,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_connection_oauth_credential
       ON connection_oauth_intents(adapter, credential_item_id, created_at DESC);
 
-    -- Scoped gateway API keys for the native protocol proxy endpoints. Only the
+    -- Scoped gateway API keys for the generic completion endpoint. Only the
     -- sha256/base64url token hash is stored; the plaintext token is shown once
     -- at creation and never persisted. key_prefix is display-only. The UNIQUE
     -- constraint on key_hash doubles as the token-lookup index.

@@ -336,21 +336,15 @@ export type GatewayHttpResponsesImagesConfig = {
 
 export type GatewayHttpProxyConfig = {
   /**
-   * If false, the Gateway will not serve the native protocol proxy endpoints
-   * (`/proxy/openai/v1/*`, `/proxy/anthropic/v1/*`). Default: true when absent
-   * (authentication is mandatory on these endpoints either way).
+   * If false, the Gateway will not serve the scoped OpenAI-compatible endpoint
+   * (`/proxy/openai/v1/*`). Default: true when absent.
    */
   enabled?: boolean;
   /**
-   * Max request body size in bytes for the proxy endpoints.
+   * Max request body size in bytes for the scoped completion endpoint.
    * Default: 20MB.
    */
   maxBodyBytes?: number;
-  /**
-   * Upstream connect + first-byte timeout in ms (no total stream cap).
-   * Default: 60s.
-   */
-  upstreamTimeoutMs?: number;
 };
 
 export type GatewayHttpEndpointsConfig = {

@@ -918,7 +918,7 @@ export function createGatewayHttpServer(opts: {
   openAiChatCompletionsConfig?: import("../config/types.gateway.js").GatewayHttpChatCompletionsConfig;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
-  /** Native protocol proxy endpoints (`/proxy/openai/v1/*`, `/proxy/anthropic/v1/*`). Default: true. */
+  /** Scoped-key OpenAI-compatible endpoint (`/proxy/openai/v1/*`). Default: true. */
   protocolProxyEnabled?: boolean;
   protocolProxyConfig?: import("../config/types.gateway.js").GatewayHttpProxyConfig;
   strictTransportSecurityHeader?: string;

@@ -22,6 +22,7 @@ export async function handleGatewayPostJsonEndpoint(
     allowRealIpFallback?: boolean;
     rateLimiter?: AuthRateLimiter;
     localRuntimeOperation?: LocalRuntimeGatewayHttpOperation;
+    preauthorized?: boolean;
   },
 ): Promise<
   | false
@@ -39,7 +40,11 @@ export async function handleGatewayPostJsonEndpoint(
   }
 
   let localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined;
-  if (opts.localRuntimeOperation) {
+  if (opts.preauthorized) {
+    // A preceding gateway stage has already authenticated this request. This is
+    // used by the scoped protocol proxy before it delegates OpenAI-compatible
+    // execution to the shared Pi-backed completion path.
+  } else if (opts.localRuntimeOperation) {
     const authorization = await authorizeGatewayRouteBearerRequestOrReply({
       req,
       res,

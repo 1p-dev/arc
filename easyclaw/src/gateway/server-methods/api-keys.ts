@@ -1,24 +1,14 @@
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { hasAuthForProvider } from "../../agents/tools/model-config.helpers.js";
-import { CURATED } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  createApiKey,
-  listApiKeys,
-  revokeApiKey,
-  type ApiKeyScope,
-} from "../api-keys-store.js";
-import {
-  PROTOCOL_PROXY_ENDPOINTS,
-  endpointServesModel,
-  type ProtocolProxyEndpoint,
-  type ProtocolProxyId,
-} from "../protocol-proxy-endpoints.js";
+import { createApiKey, listApiKeys, revokeApiKey, type ApiKeyScope } from "../api-keys-store.js";
+import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId } from "../protocol-proxy-endpoints.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-// Scoped API-key control plane (api-keys-store.ts) plus read-only descriptors
-// for the native protocol proxy endpoints (protocol-proxy-endpoints.ts). The
+// Scoped API-key control plane (api-keys-store.ts) plus the read-only descriptor
+// for the generic completion endpoint (protocol-proxy-endpoints.ts). The
 // /manage/endpoints UI drives these. `apikeys.create` returns the plaintext
 // token EXACTLY ONCE -- only its hash persists -- so the UI must show it in a
 // copy-now dialog. Records returned here are already redacted (no key_hash).
@@ -104,32 +94,23 @@ function parseCreateParams(
 }
 
 /**
- * Catalogue rows the endpoint can actually serve right now: protocol match,
- * dispatchable (api set) and a resolvable credential. Defensive by design -- a
- * catalogue or auth-store hiccup must degrade the count to 0, never break the
- * RPC.
+ * Runtime-catalogue rows the generic endpoint can serve right now. Defensive
+ * by design: a catalogue or auth-store hiccup degrades the count to 0.
  */
-function countEndpointModels(endpoint: ProtocolProxyEndpoint): number {
+async function countEndpointModels(): Promise<number> {
   try {
+    const config = loadConfig();
+    const catalogue = await loadModelCatalog({ config });
     const agentDir = resolveOpenClawAgentDir();
     const authByProvider = new Map<string, boolean>();
-    let count = 0;
-    for (const group of Object.values(CURATED)) {
-      for (const model of group) {
-        if (!model.api || !endpointServesModel(endpoint, model)) {
-          continue;
-        }
-        let hasAuth = authByProvider.get(model.provider);
-        if (hasAuth === undefined) {
-          hasAuth = hasAuthForProvider({ provider: model.provider, agentDir });
-          authByProvider.set(model.provider, hasAuth);
-        }
-        if (hasAuth) {
-          count += 1;
-        }
+    return catalogue.filter((model) => {
+      let hasAuth = authByProvider.get(model.provider);
+      if (hasAuth === undefined) {
+        hasAuth = hasAuthForProvider({ provider: model.provider, agentDir });
+        authByProvider.set(model.provider, hasAuth);
       }
-    }
-    return count;
+      return hasAuth;
+    }).length;
   } catch {
     return 0;
   }
@@ -193,6 +174,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
       // One config toggle gates the whole proxy surface; default ON (scoped-key
       // auth is mandatory on every route anyway).
       const enabled = loadConfig().gateway?.http?.endpoints?.proxy?.enabled !== false;
+      const modelCount = await countEndpointModels();
       const endpoints: EndpointDescriptor[] = PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => ({
         id: endpoint.id,
         label: endpoint.label,
@@ -201,7 +183,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         modelsPath: endpoint.modelsPath,
         scope: endpoint.scope,
         enabled,
-        modelCount: countEndpointModels(endpoint),
+        modelCount,
       }));
       respond(true, { endpoints }, undefined);
     } catch (err) {

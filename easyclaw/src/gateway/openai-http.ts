@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ImageContent } from "../agents/command/types.js";
+import { describeFailoverError } from "../agents/failover-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
-import { describeFailoverError } from "../agents/failover-error.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
@@ -47,6 +47,12 @@ type OpenAiHttpOptions = {
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
+  /** Request authentication was completed by the scoped protocol proxy. */
+  preauthorized?: boolean;
+  /** Treat this as a raw client-tool proxy even without the legacy `proxy` model id. */
+  forceProxyMode?: boolean;
+  /** Apply the external scoped-endpoint authority boundary. */
+  scopedExternalRequest?: boolean;
 };
 
 // Map an HTTP status to the OpenAI-compatible error `type` string that
@@ -90,8 +96,7 @@ function classifyOpenAiHttpError(err: unknown): {
 } {
   const described = describeFailoverError(err);
   const status = described.status && described.status >= 400 ? described.status : 500;
-  const message =
-    status === 500 ? `internal error: ${described.message}` : described.message;
+  const message = status === 500 ? `internal error: ${described.message}` : described.message;
   return {
     status,
     body: {
@@ -191,6 +196,9 @@ function buildAgentCommandInput(params: {
   allowModelOverride: boolean;
   clientTools?: ClientToolDefinition[];
   routingSurface?: string;
+  provider?: string;
+  model?: string;
+  allowCatalogModelOverride?: boolean;
 }) {
   return {
     message: params.prompt.message,
@@ -207,6 +215,9 @@ function buildAgentCommandInput(params: {
     bestEffortDeliver: false as const,
     senderIsOwner: params.senderIsOwner,
     allowModelOverride: params.allowModelOverride,
+    provider: params.provider,
+    model: params.model,
+    allowCatalogModelOverride: params.allowCatalogModelOverride,
     // NEVER parse slash directives out of API payloads: callers embed
     // arbitrary content (Fold summarises files that legitimately CONTAIN
     // "/model ..." text), and a matched directive would poison the session's
@@ -254,7 +265,10 @@ function applyProxyToolChoice(
     return { tools: [] };
   }
   if (toolChoice === "required" && tools.length > 0) {
-    return { tools, extraSystemPrompt: "You must call one of the available tools before responding." };
+    return {
+      tools,
+      extraSystemPrompt: "You must call one of the available tools before responding.",
+    };
   }
   if (toolChoice && typeof toolChoice === "object") {
     const name = (toolChoice as { function?: { name?: unknown } }).function?.name;
@@ -327,6 +341,8 @@ export function resolveOpenAiRequestExecutionContext(params: {
   user: string | undefined;
   clientTag: string;
   localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+  forceProxyMode?: boolean;
+  scopedExternalRequest?: boolean;
 }): {
   model: string;
   proxyMode: boolean;
@@ -336,16 +352,26 @@ export function resolveOpenAiRequestExecutionContext(params: {
   routingSurface: string;
   senderIsOwner: boolean;
   allowModelOverride: boolean;
+  provider?: string;
+  modelOverride?: string;
+  allowCatalogModelOverride: boolean;
 } {
   const capability = params.localRuntimeCapability;
-  const requestedProxyMode = params.requestedModel ? isProxyModel(params.requestedModel) : false;
+  const legacyProxyModel = params.requestedModel ? isProxyModel(params.requestedModel) : false;
+  const qualifiedSlash = params.requestedModel?.indexOf("/") ?? -1;
+  const qualifiedProvider =
+    qualifiedSlash > 0 ? params.requestedModel?.slice(0, qualifiedSlash).trim() : undefined;
+  const qualifiedModel =
+    qualifiedSlash > 0 ? params.requestedModel?.slice(qualifiedSlash + 1).trim() : undefined;
+  const qualifiedOverride = Boolean(!legacyProxyModel && qualifiedProvider && qualifiedModel);
+  const requestedProxyMode = params.forceProxyMode === true || legacyProxyModel;
   const model =
     capability && !requestedProxyMode
       ? `agent:${capability.agentId}`
       : (params.requestedModel ??
         (capability ? `agent:${capability.agentId}` : `agent:${FALLBACK_AGENT_ID}`));
-  const proxyMode = isProxyModel(model);
-  const routingModel = proxyMode ? `agent:${FALLBACK_AGENT_ID}` : model;
+  const proxyMode = requestedProxyMode;
+  const routingModel = proxyMode || qualifiedOverride ? `agent:${FALLBACK_AGENT_ID}` : model;
 
   if (capability) {
     const agentId = proxyMode ? FALLBACK_AGENT_ID : capability.agentId;
@@ -365,6 +391,9 @@ export function resolveOpenAiRequestExecutionContext(params: {
       routingSurface: "cli",
       senderIsOwner: false,
       allowModelOverride: false,
+      provider: undefined,
+      modelOverride: undefined,
+      allowCatalogModelOverride: false,
     };
   }
 
@@ -383,8 +412,11 @@ export function resolveOpenAiRequestExecutionContext(params: {
     sessionKey: proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
-    senderIsOwner: true,
+    senderIsOwner: params.scopedExternalRequest !== true,
     allowModelOverride: true,
+    provider: qualifiedOverride ? qualifiedProvider : undefined,
+    modelOverride: qualifiedOverride ? qualifiedModel : undefined,
+    allowCatalogModelOverride: qualifiedOverride,
   };
 }
 
@@ -746,6 +778,7 @@ export async function handleOpenAiHttpRequest(
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
     maxBodyBytes: opts.maxBodyBytes ?? limits.maxBodyBytes,
+    preauthorized: opts.preauthorized,
   });
   if (handled === false) {
     return false;
@@ -773,12 +806,17 @@ export async function handleOpenAiHttpRequest(
     routingSurface,
     senderIsOwner,
     allowModelOverride,
+    provider,
+    modelOverride,
+    allowCatalogModelOverride,
   } = resolveOpenAiRequestExecutionContext({
     req,
     requestedModel,
     user,
     clientTag,
     localRuntimeCapability: handled.localRuntimeCapability,
+    forceProxyMode: opts.forceProxyMode,
+    scopedExternalRequest: opts.scopedExternalRequest,
   });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
@@ -836,6 +874,9 @@ export async function handleOpenAiHttpRequest(
     allowModelOverride,
     clientTools: proxyMode ? proxyClientTools : undefined,
     routingSurface,
+    provider,
+    model: modelOverride,
+    allowCatalogModelOverride,
   });
 
   if (!stream) {
@@ -970,7 +1011,9 @@ export async function handleOpenAiHttpRequest(
     activeRunId = nextRunId;
     racedOtherRunId = null;
     armContinuationTimer();
-    logWarn(`openai-compat: voice stream spanning continuation run ${nextRunId} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`);
+    logWarn(
+      `openai-compat: voice stream spanning continuation run ${nextRunId} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`,
+    );
   };
 
   // A run on this stream finished cleanly: close, or span into a pending
@@ -992,7 +1035,9 @@ export async function handleOpenAiHttpRequest(
         awaitingContinuation = true;
         spansUsed += 1;
         armContinuationTimer();
-        logWarn(`openai-compat: voice stream awaiting continuation on ${sessionKey} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`);
+        logWarn(
+          `openai-compat: voice stream awaiting continuation on ${sessionKey} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`,
+        );
         return;
       }
     }

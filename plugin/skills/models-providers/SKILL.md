@@ -108,20 +108,19 @@ service — see the `image-generation` skill.
   — the differences are fit (speed, reasoning depth, window, vision), not a
   capability floor.
 
-## Calling Easy models from an external app — the proxy endpoints
+## Calling Easy models from an external app
 
-When a user asks how to call this instance's models from their own app or script, the gateway exposes thin native-protocol proxy endpoints: no agent turn, the request goes straight upstream using Easy's stored provider credentials. Point their SDK at the gateway origin with one of these base URLs:
+When a user asks how to call this instance's models from their own app or script, point their OpenAI-compatible SDK at this base URL:
 
 - **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `GET .../models`.
-- **Anthropic-compatible**: `<gateway-origin>/proxy/anthropic/v1` — `POST .../messages`, `GET .../models`.
 
-Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...` (Anthropic clients can send it as `x-api-key`). Keys are created and revoked in the web UI at `/manage/endpoints`, with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
+Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...`. Keys are created and revoked in the web UI at `/manage/endpoints`, with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
 
-Each endpoint serves only models of its own protocol from the catalogue, and only when the tenant has credentials for the provider: the Anthropic endpoint covers Anthropic and Kimi models; the OpenAI endpoint covers xAI, Z.AI, Moonshot, OpenRouter, OpenAI and any custom OpenAI-compatible providers. `GET .../models` lists exactly what the caller may use. Request bodies take a bare model id, or the `provider/model` form to disambiguate when a bare id matches more than one provider.
+The endpoint serves every model in Easy's runtime catalogue for which the tenant has provider credentials. `GET .../models` returns qualified `provider/model` IDs; send that exact ID in completion requests so Pi can select the provider and its native transport without ambiguity.
 
-OAuth caveats: Anthropic subscription (Claude OAuth) models ARE proxied — the gateway applies the required Claude Code request conventions automatically — but in rare cases Anthropic rejects automated-looking traffic with a 400 about extra usage or plan limits, which is passed through verbatim. Codex (ChatGPT OAuth) and Google OAuth models are not available on these endpoints.
+Pi owns the provider transport behind the OpenAI-compatible wire format, including Anthropic Messages, OpenAI Responses and Codex Responses. Provider errors are returned through the OpenAI-compatible response.
 
-The older `/v1/chat/completions` passthrough (an agent turn, not a direct proxy) still works unchanged, but the proxy endpoints are the recommended path for external apps.
+The older `/v1/chat/completions` route uses the same completion engine with gateway authentication. The scoped `/proxy/openai/v1` route is the recommended external-app surface.
 
 ## Which skill owns what
 

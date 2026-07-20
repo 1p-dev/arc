@@ -53,7 +53,7 @@ type ApiKeyRecord = {
 };
 
 type EndpointDescriptor = {
-  id: "openai" | "anthropic";
+  id: "openai";
   label: string;
   basePath: string;
   completionsPath: string;
@@ -109,50 +109,18 @@ function formatDate(ms: number): string {
 
 /**
  * Base URL to paste into SDKs and agent CLIs. OpenAI clients expect the /v1
- * suffix on their baseURL; Anthropic clients append /v1 themselves, so the
- * suffix is stripped for them. Raw HTTP callers use the full paths instead.
+ * suffix on their baseURL. Raw HTTP callers use the full paths instead.
  */
 function sdkBaseUrlFor(ep: EndpointDescriptor, origin: string): string {
-  return `${origin}${ep.id === "anthropic" ? ep.basePath.replace(/\/v1\/?$/, "") : ep.basePath}`;
+  return `${origin}${ep.basePath}`;
 }
 
 /** Env var most coding agents read their base URL from (for the hint line). */
-function baseUrlEnvVar(ep: EndpointDescriptor): string {
-  return ep.id === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
+function baseUrlEnvVar(_ep: EndpointDescriptor): string {
+  return "OPENAI_BASE_URL";
 }
 
 function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
-  if (ep.id === "anthropic") {
-    return {
-      curl: [
-        `curl ${origin}${ep.completionsPath} \\`,
-        `  -H "Content-Type: application/json" \\`,
-        `  -H "Authorization: Bearer ek_..." \\`,
-        `  -H "anthropic-version: 2023-06-01" \\`,
-        `  -d '{`,
-        `    "model": "<model>",`,
-        `    "max_tokens": 1024,`,
-        `    "messages": [{ "role": "user", "content": "Hello" }]`,
-        `  }'`,
-      ].join("\n"),
-      sdkLabel: "Anthropic SDK",
-      sdk: [
-        `import Anthropic from "@anthropic-ai/sdk";`,
-        ``,
-        `const client = new Anthropic({`,
-        `  baseURL: "${sdkBaseUrlFor(ep, origin)}",`,
-        `  apiKey: "ek_...",`,
-        `});`,
-      ].join("\n"),
-      agents: [
-        `# Claude Code and Anthropic-native agents:`,
-        `export ANTHROPIC_BASE_URL="${sdkBaseUrlFor(ep, origin)}"`,
-        `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
-        `export ANTHROPIC_MODEL="<model>"   # an id from the models list above`,
-      ].join("\n"),
-      note: "Anthropic clients may also send the key as the x-api-key header instead of Authorization: Bearer.",
-    };
-  }
   return {
     curl: [
       `curl ${origin}${ep.completionsPath} \\`,
@@ -195,13 +163,12 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       "operator-only security action -- no agent tool is wired for it.",
   },
   summary:
-    "The LLM Endpoints page: the OpenAI-compatible and Anthropic-compatible HTTP endpoints that let external " +
-    "apps call this instance's models directly, plus the access keys those apps authenticate with. Each " +
-    "endpoint card shows its base URL for SDKs and agents (with the matching env var name), the raw endpoint " +
-    "paths, how many models it serves, and a copy-paste quickstart; the table below " +
+    "The LLM Endpoints page: the OpenAI-compatible HTTP endpoint that lets external apps call every model " +
+    "connected to this instance, plus the access keys those apps authenticate with. The endpoint card shows " +
+    "its base URL for SDKs and agents, the raw endpoint paths, model count and a copy-paste quickstart; the table below " +
     "manages the keys (create, expiry, revoke).",
   context:
-    "The `models-providers` skill covers how the proxy endpoints map protocols to models and what the " +
+    "The `models-providers` skill covers how the endpoint maps qualified models to Pi transports and what the " +
     "completions access grants. Key creation and revocation are deliberate operator security actions; " +
     "explain and guide, but leave the clicks to the operator.",
   panel: {

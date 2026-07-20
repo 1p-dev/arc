@@ -1695,6 +1695,33 @@ describe("agentCommand", () => {
     });
   });
 
+  it("allows an authorised runtime-catalogue override outside the configured allowlist", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store, {
+        models: {
+          "anthropic/claude-opus-4-5": {},
+        },
+      });
+      vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+        { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+      ]);
+
+      await agentCommand(
+        {
+          message: "use the endpoint model",
+          sessionKey: "agent:passthrough:openai:catalog-override",
+          provider: "openai-codex",
+          model: "gpt-5.6-sol",
+          allowCatalogModelOverride: true,
+        },
+        runtime,
+      );
+
+      expectLastRunProviderModel("openai-codex", "gpt-5.6-sol");
+    });
+  });
+
   it("rejects explicit override values that contain control characters", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

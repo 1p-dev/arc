@@ -1488,10 +1488,14 @@ async function agentCommandInternal(
         throw new Error("Invalid model override.");
       }
       const explicitKey = modelKey(explicitRef.provider, explicitRef.model);
+      const isCatalogModel = modelCatalog?.some(
+        (entry) => modelKey(entry.provider, entry.id) === explicitKey,
+      );
       if (
         !isCliProvider(explicitRef.provider, cfg) &&
         !allowAnyModel &&
-        !allowedModelKeys.has(explicitKey)
+        !allowedModelKeys.has(explicitKey) &&
+        !(opts.allowCatalogModelOverride === true && isCatalogModel)
       ) {
         throw new Error(
           `Model override "${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}" is not allowed for agent "${sessionAgentId}".`,

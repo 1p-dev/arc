@@ -144,6 +144,8 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
             message?: string;
             extraSystemPrompt?: string;
             images?: Array<{ type: string; data: string; mimeType: string }>;
+            provider?: string;
+            model?: string;
           }
         | undefined;
     const getFirstAgentMessage = () => getFirstAgentCall()?.message ?? "";
@@ -217,6 +219,21 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
           headers: { "x-openclaw-agent-id": "alpha" },
           matcher: /^agent:alpha:/,
         });
+      }
+
+      {
+        mockAgentOnce([{ text: "codex reply" }]);
+        const res = await postChatCompletions(port, {
+          model: "openai-codex/gpt-5.6-sol",
+          messages: [{ role: "user", content: "hi" }],
+        });
+        expect(res.status).toBe(200);
+        expect(getFirstAgentCall()).toMatchObject({
+          provider: "openai-codex",
+          model: "gpt-5.6-sol",
+        });
+        const json = (await res.json()) as { model?: string };
+        expect(json.model).toBe("openai-codex/gpt-5.6-sol");
       }
 
       {
@@ -782,7 +799,9 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
         messages: [{ role: "user", content: "hi" }],
       });
       expect(rlRes.status).toBe(429);
-      const rlBody = (await rlRes.json()) as { error?: { type?: string; code?: string; message?: string } };
+      const rlBody = (await rlRes.json()) as {
+        error?: { type?: string; code?: string; message?: string };
+      };
       expect(rlBody.error?.type).toBe("rate_limit_error");
       expect(rlBody.error?.code).toBe("rate_limit");
       expect(rlBody.error?.message).toContain("rate limited");

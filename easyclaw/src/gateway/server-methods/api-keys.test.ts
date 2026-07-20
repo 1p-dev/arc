@@ -8,6 +8,17 @@ import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
 
+vi.mock("../../agents/model-catalog.js", () => ({
+  loadModelCatalog: vi.fn(async () => [
+    { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+    { provider: "anthropic", id: "claude-opus-4-8", name: "Claude Opus 4.8" },
+  ]),
+}));
+
+vi.mock("../../agents/tools/model-config.helpers.js", () => ({
+  hasAuthForProvider: vi.fn(() => true),
+}));
+
 // The auth single-store resolver auto-detects ON from the dev machine's real
 // ~/.openclaw state and would redirect endpoints.list's hasAuthForProvider
 // probes to the canonical store. Force per-agent resolution before the first
@@ -181,7 +192,7 @@ describe("apikeys.revoke", () => {
 });
 
 describe("endpoints.list", () => {
-  it("returns one descriptor per protocol proxy endpoint, in table order", async () => {
+  it("returns the generic endpoint descriptor with the shared-catalogue count", async () => {
     const { respond, run } = call("endpoints.list", {});
     await run();
     expect(ok(respond)?.[0]).toBe(true);
@@ -198,9 +209,7 @@ describe("endpoints.list", () => {
         scope: "completions",
         enabled: true, // No proxy config in the isolated test home -> default on.
       });
-      // Auth-aware count depends on the environment; assert the shape only.
-      expect(typeof descriptor["modelCount"]).toBe("number");
-      expect(Number(descriptor["modelCount"])).toBeGreaterThanOrEqual(0);
+      expect(descriptor["modelCount"]).toBe(2);
     }
   });
 
