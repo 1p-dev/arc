@@ -184,7 +184,18 @@ export function UserPromptResponseCard({ response }: { response: ParsedUserPromp
                 <div className="text-xs font-medium text-muted-foreground">{entry.label}</div>
                 {entry.vaultBacked ? (
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
-                    <LockKeyhole className="h-3.5 w-3.5 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                    {entry.persistedName ? (
+                      <Check
+                        className="h-3.5 w-3.5 text-[hsl(var(--status-warn))]"
+                        strokeWidth={2.5}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <LockKeyhole
+                        className="h-3.5 w-3.5 text-[hsl(var(--status-done))]"
+                        aria-hidden="true"
+                      />
+                    )}
                     <span>{entry.persistedName ? "Stored securely" : "Sent securely"}</span>
                     {entry.persistedName && (
                       <code className="rounded bg-background px-1.5 py-0.5 text-xs text-muted-foreground">

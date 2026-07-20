@@ -208,7 +208,12 @@ describe("internal runtime message widgets", () => {
 
     expect(screen.getByRole("group", { name: "Saved to Vault" })).toBeInTheDocument();
     expect(screen.getByText("Cloud service API token")).toBeInTheDocument();
-    expect(screen.getByText("Stored securely")).toBeInTheDocument();
+    const storedSecurely = screen.getByText("Stored securely");
+    expect(storedSecurely).toBeInTheDocument();
+    expect(storedSecurely.parentElement?.querySelector(".lucide-check")).toHaveClass(
+      "text-[hsl(var(--status-warn))]",
+    );
+    expect(storedSecurely.parentElement?.querySelector(".lucide-lock-keyhole")).toBeNull();
     expect(screen.getByText("cloud-service-api-token")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("user_prompt_response");
     expect(document.body).not.toHaveTextContent("item-1");
