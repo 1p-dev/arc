@@ -2157,6 +2157,42 @@ describe("agentCommand", () => {
     expect(callArgs?.prompt).toBe("ping");
   });
 
+  it("keeps normal agent tools available for gateway-restart recovery", async () => {
+    const callArgs = await runEmbeddedWithTempConfig({
+      args: {
+        message: "Resume the interrupted task.",
+        to: "+1333",
+        inputSystemEntry: {
+          type: "gateway-restart",
+          text: "Resume the interrupted task.",
+          idempotencyKey: "interrupted-run:gateway-restart",
+        },
+      },
+    });
+
+    expect(callArgs?.inputSystemEntry?.type).toBe("gateway-restart");
+    expect(callArgs?.disableTools).toBeUndefined();
+    expect(callArgs?.clientTools).toBeUndefined();
+  });
+
+  it("keeps tools disabled for non-recovery system-entry turns", async () => {
+    const callArgs = await runEmbeddedWithTempConfig({
+      args: {
+        message: "Prepare the live voice call.",
+        to: "+1333",
+        inputSystemEntry: {
+          type: "mode-change",
+          text: "Voice call started.",
+          idempotencyKey: "voice-start:attempt-1",
+        },
+      },
+    });
+
+    expect(callArgs?.inputSystemEntry?.type).toBe("mode-change");
+    expect(callArgs?.disableTools).toBe(true);
+    expect(callArgs?.clientTools).toBeUndefined();
+  });
+
   it("passes through telegram accountId when delivering", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

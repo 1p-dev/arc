@@ -641,6 +641,13 @@ function runAgentAttempt(params: {
     params.providerOverride === params.authProfileProvider
       ? params.sessionEntry?.authProfileOverride
       : undefined;
+  // Voice priming and other typed internal turns are deliberately LLM-only.
+  // Restart recovery is a real continuation and needs the session's normal
+  // tools so it can inspect and finish interrupted work.
+  const disableTools =
+    params.opts.inputSystemEntry && params.opts.inputSystemEntry.type !== "gateway-restart"
+      ? true
+      : undefined;
   return runEmbeddedPiAgent({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
@@ -669,7 +676,7 @@ function runAgentAttempt(params: {
     suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
     images: params.resumeFailedTurn ? undefined : params.opts.images,
     clientTools: params.opts.inputSystemEntry ? undefined : params.opts.clientTools,
-    disableTools: params.opts.inputSystemEntry ? true : undefined,
+    disableTools,
     provider: params.providerOverride,
     model: params.modelOverride,
     isFallbackRetry: params.isFallbackRetry,
