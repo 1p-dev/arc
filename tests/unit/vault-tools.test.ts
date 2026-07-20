@@ -492,6 +492,29 @@ describe("secure vault agent tools", () => {
       status: "already_granted",
       binding: expect.objectContaining({ id: expect.any(String) }),
     });
+    expect(alreadyGranted.execution).toBeUndefined();
+    const proxyReady = payload(
+      (await worker.execute("request-proxy-granted", {
+        action: "request",
+        ref: created.item.ref,
+        consumer: "provider:test",
+        purpose: "chat completion through a compatibility proxy",
+        policy: { ...policy, transport: "proxy" },
+      })) as ToolResult,
+    );
+    expect(proxyReady).toMatchObject({
+      ok: true,
+      status: "already_granted",
+      binding: expect.objectContaining({ id: expect.any(String) }),
+      execution: {
+        tool: "exec",
+        vaultBinding: expect.any(String),
+        status: "vault_grant_validated",
+        instruction: expect.stringContaining("does not need a second generic command approval"),
+      },
+    });
+    expect(proxyReady.execution.vaultBinding).toBe(proxyReady.binding.id);
+    const proxyBindingId = proxyReady.binding.id as string;
     expect(notifyOperator).toHaveBeenCalledTimes(1);
     const bindingId = alreadyGranted.binding.id as string;
 
@@ -615,13 +638,21 @@ describe("secure vault agent tools", () => {
         ref: created.item.ref,
       })) as ToolResult,
     );
-    expect(bindings.bindings).toEqual([
-      expect.objectContaining({
-        id: bindingId,
-        principalId: "worker-a",
-        policy,
-      }),
-    ]);
+    expect(bindings.bindings).toHaveLength(2);
+    expect(bindings.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: bindingId,
+          principalId: "worker-a",
+          policy,
+        }),
+        expect.objectContaining({
+          id: proxyBindingId,
+          principalId: "worker-a",
+          policy: { ...policy, transport: "proxy" },
+        }),
+      ]),
+    );
     const itemDetails = payload(
       (await manage.execute("item", { action: "item", ref: created.item.ref })) as ToolResult,
     );

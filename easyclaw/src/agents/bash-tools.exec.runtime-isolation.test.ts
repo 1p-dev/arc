@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtimeMocks = vi.hoisted(() => ({
+  callGatewayTool: vi.fn(),
   prepareAgentExecRuntime: vi.fn(),
   prepareAgentExecVaultReferenceUse: vi.fn(),
   prepareAgentExecVaultUse: vi.fn(),
   findVaultCommandRefs: vi.fn((): string[] => []),
+}));
+
+vi.mock("./tools/gateway.js", () => ({
+  callGatewayTool: runtimeMocks.callGatewayTool,
+  readGatewayCallOptions: vi.fn(() => ({})),
 }));
 
 vi.mock("../infra/exec-runtime.js", () => ({
@@ -22,6 +28,8 @@ describe("exec agent runtime isolation", () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    runtimeMocks.callGatewayTool.mockReset();
+    runtimeMocks.callGatewayTool.mockRejectedValue(new Error("unexpected exec approval"));
     runtimeMocks.prepareAgentExecRuntime.mockReset();
     runtimeMocks.prepareAgentExecVaultReferenceUse.mockReset();
     runtimeMocks.prepareAgentExecVaultUse.mockReset();
@@ -62,7 +70,7 @@ describe("exec agent runtime isolation", () => {
     const tool = createExecTool({
       host: "gateway",
       security: "full",
-      ask: "off",
+      ask: "always",
       agentId: "worker-a",
       sessionKey: "agent:worker-a:test:vault",
       cwd: process.cwd(),
@@ -90,9 +98,40 @@ describe("exec agent runtime isolation", () => {
         runtimeIdentity: "uid:22001",
       }),
     );
+    expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
     expect(JSON.stringify(runtimeMocks.prepareAgentExecRuntime.mock.calls)).not.toContain(
       "vault-session:opaque",
     );
+  });
+
+  it("fails before command spawn when a structured Vault binding cannot open", async () => {
+    runtimeMocks.prepareAgentExecVaultUse.mockRejectedValue(new Error("binding preflight failed"));
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      expect(input.augmentEnvironment).toBeTypeOf("function");
+      await input.augmentEnvironment!({
+        env: input.env,
+        runtimeIdentity: "uid:22001",
+        principal: { runtimeIdentity: "uid:22001" },
+      });
+      throw new Error("command spawn must not be reached");
+    });
+    const tool = createExecTool({
+      host: "gateway",
+      security: "allowlist",
+      ask: "always",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-binding-preflight",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(
+      tool.execute("runtime-vault-preflight", {
+        command: "gws calendar events list --calendar-id primary",
+        vaultBinding: "binding-1",
+      }),
+    ).rejects.toThrow("binding preflight failed");
+    expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
   it("defaults an approved binding to the isolated local gateway runtime", async () => {

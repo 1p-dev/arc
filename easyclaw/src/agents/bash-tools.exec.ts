@@ -305,7 +305,7 @@ export function createExecTool(
       const vaultCommandRefs = findVaultCommandRefs(params.command);
       if (vaultBindingId && vaultCommandRefs.length > 0) {
         throw new Error(
-          "Use either easy-vault refs or the legacy vaultBinding field for one command, not both.",
+          "Use either easy-vault refs or the structured vaultBinding field for one command, not both.",
         );
       }
       const vaultUseRequested = Boolean(vaultBindingId || vaultCommandRefs.length > 0);
@@ -587,6 +587,7 @@ export function createExecTool(
           trustedSafeBinDirs,
           waitForApproval: vaultUseRequested,
           vaultReferenceUse: vaultCommandRefs.length > 0,
+          vaultBindingUse: Boolean(vaultBindingId),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

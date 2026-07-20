@@ -496,6 +496,19 @@ export function createOcVaultTool(
               status: "already_granted",
               binding: requested.binding,
               item: publicItem(access.item),
+              ...(requested.binding.policy.protocol === "http" &&
+              requested.binding.policy.transport === "proxy"
+                ? {
+                    execution: {
+                      tool: "exec",
+                      vaultBinding: requested.binding.id,
+                      status: "vault_grant_validated",
+                      instruction:
+                        "Pass vaultBinding to exec with the command. Exec checks runtime isolation and broker registration before starting it; this Vault grant does not need a second generic command approval.",
+                    },
+                  }
+                : {}),
+              help: VAULT_USE_HELP,
             });
           }
           const requesterAgentId = text(context.agentId);

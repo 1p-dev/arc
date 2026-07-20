@@ -110,7 +110,7 @@ export const execSchema = Type.Object({
   vaultBinding: Type.Optional(
     Type.String({
       description:
-        "Legacy/internal approved vault binding ID. Agent-authored commands should use easy-vault with vault:{item-id} placeholders instead.",
+        "Internal destination-scoped HTTP proxy binding returned by oc_vault. General secret commands should use easy-vault with vault:{item-id} placeholders instead.",
     }),
   ),
   yieldMs: Type.Optional(

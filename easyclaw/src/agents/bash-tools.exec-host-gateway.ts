@@ -71,6 +71,8 @@ export type ProcessGatewayAllowlistParams = {
   waitForApproval?: boolean;
   /** Immutable refs were parsed from an explicit easy-vault command. */
   vaultReferenceUse?: boolean;
+  /** The command will be wrapped by easy-vault and the binding must open before spawn. */
+  vaultBindingUse?: boolean;
 };
 
 export type ProcessGatewayAllowlistResult = {
@@ -116,6 +118,12 @@ export async function processGatewayAllowlist(
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
   const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, allowlistEval);
+  // Both forms fail closed before process spawn: immutable refs are resolved by
+  // the trusted bridge, while structured bindings are opened and registered
+  // with the destination-scoped broker. Their Vault grant replaces the generic
+  // command approval, but the explicit heredoc, inline-eval and obfuscation
+  // guards below still apply.
+  const vaultMediatedCommand = directVaultReferenceCommand || params.vaultBindingUse === true;
   const inlineEvalHit =
     params.strictInlineEval === true
       ? (allowlistEval.segments
@@ -167,11 +175,11 @@ export async function processGatewayAllowlist(
   const requiresHeredocApproval =
     hostSecurity === "allowlist" &&
     analysisOk &&
-    (allowlistSatisfied || directVaultReferenceCommand) &&
+    (allowlistSatisfied || vaultMediatedCommand) &&
     hasHeredocSegment;
   const requiresInlineEvalApproval = inlineEvalHit !== null;
   const requiresAsk =
-    (!directVaultReferenceCommand &&
+    (!vaultMediatedCommand &&
       requiresExecApproval({
         ask: hostAsk,
         security: hostSecurity,
@@ -390,7 +398,7 @@ export async function processGatewayAllowlist(
   }
 
   if (
-    !directVaultReferenceCommand &&
+    !vaultMediatedCommand &&
     hostSecurity === "allowlist" &&
     (!analysisOk || !allowlistSatisfied)
   ) {
