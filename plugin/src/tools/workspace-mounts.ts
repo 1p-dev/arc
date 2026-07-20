@@ -47,6 +47,13 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
       detail,
     };
   }
+  if (/insufficientparentpermissions|insufficient permissions for the specified parent/.test(lower)) {
+    return {
+      kind: "permissions",
+      message: "Failed: Google Drive is connected, but this account cannot create folders here. Give it Editor access, or Content manager or Manager access for a Shared Drive, then sync again.",
+      detail,
+    };
+  }
   if (/\beacces\b|\beperm\b|permission denied/.test(lower)) {
     return {
       kind: "permissions",
