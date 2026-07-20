@@ -140,6 +140,8 @@ const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
   { setupId: "xai", name: "xAI", logo: "xai" },
 ];
 
+const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
+
 /** Pick the setup-screen def for re-authenticating an existing credential. The
  *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
  *  API-key def ("xai-api"), so choose by credential type -- otherwise a
@@ -436,19 +438,22 @@ export function ProvidersSection({
     };
   }, [status, gw]);
 
-  const loadProviders = useCallback(async () => {
-    setLoading(true);
+  const fetchProviders = useCallback(async () => {
     try {
       const [statusRes, configRes] = await Promise.all([
         gw.request("onboard.status", {}),
         gw.request("config.get", {}),
       ]);
-      const list = statusRes.ok
-        ? (statusRes.payload as { providers?: ProviderInfo[] }).providers ?? []
-        : [];
-      const statusAccountOrder = statusRes.ok
-        ? (statusRes.payload as { accountOrder?: Record<string, string[]> }).accountOrder ?? {}
-        : {};
+      // A transient failed status read is not evidence that every provider was
+      // removed. Retain the last complete snapshot until an authoritative read
+      // succeeds, otherwise a short gateway/cache race collapses the whole list.
+      if (!statusRes.ok) return;
+      const statusPayload = statusRes.payload as {
+        providers?: ProviderInfo[];
+        accountOrder?: Record<string, string[]>;
+      };
+      const list = statusPayload.providers ?? [];
+      const statusAccountOrder = statusPayload.accountOrder ?? {};
 
       // Detect custom models.providers entries not in onboard.status.
       // WORKAROUND: gateway doesn't report env-var-only provider plugins
@@ -499,6 +504,37 @@ export function ProvidersSection({
       setLoading(false);
     }
   }, [gw, routingApi]);
+
+  // Provider connection, cache flush and discovery completion can each emit a
+  // catalogue change for one add operation. Serialise those reads and collapse
+  // anything that arrives mid-request into one trailing refresh. The existing
+  // rows stay mounted throughout; the skeleton is only for the first load.
+  const loadInFlightRef = useRef<Promise<void> | null>(null);
+  const loadPendingRef = useRef(false);
+  const loadProviders = useCallback((): Promise<void> => {
+    if (loadInFlightRef.current) {
+      loadPendingRef.current = true;
+      return loadInFlightRef.current;
+    }
+
+    const run = async () => {
+      do {
+        loadPendingRef.current = false;
+        try {
+          await fetchProviders();
+        } catch {
+          // Keep the last good snapshot. A later event or reconnect retries it.
+        }
+      } while (loadPendingRef.current);
+    };
+
+    const promise = run().finally(() => {
+      loadInFlightRef.current = null;
+      setLoading(false);
+    });
+    loadInFlightRef.current = promise;
+    return promise;
+  }, [fetchProviders]);
 
   /**
    * Account cards sorted by (1) provider priority then (2) per-provider account
@@ -592,10 +628,18 @@ export function ProvidersSection({
     // browser tab. Those emit `config.changed` (the gateway's catalogue-changed
     // broadcast). The model picker already listens for it; this list must too,
     // or it goes stale until a manual reload even though the picker updated.
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const unsub = gw.on("config.changed", () => {
-      void loadProviders();
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void loadProviders();
+      }, PROVIDER_REFRESH_DEBOUNCE_MS);
     });
-    return () => unsub();
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsub();
+    };
   }, [status, gw, loadProviders]);
 
   // MIGRATE a legacy env-var credential onto the secure store (auth-profiles +
@@ -867,11 +911,11 @@ export function ProvidersSection({
     setRefreshMsg({});
     notifyProvidersChanged();
     onProviderAdded?.();
-    setTimeout(() => {
-      void loadProviders();
-      onProviderAdded?.();
-    }, 2000);
-  }, [loadProviders, closeModal, onProviderAdded]);
+    // ProviderSetupScreen follows onSuccess with recheck(loadProviders), while
+    // config.changed covers external changes. Only the first-run readiness gate
+    // needs a delayed second check for discovery-backed providers.
+    if (onProviderAdded) setTimeout(onProviderAdded, 2000);
+  }, [closeModal, onProviderAdded]);
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4">

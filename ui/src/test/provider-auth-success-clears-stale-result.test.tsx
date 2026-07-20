@@ -1,12 +1,17 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
   return {
     request,
+    listeners,
+    emit(event: string, payload: unknown = {}) {
+      for (const listener of listeners.get(event) ?? []) listener(payload);
+    },
     invalidateAccounts: vi.fn(),
     invalidateUsage: vi.fn(),
     providerUsage: { updatedAt: Date.now(), providers: [] } as {
@@ -16,7 +21,12 @@ const state = vi.hoisted(() => {
     gateway: {
       status: "connected",
       request,
-      on: vi.fn(() => () => {}),
+      on: vi.fn((event: string, listener: (payload: unknown) => void) => {
+        const eventListeners = listeners.get(event) ?? new Set();
+        eventListeners.add(listener);
+        listeners.set(event, eventListeners);
+        return () => eventListeners.delete(listener);
+      }),
     },
     routing: {
       getTable: vi.fn(async () => ({ providerOrder: [] })),
@@ -88,6 +98,8 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 describe("ProvidersSection credential changes", () => {
   beforeEach(() => {
     state.request.mockReset();
+    state.listeners.clear();
+    state.gateway.on.mockClear();
     state.invalidateAccounts.mockReset();
     state.invalidateUsage.mockReset();
     state.providerUsage = { updatedAt: Date.now(), providers: [] };
@@ -145,6 +157,10 @@ describe("ProvidersSection credential changes", () => {
     });
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("removes the old failed probe as soon as a provider sign-in succeeds", async () => {
     render(<ProvidersSection />);
 
@@ -180,5 +196,50 @@ describe("ProvidersSection credential changes", () => {
         profileId: "openai-codex:default",
       });
     });
+  });
+
+  it("keeps provider rows mounted while catalogue-change bursts refresh in the background", async () => {
+    let statusCalls = 0;
+    let resolveRefresh: ((value: {
+      ok: false;
+      error: { code: string; message: string };
+    }) => void) | undefined;
+    const defaultRequest = state.request.getMockImplementation();
+    state.request.mockImplementation((method: string, ...args: unknown[]) => {
+      if (method === "onboard.status") {
+        statusCalls += 1;
+        if (statusCalls > 1) {
+          return new Promise((resolve) => {
+            resolveRefresh = resolve;
+          });
+        }
+      }
+      return defaultRequest?.(method, ...args);
+    });
+
+    const { container } = render(<ProvidersSection />);
+    await screen.findByText("ChatGPT Subscription");
+
+    vi.useFakeTimers();
+    act(() => {
+      state.emit("config.changed", { reasons: ["catalog:providers.connect"] });
+      state.emit("config.changed", { reasons: ["catalog:flush"] });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    expect(statusCalls).toBe(2);
+    expect(screen.getByText("ChatGPT Subscription")).toBeInTheDocument();
+    expect(container.querySelector(".animate-pulse")).toBeNull();
+
+    await act(async () => {
+      resolveRefresh?.({
+        ok: false,
+        error: { code: "UNAVAILABLE", message: "Retry shortly" },
+      });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("ChatGPT Subscription")).toBeInTheDocument();
   });
 });
