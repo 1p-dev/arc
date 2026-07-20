@@ -65,7 +65,7 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("Search is discovery, not validation");
   });
 
-  it("shares only the public gws cache across the secure execution boundary", async () => {
+  it("uses a disposable gws cache across the secure execution boundary", async () => {
     const [shared, agenda] = await Promise.all([
       readFile(path.join(repoRoot, "plugin", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
       readFile(
@@ -74,14 +74,21 @@ describe("Google Workspace skill contract", () => {
       ),
     ]);
 
-    expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$PWD/.easy/gws-cache"');
+    expect(shared).toContain('mktemp -d "$PWD/.easy/gws-cache.XXXXXX"');
+    expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_CONFIG_DIR"');
+    expect(shared).toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="<returned-cache-path>"');
     expect(shared).toContain("different `HOME`");
     expect(shared).toContain("same working directory");
-    expect(shared).toContain("Keep only public `gws` cache data here");
+    expect(shared).toContain("unique per operation");
+    expect(shared).toContain("account-specific helper state such as `account_timezone`");
     expect(shared).toContain("Do not add a Discovery host or wildcard host or path");
+    expect(shared).toContain('"$PWD"/.easy/gws-cache.*) rm -rf -- "$GWS_CONFIG_DIR"');
+    expect(shared).toContain("Never reuse the directory for another operation or account");
+    expect(shared).toContain("retrying indefinitely");
     expect(agenda).toContain("/calendar/v3/users/me/settings/timezone");
     expect(agenda).toContain("/calendar/v3/users/me/calendarList");
     expect(agenda).toContain("/calendar/v3/calendars/");
     expect(agenda).toContain("--timezone");
+    expect(agenda).toContain("Do not reuse its `account_timezone` cache between Google accounts");
   });
 });
