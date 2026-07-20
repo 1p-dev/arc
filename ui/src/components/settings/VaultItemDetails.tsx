@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ChevronDown,
   FileKey2,
+  KeyRound,
   Loader2,
   Plus,
   Trash2,
@@ -456,55 +457,59 @@ export function VaultItemDetails({
       </div>
 
       <section>
-        <div className="flex items-start gap-3">
-          <FileKey2 className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="break-words text-lg font-semibold">{item.metadata.title}</h1>
-              {item.status !== "active" && <Badge variant="idle">{item.status}</Badge>}
-              {item.metadata.exposure === "legacy-exposed" && (
-                <Badge variant="warn">Legacy (agent-readable)</Badge>
-              )}
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {item.metadata.description ?? "No description supplied."}
-            </p>
-            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-              <div>
-                <dt className="text-xs text-muted-foreground">Project</dt>
-                <dd className="mt-0.5 break-words text-xs font-medium text-foreground">{ownerProject}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Created</dt>
-                <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.createdAt)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Updated</dt>
-                <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.updatedAt)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Reference</dt>
-                <dd className="mt-0.5 font-mono text-xs text-foreground" title={item.ref.id}>{item.ref.id.slice(0, 8)}</dd>
-              </div>
-            </dl>
-            {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {item.metadata.tags.map((tag) => (
-                  <Badge key={`tag:${tag}`} variant="secondary">{tag}</Badge>
-                ))}
-                {item.metadata.aliases.map((alias) => (
-                  <Badge key={`alias:${alias}`} variant="outline">{alias}</Badge>
-                ))}
-              </div>
-            )}
-            {item.metadata.exposure === "legacy-exposed" && (
-              <p className="mt-3 flex gap-2 text-xs text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>This item is stored in the vault, but an older copy (an environment variable or file) is still readable by older apps. Move and test those apps before removing the old copy.</span>
-              </p>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {item.metadata.exposure === "legacy-exposed" ? (
+            <FileKey2 className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <KeyRound
+              className="h-5 w-5 shrink-0 text-yellow-500 dark:text-yellow-400"
+              aria-label="Stored natively in the vault"
+              role="img"
+            />
+          )}
+          <h1 className="break-words text-lg font-semibold">{item.metadata.title}</h1>
+          {item.status !== "active" && <Badge variant="idle">{item.status}</Badge>}
+          {item.metadata.exposure === "legacy-exposed" && (
+            <Badge variant="warn">Legacy (agent-readable)</Badge>
+          )}
         </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {item.metadata.description ?? "No description supplied."}
+        </p>
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-muted-foreground">Project</dt>
+            <dd className="mt-0.5 break-words text-xs font-medium text-foreground">{ownerProject}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Created</dt>
+            <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.createdAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Updated</dt>
+            <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.updatedAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Reference</dt>
+            <dd className="mt-0.5 font-mono text-xs text-foreground" title={item.ref.id}>{item.ref.id.slice(0, 8)}</dd>
+          </div>
+        </dl>
+        {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {item.metadata.tags.map((tag) => (
+              <Badge key={`tag:${tag}`} variant="secondary">{tag}</Badge>
+            ))}
+            {item.metadata.aliases.map((alias) => (
+              <Badge key={`alias:${alias}`} variant="outline">{alias}</Badge>
+            ))}
+          </div>
+        )}
+        {item.metadata.exposure === "legacy-exposed" && (
+          <p className="mt-3 flex gap-2 text-xs text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>This item is stored in the vault, but an older copy (an environment variable or file) is still readable by older apps. Move and test those apps before removing the old copy.</span>
+          </p>
+        )}
       </section>
 
       <Tabs value={tab} onValueChange={setTab}>
