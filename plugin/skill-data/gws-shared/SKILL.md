@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.1
+version: 1.2.2
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -30,7 +30,7 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 
 For every operation:
 
-1. Reuse the exact connected `oauth-bundle` ref already held in the current task or checkpoint. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
+1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
 2. Prime the public Discovery cache outside the vault proxy immediately before the API call: `gws schema <service>.<resource>.<method> >/dev/null`. This request carries no credential and prevents the exact-host proxy from receiving a separate Discovery-host request.
 3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Derive the HTTPS host and path from the cached Discovery document, permit only the methods and paths needed by the task, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Never use wildcard hosts or paths.
 4. Run the unchanged `gws` command with the approved binding ID in `exec`'s `vaultBinding` field. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` yourself and do not place the binding ID in command text, files or notes.

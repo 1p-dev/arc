@@ -21,6 +21,16 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain("canonical item identity");
     expect(skill).toContain("Do not rediscover it by metadata search");
     expect(skill).toContain("conversation TODO");
+    expect(skill).toContain("human context future agents need");
+    expect(skill).toContain("what the user plans to use this Workspace connection for");
+    expect(skill).toContain("Do not save Vault refs, connection IDs, OAuth details");
+    expect(skill).not.toContain("If setup may continue after `/new`");
+    expect(skill).toContain("The setup unit is one Easy tenant instance");
+    expect(skill).toContain("Individual employees do not each create an app");
+    expect(skill).toContain("Easy - <organisation> - <instance>");
+    expect(skill).toContain("Easy web - <instance hostname>");
+    expect(skill).toContain("separate Web client for each instance's exact callback");
+    expect(skill).toContain("central company callback router is a separate custom architecture");
     expect(skill).toContain("There is no separate Easy settings page");
     expect(skill).toContain("This is separate from Drive folder sync and rclone");
     expect(skill).not.toContain("gws auth login");

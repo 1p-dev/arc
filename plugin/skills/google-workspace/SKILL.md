@@ -34,6 +34,18 @@ There is no separate Easy settings page for this flow. The agent guides the tena
 
 New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. This is separate from Drive folder sync and rclone. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
 
+### Ownership and useful Google names
+
+Explain the boundary before sending the administrator into Google Cloud. The setup unit is one Easy tenant instance: one Google Workspace or Cloud administrator creates the Internal app for that instance. Individual employees do not each create an app, although each Google account that is connected must complete Google's own sign-in and consent. The callback returned by `connections requirements` is derived from this instance's public URL and must appear exactly in the Web client's authorised redirect URIs.
+
+Offer names that make the owner and instance obvious, using the organisation name plus a stable instance, environment or hostname label:
+
+- Google Cloud project display name: `Easy - <organisation> - <instance>`, for example `Easy - Example Co - Production`.
+- OAuth app name: `Easy for <organisation> - <instance>`, for example `Easy for Example Co - Production`.
+- Web OAuth client name: `Easy web - <instance hostname>`, for example `Easy web - easy.example.test`.
+
+Recommend one organisation-owned project, Internal app and Web client per Easy instance for the simplest ownership and isolation. If one company operates several Easy instances, it may reuse one Google Cloud project and Internal consent configuration, but should create a separate Web client for each instance's exact callback. A single client can list several exact redirect URIs, but that shares one client secret across instances and is not the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Easy instance, where its OAuth state is stored.
+
 1. Choose only the services required for the user's request and choose `readonly` unless writes are necessary. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and the chosen `access`.
 2. Give the administrator the returned callback URL, API list and scope list. Guide them through Google Cloud: create or select a project owned by their organisation, configure the OAuth consent audience as **Internal**, enable exactly the returned APIs, create an OAuth client of type **Web application**, add the exact callback URL as an authorised redirect URI, then download the client JSON. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
 3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
@@ -66,11 +78,13 @@ New guided connections currently support Calendar, Docs, Drive API access, Gmail
 }
 ```
 
-Treat the returned native Vault ref as the canonical item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO. If setup may continue after `/new`, `/reset` or in another chat, follow `agent-memory` and save the checkpoint to a private or project memory system; never put tenant state in shared skill notes.
+Treat the returned native Vault ref as the canonical item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO.
 
 4. Stop immediately after `user_prompt`. On the next turn, pass the exact returned native Vault reference to `connections` with `action:"start"`, the same services and access. Do not rediscover it by metadata search. If access was changed, repair access to that same ref; search only when exact lookup confirms the item is missing. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
 5. Add the returned connection ID and next action to the same checkpoint, then give the user the Google authorisation URL. Do not store the authorisation URL, poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
 6. When the `connected` system card arrives, reuse the checkpointed Vault ref and continue the original Workspace request without searching for the item again. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
+
+Once connected, load `agent-memory` and record the human context future agents need: what the user plans to use this Workspace connection for, which Workspace services matter, and any lasting read-only or write preference or account label they supplied. Put reusable setup or operating lessons in the relevant Google Workspace skill notes instead. Do not save Vault refs, connection IDs, OAuth details or other technical setup state as memory.
 
 ## Prerequisites
 
