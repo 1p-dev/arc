@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Agent } from "@mariozechner/pi-agent-core";
+import type { SessionManager } from "@mariozechner/pi-coding-agent";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import {
   ensureSessionTranscriptHeader,
@@ -11,6 +13,7 @@ import {
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import {
+  buildSystemEntryMessage,
   formatSystemEntryText,
   type SystemEntryMeta,
   type SystemEntryType,
@@ -114,6 +117,75 @@ export type AppendSystemEntryParams = {
 export type AppendSystemEntryToTranscriptParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
   transcriptPath: string;
 };
+
+export type AppendSystemEntryToSessionManagerParams = Omit<
+  AppendSystemEntryParams,
+  "sessionKey"
+> & {
+  sessionManager: SessionManager;
+  /** Keep the live agent state aligned with the transcript during an active run. */
+  agent?: Agent;
+};
+
+function findSystemEntryByIdempotencyKey(
+  sessionManager: SessionManager,
+  idempotencyKey: string,
+): { id?: string } | undefined {
+  const entries = sessionManager.getEntries();
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (
+      entry.type === "message" &&
+      (entry.message as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey
+    ) {
+      return { id: entry.id };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Append through a caller-owned live SessionManager. Mid-run emitters must use
+ * this path instead of opening a second manager, otherwise the two writers can
+ * fork the transcript parent chain. The optional live Agent receives the same
+ * message so a continuation in this run sees the entry immediately.
+ */
+export function appendSystemEntryToSessionManager(
+  params: AppendSystemEntryToSessionManagerParams,
+): AppendSystemEntryResult {
+  try {
+    if (params.idempotencyKey) {
+      const existing = findSystemEntryByIdempotencyKey(
+        params.sessionManager,
+        params.idempotencyKey,
+      );
+      if (existing) {
+        return { ok: true, ...(existing.id ? { messageId: existing.id } : {}) };
+      }
+    }
+
+    const message = buildSystemEntryMessage({
+      type: params.type,
+      text: params.text,
+      ...(params.severity ? { severity: params.severity } : {}),
+      ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+      ...(params.modelContextLimit !== undefined
+        ? { modelContextLimit: params.modelContextLimit }
+        : {}),
+      ...(params.data ? { data: params.data } : {}),
+      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      ...(params.now !== undefined ? { now: params.now } : {}),
+    });
+    const appended = params.sessionManager.appendMessage(message);
+    params.agent?.appendMessage(message);
+    return {
+      ok: true,
+      ...(typeof appended === "string" ? { messageId: appended } : {}),
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 /** Append through the canonical system-entry shape when the caller already
  * resolved the transcript and must avoid a second session lookup. */

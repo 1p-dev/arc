@@ -43,6 +43,11 @@ import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
 } from "../compaction-real-conversation.js";
+import {
+  appendCompactionStatusToLiveSession,
+  appendCompactionStatusToTranscript,
+  type CompactionStatusState,
+} from "../compaction-status.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
@@ -1072,6 +1077,27 @@ export async function compactEmbeddedPiSessionDirect(
         );
       }
 
+      const compactionOperationId = `${runId}:${diagId}`;
+      let durableCompactionStarted = false;
+      let durableCompactionClosed = false;
+      const writeDurableCompactionStatus = (state: CompactionStatusState): boolean => {
+        const statusResult = appendCompactionStatusToLiveSession({
+          sessionManager,
+          agent: session.agent,
+          operationId: compactionOperationId,
+          state,
+          runId,
+          trigger,
+        });
+        if (!statusResult.ok) {
+          log.warn("compaction status entry not written", {
+            state,
+            errorMessage: statusResult.error ?? "unknown error",
+          });
+        }
+        return statusResult.ok;
+      };
+
       try {
         const prior = await sanitizeSessionHistory({
           messages: session.messages,
@@ -1118,6 +1144,7 @@ export async function compactEmbeddedPiSessionDirect(
           observedTokenCount,
           estimateTokensFn: estimateTokens,
         });
+        durableCompactionStarted = writeDurableCompactionStatus("running");
         const { hookSessionKey, missingSessionKey } = await runBeforeCompactionHooks({
           hookRunner,
           sessionId: params.sessionId,
@@ -1147,6 +1174,10 @@ export async function compactEmbeddedPiSessionDirect(
           log.info(
             `[compaction] skipping — no real conversation messages (sessionKey=${params.sessionKey ?? params.sessionId})`,
           );
+          if (durableCompactionStarted) {
+            durableCompactionClosed = true;
+            writeDurableCompactionStatus("skipped");
+          }
           return {
             ok: true,
             compacted: false,
@@ -1208,6 +1239,10 @@ export async function compactEmbeddedPiSessionDirect(
               `delta.estTokens=${typeof preMetrics.estTokens === "number" && typeof postMetrics.estTokens === "number" ? postMetrics.estTokens - preMetrics.estTokens : "unknown"}`,
           );
         }
+        if (durableCompactionStarted) {
+          durableCompactionClosed = true;
+          writeDurableCompactionStatus("completed");
+        }
         await runAfterCompactionHooks({
           hookRunner,
           sessionId: params.sessionId,
@@ -1254,6 +1289,15 @@ export async function compactEmbeddedPiSessionDirect(
             details: result.details,
           },
         };
+      } catch (error) {
+        if (durableCompactionStarted && !durableCompactionClosed) {
+          durableCompactionClosed = true;
+          const description = describeUnknownError(error).toLowerCase();
+          writeDurableCompactionStatus(
+            params.abortSignal?.aborted || description.includes("cancel") ? "cancelled" : "failed",
+          );
+        }
+        throw error;
       } finally {
         await flushPendingToolResultsAfterIdle({
           agent: session?.agent,
@@ -1296,6 +1340,27 @@ export async function compactEmbeddedPiSession(
       });
       ensureContextEnginesInitialized();
       const contextEngine = await resolveContextEngine(params.config);
+      const engineCompactionOperationId = `${params.runId ?? params.sessionId}:${
+        params.diagId?.trim() || createCompactionDiagId()
+      }`;
+      let durableEngineCompactionStarted = false;
+      let durableEngineCompactionClosed = false;
+      const writeDurableEngineCompactionStatus = (state: CompactionStatusState): boolean => {
+        const statusResult = appendCompactionStatusToTranscript({
+          transcriptPath: params.sessionFile,
+          operationId: engineCompactionOperationId,
+          state,
+          runId: params.runId ?? params.sessionId,
+          trigger: params.trigger ?? "manual",
+        });
+        if (!statusResult.ok) {
+          log.warn("context-engine compaction status entry not written", {
+            state,
+            errorMessage: statusResult.error ?? "unknown error",
+          });
+        }
+        return statusResult.ok;
+      };
       try {
         // Resolve token budget from model context window so the context engine
         // knows the compaction target.  The runner's afterTurn path passes this
@@ -1337,6 +1402,9 @@ export async function compactEmbeddedPiSession(
           workspaceDir: resolveUserPath(params.workspaceDir),
           messageProvider: resolvedMessageProvider,
         };
+        if (engineOwnsCompaction) {
+          durableEngineCompactionStarted = writeDurableEngineCompactionStatus("running");
+        }
         // Engine-owned compaction doesn't load the transcript at this level, so
         // message counts are unavailable.  We pass sessionFile so hook subscribers
         // can read the transcript themselves if they need exact counts.
@@ -1382,6 +1450,18 @@ export async function compactEmbeddedPiSession(
             sessionFile: params.sessionFile,
           });
         }
+        if (durableEngineCompactionStarted) {
+          durableEngineCompactionClosed = true;
+          writeDurableEngineCompactionStatus(
+            params.abortSignal?.aborted
+              ? "cancelled"
+              : result.ok && result.compacted
+                ? "completed"
+                : result.ok
+                  ? "skipped"
+                  : "failed",
+          );
+        }
         if (
           result.ok &&
           result.compacted &&
@@ -1418,6 +1498,12 @@ export async function compactEmbeddedPiSession(
               }
             : undefined,
         };
+      } catch (error) {
+        if (durableEngineCompactionStarted && !durableEngineCompactionClosed) {
+          durableEngineCompactionClosed = true;
+          writeDurableEngineCompactionStatus(params.abortSignal?.aborted ? "cancelled" : "failed");
+        }
+        throw error;
       } finally {
         await contextEngine.dispose?.();
       }

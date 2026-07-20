@@ -12,10 +12,6 @@ import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { TodoCard } from "@/components/chat/TodoCard";
-import {
-  CompactionRunningIndicator,
-  OC_COMPACTING_SENTINEL,
-} from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -234,14 +230,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
   );
   const hasAnyContent = segments.length > 0;
 
-  // While `/compact` runs the streaming overlay carries a single sentinel text
-  // block. Swap it for the animated widget, which stops the instant the overlay
-  // clears and the real "Compacted" reply lands.
-  const isCompacting =
-    segments.length === 1 &&
-    segments[0].kind === "text" &&
-    segments[0].text.trim() === OC_COMPACTING_SENTINEL;
-
   const isLast = message.isLast;
   // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
   // run doesn't flash the indicator on the next run's initial empty message.
@@ -271,7 +259,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // into the already-reserved footer slot while the model continues. Opacity
   // only: the footer box must never change height.
   const showFooterEqualizer =
-    isRunning && !isCompacting && !showArtifactIndicator &&
+    isRunning && !showArtifactIndicator &&
     (lastSegment?.kind !== "activity" || !lastActivityHasRunningPart);
 
   // Safe to bail now -- all hooks above ran unconditionally.
@@ -286,7 +274,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     );
   }
-  if (!hasAnyContent && !isRunning && !showArtifactIndicator && !isCompacting) return null;
+  if (!hasAnyContent && !isRunning && !showArtifactIndicator) return null;
 
   return (
     <div className="flex items-start gap-3">
@@ -320,100 +308,94 @@ export const AssistantMessage = memo(function AssistantMessage() {
           </button>
         </div>
         <div className="text-foreground pb-3 text-base">
-          {isCompacting ? (
-            <CompactionRunningIndicator />
-          ) : (
-            <>
-              {segments.map((seg) => {
-                if (seg.kind === "text") {
-                  return <SmartText key={seg.key} text={seg.text} />;
-                }
-                if (seg.kind === "activity") {
-                  const anyRunning = seg.parts.some((p) => p.isRunning);
-                  // Teammate replies that came back inside sessions_send tool
-                  // results exist ONLY in that JSON -- surface each as a
-                  // team-chat message under the pills so the operator sees the
-                  // reply even when the agent never quotes it (e.g. the relay
-                  // turn died in a gateway restart).
-                  const teammateReplies = seg.parts.flatMap((p) => {
-                    if (p.type !== "tool-call") return [];
-                    const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
-                    return parsed ? [parsed] : [];
-                  });
-                  return (
-                    <Fragment key={seg.key}>
-                      <ActivityGroup
-                        parts={seg.parts}
-                        isActive={anyRunning}
-                        model={msgModel}
-                        usage={msgUsage}
-                      />
-                      {teammateReplies.map((r, j) => (
-                        <TeamChatMessageCard
-                          key={`${seg.key}-reply-${j}`}
-                          embedded
-                          sourceSessionKey={r.sessionKey}
-                          text={r.reply}
-                        />
-                      ))}
-                    </Fragment>
-                  );
-                }
-                if (seg.kind === "user-prompt") {
-                  return (
-                    <UserPromptCardWrapper
-                      key={seg.key}
-                      args={seg.args}
-                      toolCallId={seg.toolCallId}
-                      result={seg.result}
-                      isRunning={seg.isRunning}
-                      agentId={agentName}
+          {segments.map((seg) => {
+            if (seg.kind === "text") {
+              return <SmartText key={seg.key} text={seg.text} />;
+            }
+            if (seg.kind === "activity") {
+              const anyRunning = seg.parts.some((p) => p.isRunning);
+              // Teammate replies that came back inside sessions_send tool
+              // results exist ONLY in that JSON -- surface each as a
+              // team-chat message under the pills so the operator sees the
+              // reply even when the agent never quotes it (e.g. the relay
+              // turn died in a gateway restart).
+              const teammateReplies = seg.parts.flatMap((p) => {
+                if (p.type !== "tool-call") return [];
+                const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
+                return parsed ? [parsed] : [];
+              });
+              return (
+                <Fragment key={seg.key}>
+                  <ActivityGroup
+                    parts={seg.parts}
+                    isActive={anyRunning}
+                    model={msgModel}
+                    usage={msgUsage}
+                  />
+                  {teammateReplies.map((r, j) => (
+                    <TeamChatMessageCard
+                      key={`${seg.key}-reply-${j}`}
+                      embedded
+                      sourceSessionKey={r.sessionKey}
+                      text={r.reply}
                     />
-                  );
-                }
-                if (seg.kind === "todo") {
-                  return <TodoCard key={seg.key} result={seg.result} isRunning={seg.isRunning} />;
-                }
-                if (seg.kind === "media") {
-                  const fileParts = extractFileParts(seg.parts);
-                  const imageParts = extractImageParts(seg.parts);
-                  const audioUrls = extractAudioParts(seg.parts);
-                  return (
-                    <div key={seg.key} className="my-2 space-y-2">
-                      {fileParts.map((part, index) => (
-                        <UserFilePart
-                          key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
-                          data={part.data}
-                          filename={part.filename}
-                          mimeType={part.mimeType}
-                          workspaceId={part.workspaceId}
-                          path={part.path}
-                        />
-                      ))}
-                      {imageParts.map((part, index) => (
-                        <UserImagePart
-                          key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
-                          image={part.image}
-                          filename={part.filename}
-                          mimeType={part.mimeType}
-                          workspaceId={part.workspaceId}
-                          path={part.path}
-                        />
-                      ))}
-                      {audioUrls.map((url, index) => (
-                        <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
-                      ))}
-                    </div>
-                  );
-                }
-                return null;
-              })}
-              {showArtifactIndicator && (
-                <div className="mt-2">
-                  <ArtifactStreamingIndicator />
+                  ))}
+                </Fragment>
+              );
+            }
+            if (seg.kind === "user-prompt") {
+              return (
+                <UserPromptCardWrapper
+                  key={seg.key}
+                  args={seg.args}
+                  toolCallId={seg.toolCallId}
+                  result={seg.result}
+                  isRunning={seg.isRunning}
+                  agentId={agentName}
+                />
+              );
+            }
+            if (seg.kind === "todo") {
+              return <TodoCard key={seg.key} result={seg.result} isRunning={seg.isRunning} />;
+            }
+            if (seg.kind === "media") {
+              const fileParts = extractFileParts(seg.parts);
+              const imageParts = extractImageParts(seg.parts);
+              const audioUrls = extractAudioParts(seg.parts);
+              return (
+                <div key={seg.key} className="my-2 space-y-2">
+                  {fileParts.map((part, index) => (
+                    <UserFilePart
+                      key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
+                      data={part.data}
+                      filename={part.filename}
+                      mimeType={part.mimeType}
+                      workspaceId={part.workspaceId}
+                      path={part.path}
+                    />
+                  ))}
+                  {imageParts.map((part, index) => (
+                    <UserImagePart
+                      key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
+                      image={part.image}
+                      filename={part.filename}
+                      mimeType={part.mimeType}
+                      workspaceId={part.workspaceId}
+                      path={part.path}
+                    />
+                  ))}
+                  {audioUrls.map((url, index) => (
+                    <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
+                  ))}
                 </div>
-              )}
-            </>
+              );
+            }
+            return null;
+          })}
+          {showArtifactIndicator && (
+            <div className="mt-2">
+              <ArtifactStreamingIndicator />
+            </div>
           )}
         </div>
         {/* Footer slot -- a fixed-height box reserved from the moment the

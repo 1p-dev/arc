@@ -110,6 +110,84 @@ describe("compaction hook wiring", () => {
     });
   });
 
+  it("persists paired typed status entries through the live session writer", () => {
+    const entries: Array<{ type: "message"; id: string; message: Record<string, unknown> }> = [];
+    const appendMessage = vi.fn((message: Record<string, unknown>) => {
+      const id = `entry-${entries.length + 1}`;
+      entries.push({ type: "message", id, message });
+      return id;
+    });
+    const appendAgentMessage = vi.fn();
+    const ctx = {
+      params: {
+        runId: "run-durable",
+        sessionKey: "agent:main:web-durable",
+        sessionManager: {
+          appendMessage,
+          getEntries: () => entries,
+        },
+        session: {
+          messages: [],
+          sessionFile: "/tmp/durable.jsonl",
+          agent: { appendMessage: appendAgentMessage },
+        },
+      },
+      state: {
+        compactionInFlight: false,
+      },
+      log: { debug: vi.fn(), warn: vi.fn() },
+      ensureCompactionPromise: vi.fn(),
+      maybeResolveCompactionWait: vi.fn(),
+      incrementCompactionCount: vi.fn(),
+      getCompactionCount: () => 1,
+    };
+
+    handleAutoCompactionStart(ctx as never, { reason: "threshold" });
+    handleAutoCompactionEnd(
+      ctx as never,
+      {
+        type: "auto_compaction_end",
+        result: { summary: "done" },
+        willRetry: false,
+      } as never,
+    );
+
+    expect(entries).toHaveLength(2);
+    const runningData = (
+      entries[0]?.message.openclawSystem as { data?: { operationId?: string } } | undefined
+    )?.data;
+    const completedData = (
+      entries[1]?.message.openclawSystem as { data?: { operationId?: string } } | undefined
+    )?.data;
+    expect(runningData?.operationId).toMatch(/^run-durable:/);
+    expect(completedData?.operationId).toBe(runningData?.operationId);
+    expect(entries.map((entry) => entry.message)).toMatchObject([
+      {
+        content: "[system] Conversation compaction is in progress.",
+        openclawSystem: {
+          type: "compaction",
+          rollupKey: "compaction:status",
+          modelContextLimit: 1,
+          data: {
+            state: "running",
+            runId: "run-durable",
+            trigger: "threshold",
+          },
+        },
+      },
+      {
+        content: "[system] Conversation compaction completed.",
+        openclawSystem: {
+          type: "compaction",
+          data: {
+            state: "completed",
+          },
+        },
+      },
+    ]);
+    expect(appendAgentMessage).toHaveBeenCalledTimes(2);
+  });
+
   it("calls runAfterCompaction when willRetry is false", () => {
     hookMocks.runner.hasHooks.mockReturnValue(true);
 

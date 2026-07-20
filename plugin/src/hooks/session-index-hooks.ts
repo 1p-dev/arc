@@ -261,8 +261,8 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
   // the post-compaction size directly so the picker rechecks immediately.
   // Unified compaction signal -- start. Fires for BOTH manual /compact and
   // the runner's overflow auto-compaction (both call sites go through the
-  // before_compaction hook). UI subscribes once and drives the same animated
-  // "Compacting…" indicator regardless of trigger.
+  // before_compaction hook). The UI uses this only to reconcile the durable
+  // typed status row promptly; the broadcast itself is not display state.
   api.on("before_compaction", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
@@ -291,9 +291,10 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       // Always broadcast the end signal even when no usable tokenCount is
       // available -- the overflow recovery path in run.ts doesn't always have
       // a tokensAfter value to hand off, and a missing tokenCount must NOT
-      // suppress the UI's "Compacting…" indicator dismissal. The session-index
-      // prompt-size update below gates on the count; the detailed usage
-      // segment resets regardless.
+      // suppress transcript reconciliation. The durable terminal status closes
+      // the indicator; this signal accelerates the structural history reset.
+      // The session-index prompt-size update below gates on the count; the
+      // detailed usage segment resets regardless.
       emitChatCompactionEnd(sessionKey, {
         agentId: ctx.agentId,
         tokensAfter: tokenCountValid ? tokenCount : undefined,

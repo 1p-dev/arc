@@ -4,6 +4,21 @@ import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
+  it("renders the durable running compaction status", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "compaction",
+          severity: "info",
+          data: { source: "compaction", event: "status", state: "running" },
+        }}
+        text="Conversation compaction is in progress."
+      />,
+    );
+
+    expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
+  });
+
   it.each([
     {
       type: "gateway-restart",

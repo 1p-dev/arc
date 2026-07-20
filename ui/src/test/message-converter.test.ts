@@ -923,6 +923,81 @@ describe("message-converter team-chat identity", () => {
 });
 
 describe("message-converter system entries", () => {
+  it("keeps the latest running compaction lifecycle entry", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-compact", transcriptSeqs: [60] },
+      {
+        role: "user",
+        content: "[system] Conversation compaction is in progress.",
+        messageId: "compact-running",
+        transcriptSeqs: [61],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: { source: "compaction", event: "status", state: "running" },
+        },
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
+      {
+        id: "msg-seq-61",
+        custom: {
+          system: {
+            type: "compaction",
+            data: { state: "running" },
+          },
+        },
+      },
+    ]);
+  });
+
+  it("uses the durable terminal entry to retire the running compaction status", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-before", transcriptSeqs: [62] },
+      {
+        role: "user",
+        content: "[system] Conversation compaction is in progress.",
+        messageId: "compact-running-2",
+        transcriptSeqs: [63],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: { source: "compaction", event: "status", state: "running" },
+        },
+      },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "native-compaction" },
+        messageId: "native-compaction",
+        transcriptSeqs: [64],
+      },
+      {
+        role: "user",
+        content: "[system] Conversation compaction completed.",
+        messageId: "compact-completed",
+        transcriptSeqs: [65],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: { source: "compaction", event: "status", state: "completed" },
+        },
+      },
+      { role: "assistant", content: "Done", messageId: "a-after", transcriptSeqs: [66] },
+    ]);
+
+    expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
+    const timeline = out[0].metadata?.custom?.timelineAfter as
+      | UiSystemTimelineEntry[]
+      | undefined;
+    expect(timeline).toHaveLength(1);
+    expect(timeline?.[0].custom?.compaction).toEqual({ id: "native-compaction" });
+    expect(JSON.stringify(out)).not.toContain('"state":"running"');
+    expect(JSON.stringify(out)).not.toContain('"state":"completed"');
+  });
+
   it("folds a visible system card without shifting the following message id", () => {
     const out = convertToThreadMessages([
       { role: "user", content: "Start", messageId: "u-card", transcriptSeqs: [70] },

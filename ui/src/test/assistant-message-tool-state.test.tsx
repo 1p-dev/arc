@@ -69,11 +69,6 @@ vi.mock("@/components/chat/TodoCard", () => ({
   TodoCard: () => null,
 }));
 
-vi.mock("@/components/chat/CompactionRunningIndicator", () => ({
-  CompactionRunningIndicator: () => null,
-  OC_COMPACTING_SENTINEL: "__compacting__",
-}));
-
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
   ActivityGroup: ({ isActive }: { isActive: boolean }) => (
     <div data-testid="activity-group" data-active={String(isActive)} />

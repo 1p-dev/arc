@@ -1,11 +1,51 @@
+import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@mariozechner/pi-agent-core";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import {
+  appendCompactionStatusToLiveSession,
+  type CompactionStatusState,
+} from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
-export function handleAutoCompactionStart(ctx: EmbeddedPiSubscribeContext) {
+function appendDurableCompactionStatus(params: {
+  ctx: EmbeddedPiSubscribeContext;
+  operationId: string;
+  state: CompactionStatusState;
+  trigger?: string;
+}): void {
+  const sessionManager = params.ctx.params.sessionManager;
+  if (!sessionManager) {
+    return;
+  }
+  const result = appendCompactionStatusToLiveSession({
+    sessionManager,
+    agent: params.ctx.params.session.agent,
+    operationId: params.operationId,
+    state: params.state,
+    runId: params.ctx.params.runId,
+    ...(params.trigger ? { trigger: params.trigger } : {}),
+  });
+  if (!result.ok) {
+    params.ctx.log.warn(`compaction status entry not written: ${result.error ?? "unknown error"}`);
+  }
+}
+
+export function handleAutoCompactionStart(
+  ctx: EmbeddedPiSubscribeContext,
+  evt?: { reason?: unknown },
+) {
   ctx.state.compactionInFlight = true;
+  const operationId = `${ctx.params.runId}:${randomUUID()}`;
+  ctx.state.activeCompactionOperationId = operationId;
+  const trigger = typeof evt?.reason === "string" ? evt.reason : undefined;
+  appendDurableCompactionStatus({
+    ctx,
+    operationId,
+    state: "running",
+    ...(trigger ? { trigger } : {}),
+  });
   ctx.ensureCompactionPromise();
   ctx.log.debug(`embedded run compaction start: runId=${ctx.params.runId}`);
   emitAgentEvent({
@@ -40,7 +80,12 @@ export function handleAutoCompactionStart(ctx: EmbeddedPiSubscribeContext) {
 
 export function handleAutoCompactionEnd(
   ctx: EmbeddedPiSubscribeContext,
-  evt: AgentEvent & { willRetry?: unknown; result?: unknown; aborted?: unknown },
+  evt: AgentEvent & {
+    willRetry?: unknown;
+    result?: unknown;
+    aborted?: unknown;
+    errorMessage?: unknown;
+  },
 ) {
   ctx.state.compactionInFlight = false;
   const willRetry = Boolean(evt.willRetry);
@@ -50,6 +95,18 @@ export function handleAutoCompactionEnd(
   // and context was trimmed — the counter must reflect that.  (#38905)
   const hasResult = evt.result != null;
   const wasAborted = Boolean(evt.aborted);
+  const status: CompactionStatusState = wasAborted
+    ? "cancelled"
+    : hasResult
+      ? "completed"
+      : typeof evt.errorMessage === "string" && evt.errorMessage.trim()
+        ? "failed"
+        : "skipped";
+  const operationId = ctx.state.activeCompactionOperationId;
+  if (operationId) {
+    appendDurableCompactionStatus({ ctx, operationId, state: status });
+  }
+  ctx.state.activeCompactionOperationId = undefined;
   if (hasResult && !wasAborted) {
     ctx.incrementCompactionCount?.();
   }
@@ -89,6 +146,16 @@ export function handleAutoCompactionEnd(
         });
     }
   }
+}
+
+/** Close the durable status before an active subscription is torn down. */
+export function handleAutoCompactionSubscriptionClosed(ctx: EmbeddedPiSubscribeContext): void {
+  const operationId = ctx.state.activeCompactionOperationId;
+  if (!operationId) {
+    return;
+  }
+  appendDurableCompactionStatus({ ctx, operationId, state: "cancelled" });
+  ctx.state.activeCompactionOperationId = undefined;
 }
 
 function clearStaleAssistantUsageOnSessionMessages(ctx: EmbeddedPiSubscribeContext): void {

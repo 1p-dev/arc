@@ -8,6 +8,7 @@
 
 import { memo, useContext, useState } from "react";
 import { useMessage } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
@@ -27,6 +28,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   custom,
 }: SystemEntryRendererProps) {
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
+  const threadIsRunning = useAuiState((state) => state.thread.isRunning);
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
   const compaction = custom?.compaction as { id?: string } | undefined;
 
@@ -94,6 +96,13 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       .replace(/\[e:INSTRUCTIONS\][\s\S]*?(\[\/e:INSTRUCTIONS\]|$)/g, "")
       .replace(/\s{2,}/g, " ")
       .trim();
+    if (
+      system.type === "compaction" &&
+      system.data?.state === "running" &&
+      !threadIsRunning
+    ) {
+      return null;
+    }
     return <SystemNoticeCard system={system} text={text} />;
   }
   return null;

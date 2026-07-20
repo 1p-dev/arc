@@ -2913,6 +2913,7 @@ export async function runEmbeddedAttempt(
 
       const subscription = subscribeEmbeddedPiSession({
         session: activeSession,
+        sessionManager,
         runId: params.runId,
         hookRunner: getGlobalHookRunner() ?? undefined,
         verboseLevel: params.verboseLevel,

@@ -29,7 +29,6 @@ import type {
 } from "@/lib/message-converter";
 import { mapRawChatMessages } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   buildSignedWorkspaceFileUrl,
@@ -3063,27 +3062,23 @@ export function useChatSync(
     }, delayMs);
   }, [requestTranscriptSync]);
 
-  // Unified compaction signal -- the server fires chat.compaction.start /
-  // .end from the embedded runner's before/after compaction hooks, which BOTH
-  // the manual `/compact` and the in-run overflow auto-compaction go through.
-  // We drive the same animated "Compacting…" widget (via the OC sentinel on
-  // the streaming overlay) from a single listener, regardless of trigger. The
-  // local sentinel that sendSlashCommand sets for /compact is harmless
-  // redundancy -- it just shows instantly while this push event arrives a
-  // poll-tick later (and survives the doFetch after the end event).
+  // Compaction start/end broadcasts are refresh hints only. The animated
+  // indicator comes from the durable typed transcript lifecycle, so reconnects
+  // and a second viewer reconstruct the same state without client synthesis.
   // Debounce timer for transcript-mutation reconciles (coalesce a burst of
   // session_index.updated, e.g. streamed audio-chunk appends).
   useOrchestrationEvents(useCallback((event) => {
     if (event.entityId !== sessionKeyRef.current) return;
 
-    // Compaction: drive the animated "Compacting…" widget; reconcile on end.
+    // Pull the durable start row promptly; reset after completion because
+    // compaction rewrites transcript lineage and adds a native divider.
     if (event.type === "chat.compaction.start") {
-      setStreamingMessage(buildStreamingMessage(OC_COMPACTING_SENTINEL, []));
+      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-start");
       return;
     }
     if (event.type === "chat.compaction.end") {
-      // Clear the indicator and pull fresh history so the new compaction divider
-      // + reply land in the thread without a reload.
+      // Drop any unrelated command overlay and pull fresh history so the
+      // durable terminal row, compaction divider and reply land without reload.
       setStreamingMessage(null);
       scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-end", "reset");
       return;
@@ -4057,19 +4052,15 @@ export function useChatSync(
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
 
-    // Show an explicit in-progress message while the command runs. chat.send
-    // acks immediately and runs the command (e.g. compaction) asynchronously
-    // with no streaming output, so otherwise there is only a bare spinner.
-    // Rendered via the streaming overlay (cleared in finally when the result
-    // lands), so it survives history polls during a long compaction.
+    // Ordinary commands use a local running line. `/compact` is deliberately
+    // excluded: its indicator is the durable typed transcript entry emitted by
+    // the gateway, never a browser-only streaming sentinel.
     const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-    // For /compact, carry a sentinel that AssistantMessage swaps for the
-    // animated compacting widget; other commands show a plain running line.
-    const runningText =
+    setStreamingMessage(
       commandName === "/compact"
-        ? OC_COMPACTING_SENTINEL
-        : `Running \`${commandName}\`…`;
-    setStreamingMessage(buildStreamingMessage(runningText, []));
+        ? null
+        : buildStreamingMessage(`Running \`${commandName}\`…`, []),
+    );
 
     try {
       const res = await gateway.request("chat.send", {

@@ -24,6 +24,7 @@ import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compar
 import { isModelFresh } from "@/components/ModelPickerModal";
 import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
+import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { MessageCallbacksContext } from "./contexts";
@@ -914,6 +915,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   // entry here; the gateway model-context adapter omits that same duplicate.
   if (system.data?.source === "voice" && system.data?.event === "interrupted") {
     return null;
+  }
+  if (system.type === "compaction" && system.data?.state === "running") {
+    return <CompactionRunningIndicator />;
   }
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;

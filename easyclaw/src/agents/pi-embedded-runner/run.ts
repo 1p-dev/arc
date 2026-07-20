@@ -39,6 +39,7 @@ import {
   loadAuthProfileStoreForRuntime,
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
+import { appendCompactionStatusToTranscript } from "../compaction-status.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
   CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -1522,6 +1523,28 @@ export async function runEmbeddedPiAgent(
               // notified even on overflow-recovery compactions.
               const overflowEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
               const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
+              const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
+              let durableOverflowCompactionStarted = false;
+              const writeDurableOverflowCompactionStatus = (
+                state: "running" | "completed" | "cancelled" | "failed" | "skipped",
+              ) => {
+                const statusResult = appendCompactionStatusToTranscript({
+                  transcriptPath: params.sessionFile,
+                  operationId: overflowCompactionOperationId,
+                  state,
+                  runId: params.runId,
+                  trigger: "overflow",
+                });
+                if (!statusResult.ok) {
+                  log.warn(
+                    `overflow compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                  );
+                }
+                return statusResult.ok;
+              };
+              if (overflowEngineOwnsCompaction) {
+                durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
+              }
               if (overflowHookRunner?.hasHooks("before_compaction")) {
                 try {
                   await overflowHookRunner.runBeforeCompaction(
@@ -1595,6 +1618,17 @@ export async function runEmbeddedPiAgent(
                   `contextEngine.compact() threw during overflow recovery for ${provider}/${modelId}: ${String(compactErr)}`,
                 );
                 compactResult = { ok: false, compacted: false, reason: String(compactErr) };
+              }
+              if (durableOverflowCompactionStarted) {
+                writeDurableOverflowCompactionStatus(
+                  params.abortSignal?.aborted
+                    ? "cancelled"
+                    : compactResult.ok && compactResult.compacted
+                      ? "completed"
+                      : compactResult.ok
+                        ? "skipped"
+                        : "failed",
+                );
               }
               if (
                 compactResult.ok &&

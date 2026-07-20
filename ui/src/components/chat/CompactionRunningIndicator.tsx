@@ -1,19 +1,9 @@
 import { FoldVertical } from "lucide-react";
 
 /**
- * Sentinel placed in the streaming overlay's text while `/compact` runs.
- * AssistantMessage detects it and renders {@link CompactionRunningIndicator}
- * instead of the raw text. Kept as a single token so it never collides with
- * real assistant prose.
- */
-export const OC_COMPACTING_SENTINEL = "[[oc:compacting]]";
-
-/**
- * Animated in-progress widget shown while a `/compact` command runs. The UI
- * sets the {@link OC_COMPACTING_SENTINEL} on the streaming message for the
- * command's duration; AssistantMessage swaps that for this widget. It animates
- * while the message is present and stops the instant the run completes (the
- * streaming overlay is cleared and the real "Compacted" reply lands).
+ * Animated widget for the latest durable typed compaction status entry. The
+ * paired terminal entry removes it from the rendered lifecycle on completion,
+ * cancellation or failure.
  */
 export function CompactionRunningIndicator() {
   return (

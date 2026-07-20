@@ -1603,20 +1603,105 @@ function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRo
   return rows;
 }
 
-export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
-  // First pass: pair tool_result content with preceding assistant messages
-  const paired = pairToolResults(messages);
+const COMPACTION_STATUS_STATES = new Set([
+  "running",
+  "completed",
+  "cancelled",
+  "failed",
+  "skipped",
+]);
 
-  // Second pass: hide a duplicated synthetic tools-load continuation only
+function readCompactionStatus(message: RawChatMessage): string | undefined {
+  if (
+    message.system?.type !== "compaction" ||
+    message.system.data?.source !== "compaction" ||
+    message.system.data?.event !== "status"
+  ) {
+    return undefined;
+  }
+  const state = message.system.data.state;
+  return typeof state === "string" && COMPACTION_STATUS_STATES.has(state)
+    ? state
+    : undefined;
+}
+
+/**
+ * Compaction status entries are an append-only lifecycle in the transcript.
+ * Render only its latest live edge. Terminal entries close the indicator but
+ * remain durable, while their transcript sequences are folded onto a visible
+ * neighbour so history pagination keeps its exact floor.
+ */
+function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
+  let latestStatusIndex = -1;
+  let latestStatus: string | undefined;
+  for (let index = 0; index < messages.length; index++) {
+    const status = readCompactionStatus(messages[index]);
+    if (status) {
+      latestStatusIndex = index;
+      latestStatus = status;
+    }
+  }
+  if (latestStatusIndex < 0) {
+    return messages;
+  }
+
+  // A later durable row proves that an unclosed running marker is stale (for
+  // example after a process restart). Optimistic queued rows have no sequence
+  // and do not hide a genuinely active compaction.
+  const hasLaterDurableRow = messages
+    .slice(latestStatusIndex + 1)
+    .some((message) => (message.transcriptSeqs?.length ?? 0) > 0);
+  const keepLatestRunning = latestStatus === "running" && !hasLaterDurableRow;
+  const result: RawChatMessage[] = [];
+  let coveredSeqs: number[] = [];
+
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    const status = readCompactionStatus(message);
+    const keep = index === latestStatusIndex && status === "running" && keepLatestRunning;
+    if (status && !keep) {
+      coveredSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
+      continue;
+    }
+
+    if (coveredSeqs.length > 0) {
+      result.push({
+        ...message,
+        coveredSeqs: [...coveredSeqs, ...(message.coveredSeqs ?? [])],
+      });
+      coveredSeqs = [];
+    } else {
+      result.push(message);
+    }
+  }
+
+  if (coveredSeqs.length > 0 && result.length > 0) {
+    const last = result[result.length - 1];
+    result[result.length - 1] = {
+      ...last,
+      coveredSeqs: [...(last.coveredSeqs ?? []), ...coveredSeqs],
+    };
+  }
+  return result;
+}
+
+export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
+  // First pass: reduce durable compaction lifecycle rows to the active edge.
+  const withCompactionStatus = foldCompactionStatusLifecycle(messages);
+
+  // Second pass: pair tool_result content with preceding assistant messages
+  const paired = pairToolResults(withCompactionStatus);
+
+  // Third pass: hide a duplicated synthetic tools-load continuation only
   // when its successful, scheduled tool result is already rendered inside the
   // preceding assistant activity. This makes the final continuation response
   // adjacent so the normal assistant merge can keep the whole run together.
   const withoutDuplicateToolsLoadedRows = collapseToolsLoadedContinuations(paired);
 
-  // Third pass: merge consecutive assistant messages into one
+  // Fourth pass: merge consecutive assistant messages into one
   const merged = mergeConsecutiveAssistant(withoutDuplicateToolsLoadedRows);
 
-  // Fourth pass: keep rendered system markers out of assistant-ui's indexed
+  // Fifth pass: keep rendered system markers out of assistant-ui's indexed
   // message list when there is a stable row immediately before them. They are
   // rendered after that row instead, preserving chronology without shifting
   // or remounting every message below the insertion point.
