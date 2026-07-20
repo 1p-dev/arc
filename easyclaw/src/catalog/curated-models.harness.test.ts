@@ -4,7 +4,7 @@ import { harnessModelIdFor } from "./curated-models.js";
 describe("harnessModelIdFor", () => {
   it("codex: strips the provider and appends a [high] effort suffix", () => {
     expect(harnessModelIdFor("codex", "openai-codex/gpt-5.5")).toBe("gpt-5.5[high]");
-    expect(harnessModelIdFor("codex", "gpt-5.4")).toBe("gpt-5.4[high]");
+    expect(harnessModelIdFor("codex", "gpt-5.6-terra")).toBe("gpt-5.6-terra[high]");
   });
 
   it("codex: keeps an explicit effort suffix (idempotent)", () => {

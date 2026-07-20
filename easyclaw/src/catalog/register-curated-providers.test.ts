@@ -60,6 +60,15 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     expect(terra?.reasoning).toBe(true);
   });
 
+  it("omits bare GPT-5.4 while retaining its named direct-API variants", () => {
+    const openaiIds = CURATED.openai.map((model) => model.id);
+    expect(openaiIds).not.toContain("gpt-5.4");
+    expect(openaiIds).toEqual(
+      expect.arrayContaining(["gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano"]),
+    );
+    expect(CURATED.codex.map((model) => model.id)).not.toContain("gpt-5.4");
+  });
+
   it("keeps exactly one recommended chat default per curated provider", () => {
     const chatProviders = [
       "anthropic",

@@ -604,14 +604,13 @@ const OPENAI_API_COSTS = {
   "gpt-5.6-luna": { input: 1, output: 6, cacheRead: 0.1, cacheWrite: 1.25 },
   "gpt-5.5": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 0 },
   "gpt-5.5-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
-  "gpt-5.4": { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
   "gpt-5.4-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
   "gpt-5.4-mini": { input: 0.75, output: 4.5, cacheRead: 0.075, cacheWrite: 0 },
   "gpt-5.4-nano": { input: 0.2, output: 1.25, cacheRead: 0.02, cacheWrite: 0 },
 } as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
 
-// gpt-5.5 / gpt-5.4 metadata is shared with the Codex rows below (same model,
-// different transport/window) -- author it once.
+// GPT-5.5 metadata is shared with the Codex row below (same model, different
+// transport/window) -- author it once.
 const GPT_55_META: CuratedModelMeta = {
   releasedAt: "2026-04-23",
   tokenUsage: "high",
@@ -619,14 +618,6 @@ const GPT_55_META: CuratedModelMeta = {
   description:
     "GPT-5.5 (23 Apr 2026): built for long-horizon agentic tasks (plan, use tools, and keep going for minutes or hours), using fewer tokens per task at GPT-5.4 latency, with lower hallucination in law, medicine and finance. Up to 1M-token context.",
 };
-const GPT_54_META: CuratedModelMeta = {
-  releasedAt: "2026-03-05",
-  tokenUsage: "average",
-  tagline: "First general model with native computer use",
-  description:
-    "GPT-5.4 (5 Mar 2026): the first general-purpose model with native, state-of-the-art computer use (75% OSWorld-Verified), improved deep research, and a 33% reduction in factual errors versus 5.2. Up to 1M-token context.",
-};
-
 const openaiRow = (
   id: string,
   name: string,
@@ -726,16 +717,8 @@ const OPENAI: CuratedModel[] = [
       note: "Reasoning floor is medium; responses can take minutes.",
     },
   },
-  {
-    ...openaiRow("gpt-5.4", "GPT-5.4", true, GPT_54_META),
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh"],
-      native: "off",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-      note: "Does not reason unless effort is raised.",
-    },
-  },
+  // Bare GPT-5.4 is intentionally absent from both direct OpenAI and Codex
+  // (operator decision 2026-07-20). The named Pro, Mini and Nano variants remain.
   {
     ...openaiRow("gpt-5.4-pro", "GPT-5.4 Pro", true, {
       releasedAt: "2026-03-05",
@@ -807,9 +790,9 @@ const OPENAI: CuratedModel[] = [
 // ── OpenAI Codex (ChatGPT OAuth) ────────────────────────────────────────────
 // GPT-5.5 in Codex advertises a 400K total window, but that is 272K input +
 // 128K reserved output (openai/codex#19409, #19319) -- contextWindow is the
-// INPUT window (maxTokens is the output budget), so 272K, same as gpt-5.4
-// Codex. NOT the old flat 240K and NOT the 400K total. Direct-OpenAI gpt-5.5
-// is 1M via the API -- a different provider entry above.
+// INPUT window (maxTokens is the output budget), so 272K. NOT the old flat
+// 240K and NOT the 400K total. Direct-OpenAI gpt-5.5 is 1M via the API -- a
+// different provider entry above.
 // gpt-5.3-codex was withdrawn by OpenAI (see plugin/src/removed-models.ts):
 // do NOT re-add it -- it no longer resolves, and the boot model-routing
 // scanner strips withdrawn ids from injected definitions.
@@ -831,10 +814,10 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   // This is not a coding-only restriction: effectiveCapabilities also projects
   // `agentic: "native"`, the general autonomous-work signal, unless overridden.
   capabilities: { coding: "native" },
-  // The Codex/ChatGPT surface advertises low..xhigh for BOTH gpt-5.5 and
-  // gpt-5.4 (per-account truth: GET /backend-api/codex/models
-  // supported_reasoning_levels) — no "none" on this surface. "fast" =
-  // service_tier "priority" (1.5x speed at 2-2.5x credit burn, Plus/Pro).
+  // The Codex/ChatGPT GPT-5.5 surface advertises low..xhigh (per-account truth:
+  // GET /backend-api/codex/models supported_reasoning_levels) — no "none" on
+  // this surface. GPT-5.6 rows override this ladder below. "fast" = service_tier
+  // "priority" (1.5x speed at 2-2.5x credit burn, Plus/Pro).
   effort: {
     levels: ["low", "medium", "high", "xhigh"],
     native: "medium",
@@ -930,7 +913,6 @@ const CODEX: CuratedModel[] = [
       toggles: { fast: true, verbosity: true },
     },
   },
-  codexRow("gpt-5.4", "GPT-5.4", GPT_54_META),
 ];
 
 // ── xAI (display/discovery-only; dispatch via the bundled xai provider) ─────
@@ -2283,8 +2265,8 @@ function findCuratedRow(provider: string, id: string): CuratedModel | undefined 
 
 /**
  * Like findCuratedRow, but a dated snapshot id also resolves to its catalogue
- * row (`claude-sonnet-4-6-20260217` -> `claude-sonnet-4-6`). Longest matching
- * row id wins so `gpt-5.4` never shadows `gpt-5.4-mini`.
+ * row (`claude-sonnet-4-6-20260217` -> `claude-sonnet-4-6`). The longest
+ * matching row id wins so a base row cannot shadow a suffixed variant.
  */
 function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undefined {
   const exact = findCuratedRow(provider, id);

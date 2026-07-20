@@ -96,7 +96,7 @@ describe("effortSpecForModel lookup", () => {
     expect(spec.levels).not.toContain("xhigh"); // 4.6 generation has max, not xhigh
   });
 
-  it("prefers the longest matching row id (gpt-5.4-mini is not gpt-5.4)", () => {
+  it("resolves a dated suffix against the full variant id", () => {
     const mini = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini" });
     expect(mini.toggles?.verbosity).toBe(true);
     const dated = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini-2026-03-17" });
@@ -131,8 +131,8 @@ describe("clampEffortLevel", () => {
   it("maps unsupported off/adaptive on constrained models", () => {
     const fable = curatedEffortSpec("anthropic", "claude-fable-5")!;
     expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
-    const gpt54 = curatedEffortSpec("openai", "gpt-5.4")!;
-    expect(clampEffortLevel("adaptive", gpt54)).toBe(gpt54.default);
+    const gpt54Mini = curatedEffortSpec("openai", "gpt-5.4-mini")!;
+    expect(clampEffortLevel("adaptive", gpt54Mini)).toBe(gpt54Mini.default);
     const fixed = curatedEffortSpec("xai", "grok-build-0.1")!;
     expect(clampEffortLevel("off", fixed)).toBe("adaptive"); // single fixed level
   });
