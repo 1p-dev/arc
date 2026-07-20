@@ -121,7 +121,7 @@ function baseUrlEnvVar(ep: EndpointDescriptor): string {
   return ep.id === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
 }
 
-function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; note?: string } {
+function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
   if (ep.id === "anthropic") {
     return {
       curl: [
@@ -144,6 +144,12 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
         `  apiKey: "ek_...",`,
         `});`,
       ].join("\n"),
+      agents: [
+        `# Claude Code and Anthropic-native agents:`,
+        `export ANTHROPIC_BASE_URL="${sdkBaseUrlFor(ep, origin)}"`,
+        `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
+        `export ANTHROPIC_MODEL="<model>"   # an id from the models list above`,
+      ].join("\n"),
       note: "Anthropic clients may also send the key as the x-api-key header instead of Authorization: Bearer.",
     };
   }
@@ -165,6 +171,12 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
       `  baseURL: "${sdkBaseUrlFor(ep, origin)}",`,
       `  apiKey: "ek_...",`,
       `});`,
+    ].join("\n"),
+    agents: [
+      `# Codex CLI, Aider, Roo Code, Cline and other OpenAI-compatible agents:`,
+      `export OPENAI_BASE_URL="${sdkBaseUrlFor(ep, origin)}"`,
+      `export OPENAI_API_KEY="ek_..."`,
+      `# GUI tools: paste the base URL and key into the app's provider settings instead.`,
     ].join("\n"),
   };
 }
@@ -725,6 +737,7 @@ function EndpointCard({
       {showQuickstart && (
         <div className="mt-2 space-y-3">
           <SnippetBlock label="curl" code={qs.curl} onCopy={onCopy} />
+          <SnippetBlock label="Coding agents" code={qs.agents} onCopy={onCopy} />
           <SnippetBlock label={qs.sdkLabel} code={qs.sdk} onCopy={onCopy} />
           <p className="text-[11px] text-muted-foreground">
             Replace <code className="font-mono">&lt;model&gt;</code> with an id from the models URL above.
