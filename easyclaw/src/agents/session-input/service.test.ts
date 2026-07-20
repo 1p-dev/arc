@@ -98,6 +98,131 @@ describe("session input delivery service", () => {
     expect(harness.store.countQueued()).toBe(0);
   });
 
+  it("consumes at-most-once input before adapter work without overlapping its chat", async () => {
+    const firstRun = deferred();
+    const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
+      if (item.idempotencyKey === "restart-once") {
+        await firstRun.promise;
+      }
+    });
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    const restartRequest = {
+      sessionKey: "agent:main:restart-once",
+      idempotencyKey: "restart-once",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Review the interrupted turn",
+      },
+      consumeOnClaim: true as const,
+    };
+    harness.service.deliver(restartRequest);
+    harness.advance(1);
+    harness.service.deliver({
+      sessionKey: restartRequest.sessionKey,
+      idempotencyKey: "later-input",
+      input: { kind: "user", text: "Later input" },
+    });
+
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(runTurn).toHaveBeenCalledOnce());
+    expect(harness.store.countQueued(restartRequest.sessionKey)).toBe(1);
+    expect(harness.service.deliver(restartRequest).status).toBe("processed");
+
+    await harness.service.drainNow();
+    expect(runTurn).toHaveBeenCalledOnce();
+
+    firstRun.resolve();
+    await vi.waitFor(() => expect(runTurn).toHaveBeenCalledTimes(2));
+    await harness.service.waitForIdle();
+    expect(runTurn.mock.calls.map(([item]) => item.idempotencyKey)).toEqual([
+      "restart-once",
+      "later-input",
+    ]);
+  });
+
+  it("does not retry at-most-once input when its adapter attempt fails", async () => {
+    const runTurn = vi.fn(async () => {
+      throw new Error("gateway stopped before run start");
+    });
+    const harness = createHarness({ runTurn });
+    harnesses.push(harness);
+    const request = {
+      sessionKey: "agent:main:restart-failure",
+      idempotencyKey: "restart-failure",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Review the interrupted turn",
+      },
+      consumeOnClaim: true as const,
+    };
+    harness.service.deliver(request);
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      harness.advance(2_000);
+      await harness.service.drainNow();
+    }
+
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(0);
+    expect(harness.service.deliver(request).status).toBe("processed");
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+  });
+
+  it("does not reclaim at-most-once input after the old gateway stops", async () => {
+    const first = createHarness({
+      runTurn: vi.fn(
+        async (_item, signal) =>
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          ),
+      ),
+    });
+    harnesses.push(first);
+    const request = {
+      sessionKey: "agent:main:restart-once-service",
+      idempotencyKey: "restart-once-service-1",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Review the interrupted turn",
+      },
+      consumeOnClaim: true as const,
+    };
+    first.service.deliver(request);
+    await first.service.drainNow();
+    await vi.waitFor(() => expect(first.deps.runTurn).toHaveBeenCalledOnce());
+    expect(first.store.countQueued()).toBe(0);
+    first.service.stop();
+    await first.service.waitForIdle();
+
+    const secondRunTurn = vi.fn(async () => {});
+    const second = createSessionInputDeliveryService({
+      store: first.store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: secondRunTurn,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), warn: vi.fn() },
+      now: () => 5_000,
+      leaseMs: 1_000,
+      pollMs: 60_000,
+    });
+    second.start();
+    await second.drainNow();
+    await second.waitForIdle();
+
+    expect(secondRunTurn).not.toHaveBeenCalled();
+    expect(second.deliver(request).status).toBe("processed");
+    second.stop();
+  });
+
   it("drops one repeatedly failing head and continues the same chat queue", async () => {
     const runTurn = vi.fn(async (item: { payload: { input: { text: string } } }) => {
       if (item.payload.input.text === "bad") throw new Error("permanent adapter failure");

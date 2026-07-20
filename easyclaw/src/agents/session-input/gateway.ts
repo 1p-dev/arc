@@ -109,6 +109,7 @@ export function createGatewaySessionInputDeliveryService(params: {
   subagent: SessionInputSubagentRuntime;
   logger: Logger;
   store?: SessionInputQueueStore;
+  beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
   const service = createSessionInputDeliveryService({
@@ -150,39 +151,44 @@ export function createGatewaySessionInputDeliveryService(params: {
         throw new Error("target chat no longer exists");
       }
       const input = item.payload.input;
-      const started = await abortable(
-        params.subagent.run({
-          sessionKey: item.sessionKey,
-          message: input.text,
-          deliver: false,
-          idempotencyKey: item.idempotencyKey,
-          clientMessageId: item.idempotencyKey,
-          ...(input.kind === "user" && input.inputProvenance
-            ? { inputProvenance: input.inputProvenance }
-            : {}),
-          ...(input.kind === "system"
-            ? {
-                inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
-                ...(input.suppressAssistantDisplay !== undefined
-                  ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
-                  : {}),
-              }
-            : {}),
-        }),
-        signal,
-      );
-      while (!signal.aborted) {
-        const result = await abortable(
-          params.subagent.waitForRun({ runId: started.runId, timeoutMs: WAIT_SLICE_MS }),
+      const finishRunRegistration = params.beforeRunTurn?.(item);
+      try {
+        const started = await abortable(
+          params.subagent.run({
+            sessionKey: item.sessionKey,
+            message: input.text,
+            deliver: false,
+            idempotencyKey: item.idempotencyKey,
+            clientMessageId: item.idempotencyKey,
+            ...(input.kind === "user" && input.inputProvenance
+              ? { inputProvenance: input.inputProvenance }
+              : {}),
+            ...(input.kind === "system"
+              ? {
+                  inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
+                  ...(input.suppressAssistantDisplay !== undefined
+                    ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
+                    : {}),
+                }
+              : {}),
+          }),
           signal,
         );
-        if (result.status === "timeout") continue;
-        if (result.status === "error") {
-          throw new Error(result.error || "queued session input turn failed");
+        while (!signal.aborted) {
+          const result = await abortable(
+            params.subagent.waitForRun({ runId: started.runId, timeoutMs: WAIT_SLICE_MS }),
+            signal,
+          );
+          if (result.status === "timeout") continue;
+          if (result.status === "error") {
+            throw new Error(result.error || "queued session input turn failed");
+          }
+          return;
         }
-        return;
+        throw new Error("session input service stopped");
+      } finally {
+        finishRunRegistration?.();
       }
-      throw new Error("session input service stopped");
     },
     appendFailureNotice: async (item, attempts) => {
       const result = await appendSystemEntryInSessionLane({

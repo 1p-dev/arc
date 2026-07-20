@@ -39,6 +39,11 @@ export type DeliverSessionInputParams = {
   input: SessionInput;
   /** When supplied, an active run is steered only if its channel origin matches exactly. */
   origin?: SessionInputOrigin;
+  /**
+   * At-most-once delivery. The queue records a processed receipt and removes
+   * the item in the same transaction that claims it, before adapter work starts.
+   */
+  consumeOnClaim?: true;
 };
 
 export type SessionInputReceiptStatus = "queued" | "duplicate" | "processed" | "dropped";
@@ -52,6 +57,7 @@ export type StoredSessionInputPayload = {
   version: 1;
   input: SessionInput;
   origin?: SessionInputOrigin;
+  consumeOnClaim?: true;
 };
 
 export type QueuedSessionInput = {
@@ -67,6 +73,8 @@ export type QueuedSessionInput = {
   lastError?: string;
   createdAt: number;
   updatedAt: number;
+  /** The store committed the consume-on-claim receipt before returning this item. */
+  consumedOnClaim?: true;
 };
 
 export function toInputSystemEntry(

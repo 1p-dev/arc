@@ -133,6 +133,7 @@ import {
   releaseVaultMigration,
 } from "../vault/runtime.js";
 import { runSetupWizard } from "../wizard/setup.js";
+import { recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
@@ -1697,11 +1698,20 @@ export async function startGatewayServer(
     : createGatewaySessionInputDeliveryService({
         subagent: createPluginRuntime({ allowGatewaySubagentBinding: true }).subagent,
         logger: logSessionInput,
+        beforeRunTurn: registerGatewayRestartRecoveryRun,
       });
   if (sessionInputService) {
     setGatewaySessionInputRuntime({
       deliver: async (params) => sessionInputService.deliver(params),
     });
+    const restartRecovery = await recoverInterruptedRuns((params) =>
+      sessionInputService.deliver(params),
+    );
+    if (restartRecovery.found > 0) {
+      logSessionInput.info(
+        `gateway restart recovery: found=${restartRecovery.found} queued=${restartRecovery.queued} alreadyOwned=${restartRecovery.alreadyOwned} suppressed=${restartRecovery.suppressed} failed=${restartRecovery.failed}`,
+      );
+    }
     sessionInputService.start();
   }
 

@@ -113,6 +113,49 @@ describe("session input queue store", () => {
     ).toEqual(["delivery-restart"]);
   });
 
+  it("atomically receipts and removes at-most-once input in its claim transaction", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const request = {
+      sessionKey: "agent:main:restart-once",
+      idempotencyKey: "interrupted-run:gateway-restart",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Resume after restart",
+      },
+      consumeOnClaim: true as const,
+    };
+    store.enqueue(request, { now: 1, deliveryId: "delivery-restart-once" });
+    db.exec(`
+      CREATE TRIGGER reject_restart_claim_delete
+      BEFORE DELETE ON session_input_queue
+      WHEN OLD.delivery_id = 'delivery-restart-once'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced delete failure');
+      END;
+    `);
+
+    expect(() =>
+      store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 1 }),
+    ).toThrow();
+    expect(store.countQueued()).toBe(1);
+    expect(db.prepare("SELECT * FROM session_input_receipts").all()).toEqual([]);
+
+    db.exec("DROP TRIGGER reject_restart_claim_delete");
+    const [claimed] = store.claimReadyHeads({ owner: "worker", now: 3, leaseMs: 50, limit: 1 });
+
+    expect(claimed).toMatchObject({
+      deliveryId: "delivery-restart-once",
+      consumedOnClaim: true,
+    });
+    expect(store.countQueued()).toBe(0);
+    expect(store.enqueue(request, { now: 4, deliveryId: "replacement" })).toEqual({
+      deliveryId: "delivery-restart-once",
+      status: "processed",
+    });
+  });
+
   it("removes consumed payloads and keeps a compact idempotency receipt", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

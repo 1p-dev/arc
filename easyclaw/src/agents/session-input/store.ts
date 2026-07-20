@@ -72,6 +72,39 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        attempts, available_at, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   );
+  const upsertReceipt = db.prepare(
+    `INSERT INTO session_input_receipts (
+       session_key, idempotency_key, delivery_id, outcome, completed_at
+     ) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(session_key, idempotency_key) DO UPDATE SET
+       delivery_id = excluded.delivery_id,
+       outcome = excluded.outcome,
+       completed_at = excluded.completed_at`,
+  );
+  const deleteClaimed = db.prepare(
+    "DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?",
+  );
+
+  const settleClaimed = (params: {
+    deliveryId: string;
+    sessionKey: string;
+    idempotencyKey: string;
+    owner: string;
+    outcome: "processed" | "dropped";
+    now: number;
+  }): void => {
+    upsertReceipt.run(
+      params.sessionKey,
+      params.idempotencyKey,
+      params.deliveryId,
+      params.outcome,
+      params.now,
+    );
+    const deleted = deleteClaimed.run(params.deliveryId, params.owner);
+    if (Number(deleted.changes ?? 0) !== 1) {
+      throw new Error(`Session input settlement lost its claim: ${params.deliveryId}`);
+    }
+  };
 
   return {
     enqueue(
@@ -84,6 +117,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         version: 1,
         input: params.input,
         ...(params.origin ? { origin: params.origin } : {}),
+        ...(params.consumeOnClaim ? { consumeOnClaim: true } : {}),
       };
       const payloadJson = JSON.stringify(payload);
 
@@ -128,16 +162,23 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       now: number;
       leaseMs: number;
       limit: number;
+      excludeSessionKeys?: readonly string[];
     }): QueuedSessionInput[] {
       if (params.limit <= 0) return [];
       db.exec("BEGIN IMMEDIATE");
       try {
+        const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+        const excludeSql =
+          excluded.length > 0
+            ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})`
+            : "";
         const candidates = db
           .prepare(
             `SELECT current.delivery_id
                FROM session_input_queue current
               WHERE current.available_at <= ?
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
+                ${excludeSql}
                 AND NOT EXISTS (
                   SELECT 1
                     FROM session_input_queue earlier
@@ -147,7 +188,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               ORDER BY current.rowid
               LIMIT ?`,
           )
-          .all(params.now, params.now, params.limit) as Array<{ delivery_id: string }>;
+          .all(params.now, params.now, ...excluded, params.limit) as Array<{
+          delivery_id: string;
+        }>;
         const claim = db.prepare(
           `UPDATE session_input_queue
               SET lease_owner = ?, lease_expires_at = ?, updated_at = ?
@@ -166,7 +209,25 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           );
           if (Number(result.changes ?? 0) !== 1) continue;
           const row = read.get(candidate.delivery_id) as QueueRow | undefined;
-          if (row) claimed.push(fromRow(row));
+          if (!row) {
+            throw new Error(`Claimed session input disappeared: ${candidate.delivery_id}`);
+          }
+          const item = fromRow(row);
+          if (item.payload.consumeOnClaim) {
+            // Receipt + deletion share this claim transaction. A gateway crash
+            // can therefore happen before both or after both, never between them.
+            settleClaimed({
+              deliveryId: item.deliveryId,
+              sessionKey: item.sessionKey,
+              idempotencyKey: item.idempotencyKey,
+              owner: params.owner,
+              outcome: "processed",
+              now: params.now,
+            });
+            claimed.push({ ...item, consumedOnClaim: true });
+          } else {
+            claimed.push(item);
+          }
         }
         db.exec("COMMIT");
         return claimed;
@@ -246,25 +307,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           db.exec("COMMIT");
           return false;
         }
-        db.prepare(
-          `INSERT INTO session_input_receipts (
-             session_key, idempotency_key, delivery_id, outcome, completed_at
-           ) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(session_key, idempotency_key) DO UPDATE SET
-             delivery_id = excluded.delivery_id,
-             outcome = excluded.outcome,
-             completed_at = excluded.completed_at`,
-        ).run(
-          params.sessionKey,
-          params.idempotencyKey,
-          params.deliveryId,
-          params.outcome,
-          params.now,
-        );
-        db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?").run(
-          params.deliveryId,
-          params.owner,
-        );
+        settleClaimed({
+          deliveryId: params.deliveryId,
+          sessionKey: params.sessionKey,
+          idempotencyKey: params.idempotencyKey,
+          owner: params.owner,
+          outcome: params.outcome,
+          now: params.now,
+        });
         db.exec("COMMIT");
         return true;
       } catch (error) {

@@ -103,6 +103,13 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
   const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
   assertInput(params.input);
+  const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
+  if (consumeOnClaim !== undefined && consumeOnClaim !== true) {
+    throw new Error("consumeOnClaim must be true when supplied");
+  }
+  if (consumeOnClaim === true && params.input.kind !== "system") {
+    throw new Error("consumeOnClaim is only available for system inputs");
+  }
   const input = {
     ...params.input,
     text: params.input.text.trim(),
@@ -112,9 +119,15 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
     idempotencyKey,
     input,
     ...(params.origin ? { origin: params.origin } : {}),
+    ...(consumeOnClaim === true ? { consumeOnClaim: true as const } : {}),
   };
   try {
-    JSON.stringify({ version: 1, input, ...(params.origin ? { origin: params.origin } : {}) });
+    JSON.stringify({
+      version: 1,
+      input,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(consumeOnClaim === true ? { consumeOnClaim: true } : {}),
+    });
   } catch (error) {
     throw new Error(
       `session input must be JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
@@ -130,7 +143,10 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
   } catch {
     return false;
   }
-  return payload.origin === undefined || isPlainObject(payload.origin);
+  return (
+    (payload.origin === undefined || isPlainObject(payload.origin)) &&
+    (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true)
+  );
 }
 
 function errorText(error: unknown): string {
@@ -185,8 +201,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlight = new Map<string, Promise<void>>();
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
+  const inFlightSessions = new Set<string>();
 
   const finish = (item: QueuedSessionInput, outcome: "processed" | "dropped"): void => {
+    if (item.consumedOnClaim) {
+      return;
+    }
     if (stopped) return;
     const finished = deps.store.finish({
       deliveryId: item.deliveryId,
@@ -219,6 +239,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
   const fail = async (item: QueuedSessionInput, error: unknown): Promise<void> => {
     if (stopped) return;
+    if (item.consumedOnClaim) {
+      deps.logger.warn(
+        `consume-on-claim session input failed and will not be retried: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
+      );
+      return;
+    }
     const nextAttempts = item.attempts + 1;
     const terminal = nextAttempts >= maxAttempts;
     const failure = errorText(error);
@@ -254,25 +280,29 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     const controller = new AbortController();
     deliveryControllers.set(item.deliveryId, controller);
-    const heartbeat = setInterval(
-      () => {
-        if (stopped) return;
-        const extended = deps.store.extendLease({
-          deliveryId: item.deliveryId,
-          owner,
-          now: now(),
-          leaseMs,
-        });
-        if (!extended) {
-          deps.logger.debug?.(
-            `session input lease was not extended: deliveryId=${item.deliveryId}`,
-          );
-        }
-      },
-      Math.max(250, Math.floor(leaseMs / 3)),
-    );
-    heartbeat.unref?.();
-    heartbeatTimers.set(item.deliveryId, heartbeat);
+    const heartbeat = item.consumedOnClaim
+      ? undefined
+      : setInterval(
+          () => {
+            if (stopped) return;
+            const extended = deps.store.extendLease({
+              deliveryId: item.deliveryId,
+              owner,
+              now: now(),
+              leaseMs,
+            });
+            if (!extended) {
+              deps.logger.debug?.(
+                `session input lease was not extended: deliveryId=${item.deliveryId}`,
+              );
+            }
+          },
+          Math.max(250, Math.floor(leaseMs / 3)),
+        );
+    heartbeat?.unref?.();
+    if (heartbeat) {
+      heartbeatTimers.set(item.deliveryId, heartbeat);
+    }
 
     try {
       try {
@@ -337,7 +367,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         await fail(item, error);
       }
     } finally {
-      clearInterval(heartbeat);
+      if (heartbeat) {
+        clearInterval(heartbeat);
+      }
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
     }
@@ -363,8 +395,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         now: now(),
         leaseMs,
         limit: capacity,
+        excludeSessionKeys: [...inFlightSessions],
       });
       for (const item of claimed) {
+        inFlightSessions.add(item.sessionKey);
         const task = processOne(item)
           .catch((error) => {
             deps.logger.warn(
@@ -373,6 +407,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           })
           .finally(() => {
             inFlight.delete(item.deliveryId);
+            inFlightSessions.delete(item.sessionKey);
             kick();
           });
         inFlight.set(item.deliveryId, task);

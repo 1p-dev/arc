@@ -9,22 +9,29 @@
  *   - Each gateway process gets a fresh INSTANCE_ID at boot.
  *   - On run start we record {sessionKey, runId, instanceId} in a tiny file;
  *     on run end/error we remove it.
- *   - Detection is LAZY (no boot scan): when a session gets its NEXT run, before
- *     recording it we check the small file for a leftover entry on that same
- *     session whose instanceId != the current one. That entry was started by a
- *     process that is now gone -> the previous run was interrupted by a restart,
- *     so we append a gateway-restart system entry to that session and clear it.
+ *   - At boot, stale sessions are handed to the gateway-owned durable session
+ *     input queue. That queue consumes one idempotent continuation atomically
+ *     on claim, before attempting it, so crash loops cannot replay it.
+ *   - A continuation run is never itself recovered after another restart.
+ *   - If the durable handoff fails, the existing pre-dispatch and lifecycle
+ *     checks retain the marker and surface the same canonical restart input on
+ *     the next run.
  *
- * Zero boot cost; the notice surfaces the moment the user re-engages the session.
- * A clean shutdown that finished its runs leaves no leftover entry, so a graceful
- * deploy with nothing in flight produces no notice; a deploy that DID interrupt a
- * run surfaces it on the session's next turn. Writes are atomic (temp + rename);
- * all operations are best-effort and never throw into the run path.
+ * A clean shutdown that finished its runs leaves no leftover entry, so a
+ * graceful deploy with nothing in flight produces no continuation. Writes are
+ * atomic (temp + rename); failures remain best-effort and never throw into the
+ * live run path.
  */
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  QueuedSessionInput,
+  SessionSystemInput,
+} from "../agents/session-input/types.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
@@ -35,6 +42,7 @@ import {
 } from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
+const GATEWAY_RESTART_RUN_SUFFIX = ":gateway-restart";
 
 /** Per-process id, generated once at boot. Entries with a different id are stale. */
 const CURRENT_INSTANCE_ID = randomUUID();
@@ -44,7 +52,22 @@ type ActiveRun = {
   runId: string;
   instanceId: string;
   startedAt: number;
+  recovery?: "gateway-restart";
 };
+
+const gatewayRestartRecoveryRunIds = new Set<string>();
+
+export type InterruptedRunRecoverySummary = {
+  found: number;
+  queued: number;
+  alreadyOwned: number;
+  suppressed: number;
+  failed: number;
+};
+
+type DeliverInterruptedRun = (
+  params: DeliverSessionInputParams,
+) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
 
 function activeRunsPath(): string {
   return path.join(resolveStateDir(), "active-runs.json");
@@ -58,8 +81,32 @@ function isActiveRun(value: unknown): value is ActiveRun {
   return (
     typeof r.sessionKey === "string" &&
     typeof r.runId === "string" &&
-    typeof r.instanceId === "string"
+    typeof r.instanceId === "string" &&
+    (r.recovery === undefined || r.recovery === "gateway-restart")
   );
+}
+
+function isGatewayRestartRecoveryRun(run: ActiveRun): boolean {
+  return run.recovery === "gateway-restart";
+}
+
+/** Tag the next lifecycle record for a queue-owned gateway restart turn. */
+export function registerGatewayRestartRecoveryRun(
+  item: QueuedSessionInput,
+): (() => void) | undefined {
+  const input = item.payload.input;
+  const interruptedRunId = input.kind === "system" ? input.data?.runId : undefined;
+  if (
+    !item.consumedOnClaim ||
+    input.kind !== "system" ||
+    input.type !== "gateway-restart" ||
+    typeof interruptedRunId !== "string" ||
+    item.idempotencyKey !== `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`
+  ) {
+    return undefined;
+  }
+  gatewayRestartRecoveryRunIds.add(item.idempotencyKey);
+  return () => gatewayRestartRecoveryRunIds.delete(item.idempotencyKey);
 }
 
 function readActiveRuns(): ActiveRun[] {
@@ -99,29 +146,43 @@ function writeActiveRuns(runs: ActiveRun[]): void {
   }
 }
 
-/**
- * Lazily surface a gateway-restart for this session: if a leftover in-flight
- * entry from a previous process (stale instanceId) exists for `sessionKey`, the
- * previous run was interrupted by a restart -- emit one gateway-restart system
- * entry and drop the stale entries. Returns the runs list with stale entries for
- * this session removed (caller writes it).
- */
+/** One canonical model-facing input for both automatic and lazy recovery. */
+function buildGatewayRestartInput(marker: ActiveRun): {
+  idempotencyKey: string;
+  input: SessionSystemInput;
+  consumeOnClaim: true;
+} {
+  return {
+    idempotencyKey: `${marker.runId}${GATEWAY_RESTART_RUN_SUFFIX}`,
+    consumeOnClaim: true,
+    input: {
+      kind: "system",
+      type: "gateway-restart",
+      severity: "warn",
+      // Addressed to the model as much as the user: the previous reply was cut
+      // off mid-run, so the message above this notice may be unanswered or only
+      // partially handled. Do NOT tell the model to "continue from here" -- that
+      // reads as permission to ignore the dangling message.
+      text:
+        "The gateway restarted while this conversation was mid-response. " +
+        "The reply to the message before this notice may be missing or " +
+        "incomplete -- review that message and address anything left unanswered.",
+      rollupKey: "gateway-restart",
+      data: { runId: marker.runId, interruptedAt: marker.startedAt },
+    },
+  };
+}
+
 function buildGatewayRestartEntry(sessionKey: string, marker: ActiveRun): AppendSystemEntryParams {
+  const recovery = buildGatewayRestartInput(marker);
   return {
     sessionKey,
-    type: "gateway-restart",
-    severity: "warn",
-    // Addressed to the model as much as the user: the previous reply was cut
-    // off mid-run, so the message above this notice may be unanswered or only
-    // partially handled. Do NOT tell the model to "continue from here" -- that
-    // reads as permission to ignore the dangling message.
-    text:
-      "The gateway restarted while this conversation was mid-response. " +
-      "The reply to the message before this notice may be missing or " +
-      "incomplete -- review that message and address anything left unanswered.",
-    rollupKey: "gateway-restart",
-    data: { runId: marker.runId, interruptedAt: marker.startedAt },
-    idempotencyKey: `${marker.runId}:gateway-restart`,
+    type: recovery.input.type,
+    text: recovery.input.text,
+    ...(recovery.input.severity ? { severity: recovery.input.severity } : {}),
+    ...(recovery.input.rollupKey ? { rollupKey: recovery.input.rollupKey } : {}),
+    ...(recovery.input.data ? { data: recovery.input.data } : {}),
+    idempotencyKey: recovery.idempotencyKey,
   };
 }
 
@@ -179,12 +240,16 @@ function detectInterruptedRun(
   if (stale.length === 0) {
     return runs;
   }
-  const marker = stale[0];
-  surfaceInterruptedRunNotice({
-    sessionKey,
-    marker,
-    mode,
-  });
+  const marker = stale.find((run) => !isGatewayRestartRecoveryRun(run));
+  if (marker) {
+    surfaceInterruptedRunNotice({
+      sessionKey,
+      marker,
+      mode,
+    });
+  } else {
+    log.info(`gateway-restart: suppressed recursive recovery on ${sessionKey}`);
+  }
   return runs.filter((r) => !(r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID));
 }
 
@@ -214,6 +279,86 @@ export function surfaceInterruptedRun(sessionKey: string): void {
 }
 
 /**
+ * Queue one automatic continuation for every session left active by an older
+ * gateway process. Restart continuations are consumed atomically when claimed
+ * and are never retried. Only remove the file marker after the queue accepts
+ * responsibility; otherwise the existing lazy next-turn notice remains
+ * available as fallback. Queue-first ordering plus the stable idempotency key
+ * covers the cross-store crash window before the JSON marker is removed.
+ */
+export async function recoverInterruptedRuns(
+  deliver: DeliverInterruptedRun,
+): Promise<InterruptedRunRecoverySummary> {
+  const runs = readActiveRuns();
+  const staleBySession = new Map<string, ActiveRun[]>();
+  for (const run of runs) {
+    if (run.instanceId === CURRENT_INSTANCE_ID) {
+      continue;
+    }
+    const sessionRuns = staleBySession.get(run.sessionKey) ?? [];
+    sessionRuns.push(run);
+    staleBySession.set(run.sessionKey, sessionRuns);
+  }
+
+  const summary: InterruptedRunRecoverySummary = {
+    found: staleBySession.size,
+    queued: 0,
+    alreadyOwned: 0,
+    suppressed: 0,
+    failed: 0,
+  };
+  const settledSessions = new Set<string>();
+
+  for (const [sessionKey, sessionRuns] of staleBySession) {
+    const marker = sessionRuns.find((run) => !isGatewayRestartRecoveryRun(run));
+    if (!marker) {
+      settledSessions.add(sessionKey);
+      summary.suppressed += 1;
+      log.info(`gateway-restart: suppressed recursive recovery on ${sessionKey}`);
+      continue;
+    }
+    const recovery = buildGatewayRestartInput(marker);
+    try {
+      const result = await deliver({
+        sessionKey,
+        idempotencyKey: recovery.idempotencyKey,
+        input: recovery.input,
+        consumeOnClaim: recovery.consumeOnClaim,
+      });
+      if (result.status === "dropped") {
+        summary.failed += 1;
+        log.warn(
+          `gateway-restart: durable continuation was previously dropped for ${sessionKey}; retaining lazy fallback`,
+        );
+        continue;
+      }
+      settledSessions.add(sessionKey);
+      if (result.status === "queued") {
+        summary.queued += 1;
+      } else {
+        summary.alreadyOwned += 1;
+      }
+    } catch (error) {
+      summary.failed += 1;
+      log.warn(
+        `gateway-restart: failed to queue continuation for ${sessionKey}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  if (settledSessions.size > 0) {
+    writeActiveRuns(
+      runs.filter(
+        (run) => run.instanceId === CURRENT_INSTANCE_ID || !settledSessions.has(run.sessionKey),
+      ),
+    );
+  }
+  return summary;
+}
+
+/**
  * Record a run as in-flight (called on lifecycle start). Also surfaces any
  * restart-interrupted run as a fallback for surfaces that do not go through
  * chat.send. At this point the runner already owns the transcript, so the
@@ -226,13 +371,19 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
     return;
   }
   try {
+    const isRecovery = gatewayRestartRecoveryRunIds.has(params.runId);
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
-    runs = detectInterruptedRun(runs, params.sessionKey, "after-active-run");
+    runs = isRecovery
+      ? runs.filter(
+          (run) => run.sessionKey !== params.sessionKey || run.instanceId === CURRENT_INSTANCE_ID,
+        )
+      : detectInterruptedRun(runs, params.sessionKey, "after-active-run");
     runs.push({
       sessionKey: params.sessionKey,
       runId: params.runId,
       instanceId: CURRENT_INSTANCE_ID,
       startedAt: Date.now(),
+      ...(isRecovery ? { recovery: "gateway-restart" as const } : {}),
     });
     writeActiveRuns(runs);
   } catch {
@@ -245,6 +396,7 @@ export function markRunEnded(params: { runId: string }): void {
   if (!params.runId) {
     return;
   }
+  gatewayRestartRecoveryRunIds.delete(params.runId);
   try {
     const runs = readActiveRuns();
     const next = runs.filter((r) => r.runId !== params.runId);
