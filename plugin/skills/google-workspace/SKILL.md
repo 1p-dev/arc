@@ -34,6 +34,17 @@ There is no separate Easy settings page for this flow. The agent guides the tena
 
 New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. This is separate from Drive folder sync and rclone. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
 
+### Ask before setup
+
+Before calling `connections` with `action:"requirements"`, ask both questions together and wait for the answers:
+
+1. "Are you a Google Workspace or Google Cloud administrator who can create a Cloud project and OAuth client, or will another administrator do that part?"
+2. "Is this connection only for this Easy instance, or do you want to prepare several Easy instances in the same Workspace organisation?"
+
+If the user is not an administrator, explain that an administrator must complete the Google Cloud steps. Once the administrator is available, generate this instance's requirements and give the user a concise handoff checklist; the downloaded client JSON must still return through this chat's secure form, never ordinary chat.
+
+If they want several Easy instances, explain that this flow configures only the current instance and must be repeated from each instance so each one supplies its own exact callback and stores its own credentials. Recommend one shared organisation-owned Google Cloud project and Internal consent configuration, with a separate Web OAuth client named for each Easy instance. Do not collect or guess another instance's callback from this chat.
+
 ### Ownership and useful Google names
 
 Explain the boundary before sending the administrator into Google Cloud. The setup unit is one Easy tenant instance: one Google Workspace or Cloud administrator creates the Internal app for that instance. Individual employees do not each create an app, although each Google account that is connected must complete Google's own sign-in and consent. The callback returned by `connections requirements` is derived from this instance's public URL and must appear exactly in the Web client's authorised redirect URIs.
@@ -44,10 +55,26 @@ Offer names that make the owner and instance obvious, using the organisation nam
 - OAuth app name: `Easy for <organisation> - <instance>`, for example `Easy for Example Co - Production`.
 - Web OAuth client name: `Easy web - <instance hostname>`, for example `Easy web - easy.example.test`.
 
-Recommend one organisation-owned project, Internal app and Web client per Easy instance for the simplest ownership and isolation. If one company operates several Easy instances, it may reuse one Google Cloud project and Internal consent configuration, but should create a separate Web client for each instance's exact callback. A single client can list several exact redirect URIs, but that shares one client secret across instances and is not the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Easy instance, where its OAuth state is stored.
+For a single Easy instance, recommend one organisation-owned project, Internal app and Web client for the simplest ownership and isolation. For the multi-instance case, follow the shared-project and separate-client recommendation above. A single client can list several exact redirect URIs, but that shares one client secret across instances and is not the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Easy instance, where its OAuth state is stored.
+
+### Guide one Google page at a time
+
+Never say only "go to Google Cloud" or assume the user knows where a setting lives. Treat setup as an interactive walkthrough. At each stage, give the direct link, name the page heading and control they should see, give only the next few actions, then ask them to reply when done before moving on. Remind them to check the project selector in Google's top bar after opening every link because Google may reopen the last project they used.
+
+Use these stages and links:
+
+1. [Manage resources](https://console.cloud.google.com/cloud-resource-manager): under the page heading **Manage resources**, select the customer's organisation at the top. Select an existing project or click **Create Project**. For a new project, enter the suggested display name, make sure **Location** is the customer's organisation or intended folder, then click **Create**. Do not use **No organisation** for an Internal app. If the name is too long, shorten the organisation or instance label rather than adding personal information.
+2. [API Library](https://console.cloud.google.com/apis/library): first confirm the intended project appears in the top project selector. For each API returned by `connections requirements`, use the page search box, open the matching result and click **Enable**. Guide one API at a time and do not add APIs that were not returned.
+3. [Google Auth Platform - Branding](https://console.cloud.google.com/auth/branding): if the page says **Google Auth platform not configured yet**, click **Get Started**. Under **App Information**, enter the suggested app name and choose the organisation's support email. Complete the contact email when Google asks for it.
+4. [Google Auth Platform - Audience](https://console.cloud.google.com/auth/audience): under **User type**, choose **Internal**. If **Internal** is unavailable, stop and explain that the project is not attached to the Workspace organisation or the signed-in account lacks the required access; do not choose External as a workaround.
+5. [Google Auth Platform - Data Access](https://console.cloud.google.com/auth/scopes): if Google asks for scopes, click **Add or Remove Scopes**, select only the exact scopes returned by `connections requirements`, then save. If Google says the Internal app does not require scope configuration, leave it unchanged.
+6. [Google Auth Platform - Clients](https://console.cloud.google.com/auth/clients): click **Create Client**, choose **Web application**, enter the suggested client name, then find **Authorized redirect URIs** and click **Add URI**. Paste the exact callback URL returned by Easy into this section, not **Authorized JavaScript origins**. Click **Create**, then use **Download JSON** in the result or open the new client from the list and download its JSON there.
+7. Return to this Easy chat and use the secure form. Never paste the downloaded JSON into an ordinary chat message.
+
+If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.
 
 1. Choose only the services required for the user's request and choose `readonly` unless writes are necessary. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and the chosen `access`.
-2. Give the administrator the returned callback URL, API list and scope list. Guide them through Google Cloud: create or select a project owned by their organisation, configure the OAuth consent audience as **Internal**, enable exactly the returned APIs, create an OAuth client of type **Web application**, add the exact callback URL as an authorised redirect URI, then download the client JSON. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
+2. Give the administrator the returned callback URL, API list and scope list, then follow the page-by-page walkthrough above. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
 3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
 
 ```json
