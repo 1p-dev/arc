@@ -8,6 +8,7 @@ import {
   buildRcloneGoogleDriveConnection,
   configureGoogleWorkspaceDriveRuntime,
   redactGoogleWorkspaceDriveSecrets,
+  resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
 } from "../../plugin/src/google-workspace-drive.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
@@ -26,11 +27,13 @@ describe("Google Workspace Drive rclone bridge", () => {
   let root: string;
 
   beforeEach(async () => {
+    resetGoogleWorkspaceDriveRuntimeForTests();
     root = await mkdtemp(path.join(tmpdir(), "easy-google-drive-bridge-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 
   afterEach(async () => {
+    resetGoogleWorkspaceDriveRuntimeForTests();
     closeDb();
     setDbPathForTests(null);
     vi.restoreAllMocks();
@@ -126,6 +129,97 @@ describe("Google Workspace Drive rclone bridge", () => {
     expect(resolved.redactions).toHaveLength(1);
     expect(resolved.redactions[0]).toContain("access-token"); // secret-scan-ok: fixture assertion
     expect(resolved.memoryOnlyConfig).toBe(true);
+  });
+
+  it("keeps the gateway runtime when a hook-only plugin context registers later", async () => {
+    const gatewayCredentials = vi.fn(async () => ({
+      connectionId: "vault-item-1",
+      accountEmail: DRIVE_USER_EMAIL,
+      clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+      clientSecret: "client-secret", // secret-scan-ok: fixture
+      refreshToken: "refresh-token", // secret-scan-ok: fixture
+      accessToken: "access-token", // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+    }));
+    const hookOnlyCredentials = vi.fn().mockRejectedValue( // secret-scan-ok -- mock function
+      new Error("Plugin runtime connections are only available while the gateway is running."),
+    );
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: gatewayCredentials, // secret-scan-ok -- mock function binding
+    });
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: hookOnlyCredentials, // secret-scan-ok -- mock function binding
+    });
+    const remote = {
+      id: "remote-1",
+      remoteName: "gdrive-global-logical",
+      provider: "gdrive" as const,
+      connectionRefId: "vault-item-1",
+      connectionProjectId: "project-a",
+      createdAt: "2026-07-20T00:00:00.000Z",
+    };
+
+    await expect(resolveGoogleWorkspaceDriveFs(remote, "Folder A")).resolves.toMatchObject({
+      memoryOnlyConfig: true,
+    });
+    await expect(resolveGoogleWorkspaceDriveFs(remote, "Folder B")).resolves.toMatchObject({
+      memoryOnlyConfig: true,
+    });
+
+    expect(hookOnlyCredentials).toHaveBeenCalledOnce();
+    expect(gatewayCredentials).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not hide a genuine credential failure behind another runtime", async () => {
+    const fallbackCredentials = vi.fn();
+    const rejectedCredentials = vi.fn().mockRejectedValue( // secret-scan-ok -- mock function
+      new Error("Vault access denied."),
+    );
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: fallbackCredentials, // secret-scan-ok -- mock function binding
+    });
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: rejectedCredentials, // secret-scan-ok -- mock function binding
+    });
+
+    await expect(resolveGoogleWorkspaceDriveFs({
+      id: "remote-1",
+      remoteName: "gdrive-global-logical",
+      provider: "gdrive",
+      connectionRefId: "vault-item-1",
+      connectionProjectId: "project-a",
+      createdAt: "2026-07-20T00:00:00.000Z",
+    })).rejects.toThrow("Vault access denied.");
+
+    expect(rejectedCredentials).toHaveBeenCalledOnce();
+    expect(fallbackCredentials).not.toHaveBeenCalled();
+  });
+
+  it("tries each unavailable runtime once and then stops", async () => {
+    const firstUnavailable = vi.fn().mockRejectedValue(
+      new Error("Plugin runtime connections are only available while the gateway is running."),
+    );
+    const secondUnavailable = vi.fn().mockRejectedValue(
+      new Error("Plugin runtime connections are only available while the gateway is running."),
+    );
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: firstUnavailable, // secret-scan-ok -- mock function binding
+    });
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: secondUnavailable, // secret-scan-ok -- mock function binding
+    });
+
+    await expect(resolveGoogleWorkspaceDriveFs({
+      id: "remote-1",
+      remoteName: "gdrive-global-logical",
+      provider: "gdrive",
+      connectionRefId: "vault-item-1",
+      connectionProjectId: "project-a",
+      createdAt: "2026-07-20T00:00:00.000Z",
+    })).rejects.toThrow("Plugin runtime connections are only available while the gateway is running.");
+
+    expect(firstUnavailable).toHaveBeenCalledOnce();
+    expect(secondUnavailable).toHaveBeenCalledOnce();
   });
 
   it("uses configless child commands for Vault-backed folder browsing and creation", async () => {
