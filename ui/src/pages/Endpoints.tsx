@@ -107,6 +107,20 @@ function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+/**
+ * Base URL to paste into SDKs and agent CLIs. OpenAI clients expect the /v1
+ * suffix on their baseURL; Anthropic clients append /v1 themselves, so the
+ * suffix is stripped for them. Raw HTTP callers use the full paths instead.
+ */
+function sdkBaseUrlFor(ep: EndpointDescriptor, origin: string): string {
+  return `${origin}${ep.id === "anthropic" ? ep.basePath.replace(/\/v1\/?$/, "") : ep.basePath}`;
+}
+
+/** Env var most coding agents read their base URL from (for the hint line). */
+function baseUrlEnvVar(ep: EndpointDescriptor): string {
+  return ep.id === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
+}
+
 function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; note?: string } {
   if (ep.id === "anthropic") {
     return {
@@ -126,9 +140,7 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
         `import Anthropic from "@anthropic-ai/sdk";`,
         ``,
         `const client = new Anthropic({`,
-        // The Anthropic SDK appends /v1/messages itself, so its baseURL is the
-        // endpoint root without the /v1 suffix.
-        `  baseURL: "${origin}${ep.basePath.replace(/\/v1\/?$/, "")}",`,
+        `  baseURL: "${sdkBaseUrlFor(ep, origin)}",`,
         `  apiKey: "ek_...",`,
         `});`,
       ].join("\n"),
@@ -150,7 +162,7 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
       `import OpenAI from "openai";`,
       ``,
       `const client = new OpenAI({`,
-      `  baseURL: "${origin}${ep.basePath}",`,
+      `  baseURL: "${sdkBaseUrlFor(ep, origin)}",`,
       `  apiKey: "ek_...",`,
       `});`,
     ].join("\n"),
@@ -173,7 +185,8 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   summary:
     "The LLM Endpoints page: the OpenAI-compatible and Anthropic-compatible HTTP endpoints that let external " +
     "apps call this instance's models directly, plus the access keys those apps authenticate with. Each " +
-    "endpoint card shows its URL, how many models it serves, and a copy-paste quickstart; the table below " +
+    "endpoint card shows its base URL for SDKs and agents (with the matching env var name), the raw endpoint " +
+    "paths, how many models it serves, and a copy-paste quickstart; the table below " +
     "manages the keys (create, expiry, revoke).",
   context:
     "The `models-providers` skill covers how the proxy endpoints map protocols to models and what the " +
@@ -627,6 +640,7 @@ function EndpointCard({
   const [showQuickstart, setShowQuickstart] = useState(false);
   const completionsUrl = `${origin}${ep.completionsPath}`;
   const modelsUrl = `${origin}${ep.modelsPath}`;
+  const sdkBaseUrl = sdkBaseUrlFor(ep, origin);
   const qs = buildQuickstart(ep, origin);
 
   return (
@@ -641,24 +655,50 @@ function EndpointCard({
         </span>
       </div>
 
-      <div className="mt-3 flex items-center gap-1">
-        <code
-          className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
-          title={completionsUrl}
-        >
+      <div className="mt-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Base URL — paste into your app or agent
+          </span>
+          <code className="shrink-0 text-[10px] text-muted-foreground">{baseUrlEnvVar(ep)}</code>
+        </div>
+        <div className="mt-1 flex items-center gap-1">
+          <code
+            className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
+            title={sdkBaseUrl}
+          >
+            {sdkBaseUrl}
+          </code>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
+            title="Copy base URL"
+            onClick={() => onCopy(sdkBaseUrl, "Base URL copied")}
+          >
+            <Copy />
+          </Button>
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          SDKs and agents append their own paths — use this base URL, not a full path.
+        </p>
+      </div>
+
+      <div className="mt-1.5 flex items-center gap-1">
+        <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-muted-foreground" title={completionsUrl}>
           {completionsUrl}
         </code>
         <Button
           variant="ghost"
           size="icon"
           className="h-7 w-7 shrink-0"
-          title="Copy endpoint URL"
+          title="Copy endpoint URL (raw HTTP)"
           onClick={() => onCopy(completionsUrl, "Endpoint URL copied")}
         >
           <Copy />
         </Button>
       </div>
-      <div className="mt-1.5 flex items-center gap-1">
+      <div className="mt-1 flex items-center gap-1">
         <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-muted-foreground" title={modelsUrl}>
           {modelsUrl}
         </code>
