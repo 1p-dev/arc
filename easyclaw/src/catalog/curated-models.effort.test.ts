@@ -69,6 +69,24 @@ describe("EffortSpec catalogue invariants", () => {
     expect(entry.effort?.levels).toContain("max");
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
+
+  it("defaults GPT models to high and other adjustable families to medium", () => {
+    for (const rows of Object.values(CURATED)) {
+      for (const row of rows) {
+        if (!row.effort) {
+          continue;
+        }
+        if (
+          (row.provider === "openai" || row.provider === "openai-codex") &&
+          row.id.startsWith("gpt-")
+        ) {
+          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("high");
+        } else if (row.effort.levels.includes("medium")) {
+          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
+        }
+      }
+    }
+  });
 });
 
 describe("effortSpecForModel lookup", () => {
@@ -88,7 +106,7 @@ describe("effortSpecForModel lookup", () => {
   it("derives a generic surface for uncurated models from the reasoning flag", () => {
     const reasoning = effortSpecForModel({ provider: "custom", id: "some-model", reasoning: true });
     expect(reasoning.levels).toEqual(["off", "minimal", "low", "medium", "high", "adaptive"]);
-    expect(reasoning.default).toBe("low");
+    expect(reasoning.default).toBe("medium");
     const plain = effortSpecForModel({ provider: "custom", id: "other-model", reasoning: false });
     expect(plain.levels).toEqual(["off"]);
   });
@@ -165,14 +183,14 @@ describe("thinking surface reads the catalogue", () => {
   it("resolves platform defaults from the spec", () => {
     expect(
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-8" }),
-    ).toBe("adaptive");
+    ).toBe("medium");
     expect(
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
-    ).toBe("low");
+    ).toBe("medium");
     expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
-      "medium",
+      "high",
     );
-    // Uncurated fallback behavior is unchanged.
+    // Provider-specific fallback behaviour remains unchanged.
     expect(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
     ).toBe("adaptive");
