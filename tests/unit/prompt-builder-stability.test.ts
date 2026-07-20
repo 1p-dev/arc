@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const promptState = vi.hoisted(() => ({
   customBase: "",
   primaryMemorySection: "",
+  sandboxed: false,
   skillPreload: false,
   skillsVisibility: {
     forceLoaded: [] as Array<{
@@ -74,7 +75,7 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
 }));
 
 vi.mock("../../plugin/src/agent-sandbox.js", () => ({
-  isAgentSandboxed: () => false,
+  isAgentSandboxed: () => promptState.sandboxed,
 }));
 
 vi.mock("../../plugin/src/config-write.js", () => ({
@@ -82,8 +83,8 @@ vi.mock("../../plugin/src/config-write.js", () => ({
 }));
 
 vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
-  buildHintedToolsSection: () => "",
-  buildToolsetsSection: () => "",
+  buildHintedToolsSection: () => "## Available Tools\n\nHINTED TOOL CATALOGUE",
+  buildToolsetsSection: () => "## Available Toolsets\n\nTOOLSET CATALOGUE",
 }));
 
 vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
@@ -218,6 +219,7 @@ afterEach(() => {
 beforeEach(() => {
   promptState.customBase = "";
   promptState.primaryMemorySection = "";
+  promptState.sandboxed = false;
   promptState.skillPreload = false;
   promptState.skillsVisibility = {
     forceLoaded: [],
@@ -239,6 +241,47 @@ beforeEach(() => {
       content: "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY",
       skillFile: "/skills/heal-diskspace/SKILL.md",
     };
+  });
+});
+
+describe("sandbox prompt tool catalogue", () => {
+  const context = {
+    agentId: "jailbot",
+    sessionKey: "agent:jailbot:main",
+    config: {
+      agents: {
+        list: [
+          {
+            id: "jailbot",
+            identity: { name: "Jailbot" },
+            workspace: "/workspaces/jailbot",
+          },
+        ],
+      },
+    },
+  };
+
+  it("omits tool and toolset listings from a sandboxed agent's base prompt", async () => {
+    promptState.sandboxed = true;
+
+    const result = await installPromptHandler()(
+      { messages: [{ role: "user", content: "Hello" }] },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).not.toContain("## Available Tools");
+    expect(result.appendFinalSystemContext).not.toContain("## Available Toolsets");
+    expect(result.appendFinalSystemContext).not.toContain("TOOLSET CATALOGUE");
+  });
+
+  it("keeps tool and toolset listings for a non-sandboxed agent", async () => {
+    const result = await installPromptHandler()(
+      { messages: [{ role: "user", content: "Hello" }] },
+      context,
+    );
+
+    expect(result.appendFinalSystemContext).toContain("## Available Tools");
+    expect(result.appendFinalSystemContext).toContain("## Available Toolsets");
   });
 });
 

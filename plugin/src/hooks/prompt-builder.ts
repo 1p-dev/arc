@@ -562,10 +562,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
     console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
-    const toolsPrompt = [
-      buildHintedToolsSection(toolsVisibility.hinted),
-      buildToolsetsSection(),
-    ].filter(Boolean).join("\n\n");
+    // Sandboxed agents receive their callable schemas through the API tools
+    // field, but must not see the host's broader tool or toolset catalogue in
+    // their base prompt. They cannot load those entries, and advertising them
+    // leaks an inaccessible platform surface across the jail boundary.
+    const toolsPrompt = sandboxed
+      ? ""
+      : [
+          buildHintedToolsSection(toolsVisibility.hinted),
+          buildToolsetsSection(),
+        ].filter(Boolean).join("\n\n");
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
