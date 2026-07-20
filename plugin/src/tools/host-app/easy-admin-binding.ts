@@ -58,11 +58,49 @@ export async function ensureStableBinding(
   }
 }
 
-/** Remove a managed app's Easy Admin binding on permanent teardown. */
-export async function removeBinding(
+/**
+ * Release a managed app's public allocation on permanent teardown.
+ *
+ * The plan quota counts SITES (Easy Admin `SiteLimits.MaxSites`), and a site's
+ * lifecycle is create/stop -- there is no delete-site. The system binding that
+ * `createSite` mints alongside it is deliberately NOT deletable: Easy Admin
+ * answers `DELETE /bindings/{id}` with 400 "Cannot delete system binding. Stop
+ * the site instead."
+ *
+ * So stopping the site is the release, and it is keyed on the PORT -- no
+ * bindingId needed. The previous implementation only called deleteBinding, and
+ * bailed out entirely when `bindingId` was missing (which `ensureStableBinding`
+ * can legitimately persist), so teardown never freed anything: every hosted app
+ * leaked a site until the tenant hit "Sites limit exceeded for your plan"
+ * (#188 -- observed live with two fully orphaned allocations).
+ *
+ * Failures are reported, not swallowed: a silent catch is what let this leak
+ * run invisibly. Returns the problems so the caller can surface them.
+ */
+export async function releasePublicAllocation(
   binding: AppUrlBinding | undefined,
   client: EasyAdminClient,
-): Promise<void> {
-  if (!binding?.bindingId) return;
-  await client.deleteBinding(binding.bindingId).catch(() => undefined);
+): Promise<{ errors: string[] }> {
+  if (!binding) return { errors: [] };
+  const errors: string[] = [];
+
+  // Custom (operator-owned) domains are ordinary bindings and DO delete. Do
+  // this first so a failure here still lets the site stop below.
+  if (binding.kind === "custom" && binding.bindingId) {
+    try {
+      await client.deleteBinding(binding.bindingId);
+    } catch (error) {
+      errors.push(`delete binding ${binding.domain}: ${(error as Error).message}`);
+    }
+  }
+
+  // The actual quota release. Keyed on port, so it works even when the local
+  // record never captured a bindingId.
+  try {
+    await client.stopSite(binding.port);
+  } catch (error) {
+    errors.push(`stop site on port ${binding.port}: ${(error as Error).message}`);
+  }
+
+  return { errors };
 }

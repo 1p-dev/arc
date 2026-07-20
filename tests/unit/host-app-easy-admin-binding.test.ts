@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EasyAdminClient } from "../../plugin/src/easy-admin/client.js";
 import {
   ensureStableBinding,
-  removeBinding,
+  releasePublicAllocation,
 } from "../../plugin/src/tools/host-app/easy-admin-binding.js";
 
 const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
@@ -180,27 +180,75 @@ describe("Easy Admin stable binding", () => {
     );
   });
 
-  it("removes a binding by id and no-ops without one", async () => {
+  // #188: the plan counts SITES and a site is released by STOPPING it. Easy
+  // Admin refuses to delete the system binding that createSite mints ("Cannot
+  // delete system binding. Stop the site instead."), so a teardown that only
+  // called deleteBinding never freed anything -- and bailed out completely when
+  // bindingId was missing, which ensureStableBinding can legitimately persist.
+  it("stops the site to release the allocation, even with no bindingId", async () => {
     const fixture = makeFetch({
-      "DELETE /api/sidecar/bindings/*": () => response(undefined),
+      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
     });
 
-    await removeBinding(
-      {
-        port: 5173,
-        domain: "abc.t.openclaw.app",
-        bindingId: "g1",
-        kind: "allocated",
-      },
+    const result = await releasePublicAllocation(
+      { port: 5173, domain: "abc.t.openclaw.app", kind: "allocated" },
       fixture.client,
     );
-    await removeBinding(undefined, fixture.client);
 
+    expect(result.errors).toEqual([]);
     expect(fixture.calls).toEqual([
-      expect.objectContaining({
-        method: "DELETE",
-        path: "/api/sidecar/bindings/g1",
-      }),
+      expect.objectContaining({ method: "POST", path: "/api/sidecar/sites/5173/stop" }),
     ]);
+  });
+
+  it("never tries to delete a system (allocated) binding", async () => {
+    const fixture = makeFetch({
+      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
+    });
+
+    await releasePublicAllocation(
+      { port: 5173, domain: "abc.t.openclaw.app", bindingId: "g1", kind: "allocated" },
+      fixture.client,
+    );
+
+    expect(fixture.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("deletes a custom binding and still stops the site", async () => {
+    const fixture = makeFetch({
+      "DELETE /api/sidecar/bindings/*": () => response(undefined),
+      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
+    });
+
+    await releasePublicAllocation(
+      { port: 5173, domain: "apps.customer.com", bindingId: "g1", kind: "custom" },
+      fixture.client,
+    );
+
+    expect(fixture.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "DELETE /api/sidecar/bindings/g1",
+      "POST /api/sidecar/sites/5173/stop",
+    ]);
+  });
+
+  it("reports a failed release instead of swallowing it", async () => {
+    const fixture = makeFetch({
+      "POST /api/sidecar/sites/5173/stop": () => response({ error: "boom" }, false, 500),
+    });
+
+    const result = await releasePublicAllocation(
+      { port: 5173, domain: "abc.t.openclaw.app", kind: "allocated" },
+      fixture.client,
+    );
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain("5173");
+  });
+
+  it("no-ops without a binding", async () => {
+    const fixture = makeFetch({});
+    const result = await releasePublicAllocation(undefined, fixture.client);
+    expect(result.errors).toEqual([]);
+    expect(fixture.calls).toEqual([]);
   });
 });

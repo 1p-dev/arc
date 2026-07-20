@@ -46,7 +46,7 @@ import {
 } from "./host-app/supervisor.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
 import { createEasyAdminClientFromEnv } from "../easy-admin/client.js";
-import { ensureStableBinding, removeBinding } from "./host-app/easy-admin-binding.js";
+import { ensureStableBinding, releasePublicAllocation } from "./host-app/easy-admin-binding.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
@@ -1259,16 +1259,33 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             // Kill the managed process and drop its Easy Admin URL binding before
             // removing the entry (both best-effort).
+            const releaseErrors: string[] = [];
             if (existing?.kind === "app") {
               await stopApp(id, supervisorDeps());
               if (existing.app?.urlBinding) {
                 const easyAdmin = createEasyAdminClientFromEnv();
-                if (easyAdmin) await removeBinding(existing.app.urlBinding, easyAdmin);
+                if (easyAdmin) {
+                  // Stops the site (the plan's quota unit) and drops a custom
+                  // binding. Surfaced rather than swallowed: an unreported
+                  // failure here leaks the tenant's site quota (#188).
+                  const released = await releasePublicAllocation(
+                    existing.app.urlBinding,
+                    easyAdmin,
+                  );
+                  releaseErrors.push(...released.errors);
+                } else {
+                  releaseErrors.push(
+                    "Easy Admin is not configured here, so the public allocation was not released.",
+                  );
+                }
               }
             }
             const had = map.delete(id);
             if (had) await persistMounts(map);
-            return ok({ removed: had });
+            return ok({
+              removed: had,
+              ...(releaseErrors.length > 0 ? { publicAllocationWarnings: releaseErrors } : {}),
+            });
           }
 
           default:
