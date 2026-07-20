@@ -33,6 +33,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway } from "@/gateway/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { cn } from "@/lib/utils";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import {
   createVaultApi,
@@ -95,15 +96,17 @@ function Section({
   title,
   hint,
   action,
+  className,
   children,
 }: {
   title: ReactNode;
   hint?: string;
   action?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="border-t border-border/50 pt-4">
+    <section className={cn("border-t border-border/50 pt-4", className)}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h2 className="text-sm font-semibold">{title}</h2>
         {action}
@@ -526,6 +529,7 @@ export function VaultItemDetails({
           <Section
             title="Share"
             hint="Projects and agents that can find this item. Using the value still needs an approved access entry below."
+            className="border-t-0 pt-0"
             action={
               <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                 <Switch
@@ -689,64 +693,104 @@ export function VaultItemDetails({
             </div>
           </Section>
 
-          <Section
-            title="Approved access"
-            hint="These can use the item without asking again, until removed or they expire."
-          >
-            {bindings.length === 0 ? (
-              <p className="py-1 text-sm text-muted-foreground">Nothing approved yet.</p>
-            ) : (
-              <div className="divide-y divide-border/40">
-                {bindings.map((binding) => {
-                  const inactive =
-                    binding.revokedAt !== undefined ||
-                    (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
-                  return (
-                    <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
+          <div className={otherGrants.length > 0 ? "grid gap-5 lg:grid-cols-2" : undefined}>
+            <Section
+              title="Approved access"
+              hint="These can use the item without asking again, until removed or they expire."
+              className="min-w-0"
+            >
+              {bindings.length === 0 ? (
+                <p className="py-1 text-sm text-muted-foreground">Nothing approved yet.</p>
+              ) : (
+                <div className="divide-y divide-border/40">
+                  {bindings.map((binding) => {
+                    const inactive =
+                      binding.revokedAt !== undefined ||
+                      (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
+                    return (
+                      <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="break-words text-sm font-medium">
+                              {binding.principalId ?? binding.principalType}
+                            </span>
+                            <Badge variant={inactive ? "idle" : "done"}>
+                              {inactive ? "inactive" : "active"}
+                            </Badge>
+                          </div>
+                          <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
+                          <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                            {policySummary(binding.policy)}
+                          </div>
+                          <div className="mt-0.5 text-xs text-muted-foreground">
+                            via {binding.consumer} ·{" "}
+                            {binding.projectId
+                              ? (projectNames.get(binding.projectId) ?? binding.projectId)
+                              : "all projects"}{" "}
+                            · approved {formatDate(binding.createdAt)}
+                          </div>
+                        </div>
+                        {!inactive && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            disabled={busy !== null}
+                            onClick={() => void revokeBinding(binding.id)}
+                          >
+                            {busy === `binding:${binding.id}` ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Section>
+
+            {otherGrants.length > 0 && (
+              <Section
+                title="Other access"
+                hint="Blocked principals and access granted outside project and agent sharing."
+                className="min-w-0"
+              >
+                <div className="divide-y divide-border/40">
+                  {otherGrants.map((grantRecord) => (
+                    <div key={grantRecord.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="break-words text-sm font-medium">
-                            {binding.principalId ?? binding.principalType}
-                          </span>
-                          <Badge variant={inactive ? "idle" : "done"}>
-                            {inactive ? "inactive" : "active"}
-                          </Badge>
-                        </div>
-                        <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
-                        <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
-                          {policySummary(binding.policy)}
-                        </div>
+                        <div className="break-words text-sm font-medium">{grantLabel(grantRecord)}</div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
-                          via {binding.consumer} ·{" "}
-                          {binding.projectId
-                            ? (projectNames.get(binding.projectId) ?? binding.projectId)
-                            : "all projects"}{" "}
-                          · approved {formatDate(binding.createdAt)}
+                          {accessSummary(grantRecord)} · added {formatDate(grantRecord.createdAt)}
+                          {grantRecord.expiresAt ? ` · expires ${formatDate(grantRecord.expiresAt)}` : ""}
                         </div>
                       </div>
-                      {!inactive && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          disabled={busy !== null}
-                          onClick={() => void revokeBinding(binding.id)}
-                        >
-                          {busy === `binding:${binding.id}` ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                          Remove
-                        </Button>
-                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={busy !== null}
+                        onClick={() => void revoke(grantRecord.id)}
+                      >
+                        {busy === `revoke:${grantRecord.id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        Remove
+                      </Button>
                     </div>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              </Section>
             )}
-          </Section>
+          </div>
 
           {sessions.length > 0 && (
             <Section title="Active sessions">
@@ -775,42 +819,6 @@ export function VaultItemDetails({
                         <Trash2 className="h-3.5 w-3.5" />
                       )}
                       End session
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </Section>
-          )}
-
-          {otherGrants.length > 0 && (
-            <Section
-              title="Other access"
-              hint="Blocked principals and access granted outside project and agent sharing."
-            >
-              <div className="divide-y divide-border/40">
-                {otherGrants.map((grantRecord) => (
-                  <div key={grantRecord.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="break-words text-sm font-medium">{grantLabel(grantRecord)}</div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {accessSummary(grantRecord)} · added {formatDate(grantRecord.createdAt)}
-                        {grantRecord.expiresAt ? ` · expires ${formatDate(grantRecord.expiresAt)}` : ""}
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={busy !== null}
-                      onClick={() => void revoke(grantRecord.id)}
-                    >
-                      {busy === `revoke:${grantRecord.id}` ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      Remove
                     </Button>
                   </div>
                 ))}

@@ -272,7 +272,7 @@ export function GrantHistoryPanel({
   const events = history.data ?? [];
 
   return (
-    <section className="border-t border-border/50 pt-4" aria-label={title}>
+    <section aria-label={title}>
       <h3 className="text-sm font-semibold">{title}</h3>
       {history.isPending ? (
         <div className="flex min-h-16 items-center justify-center text-muted-foreground">
