@@ -14,6 +14,8 @@ import {
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
+import { createProject } from "../../plugin/src/projects.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
@@ -41,28 +43,38 @@ function insertWritableMemory(input: {
   workspacePath: string;
   systemRoot: string;
   legacy?: boolean;
+  spaceKind?: "agent" | "shared";
+  ownerAgentId?: string;
+  legacyDirectWrite?: boolean;
 }): void {
   createContracts(input.systemRoot);
   const now = new Date().toISOString();
+  const spaceKind = input.spaceKind ?? "shared";
+  const ownerAgentId = spaceKind === "agent" ? input.ownerAgentId ?? "worker" : null;
+  const agents = input.legacyDirectWrite === false
+    ? { "*": { r: false, w: false, s: false } }
+    : {
+        "*": { r: false, w: false, s: false },
+        worker: { r: true, w: true, s: true },
+      };
   getDb().prepare(`INSERT INTO memory_systems (
     slug, workspace_path, system_root, audience, purpose, categories, access_json,
     is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
-  ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, ?, 'shared', NULL)`)
+  ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, ?, ?, ?)`)
     .run(
       input.slug,
       input.workspacePath,
       input.systemRoot,
       JSON.stringify({
         audience: "internal",
-        owners: [],
-        agents: {
-          "*": { r: false, w: false, s: false },
-          worker: { r: true, w: true, s: true },
-        },
+        owners: ownerAgentId ? [ownerAgentId] : [],
+        agents,
       }),
       input.legacy ? 1 : 0,
       now,
       now,
+      spaceKind,
+      ownerAgentId,
     );
 }
 
@@ -157,6 +169,47 @@ describe("save_memory guarded Workspace targets", () => {
     expect(output).toContain('"basePath": "memories/nested"');
     expect(output).toContain(`"workspaceId": "${dedicatedWorkspace.id}"`);
     expect(output).toContain("This Memory root is the Workspace root, so omit `basePath`.");
+  });
+
+  it("labels and prioritises a writable current-project Memory Space", async () => {
+    const project = createProject({ name: "Save Memory project" });
+    const container = join(directory, "scoped-memories");
+    await workspaceCreate({
+      name: "Scoped memories",
+      localPath: container,
+    });
+    insertWritableMemory({
+      slug: "a-primary",
+      workspacePath: container,
+      systemRoot: join(container, "a-primary"),
+      spaceKind: "agent",
+      legacyDirectWrite: false,
+    });
+    insertWritableMemory({
+      slug: "z-project",
+      workspacePath: container,
+      systemRoot: join(container, "z-project"),
+      legacyDirectWrite: false,
+    });
+    setProjectMemoryAccess({
+      projectId: project.id,
+      memoryId: "z-project",
+      linkPolicy: "manage",
+    });
+
+    const tool = createSaveMemoryTool(undefined, {
+      agentId: "worker",
+      projectId: project.id,
+    });
+    const result = await tool.execute("list", {});
+
+    expect(result).toEqual(expect.any(String));
+    const output = result as string;
+    expect(output).toMatch(/## 1\. `z-project`[\s\S]*?\*\*Writable through\*\*: current project/);
+    expect(output).toMatch(/## 2\. `a-primary`[\s\S]*?\*\*Writable through\*\*: primary agent/);
+    expect(await tool.execute("guide", {
+      target_slug: "z-project",
+    })).toContain("**Writable through**: current project");
   });
 
   it("fails instead of inferring a Workspace from a matching name", async () => {

@@ -20,7 +20,8 @@ Save where the future recall cue lives:
 
 - **An always-on rule** that must affect every turn belongs in your own `AGENTS.md`. Keep it lean and remove stale rules whenever you edit it.
 - **A lesson about a tool, skill or flow** belongs in that skill. Edit a project-owned skill when its body needs correction; use a skill note for a small lesson that should surface on future `skills_load` calls.
-- **Durable knowledge from your role** normally belongs in your own primary Memory Space. A coder keeps coding context, a travel agent keeps travel context, and the main agent keeps the broad operator context. Use another Memory Space only when its purpose and audience are the natural home.
+- **Project-specific knowledge** belongs in the current project's writable Memory Space when one exists. Prefer it to your primary Memory Space so the knowledge stays with the project.
+- **Personal, cross-project or role-specific knowledge** belongs in your own primary Memory Space. A coder keeps reusable coding context, a travel agent keeps travel context, and the main agent keeps broad operator context. Use another Memory Space only when its purpose and audience are the natural home.
 
 Avoid duplicating one fact across destinations unless each copy serves a different recall cue.
 
@@ -36,7 +37,7 @@ If the target, destination or filing rule is uncertain, use the guided route bel
 
 `save_memory` has three useful forms:
 
-- `save_memory({})` lists the Memory Spaces you can write to. When only one is writable, it returns that Space's full guide instead.
+- `save_memory({})` lists the Memory Spaces you can write to, labels how each one is available, and puts current-project Spaces first. When only one is writable, it returns that Space's full guide instead.
 - `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md`, `WRITE.md`, and any writer-protocol skill. It does not write a memory file.
 - `save_memory({ skill: "<name>", lesson: "<clear lesson>" })` writes a skill note immediately. Project-owned skills stay in their project bundle; other skills default to shared notes and may use `scope: "agent"` for a private lesson.
 

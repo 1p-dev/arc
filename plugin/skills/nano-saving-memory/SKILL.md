@@ -1,6 +1,6 @@
 ---
 name: nano-saving-memory
-description: Saving-memory baseline for every active agent. Your own role Memory Space is the usual home for durable work context; use its inbox for quick notes, and load agent-memory for anything beyond that.
+description: Saving-memory baseline for every active agent. Prefer a writable current-project Memory Space for project knowledge, use your own role Memory Space for personal or cross-project knowledge, and load agent-memory for anything beyond quick capture.
 metadata:
   openclaw:
     emoji: "🧠"
@@ -10,13 +10,13 @@ disable-model-invocation: true
 
 # Saving memory
 
-Your own role Memory Space is the default home for durable knowledge from your work (based on your role). Other Memory Spaces may exist, but use them only when the information belongs there and you have access.
+Ordinary durable project knowledge goes to the current project's writable Memory Space when one exists. Use your own role Memory Space for personal, cross-project or role-specific knowledge, or when no project Space is available. Use other Memory Spaces only when their purpose and audience fit.
 
 When the operator, task, or a reminder gives you something useful to retain:
 
 - Write a dated inbox note in your own Memory Space when it belongs there and you know its current Workspace target.
 - Use `workspace_write_file` to create a memory entry and `workspace_edit_file` to update one.
-- Load `agent-memory` before filing elsewhere, changing a Memory Space, or when the destination is not obvious.
+- Load `agent-memory` before filing elsewhere, changing a Memory Space, or when the destination is not obvious. Its `save_memory({})` route identifies writable current-project Spaces.
 
 **Always-on rules versus searchable memory.** A fact you must apply EVERY turn -- a hard always-on rule ("owner is vegetarian; never suggest meat") -- goes in your own `AGENTS.md`, which loads every turn: keep it lean and, on every write, trim anything now stale. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- default here; `AGENTS.md` is the rare exception, not a dumping ground.
 

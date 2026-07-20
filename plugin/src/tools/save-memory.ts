@@ -7,9 +7,9 @@
  *    The tool does NOT write. It returns a markdown guide:
  *      - target_slug set OR exactly one writable system: full WRITE.md inline
  *        + system root path + audience + purpose.
- *      - Multiple writable systems: a list (slug, root, audience, purpose),
- *        no WRITE.md contents -- the LLM picks one, then calls again with
- *        target_slug.
+ *      - Multiple writable systems: a project-first list (slug, write scope,
+ *        root, audience, purpose), no WRITE.md contents -- the LLM picks one,
+ *        then calls again with target_slug.
  *    The LLM then reads WRITE.md, decides the destination path inside the
  *    system root, and writes the file itself via the guarded
  *    `workspace_write_file` or `workspace_edit_file` tools. A warning
@@ -166,7 +166,7 @@ export function createSaveMemoryTool(
       "Save a learning. Two destinations:\n" +
       "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
       "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then use the guarded `workspace_write_file` or `workspace_edit_file` tools following WRITE.md's filing rules.\n" +
-      "- `{}` — list memory systems you can write to.\n\n" +
+      "- `{}` — list memory systems you can write to, with current-project Spaces first.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
       type: "object",
@@ -363,7 +363,11 @@ export function createSaveMemoryTool(
           }
           const target = await resolveMemoryWorkspaceTarget(row);
           console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`);
-          return renderSingleSystemGuide(row, target);
+          return renderSingleSystemGuide(
+            row,
+            target,
+            memoryWriteScopeLabel(row, agentId, memoryPolicies),
+          );
         }
 
         // ---- Route C: no target -> list writable systems (GUIDE, no write)
@@ -381,10 +385,14 @@ export function createSaveMemoryTool(
           const resolved = await resolveMemoryWorkspaceTargets(accessible);
           if (accessible.length === 1) {
             console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
-            return renderSingleSystemGuide(resolved[0].row, resolved[0].target);
+            return renderSingleSystemGuide(
+              resolved[0].row,
+              resolved[0].target,
+              memoryWriteScopeLabel(resolved[0].row, agentId, memoryPolicies),
+            );
           }
           console.log(`[memory-systems] save_memory agent=${agentId} list_writable=${accessible.length}`);
-          return renderSystemList(resolved);
+          return renderSystemList(resolved, agentId, memoryPolicies);
         }
 
         // ---- Route D: bare-lesson — refused.
@@ -414,7 +422,7 @@ export function createSaveMemoryTool(
           const resolved = await resolveMemoryWorkspaceTargets(accessibleForLesson);
           refusalLines.push("---");
           refusalLines.push("");
-          refusalLines.push(renderSystemList(resolved));
+          refusalLines.push(renderSystemList(resolved, agentId, memoryPolicies));
         } else {
           refusalLines.push("---");
           refusalLines.push("");
@@ -458,7 +466,58 @@ export function accessibleSystems(
   agentId?: string,
   policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
 ): MemorySystemRow[] {
-  return listMemorySystems().filter((row) => accessCheck(row, agentId, policies).w);
+  return listMemorySystems()
+    .filter((row) => accessCheck(row, agentId, policies).w)
+    .sort((left, right) => {
+      const priority = memoryWritePriority(left, agentId, policies) -
+        memoryWritePriority(right, agentId, policies);
+      return priority || left.slug.localeCompare(right.slug);
+    });
+}
+
+function memoryWritePriority(
+  row: MemorySystemRow,
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
+): number {
+  const policy = memorySystemScopePolicy(policies, row.slug);
+  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) return 0;
+
+  const access = resolveMemorySystemAccess({
+    agentId,
+    spaceKind: row.space_kind,
+    ownerAgentId: row.owner_agent_id,
+    access: row.access_json,
+    policy,
+  });
+  if (access.primaryOwner) return 1;
+  if (row.space_kind === "shared" && policy.global && policy.globalWrite) return 2;
+  return 3;
+}
+
+function memoryWriteScopeLabel(
+  row: MemorySystemRow,
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
+): string {
+  const policy = memorySystemScopePolicy(policies, row.slug);
+  const access = resolveMemorySystemAccess({
+    agentId,
+    spaceKind: row.space_kind,
+    ownerAgentId: row.owner_agent_id,
+    access: row.access_json,
+    policy,
+  });
+  const labels: string[] = [];
+  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
+    labels.push("current project");
+  }
+  if (access.primaryOwner) labels.push("primary agent");
+  if (row.space_kind === "shared" && policy.global && policy.globalWrite) {
+    labels.push("global");
+  }
+  if (labels.length === 0 && access.write) labels.push("legacy direct grant");
+  return labels.join(", ");
 }
 
 /** Read WRITE.md for a system; fallback message if missing. The fallback names
@@ -519,6 +578,7 @@ function renderWorkspaceTarget(
 function renderSingleSystemGuide(
   row: MemorySystemRow,
   target: MemoryWorkspaceTarget,
+  writeScopeLabel: string,
 ): string {
   const lines: string[] = [];
   const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
@@ -528,6 +588,7 @@ function renderSingleSystemGuide(
   lines.push("");
   lines.push(WARNING_LINE);
   lines.push("");
+  lines.push(`- **Writable through**: ${writeScopeLabel}`);
   lines.push(`- **Root**: \`${row.system_root}\``);
   lines.push(...renderWorkspaceTarget(target));
   lines.push(`- **Audience**: ${row.audience}`);
@@ -610,6 +671,8 @@ function renderSingleSystemGuide(
 
 function renderSystemList(
   entries: Array<{ row: MemorySystemRow; target: MemoryWorkspaceTarget }>,
+  agentId?: string,
+  policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
 ): string {
   const lines: string[] = [];
   lines.push(`# Writable Memory Systems (${entries.length})`);
@@ -619,6 +682,7 @@ function renderSystemList(
   lines.push(
     "Each system has its own WRITE.md filing rules. Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` to get its full WRITE.md.",
   );
+  lines.push("For project-specific knowledge, prefer a **current project** Memory Space. Use **primary agent** for personal, cross-project or role-specific knowledge.");
   lines.push("");
   entries.forEach(({ row, target }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
@@ -627,6 +691,7 @@ function renderSystemList(
       lines.push(`> ${row.purpose.split("\n")[0].trim()}`);
     }
     lines.push("");
+    lines.push(`- **Writable through**: ${memoryWriteScopeLabel(row, agentId, policies)}`);
     lines.push(`- **Root**: \`${row.system_root}\``);
     lines.push(...renderWorkspaceTarget(target));
     lines.push(`- **Audience**: ${audienceTag}`);
