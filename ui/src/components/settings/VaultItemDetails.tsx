@@ -127,7 +127,7 @@ function AccessChip({
   children?: ReactNode;
 }) {
   return (
-    <span className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-1.5 text-sm transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]">
+    <span className="inline-flex h-9 animate-in fade-in-0 zoom-in-95 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-1.5 text-sm transition-all duration-200 hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)] motion-reduce:animate-none">
       {children}
       <span className="max-w-48 truncate">{label}</span>
       <button
