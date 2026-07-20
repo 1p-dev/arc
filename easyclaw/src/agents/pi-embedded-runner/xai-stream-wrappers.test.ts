@@ -172,6 +172,44 @@ describe("xai effort wrapper", () => {
     ).toBe("low");
   });
 
+  // #189: a non-reasoning Grok has the derived spec levels ["off"] -- no
+  // reasoning surface at all. Sending reasoning_effort (even "none") makes xAI
+  // reject the request with 400 "does not support parameter reasoningEffort".
+  // The Providers > Test probe runs at thinkingLevel "off", so it hit this
+  // every time.
+  it("never sends reasoning_effort to a non-reasoning Grok variant", () => {
+    const nonReasoning = "grok-4.20-0309-non-reasoning";
+    for (const level of [undefined, "off", "low", "high", "max"]) {
+      const payload = patchXaiPayload({ modelId: nonReasoning, thinkingLevel: level });
+      expect(payload).not.toHaveProperty("reasoning_effort");
+    }
+  });
+
+  it("strips a reasoning_effort an upstream layer already set on a non-reasoning Grok", () => {
+    const payload = patchXaiPayload({
+      modelId: "grok-4.20-0309-non-reasoning",
+      thinkingLevel: "off",
+      payload: { reasoning_effort: "none" },
+    });
+    expect(payload).not.toHaveProperty("reasoning_effort");
+  });
+
+  // Siblings are unaffected -- the fix keys on the model's own effort surface,
+  // never on an id substring. The 4.20 REASONING variant is always-on adaptive
+  // (levels ["adaptive"]), so it correctly sends no param either; the model
+  // that must still receive one is a genuinely adjustable row like grok-4.3.
+  it("leaves the other Grok variants' payloads unchanged", () => {
+    expect(
+      patchXaiPayload({ modelId: "grok-4.20-0309-reasoning", thinkingLevel: "high" }),
+    ).not.toHaveProperty("reasoning_effort");
+    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "high" }).reasoning_effort).toBe(
+      "high",
+    );
+    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "off" }).reasoning_effort).toBe(
+      "none",
+    );
+  });
+
   it("defaults to the catalogue default when no level is set", () => {
     expect(patchXaiPayload({ modelId: "grok-4.3" }).reasoning_effort).toBe("low");
   });
