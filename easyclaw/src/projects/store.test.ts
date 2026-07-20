@@ -36,6 +36,7 @@ import {
   getProject,
   getProjectLink,
   getSessionProjectId,
+  inheritSessionProjectId,
   linkEntity,
   listLinksForProject,
   listPinnedProjectIds,
@@ -524,6 +525,16 @@ describe("easy.db Projects store", () => {
 
     unsubscribe();
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["session_set"]);
+  });
+
+  it("copies the authoritative Project to a new child session", () => {
+    const project = createProject({ name: "Inherited" });
+    setSessionProjectId("agent:main:parent", project.id);
+
+    expect(inheritSessionProjectId("agent:main:parent", "agent:main:subagent:child")).toBe(
+      project.id,
+    );
+    expect(getSessionProjectId("agent:main:subagent:child")).toBe(project.id);
   });
 
   it("removes permanent chat project assignments transactionally", () => {

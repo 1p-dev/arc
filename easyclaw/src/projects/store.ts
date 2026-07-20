@@ -1225,6 +1225,16 @@ export function getSessionProjectId(sessionKeyValue: string): string {
   return row?.project_id ?? DEFAULT_PROJECT_ID;
 }
 
+/** Copy the authoritative Project assignment when creating a child session. */
+export function inheritSessionProjectId(
+  sourceSessionKeyValue: string,
+  targetSessionKeyValue: string,
+): string {
+  const projectId = getSessionProjectId(sourceSessionKeyValue);
+  setSessionProjectId(targetSessionKeyValue, projectId);
+  return projectId;
+}
+
 /**
  * Resolve stored Project assignments for many sessions without one query per
  * key. A missing authoritative row means Default Project, matching

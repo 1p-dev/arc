@@ -11,6 +11,7 @@ import {
 } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import { inheritSessionProjectId } from "../projects/store.js";
 import {
   isValidAgentId,
   isCronSessionKey,
@@ -726,6 +727,26 @@ export async function spawnSubagentDirect(
     return {
       status: "error",
       error: spawnLineagePatchError,
+      childSessionKey,
+    };
+  }
+
+  // A child conversation is born in its requester's authoritative Project.
+  // Persist that before starting the agent so its first tool call receives the
+  // correct Project-scoped Workspaces, Memory and skills. Deterministic job
+  // coordinator and worker keys otherwise fall back to Global (#186).
+  try {
+    inheritSessionProjectId(requesterInternalKey, childSessionKey);
+  } catch (err) {
+    await cleanupFailedSpawnBeforeAgentStart({
+      childSessionKey,
+      attachmentAbsDir,
+      emitLifecycleHooks: threadBindingReady,
+      deleteTranscript: true,
+    });
+    return {
+      status: "error",
+      error: `Failed to inherit Project scope: ${summarizeError(err)}`,
       childSessionKey,
     };
   }
