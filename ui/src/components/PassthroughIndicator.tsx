@@ -1,0 +1,194 @@
+import { ChevronDown, Plug } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
+import {
+  normaliseGatewayClients,
+  summariseGatewayClients,
+  type GatewayClientUsage,
+} from "@/lib/gateway-client-usage";
+
+const CLIENT_USAGE_POLL_ACTIVE_MS = 4_000;
+const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
+
+/** Live passthrough usage, kept fast while requests are in flight and slow while idle. */
+function useGatewayClients(): GatewayClientUsage[] | null {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [clients, setClients] = useState<GatewayClientUsage[] | null>(null);
+  const fetchIdRef = useRef(0);
+
+  const refresh = useCallback(() => {
+    if (status !== "connected") return;
+    const fetchId = ++fetchIdRef.current;
+    void (async () => {
+      try {
+        const response = await gw.request("usage.clients", {});
+        if (fetchId !== fetchIdRef.current || !response.ok) return;
+        setClients(normaliseGatewayClients(response.payload));
+      } catch {
+        // Keep the last good in-memory snapshot during a transient reconnect.
+      }
+    })();
+  }, [gw, status]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(
+    () => () => {
+      fetchIdRef.current += 1;
+    },
+    [],
+  );
+
+  const anyActive = clients?.some((client) => client.activeNow) ?? false;
+  useVisiblePolling(
+    refresh,
+    status === "connected",
+    anyActive ? CLIENT_USAGE_POLL_ACTIVE_MS : CLIENT_USAGE_POLL_IDLE_MS,
+  );
+
+  return clients;
+}
+
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(0)}k`;
+  return String(tokens);
+}
+
+function describeGatewayClient(tag: string): { label: string; description?: string } {
+  if (tag === "fold") {
+    return {
+      label: "Fold (memory)",
+      description:
+        "Fold uses your LLM to understand relationships between memory items. That work consumes tokens.",
+    };
+  }
+  return { label: tag === "unknown" ? "Unidentified client" : tag };
+}
+
+function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] | null }) {
+  if (clients === null) {
+    return <p className="px-3 py-3 text-xs text-muted-foreground">Loading passthrough usage…</p>;
+  }
+
+  if (clients.length === 0) {
+    return (
+      <p className="px-3 py-3 text-xs text-muted-foreground">
+        No clients have called the passthrough LLM gateway yet. Fold and other API clients will
+        appear here when they do.
+      </p>
+    );
+  }
+
+  return (
+    <div className="divide-y divide-border/70">
+      {clients.map((client) => {
+        const { label, description } = describeGatewayClient(client.tag);
+        return (
+          <div key={client.tag} className="space-y-2 px-3 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate text-xs font-semibold text-foreground">{label}</span>
+              <span
+                className={`shrink-0 text-[10px] font-medium tabular-nums ${
+                  client.activeNow ? "text-primary" : "text-muted-foreground"
+                }`}
+              >
+                {client.activeNow ? `Active · ${client.callsPerMin}/min` : "Idle"}
+              </span>
+            </div>
+            {(
+              [
+                { label: "Last hour", bucket: client.hour },
+                { label: "Last 24 hours", bucket: client.day },
+              ] as const
+            ).map(({ label: windowLabel, bucket }) => (
+              <div key={windowLabel} className="flex flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-foreground">{windowLabel}</span>
+                  <span className="text-xs font-semibold tabular-nums text-foreground">
+                    {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>tokens</span>
+                  <span className="tabular-nums">
+                    {bucket.calls} call{bucket.calls === 1 ? "" : "s"}
+                  </span>
+                </div>
+              </div>
+            ))}
+            {description ? <p className="text-[10px] text-muted-foreground/70">{description}</p> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUsage[] | null }) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const summary = useMemo(() => summariseGatewayClients(clients), [clients]);
+  const active = summary.activeClients > 0;
+  const summaryLabel =
+    clients === null
+      ? "Loading…"
+      : active
+        ? `${summary.activeClients} active · ${summary.callsPerMinute}/min`
+        : summary.dayTokens > 0
+          ? `${formatTokenCount(summary.dayTokens)} / 24h`
+          : "Idle";
+
+  return (
+    <section className="border-t border-border" aria-label="Passthrough usage">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded((current) => !current)}
+      >
+        <span
+          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-neutral-900 transition-shadow ${
+            active ? "motion-safe:animate-pulse ring-2 ring-primary/40" : ""
+          }`}
+        >
+          <Plug className="h-4 w-4 text-white" strokeWidth={2.5} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-semibold text-foreground">Passthrough</span>
+          <span className="block text-[10px] text-muted-foreground">LLM gateway activity</span>
+        </span>
+        <span
+          className={`shrink-0 text-[10px] font-medium tabular-nums ${
+            active ? "text-primary" : "text-muted-foreground"
+          }`}
+        >
+          {summaryLabel}
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
+            expanded ? "rotate-180" : ""
+          }`}
+          aria-hidden
+        />
+      </button>
+      {expanded ? (
+        <div id={panelId} className="border-t border-border/70 bg-muted/10">
+          <GatewayClientsPanel clients={clients} />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** The former header passthrough indicator, now grouped after provider details. */
+export function PassthroughIndicator() {
+  const clients = useGatewayClients();
+  return <PassthroughIndicatorView clients={clients} />;
+}

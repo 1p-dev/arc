@@ -26,6 +26,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
+import { PassthroughIndicator } from "./PassthroughIndicator";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -1239,6 +1240,7 @@ function HeaderStatusIndicator() {
                   />
                 </TabsContent>
               ))}
+              <PassthroughIndicator />
             </div>
             <div className="shrink-0 border-t border-border">
               <button
