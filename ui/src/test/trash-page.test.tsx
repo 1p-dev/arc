@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
     success: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
+    custom: vi.fn(),
+    dismiss: vi.fn(),
   },
   projects: [
     { id: "project-a", name: "Alpha project" },
@@ -67,8 +69,12 @@ vi.mock("@/lib/chat-trash", () => ({
   trashSubtreeRoots: (items: Array<{ parentKey: string | null }>) => items.filter((item) => !item.parentKey),
 }));
 
-vi.mock("sonner", () => ({ toast: state.toast }));
+vi.mock("sonner", () => ({
+  Toaster: () => null,
+  toast: state.toast,
+}));
 
+import { TrashActionProvider } from "@/contexts/TrashActionContext";
 import Trash from "@/pages/Trash";
 
 function trashedChat(index: number, projectId = "project-a") {
@@ -97,7 +103,9 @@ const projectCounts = [
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={["/trash"]}>
-      <Trash />
+      <TrashActionProvider>
+        <Trash />
+      </TrashActionProvider>
     </MemoryRouter>,
   );
 }
@@ -494,6 +502,7 @@ describe("Trash page", () => {
     expect(screen.getByRole("dialog", { name: "Deleting chats" })).toBeInTheDocument();
     expect(progress).toHaveAttribute("aria-valuetext", "0 of 3 items");
     expect(screen.getByText("0/3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Minimise progress" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
     await act(async () => completions[0]?.(1));

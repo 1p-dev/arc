@@ -24,6 +24,7 @@ import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
+import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
@@ -103,6 +104,7 @@ const App = () => (
               <UpdateGate>
               {/* Keep route updates urgent: v7_startTransition retains the old
                   page while a lazy route loads, making menu clicks feel stuck. */}
+              <TrashActionProvider>
               <BrowserRouter future={{ v7_relativeSplatPath: true }}>
                 {/* Pages, tabs, modals, and setup gates can register assist
                     definitions while mounted; the button + panel render as
@@ -191,6 +193,7 @@ const App = () => (
                 <ChatDebugPanel />
                 <StickyLayer />
               </BrowserRouter>
+              </TrashActionProvider>
               </UpdateGate>
               </BootstrapGate>
             </VoiceSessionProvider>
