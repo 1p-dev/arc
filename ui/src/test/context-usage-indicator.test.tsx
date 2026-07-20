@@ -9,16 +9,25 @@ const state = vi.hoisted(() => ({
     effective: 64_000,
     model: "Claude Opus 4.1",
   } as { contextWindow: number; effective: number; model: string } | null,
+  chatModel: null as {
+    activeModel: string | null;
+    effectiveModel: string | null;
+    modelReady: boolean;
+  } | null,
+  activeModelLookup: {
+    model: null as { contextWindow: number; name: string } | null,
+    settled: true,
+  },
 }));
 
 vi.mock("@/monitors/hooks", () => ({
-  splitModelRef: () => [undefined, undefined],
+  splitModelRef: (modelRef: string | null) => modelRef?.split("/", 2) ?? [null, null],
   useSessionContextUsage: () => state.contextUsage,
-  useSingleModel: () => undefined,
+  useSingleModelLookup: () => state.activeModelLookup,
 }));
 
 vi.mock("@/contexts/ChatModelContext", () => ({
-  useChatModelOptional: () => null,
+  useChatModelOptional: () => state.chatModel,
 }));
 
 beforeEach(() => {
@@ -27,6 +36,8 @@ beforeEach(() => {
     effective: 64_000,
     model: "Claude Opus 4.1",
   };
+  state.chatModel = null;
+  state.activeModelLookup = { model: null, settled: true };
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -99,5 +110,38 @@ describe("ContextUsageIndicator", () => {
     expect(screen.getByRole("dialog", { name: "Compact this thread now?" })).toBeInTheDocument();
     expect(screen.queryByText("64k / 128k")).not.toBeInTheDocument();
     expect(onCompactRequest).not.toHaveBeenCalled();
+  });
+
+  it("uses the newly selected model window before that model completes a turn", async () => {
+    state.contextUsage = {
+      contextWindow: 1_000_000,
+      effective: 504_067,
+      model: "Claude Opus 4.8",
+    };
+    state.chatModel = {
+      activeModel: "openai-codex/gpt-5.6-terra",
+      effectiveModel: "openai-codex/gpt-5.6-terra",
+      modelReady: true,
+    };
+    state.activeModelLookup = {
+      model: { contextWindow: 372_000, name: "GPT-5.6 Terra" },
+      settled: true,
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:old-thread"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /context usage 100% of window/i });
+    fireEvent.focus(trigger);
+
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("504k / 372k (100%)")).toBeInTheDocument();
+    expect(within(tooltip).getByText("GPT-5.6 Terra")).toBeInTheDocument();
+    expect(within(tooltip).queryByText("Claude Opus 4.8")).not.toBeInTheDocument();
   });
 });

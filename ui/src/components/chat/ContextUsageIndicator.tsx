@@ -39,7 +39,7 @@
 
 import { useCallback, useState } from "react";
 import type { SessionRow } from "@/monitors/hooks";
-import { useSingleModel, splitModelRef, useSessionContextUsage } from "@/monitors/hooks";
+import { useSingleModelLookup, splitModelRef, useSessionContextUsage } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 // Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
 // outside-click dismissal (its semantic is "you must consciously
@@ -248,12 +248,11 @@ export function ContextUsageIndicator({
   sessionRow: SessionRow | undefined;
   /**
    * The active session's key. When provided, the gauge reads the AUTHORITATIVE
-   * server-computed usage (`session_index.context_usage` -> getSessionContextUsage):
-   * the model-reported last-turn prompt size over the window the gateway actually
-   * resolved for this session. This is the single source of truth and never
-   * flickers with the composer's transient model selection. Without it the gauge
-   * falls back to the legacy row + active-model derivation (kept for any caller
-   * that hasn't wired a sessionKey).
+   * server-computed prompt size (`session_index.context_usage` ->
+   * getSessionContextUsage). The denominator comes from the composer's settled
+   * active model so a model switch takes effect before the next turn completes;
+   * the session's recorded window is the fallback. Without a session key the
+   * gauge falls back to the legacy row + active-model derivation.
    */
   sessionKey?: string;
   /**
@@ -291,25 +290,29 @@ export function ContextUsageIndicator({
   // the `session_index.context_usage` RPC resolves; null before that.
   const usage = useSessionContextUsage(sessionKey);
 
-  // Legacy derivation -- used ONLY when no sessionKey is wired. Reads the
-  // composer's active/effective model window, which flickers as routing
-  // re-resolves; that flicker is exactly why the authoritative path exists.
+  // The selected model owns the denominator, including between selection and
+  // the first completed turn on that model. Wait for its lightweight catalogue
+  // lookup to settle so the previous model's window never paints during a switch.
   const chatModel = useChatModelOptional();
   const activeModelId = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
   const [activeProvider, activeModelKey] = splitModelRef(activeModelId);
-  const activeModel = useSingleModel(activeProvider, activeModelKey);
+  const activeModelLookup = useSingleModelLookup(activeProvider, activeModelKey);
+  const activeModel = activeModelLookup.model;
+  const activeModelReady =
+    chatModel == null ||
+    (chatModel.modelReady && (!activeModelId || activeModelLookup.settled));
 
   let contextWindow: number | undefined;
   let effective: number | undefined;
   if (sessionKey) {
-    // Authoritative path: window = what the GATEWAY resolved for THIS session,
-    // numerator = model-reported last-turn prompt size. Render nothing until it
-    // resolves -- a one-time settle on load, never a flicker afterwards.
+    // The server owns the numerator. The settled composer model owns the window;
+    // the server value describes the last completed turn and can still belong to
+    // the previous model while a newly selected model is starting.
     // `effective <= 0` means the server couldn't trust any figure (e.g. it
     // rejected an over-window/stale last-turn value -> source "none"); hide the
     // gauge rather than show a misleading 0%. It self-heals on the next turn.
-    if (usage && usage.contextWindow > 0 && usage.effective > 0) {
-      contextWindow = usage.contextWindow;
+    if (activeModelReady && usage && usage.effective > 0) {
+      contextWindow = activeModel?.contextWindow ?? usage.contextWindow ?? undefined;
       effective = usage.effective;
     }
   } else {
@@ -335,7 +338,7 @@ export function ContextUsageIndicator({
   }
   // Clamp % at 100% so an over-window value just pins the ring full.
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
-  const modelName = activeModel?.name ?? usage?.model ?? null;
+  const modelName = activeModel?.name ?? activeModelKey ?? usage?.model ?? null;
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
 
   const barClass =
