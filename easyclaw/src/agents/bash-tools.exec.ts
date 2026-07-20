@@ -617,6 +617,7 @@ export function createExecTool(
           waitForApproval: isolatedConnectionRequested,
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
+          vaultConnectionUse: Boolean(connectionRef),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

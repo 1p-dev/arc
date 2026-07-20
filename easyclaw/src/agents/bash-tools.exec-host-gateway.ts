@@ -73,6 +73,8 @@ export type ProcessGatewayAllowlistParams = {
   vaultReferenceUse?: boolean;
   /** The command will be wrapped by easy-vault and the binding must open before spawn. */
   vaultBindingUse?: boolean;
+  /** A strict connected-tool command whose Vault item access is checked before spawn. */
+  vaultConnectionUse?: boolean;
 };
 
 export type ProcessGatewayAllowlistResult = {
@@ -118,12 +120,15 @@ export async function processGatewayAllowlist(
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
   const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, allowlistEval);
-  // Both forms fail closed before process spawn: immutable refs are resolved by
-  // the trusted bridge, while structured bindings are opened and registered
-  // with the destination-scoped broker. Their Vault grant replaces the generic
-  // command approval, but the explicit heredoc, inline-eval and obfuscation
-  // guards below still apply.
-  const vaultMediatedCommand = directVaultReferenceCommand || params.vaultBindingUse === true;
+  // All mediated forms fail closed before process spawn. Immutable refs and
+  // connected-tool refs are checked by the trusted bridge, while structured
+  // bindings are opened and registered with the destination-scoped broker.
+  // Their Vault access replaces generic command approval, but the explicit
+  // heredoc, inline-eval and obfuscation guards below still apply.
+  const vaultMediatedCommand =
+    directVaultReferenceCommand ||
+    params.vaultBindingUse === true ||
+    params.vaultConnectionUse === true;
   const inlineEvalHit =
     params.strictInlineEval === true
       ? (allowlistEval.segments

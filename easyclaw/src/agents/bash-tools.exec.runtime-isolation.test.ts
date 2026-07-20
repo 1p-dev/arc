@@ -132,8 +132,8 @@ describe("exec agent runtime isolation", () => {
     });
     const tool = createExecTool({
       host: "gateway",
-      security: "full",
-      ask: "off",
+      security: "allowlist",
+      ask: "always",
       agentId: "worker-a",
       sessionKey: "agent:worker-a:test:gws-schema",
       cwd: process.cwd(),
@@ -157,6 +157,7 @@ describe("exec agent runtime isolation", () => {
       expect.objectContaining({ connectionRef, agentId: "worker-a" }),
     );
     expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
+    expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
   it("derives the same isolated GWS state from the approved binding item", async () => {

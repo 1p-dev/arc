@@ -552,6 +552,37 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
+  it("uses an accessible connected-tool ref instead of generic exec approval", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+      calls.push(method);
+      return { ok: true };
+    });
+
+    const result = await processGatewayAllowlist({
+      command: "gws schema calendar.events.list",
+      workdir: process.cwd(),
+      env: { PATH: process.env.PATH ?? "" },
+      pty: false,
+      defaultTimeoutSec: 30,
+      security: "allowlist",
+      ask: "always",
+      safeBins: new Set(),
+      safeBinProfiles: {},
+      agentId: "main",
+      sessionKey: "agent:main:test-vault-connection",
+      warnings: [],
+      approvalRunningNoticeMs: 0,
+      maxOutput: 1_000,
+      pendingMaxOutput: 1_000,
+      waitForApproval: true,
+      vaultConnectionUse: true,
+    });
+
+    expect(result).toEqual({ execCommandOverride: undefined });
+    expect(calls).toEqual([]);
+  });
+
   it("keeps obfuscation approval for structured Vault bindings", async () => {
     vi.mocked(detectCommandObfuscation).mockReturnValue({
       detected: true,
