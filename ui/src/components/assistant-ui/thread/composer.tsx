@@ -76,6 +76,11 @@ import {
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
 
+const CAMERA_INPUT_PROPS = {
+  accept: "image/*",
+  capture: "environment",
+} as const;
+
 /** Hook to read an image File as a data URL for preview (CSP-safe -- blob: is blocked). */
 function useFilePreview(file?: File): string | undefined {
   const [url, setUrl] = useState<string>();
@@ -343,14 +348,15 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
 });
 SendOrCancel.displayName = "SendOrCancel";
 
-const ComposerAddAttachmentButton = memo(() => {
+export const ComposerAddAttachmentButton = memo(() => {
   const aui = useAui();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const disabled = useAuiState((s) => !s.composer.isEditing);
 
-  const handleClick = useCallback(() => {
+  const openInput = useCallback((input: HTMLInputElement | null) => {
     if (disabled) return;
-    const input = inputRef.current;
     if (!input) return;
     input.value = "";
     input.click();
@@ -373,27 +379,72 @@ const ComposerAddAttachmentButton = memo(() => {
   return (
     <>
       <input
-        ref={inputRef}
+        ref={fileInputRef}
         type="file"
         multiple
         className="hidden"
         onChange={handleChange}
       />
-      <ComposerActionTooltip
-        icon={<Paperclip className="h-4 w-4" />}
-        title="Attach files"
-        description="Choose one or more files to add to this message."
-      >
-        <button
-          type="button"
-          onClick={handleClick}
-          disabled={disabled}
-          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60 md:h-8 md:w-8"
-          aria-label="Attach files"
+      {isMobile ? (
+        <>
+          <input
+            ref={cameraInputRef}
+            type="file"
+            {...CAMERA_INPUT_PROPS}
+            className="hidden"
+            onChange={handleChange}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={disabled}
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60"
+                aria-label="Attach files"
+              >
+                <Paperclip className="h-5 w-5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              side="top"
+              arrow
+              className="w-44 rounded-xl p-1 shadow-lg"
+            >
+              <DropdownMenuItem
+                onSelect={() => openInput(cameraInputRef.current)}
+                className="min-h-11 cursor-pointer gap-2"
+              >
+                <Camera className="h-5 w-5 shrink-0 text-muted-foreground" />
+                <span>Take photo</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => openInput(fileInputRef.current)}
+                className="min-h-11 cursor-pointer gap-2"
+              >
+                <Paperclip className="h-5 w-5 shrink-0 text-muted-foreground" />
+                <span>Choose files</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      ) : (
+        <ComposerActionTooltip
+          icon={<Paperclip className="h-4 w-4" />}
+          title="Attach files"
+          description="Choose one or more files to add to this message."
         >
-          <Paperclip className="h-5 w-5 md:h-4 md:w-4" />
-        </button>
-      </ComposerActionTooltip>
+          <button
+            type="button"
+            onClick={() => openInput(fileInputRef.current)}
+            disabled={disabled}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60"
+            aria-label="Attach files"
+          >
+            <Paperclip className="h-4 w-4" />
+          </button>
+        </ComposerActionTooltip>
+      )}
     </>
   );
 });
@@ -991,10 +1042,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, updateVoiceSettings]);
 
-  // Mobile home "Photo" shortcut. A hidden image-only file input -- no `capture`
-  // attribute, so iOS/Android show the native chooser (Take Photo / Photo
-  // Library / Choose File) rather than forcing the camera. The picked file goes
-  // straight into the composer's attachment tray, same as the paperclip.
+  // Mobile home camera shortcut. This input is deliberately separate from the
+  // multi-file picker: iOS only exposes reliable direct capture for an
+  // image-specific, single-file input with `capture`.
   const homePhotoInputRef = useRef<HTMLInputElement>(null);
   const handleHomePhoto = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1035,7 +1085,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               <input
                 ref={homePhotoInputRef}
                 type="file"
-                accept="image/*"
+                {...CAMERA_INPUT_PROPS}
                 className="hidden"
                 onChange={handleHomePhoto}
               />
@@ -1043,7 +1093,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 type="button"
                 onClick={() => homePhotoInputRef.current?.click()}
                 className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-                aria-label="Add a photo"
+                aria-label="Take a photo"
               >
                 <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
                   <Camera className="h-7 w-7" />
