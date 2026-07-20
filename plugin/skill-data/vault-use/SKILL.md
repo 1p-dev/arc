@@ -20,6 +20,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 - Credential and private-key items are use-only. `secure-note` is readable only through an explicit read grant because its content enters model context.
 - Use requires a matching grant scoped to the principal, project, item and lifetime. A project grant includes eligible agents added later. An explicit block wins over broader sharing.
 - Bindings and broker capabilities are internal authority. Never request, print, copy or persist them. Agent-authored commands supply only immutable item references.
+- Once selected, carry the native item ref through the task and any private checkpoint. Sharing, rotation and version changes retain the item ID. Treat access denial as a grant problem on that ref; search again only when exact lookup confirms the item is missing. Never put tenant refs in shared skill notes.
 
 ## Workflow
 

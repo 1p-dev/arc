@@ -37,6 +37,12 @@ Before saving, predict the recall cue. What question would a future agent ask th
 - If the memory must apply every turn regardless of topic, edit `AGENTS.md` (the priming slot). Keep it lean.
 - Otherwise, call `save_memory`.
 
+## Resumable workflow checkpoints
+
+Before a workflow pauses for external user action, a callback, a restart or work in a later session, preserve the goal, current state, next action and exact durable non-secret IDs or refs. Use the conversation TODO when the same session will resume. If `/new`, `/reset` or another chat may intervene, use `save_memory({})` to select the narrowest private or project memory system that future `context_search` will reach, then follow its write guide.
+
+Never save secrets, tokens, one-time codes, authorisation URLs, or Vault binding, session or capability IDs. Never put tenant-specific checkpoints in shared skill notes. On resume, use the durable IDs directly. An access error means repair permission on the same object; search again only when exact lookup confirms the object is missing.
+
 ## Save triggers
 
 Canonical list is in `nano-loop` step 3. Short version -- any of the following firing means stop, decide, save (if appropriate), resume:

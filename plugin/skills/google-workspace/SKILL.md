@@ -66,9 +66,11 @@ New guided connections currently support Calendar, Docs, Drive API access, Gmail
 }
 ```
 
-4. Stop immediately after `user_prompt`. On the next turn, pass only its returned native Vault reference to `connections` with `action:"start"`, the same services and access. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
-5. Give the user the returned Google authorisation URL. Do not poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
-6. When the `connected` system card arrives, continue the original Workspace request. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect.
+Treat the returned native Vault ref as the canonical item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO. If setup may continue after `/new`, `/reset` or in another chat, follow `agent-memory` and save the checkpoint to a private or project memory system; never put tenant state in shared skill notes.
+
+4. Stop immediately after `user_prompt`. On the next turn, pass the exact returned native Vault reference to `connections` with `action:"start"`, the same services and access. Do not rediscover it by metadata search. If access was changed, repair access to that same ref; search only when exact lookup confirms the item is missing. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
+5. Add the returned connection ID and next action to the same checkpoint, then give the user the Google authorisation URL. Do not store the authorisation URL, poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
+6. When the `connected` system card arrives, reuse the checkpointed Vault ref and continue the original Workspace request without searching for the item again. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
 
 ## Prerequisites
 

@@ -18,6 +18,9 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain('action:"start"');
     expect(skill).toContain("connection-status");
     expect(skill).toContain("this originating chat");
+    expect(skill).toContain("canonical item identity");
+    expect(skill).toContain("Do not rediscover it by metadata search");
+    expect(skill).toContain("conversation TODO");
     expect(skill).toContain("There is no separate Easy settings page");
     expect(skill).toContain("This is separate from Drive folder sync and rclone");
     expect(skill).not.toContain("gws auth login");
@@ -34,5 +37,7 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("## Monthly maintenance");
     expect(shared).toContain("at most once per calendar month");
     expect(shared).toContain("same-chat guided setup");
+    expect(shared).toContain("Reuse the exact connected `oauth-bundle` ref");
+    expect(shared).toContain("Search is discovery, not validation");
   });
 });
