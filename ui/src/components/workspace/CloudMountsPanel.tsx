@@ -125,6 +125,9 @@ export default function CloudMountsPanel({
   // anything we just kicked off locally (fire-and-forget resyncs haven't
   // written their operation row yet when the RPC returns).
   const watchedRef = useRef<Map<string, number>>(new Map());
+  // A server-started sync can finish without ever entering watchedRef. Throttle
+  // detail refreshes while the parent replaces its stale running snapshot.
+  const completionRefreshAtRef = useRef<Map<string, number>>(new Map());
 
   const remoteById = new Map(remotes.map((r) => [r.id, r]));
   const failedCount = mounts.filter((m) => m.lastSync?.status === "failed").length;
@@ -135,8 +138,14 @@ export default function CloudMountsPanel({
     const tick = async () => {
       const now = Date.now();
       const candidates = new Set<string>();
+      const serverReportedRunning = new Set<string>();
       for (const m of mounts) {
-        if (m.lastSync?.status === "running") candidates.add(m.id);
+        if (m.lastSync?.status === "running") {
+          candidates.add(m.id);
+          serverReportedRunning.add(m.id);
+        } else {
+          completionRefreshAtRef.current.delete(m.id);
+        }
       }
       for (const [id, since] of watchedRef.current) {
         if (now - since > 15 * 60 * 1000) watchedRef.current.delete(id);
@@ -155,15 +164,24 @@ export default function CloudMountsPanel({
       );
       if (cancelled) return;
       setProgressByMount((prev) => ({ ...prev, ...updates }));
+      let refreshCompletedMounts = false;
       for (const [id, prog] of Object.entries(updates)) {
         const watchedSince = watchedRef.current.get(id);
+        const refreshRequestedAt = completionRefreshAtRef.current.get(id) ?? 0;
+        if (!prog.running && serverReportedRunning.has(id) && now - refreshRequestedAt > 10_000) {
+          completionRefreshAtRef.current.set(id, now);
+          watchedRef.current.delete(id);
+          refreshCompletedMounts = true;
+          continue;
+        }
         // Give a just-started action 10s to enqueue before treating
         // "not running" as completion.
         if (!prog.running && watchedSince && now - watchedSince > 10_000) {
           watchedRef.current.delete(id);
-          onChanged();
+          refreshCompletedMounts = true;
         }
       }
+      if (refreshCompletedMounts) onChanged();
     };
     void tick();
     const interval = setInterval(() => { void tick(); }, 4000);
@@ -462,7 +480,9 @@ export default function CloudMountsPanel({
                         <div className="basis-full pl-5 space-y-0.5">
                           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                             <Loader2 className="h-3 w-3 animate-spin shrink-0" />
-                            {s ? (
+                            {progress.liveStatsAvailable === false ? (
+                              <span>Files are syncing in the background. Final totals appear when finished.</span>
+                            ) : s ? (
                               <span className="truncate">
                                 {s.transfers ?? 0}{s.totalTransfers ? `/${s.totalTransfers}` : ""} files
                                 {" · "}

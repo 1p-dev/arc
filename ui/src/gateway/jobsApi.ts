@@ -117,6 +117,8 @@ export type MountSyncProgress = {
   running: boolean;
   operationId?: string;
   startedAt?: string;
+  /** False when the transfer runs in an isolated child whose counters are not visible to the daemon. */
+  liveStatsAvailable?: boolean;
   /** Live rclone group stats; null when the job hasn't registered yet. */
   stats?: {
     bytes?: number;

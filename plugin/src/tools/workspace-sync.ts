@@ -1145,10 +1145,10 @@ export function buildRcloneTransferRequest(input: {
 /** Wait until a sync operation leaves "running" (or the deadline passes). */
 export async function pollOperationToCompletion(operationId: string, timeoutMs = 5 * 60 * 1000): Promise<SyncOperation | null> {
   const deadline = Date.now() + timeoutMs;
-  let status = await workspaceSyncStatus({ operationId });
+  let status = await refreshSyncOperation({ operationId });
   while (status?.status === "running" && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    status = await workspaceSyncStatus({ operationId });
+    status = await refreshSyncOperation({ operationId });
   }
   return status;
 }
@@ -1319,68 +1319,85 @@ export async function workspaceSyncStatus(params: { operationId: string }): Prom
   return row ? rowToSyncOperation(row) : null;
 }
 
-export async function pollRunningSyncOperations(logger?: Logger): Promise<void> {
+/**
+ * Reconcile one persisted operation with rclone's authoritative job state.
+ * Safe to call concurrently from the service timer, a waiting sync and the UI:
+ * terminal writes only win while the row is still marked running.
+ */
+export async function refreshSyncOperation(
+  params: { operationId: string },
+  logger?: Logger,
+): Promise<SyncOperation | null> {
   const db = getDb();
-  const rows = db.prepare("SELECT * FROM sync_operations WHERE status = 'running'").all() as Record<string, unknown>[];
-  if (rows.length === 0) return;
+  const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as Record<string, unknown> | undefined;
+  if (!row) return null;
 
-  for (const row of rows) {
-    const operation = rowToSyncOperation(row);
-    if (!operation.rcloneJobId && operation.rcloneJobId !== 0) continue;
+  const operation = rowToSyncOperation(row);
+  if (operation.status !== "running") return operation;
+  if (!operation.rcloneJobId && operation.rcloneJobId !== 0) return operation;
 
-    try {
-      const status = await rcloneRc<RcloneJobStatus>("job/status", { jobid: operation.rcloneJobId });
-      if (!status.finished) continue;
+  try {
+    const status = await rcloneRc<RcloneJobStatus>("job/status", { jobid: operation.rcloneJobId });
+    if (!status.finished) return operation;
 
-      const commandFailure = rcloneCoreCommandFailure(status.output);
-      const success = status.success !== false && !status.error && !commandFailure;
-      const bytes = findBytesTransferred(status.output);
-      let errorText: string | null = null;
-      if (!success) {
-        errorText = redactGoogleWorkspaceDriveSecrets(
-          commandFailure ?? String(status.error ?? "sync_failed"),
-          [],
-        );
-        // The job error alone is often just "bisync aborted". The transfer
-        // group's stats carry rclone's last real error (e.g. permission
-        // denied on a path) -- append it while the group still exists.
-        try {
-          const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
-          const lastError = typeof stats?.lastError === "string"
-            ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
-            : "";
-          if (lastError && !errorText.includes(lastError)) {
-            errorText = `${errorText}: ${lastError}`.slice(0, 600);
-          }
-        } catch {
-          // stats group may already be expired; keep the terse error
-        }
-      }
-      db.prepare(
-        "UPDATE sync_operations SET status = ?, completedAt = ?, error = ?, bytesTransferred = ? WHERE id = ?",
-      ).run(
-        success ? "done" : "failed",
-        toIsoNow(),
-        errorText,
-        bytes ?? null,
-        operation.id,
+    const commandFailure = rcloneCoreCommandFailure(status.output);
+    const success = status.success !== false && !status.error && !commandFailure;
+    const bytes = findBytesTransferred(status.output);
+    let errorText: string | null = null;
+    if (!success) {
+      errorText = redactGoogleWorkspaceDriveSecrets(
+        commandFailure ?? String(status.error ?? "sync_failed"),
+        [],
       );
-    } catch (error) {
-      // rclone evicts finished jobs from in-memory state, so subsequent
-      // `core/job/status` calls return "job not found". Previously we just
-      // warned and left the row stuck on `running` forever -- which blocked
-      // the auto-resync retry in `workspaceSyncAll` from ever firing.
-      // Treat job-not-found as a terminal failure with a recognisable error
-      // string so the next sync attempt can decide what to do.
-      const message = parseSyncError(error);
-      if (/job not found/i.test(message)) {
-        db.prepare(
-          "UPDATE sync_operations SET status = ?, completedAt = ?, error = ? WHERE id = ?",
-        ).run("failed", toIsoNow(), "rclone_job_evicted_before_completion", operation.id);
-        continue;
+      // The job error alone is often just "bisync aborted". The transfer
+      // group's stats carry rclone's last real error (e.g. permission
+      // denied on a path) -- append it while the group still exists.
+      try {
+        const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
+        const lastError = typeof stats?.lastError === "string"
+          ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
+          : "";
+        if (lastError && !errorText.includes(lastError)) {
+          errorText = `${errorText}: ${lastError}`.slice(0, 600);
+        }
+      } catch {
+        // stats group may already be expired; keep the terse error
       }
+    }
+    db.prepare(
+      `UPDATE sync_operations
+       SET status = ?, completedAt = ?, error = ?, bytesTransferred = ?
+       WHERE id = ? AND status = 'running'`,
+    ).run(
+      success ? "done" : "failed",
+      toIsoNow(),
+      errorText,
+      bytes ?? null,
+      operation.id,
+    );
+  } catch (error) {
+    // rclone evicts finished jobs from in-memory state. A missing job is
+    // terminal: close the row so it cannot block this mount forever.
+    const message = parseSyncError(error);
+    if (/job not found/i.test(message)) {
+      db.prepare(
+        `UPDATE sync_operations
+         SET status = ?, completedAt = ?, error = ?
+         WHERE id = ? AND status = 'running'`,
+      ).run("failed", toIsoNow(), "rclone_job_evicted_before_completion", operation.id);
+    } else {
       logger?.warn?.(`[workspace-sync] poll failed for operation ${operation.id}: ${message}`);
     }
+  }
+
+  return await workspaceSyncStatus({ operationId: operation.id });
+}
+
+export async function pollRunningSyncOperations(logger?: Logger): Promise<void> {
+  const db = getDb();
+  const rows = db.prepare("SELECT id FROM sync_operations WHERE status = 'running'").all() as Array<{ id: string }>;
+  for (const row of rows) {
+    await refreshSyncOperation({ operationId: row.id }, logger);
   }
 }
 

@@ -1,7 +1,7 @@
 import { getDb } from "../db.js";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
 import { classifySyncError } from "../tools/workspace-mounts.js";
-import { rcloneRc } from "../tools/workspace-sync.js";
+import { refreshSyncOperation, rcloneRc } from "../tools/workspace-sync.js";
 
 // Mount-level UI actions owned by the workspaces agent:
 //   workspace.mount.progress -- live transfer stats for a mount's running sync
@@ -46,15 +46,33 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
       }
       const op = db
         .prepare(
-          "SELECT id, rcloneJobId, startedAt FROM sync_operations WHERE mountId = ? AND status = 'running' ORDER BY startedAt DESC LIMIT 1",
+          `SELECT so.id, so.rcloneJobId, so.startedAt, wr.connectionRefId
+           FROM sync_operations so
+           LEFT JOIN workspace_remotes wr ON wr.id = so.remoteId
+           WHERE so.mountId = ? AND so.status = 'running'
+           ORDER BY so.startedAt DESC LIMIT 1`,
         )
-        .get(mountId) as { id?: string; rcloneJobId?: number; startedAt?: string } | undefined;
+        .get(mountId) as {
+          id: string;
+          rcloneJobId?: number;
+          startedAt?: string;
+          connectionRefId?: string | null;
+        } | undefined;
       if (!op) {
         respond(true, { running: false });
         return;
       }
+      const refreshed = await refreshSyncOperation({ operationId: op.id });
+      if (refreshed?.status !== "running") {
+        respond(true, { running: false });
+        return;
+      }
+      // Workspace-backed Drive commands run in a configless child process.
+      // The daemon owns the outer job but cannot see the child's counters, so
+      // its group stats remain zero even while files are arriving.
+      const liveStatsAvailable = !op.connectionRefId;
       let stats: RcloneGroupStats | null = null;
-      if (op.rcloneJobId || op.rcloneJobId === 0) {
+      if (liveStatsAvailable && (op.rcloneJobId || op.rcloneJobId === 0)) {
         try {
           const raw = await rcloneRc<RcloneGroupStats>("core/stats", { group: `job/${op.rcloneJobId}` });
           stats = {
@@ -80,7 +98,13 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
           // expired -- the operation row alone still means "running".
         }
       }
-      respond(true, { running: true, operationId: op.id, startedAt: op.startedAt, stats });
+      respond(true, {
+        running: true,
+        operationId: op.id,
+        startedAt: op.startedAt,
+        liveStatsAvailable,
+        stats,
+      });
     } catch (error) {
       respond(false, { error: "mount_progress_failed", message: error instanceof Error ? error.message : "Failed to read sync progress." });
     }
