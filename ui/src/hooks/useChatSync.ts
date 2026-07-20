@@ -1344,6 +1344,17 @@ function buildStreamingMessage(
   };
 }
 
+function liveToolFrameKey(payload: AgentEventPayload): string | null {
+  const seq = payload.seq;
+  if (typeof seq === "number" && Number.isFinite(seq)) {
+    return `${payload.runId}:${seq}`;
+  }
+  const toolCallId = payload.data?.toolCallId;
+  const phase = payload.data?.phase;
+  if (!toolCallId || !phase || phase === "update") return null;
+  return `${payload.runId}:${toolCallId}:${phase}`;
+}
+
 /**
  * Rebuild attachment blocks from the attachment manifest stored in the
  * user message text. This keeps attachments reload-safe without relying
@@ -1891,6 +1902,7 @@ export function useChatSync(
   const streamTextRef = useRef("");           // Full target text from gateway
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
+  const liveToolFramesRef = useRef<Set<string>>(new Set());
   const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0 });
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
@@ -2242,6 +2254,7 @@ export function useChatSync(
     setOlderMessages([]);
     setSessionModelFallback(null);
     pushedTranscriptMessagesRef.current.clear();
+    liveToolFramesRef.current.clear();
     pushedTranscriptVersionRef.current = 0;
     provisionalTeamChatMessagesRef.current.clear();
     terminalTeamChatReconcileRef.current = false;
@@ -3298,6 +3311,76 @@ export function useChatSync(
     }
   }, [animateText]);
 
+  const ingestLiveToolEvent = useCallback((payload: AgentEventPayload) => {
+    if (payload.stream !== "tool" || !payload.data) return;
+    const frameKey = liveToolFrameKey(payload);
+    if (frameKey) {
+      if (liveToolFramesRef.current.has(frameKey)) return;
+      liveToolFramesRef.current.add(frameKey);
+    }
+
+    const { toolCallId, name, args, result, partialResult } = payload.data;
+    const phase = payload.data.phase;
+    if (!toolCallId || !name) return;
+
+    ingestToolTeamChatEvent(payload);
+    const existing = streamToolsRef.current.find((tool) => tool.toolCallId === toolCallId);
+    if (phase === "start") {
+      if (!existing) {
+        streamToolsRef.current = [
+          ...streamToolsRef.current,
+          { toolCallId, toolName: name, args, done: false },
+        ];
+        chatDebug.log("state", "tool-added", { sessionKey, runId: payload.runId },
+          `${name} [${toolCallId.slice(-6)}] total=${streamToolsRef.current.length}`);
+      }
+    } else if (phase === "update" && existing) {
+      existing.result = partialResult ?? existing.result;
+    } else if (phase === "end" || phase === "result") {
+      // A viewer can attach after the start frame. Synthesize the tool from its
+      // completion so side effects and completed cards still land immediately.
+      let tool = existing;
+      if (!tool) {
+        tool = { toolCallId, toolName: name, args, done: false };
+        streamToolsRef.current = [...streamToolsRef.current, tool];
+        chatDebug.log("state", "tool-end-without-start", { sessionKey, runId: payload.runId },
+          `${name} [${toolCallId.slice(-6)}] synthesized (start missed)`);
+      }
+      tool.done = true;
+      tool.result = result ?? tool.result;
+      tool.isError = Boolean(payload.data.isError);
+      chatDebug.log("state", "tool-done", { sessionKey, runId: payload.runId },
+        `${name} [${toolCallId.slice(-6)}] isError=${tool.isError}`);
+      if (
+        name === "tools_load" &&
+        !tool.isError &&
+        isToolsLoadAutoContinuationScheduled(tool.result)
+      ) {
+        markAutoContinuationPending({
+          source: "tool-result",
+          kind: "tools_load",
+          sourceRunId: payload.runId,
+          sessionKey,
+        });
+        scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "tools-load-result");
+      }
+      onToolCompleteRef.current?.({
+        toolName: tool.toolName,
+        toolCallId: tool.toolCallId,
+        args: tool.args,
+        result: tool.result,
+        isError: tool.isError,
+      });
+    }
+    emitStreamingMsg(displayedTextRef.current);
+  }, [
+    emitStreamingMsg,
+    ingestToolTeamChatEvent,
+    markAutoContinuationPending,
+    scheduleActivityReconcile,
+    sessionKey,
+  ]);
+
   // Persistent agent event listener -- lives for the lifetime of the
   // sessionKey.  Filters by sessionKey so follow-up runs (new runIds on the
   // same session) are picked up immediately.
@@ -3344,6 +3427,7 @@ export function useChatSync(
             void syncTranscriptDelta("new-run-flush-previous");
           }
           resetStreamState();
+          liveToolFramesRef.current.clear();
           activeRunIdRef.current = p.runId;
         }
         queuedSendGraceUntilRef.current = 0;
@@ -3367,74 +3451,7 @@ export function useChatSync(
         startAnimation();
       }
 
-      if (p.stream === "tool" && p.data) {
-        const { toolCallId, name, args, result, partialResult } = p.data;
-        const phase = p.data.phase as string | undefined;
-        if (toolCallId && name) {
-          ingestToolTeamChatEvent(p);
-          const existing = streamToolsRef.current.find((t) => t.toolCallId === toolCallId);
-          if (phase === "start") {
-            if (!existing) {
-              streamToolsRef.current = [
-                ...streamToolsRef.current,
-                { toolCallId, toolName: name, args, done: false },
-              ];
-              chatDebug.log("state", "tool-added", { sessionKey, runId: p.runId },
-                `${name} [${toolCallId.slice(-6)}] total=${streamToolsRef.current.length}`);
-            }
-          } else if (phase === "update" && existing) {
-            existing.result = partialResult ?? existing.result;
-          } else if (phase === "end" || phase === "result") {
-            // Normally the matching "start" event created `existing`. But the
-            // start can be missed -- it can arrive before this run is adopted,
-            // or out of order relative to "result" (seen with preview_url in a
-            // resumed post-yield run). When that happens we must NOT drop the
-            // completion: side-effects keyed off onToolComplete (preview_url
-            // opening/refreshing the preview pane, panel_command, etc.) would
-            // silently never fire -- the symptom was a second preview_url that
-            // left the pane stuck on the previous mount. Synthesize the entry
-            // from the result event so the completion always lands. The gateway
-            // omits `args` on "result" (only "start" carries them), so a
-            // synthesized entry has no args -- downstream consumers fall back to
-            // fields in the result (see handleToolComplete's preview_url url
-            // fallback).
-            let tool = existing;
-            if (!tool) {
-              tool = { toolCallId, toolName: name, args, done: false };
-              streamToolsRef.current = [...streamToolsRef.current, tool];
-              chatDebug.log("state", "tool-end-without-start", { sessionKey, runId: p.runId },
-                `${name} [${toolCallId.slice(-6)}] synthesized (start missed)`);
-            }
-            tool.done = true;
-            tool.result = result ?? tool.result;
-            tool.isError = Boolean(p.data.isError);
-            chatDebug.log("state", "tool-done", { sessionKey, runId: p.runId },
-              `${name} [${toolCallId.slice(-6)}] isError=${tool.isError}`);
-            if (
-              name === "tools_load" &&
-              !tool.isError &&
-              isToolsLoadAutoContinuationScheduled(tool.result)
-            ) {
-              markAutoContinuationPending({
-                source: "tool-result",
-                kind: "tools_load",
-                sourceRunId: p.runId,
-                sessionKey,
-              });
-              scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "tools-load-result");
-            }
-            onToolCompleteRef.current?.({
-              toolName: tool.toolName,
-              toolCallId: tool.toolCallId,
-              args: tool.args,
-              result: tool.result,
-              isError: tool.isError,
-            });
-          }
-          // Tool updates render immediately (no animation needed)
-          emitStreamingMsg(displayedTextRef.current);
-        }
-      }
+      if (p.stream === "tool") ingestLiveToolEvent(p);
 
       if (p.stream === "lifecycle") {
         const phase = p.data?.phase;
@@ -3588,7 +3605,7 @@ export function useChatSync(
     clearAutoContinuationPending,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
-    ingestToolTeamChatEvent,
+    ingestLiveToolEvent,
     markAutoContinuationPending,
     resetStreamState,
     scheduleActivityReconcile,
@@ -3605,9 +3622,16 @@ export function useChatSync(
     return gateway.on("session.tool", (raw: unknown) => {
       const payload = raw as AgentEventPayload;
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
-      ingestToolTeamChatEvent(payload);
+      if (!activeRunIdRef.current) {
+        liveToolFramesRef.current.clear();
+        activeRunIdRef.current = payload.runId;
+        streamGenRef.current += 1;
+        setIsRunning(true);
+      }
+      if (activeRunIdRef.current !== payload.runId) return;
+      ingestLiveToolEvent(payload);
     });
-  }, [gateway, ingestToolTeamChatEvent, sessionKey]);
+  }, [gateway, ingestLiveToolEvent, sessionKey, setIsRunning]);
 
   // Typed transcript appends are already broadcast after persistence by the
   // gateway. Consume every row once; the cursor delta is only a repair path for

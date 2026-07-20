@@ -1041,6 +1041,74 @@ describe("useChatSync", () => {
     });
   });
 
+  it("renders session-scoped recovery tools live and deduplicates the agent mirror", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:restart-recovery-tools";
+    const runId = "interrupted-run:gateway-restart";
+    const onToolComplete = vi.fn();
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", onToolComplete }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const startFrame = {
+      sessionKey,
+      runId,
+      seq: 7,
+      stream: "tool",
+      data: {
+        phase: "start",
+        name: "audio_say",
+        toolCallId: "recovery-audio",
+        args: { text: "Four." },
+      },
+    };
+    const resultFrame = {
+      sessionKey,
+      runId,
+      seq: 8,
+      stream: "tool",
+      data: {
+        phase: "result",
+        name: "audio_say",
+        toolCallId: "recovery-audio",
+        result: "voice/audio/four.mp3",
+      },
+    };
+
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, phase: "start", runId });
+      gateway.emit("session.tool", startFrame);
+      gateway.emit("session.tool", resultFrame);
+    });
+
+    await waitFor(() => {
+      expect(result.current.messages[0]?.content).toEqual([
+        expect.objectContaining({
+          type: "tool_use",
+          id: "recovery-audio",
+        }),
+        expect.objectContaining({
+          type: "tool_result",
+          tool_use_id: "recovery-audio",
+          content: "voice/audio/four.mp3",
+        }),
+      ]);
+    });
+    expect(onToolComplete).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      gateway.emit("agent", startFrame);
+      gateway.emit("agent", resultFrame);
+    });
+
+    expect(onToolComplete).toHaveBeenCalledTimes(1);
+    const rendered = JSON.stringify(result.current.messages);
+    expect(rendered.match(/"type":"tool_use"/g)).toHaveLength(1);
+    expect(rendered.match(/"type":"tool_result"/g)).toHaveLength(1);
+  });
+
   it("repairs an unsequenced delivering push through the bounded cursor delta", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:unsequenced-steer-repair";
