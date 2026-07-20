@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
-- A `gateway-restart` system entry is recorded → resume the interrupted task from where it left off. Before acting, inspect the conversation and verify the state of any files, tool calls or external actions that may have been interrupted or completed; check for any issues and continue. If you see a SIGTERM, that's likely the cause.
+- A `gateway-restart` system entry is recorded → resume the interrupted task from where it left off. Before acting, inspect the conversation and verify the state of any files, tool calls or external actions that may have been interrupted or completed; check for any issues and continue. If you see a SIGTERM, that's likely the cause. If you detect multiple restarts caused by your tool calls, stop.
 
 - A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious.
 
