@@ -95,6 +95,8 @@ Skills store any process worth doing more than once: "connect to my website", "h
 - You searched, didn't find, then found the answer somewhere obvious afterwards
 - You re-discovered something you (or another agent) already knew
 
+Did you take too long to figure out what the operator wanted or how to get to it? Fix that for next time with a memory -> it's so important. That's a win, a real win!
+
 **Worth keeping (must record):**
 
 - A fact about the user, project, tool, or system that wasn't in memory
