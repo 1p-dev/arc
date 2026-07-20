@@ -24,6 +24,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -75,6 +83,16 @@ type SelectionTarget = {
 
 type TrashActionProgress = {
   action: "restore" | "purge";
+  completed: number;
+  total: number;
+  currentTitle: string;
+  cancelRequested: boolean;
+};
+
+type TrashActionResult = {
+  affected: number;
+  failures: TrashOperationFailure[];
+  cancelled: boolean;
   completed: number;
   total: number;
 };
@@ -137,6 +155,7 @@ export default function Trash() {
   const suppressSelectionClickRef = useRef<string | null>(null);
   const selectionAnchorRef = useRef<string | null>(null);
   const eventRefreshTimerRef = useRef<number | null>(null);
+  const actionCancelRequestedRef = useRef(false);
 
   const projectNames = useMemo(() => {
     const names = new Map(projects.map((project) => [project.id, project.name]));
@@ -465,14 +484,33 @@ export default function Trash() {
   const applyTrashAction = useCallback(async (
     action: "restore" | "purge",
     chats: TrashedChat[],
-  ): Promise<{ affected: number; failures: TrashOperationFailure[] }> => {
+  ): Promise<TrashActionResult> => {
     let affected = 0;
+    let completed = 0;
     const failures: TrashOperationFailure[] = [];
     const roots = trashSubtreeRoots(chats);
     const showProgress = roots.length > 2;
-    if (showProgress) setActionProgress({ action, completed: 0, total: roots.length });
+    actionCancelRequestedRef.current = false;
+    if (showProgress) {
+      setActionProgress({
+        action,
+        completed: 0,
+        total: roots.length,
+        currentTitle: roots[0]?.title?.trim() || roots[0]?.sessionKey || "Untitled chat",
+        cancelRequested: false,
+      });
+    }
     for (let index = 0; index < roots.length; index += 1) {
+      if (showProgress && actionCancelRequestedRef.current) break;
       const chat = roots[index]!;
+      if (showProgress && index > 0) {
+        setActionProgress((previous) => previous
+          ? {
+              ...previous,
+              currentTitle: chat.title?.trim() || chat.sessionKey,
+            }
+          : previous);
+      }
       try {
         affected += action === "restore"
           ? await restoreChatFromTrash(gateway, chat)
@@ -486,28 +524,59 @@ export default function Trash() {
           ),
         });
       } finally {
+        completed = index + 1;
         if (showProgress) {
-          setActionProgress({ action, completed: index + 1, total: roots.length });
+          setActionProgress((previous) => previous
+            ? { ...previous, completed }
+            : previous);
         }
       }
     }
-    return { affected, failures };
+    return {
+      affected,
+      failures,
+      cancelled: showProgress && completed < roots.length,
+      completed,
+      total: roots.length,
+    };
   }, [gateway]);
+
+  const cancelTrashAction = useCallback(() => {
+    actionCancelRequestedRef.current = true;
+    setActionProgress((previous) => previous
+      ? { ...previous, cancelRequested: true }
+      : previous);
+  }, []);
 
   const showActionResult = useCallback((
     action: "restore" | "purge",
     affected: number,
     failures: TrashOperationFailure[],
+    cancelled = false,
+    remaining = 0,
   ) => {
     const actionLabel = action === "restore" ? "restored" : "permanently deleted";
+    const cancellationDetail = cancelled
+      ? `${chatCountLabel(remaining)} left in Trash.`
+      : undefined;
     if (failures.length > 0) {
       const failureLabel = failures.length === 1 ? "chat" : "chats";
       const failedAction = action === "restore" ? "restored" : "permanently deleted";
-      const completed = affected > 0 ? `${chatCountLabel(affected)} ${actionLabel} successfully.` : undefined;
+      const completed = [
+        affected > 0 ? `${chatCountLabel(affected)} ${actionLabel} successfully.` : undefined,
+        cancellationDetail,
+      ].filter(Boolean).join(" ") || undefined;
       showPersistentTrashError(
         `${failures.length} ${failureLabel} could not be ${failedAction}`,
         describeTrashFailures(failures, completed),
       );
+    } else if (cancelled) {
+      toast.info(action === "restore" ? "Restore cancelled" : "Delete cancelled", {
+        description: [
+          affected > 0 ? `${chatCountLabel(affected)} ${actionLabel}.` : "No chats were changed.",
+          cancellationDetail,
+        ].filter(Boolean).join(" "),
+      });
     } else {
       toast.success(`${chatCountLabel(affected)} ${actionLabel}`);
     }
@@ -523,7 +592,13 @@ export default function Trash() {
     try {
       const completeGroup = await listAllTrashedChats(gateway, { projectId: target.projectId });
       const result = await applyTrashAction(target.action, completeGroup.sessions);
-      showActionResult(target.action, result.affected, result.failures);
+      showActionResult(
+        target.action,
+        result.affected,
+        result.failures,
+        result.cancelled,
+        result.total - result.completed,
+      );
       await loadFirstPage(false);
     } catch (bulkError) {
       const fallback = target.action === "restore"
@@ -535,6 +610,7 @@ export default function Trash() {
       setBusyProjectId(null);
       setBusyProjectAction(null);
       setActionProgress(null);
+      actionCancelRequestedRef.current = false;
     }
   }, [applyTrashAction, bulkTarget, gateway, loadFirstPage, showActionResult]);
 
@@ -546,7 +622,13 @@ export default function Trash() {
     setSelectionBusyAction(target.action);
     try {
       const result = await applyTrashAction(target.action, target.chats);
-      showActionResult(target.action, result.affected, result.failures);
+      showActionResult(
+        target.action,
+        result.affected,
+        result.failures,
+        result.cancelled,
+        result.total - result.completed,
+      );
       await loadFirstPage(false);
     } catch (selectionError) {
       const fallback = target.action === "restore"
@@ -557,43 +639,19 @@ export default function Trash() {
     } finally {
       setSelectionBusyAction(null);
       setActionProgress(null);
+      actionCancelRequestedRef.current = false;
     }
   }, [applyTrashAction, loadFirstPage, selectionTarget, showActionResult]);
 
   const stickyHeader = (
     <div className="border-b border-border/50 px-4 sm:px-6">
       <div className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
-        <div className="flex min-w-0 items-center text-xs text-muted-foreground" aria-live="polite">
+        <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
-          {actionProgress ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className={actionProgress.action === "purge"
-                  ? "font-medium text-destructive"
-                  : "font-medium text-foreground"}
-              >
-                {actionProgress.action === "purge" ? "Deleting" : "Restoring"}
-              </span>
-              <Progress
-                value={(actionProgress.completed / actionProgress.total) * 100}
-                className={`h-1.5 w-24 [&>div]:duration-200 [&>div]:ease-out [&>div]:transition-transform motion-reduce:[&>div]:transition-none sm:w-36 ${
-                  actionProgress.action === "purge" ? "[&>div]:bg-destructive" : ""
-                }`}
-                aria-label={actionProgress.action === "purge" ? "Deleting chats" : "Restoring chats"}
-                aria-valuetext={`${actionProgress.completed} of ${actionProgress.total} chats`}
-              />
-              <span className="shrink-0 tabular-nums">
-                {actionProgress.completed}/{actionProgress.total}
-              </span>
-            </div>
-          ) : (
-            <>
-              <span className="font-medium text-foreground">
-                {showAllProjects ? "All projects" : currentProjectName}
-              </span>
-              {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
-            </>
-          )}
+          <span className="font-medium text-foreground">
+            {showAllProjects ? "All projects" : currentProjectName}
+          </span>
+          {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {selectedChats.length > 0 ? (
@@ -888,6 +946,60 @@ export default function Trash() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog
+        open={actionProgress !== null}
+        onOpenChange={(open) => { if (!open) cancelTrashAction(); }}
+      >
+        <DialogContent
+          className="max-w-sm gap-4 [&>button.absolute]:hidden"
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {actionProgress?.action === "purge" ? "Deleting chats" : "Restoring chats"}
+            </DialogTitle>
+            <DialogDescription>
+              {actionProgress?.cancelRequested
+                ? `Finishing “${actionProgress.currentTitle}”. Remaining chats will stay in Trash.`
+                : `${actionProgress?.completed ?? 0} of ${actionProgress?.total ?? 0} complete. Currently processing “${actionProgress?.currentTitle ?? "Untitled chat"}”.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Progress
+              value={actionProgress
+                ? (actionProgress.completed / actionProgress.total) * 100
+                : 0}
+              className={`h-2 [&>div]:duration-200 [&>div]:ease-out [&>div]:transition-transform motion-reduce:[&>div]:transition-none ${
+                actionProgress?.action === "purge" ? "[&>div]:bg-destructive" : ""
+              }`}
+              aria-label={actionProgress?.action === "purge" ? "Deleting chats" : "Restoring chats"}
+              aria-valuetext={`${actionProgress?.completed ?? 0} of ${actionProgress?.total ?? 0} items`}
+            />
+            <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+              <span>{actionProgress?.cancelRequested ? "Cancelling after this chat" : "In progress"}</span>
+              <span>{actionProgress?.completed ?? 0}/{actionProgress?.total ?? 0}</span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 px-3 text-xs"
+              disabled={actionProgress?.cancelRequested}
+              onClick={cancelTrashAction}
+            >
+              {actionProgress?.cancelRequested ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                  Cancelling…
+                </>
+              ) : "Cancel"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={bulkTarget !== null} onOpenChange={(open) => { if (!open) setBulkTarget(null); }}>
         <AlertDialogContent>

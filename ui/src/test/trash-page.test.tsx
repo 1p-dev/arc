@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
   },
   projects: [
     { id: "project-a", name: "Alpha project" },
@@ -490,17 +491,55 @@ describe("Trash page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
 
     const progress = await screen.findByRole("progressbar", { name: "Deleting chats" });
-    expect(progress).toHaveAttribute("aria-valuetext", "0 of 3 chats");
+    expect(screen.getByRole("dialog", { name: "Deleting chats" })).toBeInTheDocument();
+    expect(progress).toHaveAttribute("aria-valuetext", "0 of 3 items");
     expect(screen.getByText("0/3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
     await act(async () => completions[0]?.(1));
-    await waitFor(() => expect(progress).toHaveAttribute("aria-valuetext", "1 of 3 chats"));
+    await waitFor(() => expect(progress).toHaveAttribute("aria-valuetext", "1 of 3 items"));
     expect(screen.getByText("1/3")).toBeInTheDocument();
 
     await act(async () => completions[1]?.(1));
     await waitFor(() => expect(completions).toHaveLength(3));
     await act(async () => completions[2]?.(1));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("3 chats permanently deleted"));
+  });
+
+  it("cancels the remaining bulk queue after the current chat finishes", async () => {
+    const targets = [trashedChat(0), trashedChat(1), trashedChat(2), trashedChat(3)];
+    let finishCurrent: ((value: number) => void) | undefined;
+    state.listTrashedChats.mockResolvedValue({
+      sessions: targets,
+      total: targets.length,
+      projectCounts,
+    });
+    state.permanentlyDeleteChat.mockImplementation(() => new Promise<number>((resolve) => {
+      finishCurrent = resolve;
+    }));
+
+    renderPage();
+
+    for (const target of targets) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${target.title}` }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection (4)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+    await screen.findByRole("progressbar", { name: "Deleting chats" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.getByRole("button", { name: "Cancelling…" })).toBeDisabled();
+    expect(screen.getByText("Cancelling after this chat")).toBeInTheDocument();
+    await act(async () => finishCurrent?.(1));
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(state.toast.info).toHaveBeenCalledWith(
+      "Delete cancelled",
+      expect.objectContaining({
+        description: "1 chat permanently deleted. 3 chats left in Trash.",
+      }),
+    ));
   });
 
   it("keeps detailed operation errors open until the operator closes them", async () => {
