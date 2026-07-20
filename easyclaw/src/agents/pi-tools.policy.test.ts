@@ -125,6 +125,11 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     expect(isToolAllowedByPolicyName("sessions_history", policy)).toBe(true);
   });
 
+  it("depth-1 orchestrator can list agents before choosing a spawn target", () => {
+    const policy = resolveSubagentToolPolicy(baseCfg, 1);
+    expect(isToolAllowedByPolicyName("agents_list", policy)).toBe(true);
+  });
+
   it("depth-1 orchestrator still denies gateway, cron, memory", () => {
     const policy = resolveSubagentToolPolicy(baseCfg, 1);
     expect(isToolAllowedByPolicyName("gateway", policy)).toBe(false);
@@ -153,6 +158,11 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     expect(isToolAllowedByPolicyName("subagents", policy)).toBe(false);
   });
 
+  it("depth-2 leaf denies agents_list with the other spawn-only tools", () => {
+    const policy = resolveSubagentToolPolicy(baseCfg, 2);
+    expect(isToolAllowedByPolicyName("agents_list", policy)).toBe(false);
+  });
+
   it("depth-2 leaf allows messaging + glance but denies spawn/manage", () => {
     const policy = resolveSubagentToolPolicy(baseCfg, 2);
     // Cross-agent messaging + glance are default-on for every subagent now
@@ -163,6 +173,7 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     // The spawn / manage-children tools stay leaf-denied (the depth loop-guard).
     expect(isToolAllowedByPolicyName("sessions_spawn", policy)).toBe(false);
     expect(isToolAllowedByPolicyName("subagents", policy)).toBe(false);
+    expect(isToolAllowedByPolicyName("agents_list", policy)).toBe(false);
   });
 
   it("depth-1 leaf (maxSpawnDepth=1) denies sessions_spawn", () => {

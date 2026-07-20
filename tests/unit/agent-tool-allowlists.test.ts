@@ -213,6 +213,10 @@ describe("agent tool allowlists", () => {
   });
 
   describe("coordinator (COORDINATOR_TOOLS)", () => {
+    it("can discover agents before selecting a task worker", () => {
+      expect(COORDINATOR_TOOLS).toContain("oc_agents_list");
+    });
+
     it("HAS the coordinator-only tools", () => {
       for (const t of COORD_ONLY_TOOLS) {
         expect(COORDINATOR_TOOLS).toContain(t);

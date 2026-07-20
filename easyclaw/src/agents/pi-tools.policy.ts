@@ -24,7 +24,6 @@ import { normalizeToolName } from "./tool-policy.js";
 const SUBAGENT_TOOL_DENY_ALWAYS = [
   // System admin - dangerous from subagent
   "gateway",
-  "agents_list",
   // Interactive setup - not a task
   "whatsapp_login",
   // Status/scheduling - main agent coordinates
@@ -37,26 +36,28 @@ const SUBAGENT_TOOL_DENY_ALWAYS = [
 
 /**
  * Additional tools denied for leaf sub-agents (depth >= maxSpawnDepth): the
- * spawn / manage-children tools. This is the depth loop-guard -- a leaf cannot
- * spawn further, which bounds spawn recursion. Cross-agent messaging and glance
+ * discover / spawn / manage-children tools. This is the depth loop-guard -- a
+ * leaf cannot spawn further, which bounds spawn recursion. Cross-agent messaging and glance
  * (sessions_send / sessions_list / sessions_history) are deliberately NOT here:
  * every subagent gets those by default now, gated at runtime by
  * createAgentToAgentPolicy (which excludes sandboxed and passthrough agents).
  */
-const SUBAGENT_TOOL_DENY_LEAF = ["subagents", "sessions_spawn"];
+const SUBAGENT_TOOL_DENY_LEAF = ["subagents", "sessions_spawn", "agents_list"];
 
 /**
  * Build the deny list for a sub-agent at a given depth.
  *
- * - Orchestrator (depth < maxSpawnDepth): may spawn and manage children
- *   (sessions_spawn, subagents).
+ * - Orchestrator (depth < maxSpawnDepth): may discover, spawn and manage
+ *   children (agents_list, sessions_spawn, subagents).
  * - Leaf (depth >= maxSpawnDepth): denied the spawn / manage-children tools --
  *   the loop-guard that bounds spawn recursion.
  *
  * Cross-agent messaging + glance (sessions_send / sessions_list /
  * sessions_history) are NOT depth-gated: every subagent gets them by default,
  * with sandboxed/passthrough requesters excluded at runtime by
- * createAgentToAgentPolicy.
+ * createAgentToAgentPolicy. agents_list follows sessions_spawn: a coordinator
+ * that can delegate must be able to discover valid targets, while a leaf that
+ * cannot spawn does not need the catalogue.
  */
 function resolveSubagentDenyList(depth: number, maxSpawnDepth: number): string[] {
   const isLeaf = depth >= Math.max(1, Math.floor(maxSpawnDepth));
@@ -64,7 +65,7 @@ function resolveSubagentDenyList(depth: number, maxSpawnDepth: number): string[]
     return [...SUBAGENT_TOOL_DENY_ALWAYS, ...SUBAGENT_TOOL_DENY_LEAF];
   }
   // Orchestrator sub-agent: only deny the always-denied tools.
-  // sessions_spawn, subagents, sessions_list, sessions_history are allowed.
+  // agents_list, sessions_spawn, subagents, sessions_list, sessions_history are allowed.
   return [...SUBAGENT_TOOL_DENY_ALWAYS];
 }
 

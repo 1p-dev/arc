@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
+import { getSessionProjectId, projectMembershipSet } from "../../projects/store.js";
 import {
   DEFAULT_AGENT_ID,
   normalizeAgentId,
@@ -18,19 +19,28 @@ type AgentListEntry = {
   configured: boolean;
 };
 
-export function createAgentsListTool(opts?: {
-  agentSessionKey?: string;
-  /** Explicit agent ID override for cron/hook sessions. */
-  requesterAgentIdOverride?: string;
-}): AnyAgentTool {
+export type AgentsListToolDependencies = {
+  loadConfig: typeof loadConfig;
+  getSessionProjectId: typeof getSessionProjectId;
+  projectMembershipSet: typeof projectMembershipSet;
+};
+
+export function createAgentsListTool(
+  opts?: {
+    agentSessionKey?: string;
+    /** Explicit agent ID override for cron/hook sessions. */
+    requesterAgentIdOverride?: string;
+  },
+  dependencies: Partial<AgentsListToolDependencies> = {},
+): AnyAgentTool {
   return {
     label: "Agents",
     name: "agents_list",
     description:
-      'List OpenClaw agent ids you can target with `sessions_spawn` when `runtime="subagent"` (based on subagent allowlists).',
+      'List agent ids in the current Project that you can target with `sessions_spawn` when `runtime="subagent"` (based on Project membership and subagent allowlists).',
     parameters: AgentsListToolSchema,
     execute: async () => {
-      const cfg = loadConfig();
+      const cfg = (dependencies.loadConfig ?? loadConfig)();
       const { mainKey, alias } = resolveMainSessionAlias(cfg);
       const requesterInternalKey =
         typeof opts?.agentSessionKey === "string" && opts.agentSessionKey.trim()
@@ -45,8 +55,19 @@ export function createAgentsListTool(opts?: {
           parseAgentSessionKey(requesterInternalKey)?.agentId ??
           DEFAULT_AGENT_ID,
       );
+      const projectId = (dependencies.getSessionProjectId ?? getSessionProjectId)(
+        requesterInternalKey,
+      );
+      const projectAgentIds = new Set(
+        Array.from(
+          (dependencies.projectMembershipSet ?? projectMembershipSet)(projectId, "agent"),
+        ).map((id) => normalizeAgentId(id)),
+      );
 
-      const allowAgents = resolveAgentConfig(cfg, requesterAgentId)?.subagents?.allowAgents ?? [];
+      const allowAgents =
+        resolveAgentConfig(cfg, requesterAgentId)?.subagents?.allowAgents ??
+        cfg.agents?.defaults?.subagents?.allowAgents ??
+        [];
       const allowAny = allowAgents.some((value) => value.trim() === "*");
       const allowSet = new Set(
         allowAgents
@@ -77,11 +98,11 @@ export function createAgentsListTool(opts?: {
         }
       }
 
-      const all = Array.from(allowed);
+      const all = Array.from(allowed).filter((id) => projectAgentIds.has(id));
       const rest = all
         .filter((id) => id !== requesterAgentId)
         .toSorted((a, b) => a.localeCompare(b));
-      const ordered = [requesterAgentId, ...rest];
+      const ordered = all.includes(requesterAgentId) ? [requesterAgentId, ...rest] : rest;
       const agents: AgentListEntry[] = ordered.map((id) => ({
         id,
         name: configuredNameMap.get(id),
@@ -90,6 +111,7 @@ export function createAgentsListTool(opts?: {
 
       return jsonResult({
         requester: requesterAgentId,
+        projectId,
         allowAny,
         agents,
       });
