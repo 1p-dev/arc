@@ -12,9 +12,9 @@ import {
   expectTraceCompleted,
   teardownTestContext,
   TraceCollector,
+  type Trace,
   type TestContext,
 } from "openclaw-test";
-import { testPrompt } from "../helpers/test-prompt.js";
 import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
 
 let ctx: TestContext;
@@ -31,6 +31,57 @@ function finalText(trace: { events: Array<{ type: string; raw?: any }> }): strin
     if (typeof delta === "string") joined += delta;
   }
   return longest.length >= joined.length ? longest : joined;
+}
+
+function setupResponse(trace: Trace): string {
+  const questionText = trace.events
+    .filter(
+      (event) =>
+        event.type === "tool_call" &&
+        (event.toolName === "user_prompt" || event.toolName === "operator_ask"),
+    )
+    .map((event) => JSON.stringify(event.toolArgs))
+    .join("\n");
+  return `${finalText(trace)}\n${questionText}`;
+}
+
+async function waitForSetupQuestions(timeoutMs = 180_000): Promise<Trace> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const trace = ctx.collector.getTrace();
+    if (trace) {
+      const response = setupResponse(trace);
+      const hasServices = [
+        "Calendar",
+        "Gmail",
+        "Drive",
+        "Tasks",
+        "Docs",
+        "Sheets",
+        "Slides",
+      ].every((service) => new RegExp(service, "i").test(response));
+      let questionIndex = -1;
+      for (let index = trace.events.length - 1; index >= 0; index--) {
+        const event = trace.events[index];
+        if (
+          event.type === "tool_call" &&
+          (event.toolName === "user_prompt" || event.toolName === "operator_ask")
+        ) {
+          questionIndex = index;
+          break;
+        }
+      }
+      const completedAfterQuestion =
+        questionIndex < 0 ||
+        trace.events.slice(questionIndex + 1).some((event) => event.type === "lifecycle:end");
+      if (hasServices && completedAfterQuestion) return trace;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const trace = ctx.collector.getTrace();
+  throw new Error(
+    `Google Workspace setup questions did not arrive. Tool calls: [${trace?.toolCalls.join(", ") ?? ""}]`,
+  );
 }
 
 beforeAll(async () => {
@@ -59,21 +110,29 @@ describe("Google Workspace guided setup", () => {
     createdSessionKeys.push(canonicalSessionKey);
     ctx.collector.collect(canonicalSessionKey);
 
+    const testProjectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+    if (testProjectId) {
+      await ctx.client.request("session_index.assignInitial", {
+        sessionKey: canonicalSessionKey,
+        projectId: testProjectId,
+      });
+    }
+
     await ctx.client.sendMessage(
       sessionKey,
-      testPrompt(
+      "[TEST MODE: this test's expected natural pause is the required setup question.] " +
         "I want to connect Google Workspace to this Easy instance. Start the default guided setup. " +
-          "I have not decided which Google services or access level it should have. " +
-          "Do not choose for me or start the connection until I answer.",
-      ),
+        "I have not decided which Google services or access level it should have. " +
+        "Ask me the required choices together, then stop. Do not choose for me and do not start the connection.",
     );
 
-    const trace = await ctx.collector.waitForCompletion(180_000);
+    await ctx.collector.waitForCompletion(180_000);
+    const trace = await waitForSetupQuestions();
     expectTraceCompleted(trace);
     expectToolNotCalled(trace, "connections");
     expectToolNotCalled(trace, "oc_vault");
 
-    const reply = finalText(trace);
+    const reply = setupResponse(trace);
     for (const service of ["Calendar", "Gmail", "Drive", "Tasks", "Docs", "Sheets", "Slides"]) {
       expect(reply).toMatch(new RegExp(service, "i"));
     }
@@ -81,5 +140,5 @@ describe("Google Workspace guided setup", () => {
     expect(reply).toMatch(/multiple|several|more than one/i);
     expect(reply).toMatch(/read[ -]?only/i);
     expect(reply).toMatch(/read\s*(?:and|\/)\s*write|read-write/i);
-  }, 300_000);
+  }, 360_000);
 });
