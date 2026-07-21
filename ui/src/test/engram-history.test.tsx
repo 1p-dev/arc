@@ -149,7 +149,10 @@ describe("Engram run history", () => {
 
     render(<MemoryRouter><EngramHistory snapshot={snapshot} /></MemoryRouter>);
 
-    expect(await screen.findByText("first-memory")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "first-memory" })).toHaveAttribute(
+      "href",
+      "/manage/memories/first-memory",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Load more/ }));
     expect(await screen.findByText("older-loaded-memory")).toBeInTheDocument();
     expect(screen.getByText("health reply missed")).toBeInTheDocument();

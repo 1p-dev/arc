@@ -173,7 +173,12 @@ function RunHistoryList({ slug }: { slug: string | null }) {
               return (
                 <tr key={run.id} className="align-top text-sm [content-visibility:auto] [contain-intrinsic-size:64px]">
                   <td className="px-4 py-3">
-                    <p className="max-w-md break-words font-medium text-foreground">{run.slug}</p>
+                    <Link
+                      to={`/manage/memories/${encodeURIComponent(run.slug)}`}
+                      className="max-w-md break-words font-medium text-foreground hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {run.slug}
+                    </Link>
                     {run.error ? <p className="mt-1 max-w-md break-words text-xs text-destructive">{run.error}</p> : null}
                   </td>
                   <td className="px-3 py-3"><EngramStateBadge status={run.status} /></td>
