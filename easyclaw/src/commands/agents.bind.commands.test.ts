@@ -104,6 +104,19 @@ describe("agents bind/unbind commands", () => {
     expect(runtime.exit).not.toHaveBeenCalled();
   });
 
+  it("refuses to bind a channel to the reserved Engram agent", async () => {
+    readConfigFileSnapshotMock.mockResolvedValue({
+      ...baseConfigSnapshot,
+      config: { agents: { list: [{ id: "engram", workspace: "/tmp/engram" }] } },
+    });
+
+    await agentsBindCommand({ agent: "engram", bind: ["telegram"] }, runtime);
+
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("reserved system agent"));
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
   it("upgrades existing channel-only binding when accountId is later provided", async () => {
     readConfigFileSnapshotMock.mockResolvedValue({
       ...baseConfigSnapshot,

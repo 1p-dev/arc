@@ -11,6 +11,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useProject } from "@/contexts/ProjectContext";
 import {
   initialSidebarAgentIdForPath,
+  normaliseSidebarAgentSelection,
   readSidebarAgentSelection,
   writeSidebarAgentSelection,
 } from "@/lib/sidebar-agent-scope";
@@ -156,12 +157,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       agentId: initialSidebarAgentSelection(selectedProjectId),
     });
   }
-  const selectedAgentId = agentSelection.projectId === selectedProjectId
+  const selectedAgentId = normaliseSidebarAgentSelection(agentSelection.projectId === selectedProjectId
     ? agentSelection.agentId
-    : initialSidebarAgentSelection(selectedProjectId);
+    : initialSidebarAgentSelection(selectedProjectId));
   const setSelectedAgentId = useCallback((agentId: string | null) => {
-    writeSidebarAgentSelection(selectedProjectId, agentId);
-    setAgentSelection({ projectId: selectedProjectId, agentId });
+    const safeAgentId = normaliseSidebarAgentSelection(agentId);
+    writeSidebarAgentSelection(selectedProjectId, safeAgentId);
+    setAgentSelection({ projectId: selectedProjectId, agentId: safeAgentId });
   }, [selectedProjectId]);
   const fetchRef = useRef(0);
 
@@ -186,11 +188,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const newSession = useCallback((agentId: string) => {
+    const safeAgentId = normaliseSidebarAgentSelection(agentId) ?? "main";
     fetchRef.current++;
     setLoading(false);
     setActiveSession({
-      key: generateSessionKey(agentId),
-      agentId,
+      key: generateSessionKey(safeAgentId),
+      agentId: safeAgentId,
       messages: [],
     });
   }, []);

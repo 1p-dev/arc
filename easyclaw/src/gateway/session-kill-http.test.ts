@@ -151,6 +151,27 @@ describe("POST /sessions/:sessionKey/kill", () => {
     await expect(response.json()).resolves.toEqual({ ok: true, killed: false });
   });
 
+  it("rejects the generic kill route for a reserved Engram session", async () => {
+    cfg = {
+      agents: {
+        list: [{ id: "main", default: true }, { id: "engram" }],
+      },
+    };
+    loadSessionEntryMock.mockReturnValue({
+      entry: { sessionId: "sess-engram", updatedAt: Date.now() },
+      canonicalKey: "agent:engram:sleep:test-memory:queue-1",
+    });
+
+    const response = await post("/sessions/agent%3Aengram%3Asleep%3Atest-memory%3Aqueue-1/kill");
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      ok: false,
+      error: { type: "invalid_request", message: "engram_session_read_only" },
+    });
+    expect(killSubagentRunAdminMock).not.toHaveBeenCalled();
+    expect(killControlledSubagentRunMock).not.toHaveBeenCalled();
+  });
+
   it("allows remote admin kills with an authorized bearer token", async () => {
     isLocalDirectRequestMock.mockReturnValue(false);
     loadSessionEntryMock.mockReturnValue({

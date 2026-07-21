@@ -3,6 +3,7 @@ import { deleteAgentEntryFile } from "../config/agent-files.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
@@ -37,8 +38,8 @@ export async function agentsDeleteCommand(
   if (agentId !== input) {
     runtime.log(`Normalized agent id to "${agentId}".`);
   }
-  if (agentId === DEFAULT_AGENT_ID) {
-    runtime.error(`"${DEFAULT_AGENT_ID}" cannot be deleted.`);
+  if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
+    runtime.error(`"${agentId}" cannot be deleted.`);
     runtime.exit(1);
     return;
   }

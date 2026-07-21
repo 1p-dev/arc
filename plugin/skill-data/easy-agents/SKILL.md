@@ -103,9 +103,11 @@ An agent's primary memory system lives **inside the agent's own workspace** at `
 
 ### How sleep works
 
-A 1-minute scheduler on the gateway watches every registered memory system. When a system's inbox grows past `threshold_files` OR `threshold_minutes` have elapsed since last sleep (whichever first), it spawns the **`engram` agent** to consolidate that system's inbox into structured concepts. Only one sleep runs at a time across the instance.
+A gateway coordinator scans registered Memory Spaces every minute by default. When an enabled space reaches its file or time threshold, or has fresh organise-once work, it queues the reserved **`engram` agent** to consolidate that one target. Starts for the same space stay at least one hour apart. The default instance cap is two concurrent runs; extra work waits in the durable queue.
 
-The engram agent is system-level (alongside passthrough and flowdown-compiler). It's spawned automatically; you don't address it directly. Settings live at `<root>/system/settings.json`:
+Engram is a system-level agent, visible only in the Default Project and not directly addressable for ordinary work. Its model is selected through Model Routing. Active runs have no fixed runtime limit: the gateway requests a structured health checkpoint every ten minutes and allows five minutes for the reply.
+
+Authoritative sleep settings and history live in the gateway database. A legacy `<root>/system/settings.json` may remain as a rollback mirror:
 
 ```json
 { "sleep": { "threshold_files": 10, "threshold_minutes": 60, "enabled": true } }

@@ -49,6 +49,9 @@ export interface MemorySystemRow {
   threshold_files: number;
   threshold_minutes: number;
   sleep_enabled: boolean;
+  sleep_running?: boolean;
+  sleep_queue_status?: "queued" | "launching" | "running" | null;
+  sleep_session_key?: string | null;
   /** Canonical scope metadata. Older gateways may omit these fields. */
   space_kind?: "agent" | "shared";
   owner_agent_id?: string | null;
@@ -95,6 +98,7 @@ export interface MemorySystemDetailResponse {
   inbox_count: number;
   settings: MemorySystemSettings;
   sleep_running: boolean;
+  sleep_queue_status?: "queued" | "launching" | "running" | null;
   /** Session is available once the sleep worker has been accepted. */
   sleep_session_key?: string | null;
 }
@@ -103,6 +107,7 @@ export interface MemorySystemsState {
   systems: MemorySystemRow[];
   /** Optional for compatibility with gateways predating live sleep details. */
   runningSlug?: string | null;
+  runningSlugs?: string[];
   runningSince?: string | null;
   runningSessionKey?: string | null;
 }
@@ -151,12 +156,15 @@ export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
     const payload = res.payload as {
       systems?: MemorySystemRow[];
       running_slug?: string | null;
+      running_slugs?: string[];
       running_since?: string | null;
       running_session_key?: string | null;
     };
     return {
       systems: payload.systems ?? [],
       runningSlug: payload.running_slug,
+      runningSlugs: payload.running_slugs ??
+        (payload.running_slug ? [payload.running_slug] : payload.running_slug === null ? [] : undefined),
       runningSince: payload.running_since,
       runningSessionKey: payload.running_session_key,
     };

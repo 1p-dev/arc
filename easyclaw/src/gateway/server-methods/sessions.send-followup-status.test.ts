@@ -131,4 +131,45 @@ describe("sessions.send completed subagent follow-up status", () => {
       { dropIfSlow: true },
     );
   });
+
+  it.each(["sessions.send", "sessions.steer"] as const)(
+    "rejects %s for a reserved Engram session before sending or interrupting",
+    async (method) => {
+      const engramSessionKey = "agent:engram:sleep:memory-space";
+      loadSessionEntryMock.mockReturnValue({
+        canonicalKey: engramSessionKey,
+        storePath: "/tmp/sessions.json",
+        entry: { sessionId: "sess-engram" },
+      });
+
+      const respondMock = vi.fn();
+      const abortMock = vi.fn();
+      const context = {
+        chatAbortControllers: new Map([
+          ["run-engram", { abort: abortMock, sessionId: "sess-engram" }],
+        ]),
+      } as unknown as GatewayRequestContext;
+
+      await sessionsHandlers[method]({
+        req: { id: "req-engram" } as never,
+        params: {
+          key: engramSessionKey,
+          message: "ordinary external follow-up",
+          idempotencyKey: "run-external",
+        },
+        respond: respondMock as unknown as RespondFn,
+        context,
+        client: null,
+        isWebchatConnect: () => false,
+      });
+
+      expect(respondMock).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message: "engram_coordinator_admission_required" }),
+      );
+      expect(chatSendMock).not.toHaveBeenCalled();
+      expect(abortMock).not.toHaveBeenCalled();
+    },
+  );
 });

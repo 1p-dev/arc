@@ -10,6 +10,7 @@ import {
   resolveGatewaySessionStoreTarget,
 } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import {
@@ -433,6 +434,12 @@ export async function spawnSubagentDirect(
     ctx.requesterAgentIdOverride ?? parseAgentSessionKey(requesterInternalKey)?.agentId,
   );
   const targetAgentId = requestedAgentId ? normalizeAgentId(requestedAgentId) : requesterAgentId;
+  if (isEngramAgentId(targetAgentId)) {
+    return {
+      status: "forbidden",
+      error: "Engram runs are owned by the gateway sleep coordinator.",
+    };
+  }
   if (targetAgentId !== requesterAgentId) {
     // Mirror the inheritance pattern used by maxSpawnDepth (line ~377) and
     // maxChildrenPerAgent (line ~385) above: per-agent value wins, otherwise

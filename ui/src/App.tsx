@@ -74,6 +74,7 @@ const Observe = lazyWithRetry(() => import("./pages/Observe"));
 // Carries recharts -- must stay lazy so the chart library never lands in the
 // initial bundle (the topbar chip uses a hand-rolled SVG sparkline instead).
 const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
+const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
 
@@ -177,6 +178,9 @@ const App = () => (
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/manage/system" element={<SystemResources />} />
+                    <Route path="/manage/engram" element={<EngramCoordinator />} />
+                    <Route path="/manage/engram/history" element={<EngramCoordinator />} />
+                    <Route path="/manage/engram/settings" element={<EngramCoordinator />} />
                     <Route path="/manage/vault/*" element={<Vault />} />
                     <Route path="/settings/vault" element={<Navigate to="/manage/vault" replace />} />
                     <Route path="/settings/*" element={<Settings />} />

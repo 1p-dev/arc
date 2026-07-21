@@ -48,4 +48,14 @@ describe("AgentChatButton", () => {
     expect(button).toHaveClass("h-11", "w-11");
     expect(button).not.toHaveClass("opacity-0");
   });
+
+  it("does not render a chat action for Engram", () => {
+    render(
+      <MemoryRouter>
+        <AgentChatButton agentId="engram" agentName="Engram" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("button", { name: "Chat with Engram" })).not.toBeInTheDocument();
+  });
 });

@@ -193,6 +193,23 @@ describe("operator scope authorization", () => {
     });
   });
 
+  it("keeps Engram diagnosis read-only and its global safety controls admin-only", () => {
+    expect(
+      authorizeOperatorScopesForMethod("engram.coordinator.status", ["operator.read"]),
+    ).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("engram.trigger", ["operator.write"])).toEqual({
+      allowed: true,
+    });
+    expect(
+      authorizeOperatorScopesForMethod("engram.coordinator.cooldown.clear", ["operator.write"]),
+    ).toEqual({ allowed: false, missingScope: "operator.admin" });
+    expect(
+      authorizeOperatorScopesForMethod("engram.coordinator.reenable", ["operator.write"]),
+    ).toEqual({ allowed: false, missingScope: "operator.admin" });
+  });
+
   it("requires approvals scope for approval methods", () => {
     expect(authorizeOperatorScopesForMethod("exec.approval.resolve", ["operator.write"])).toEqual({
       allowed: false,

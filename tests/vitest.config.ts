@@ -73,6 +73,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/session-transcript.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/engram$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/engram.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

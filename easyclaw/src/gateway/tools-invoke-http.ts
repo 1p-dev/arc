@@ -28,6 +28,7 @@ import { resolveMainSessionKey } from "../config/sessions.js";
 import { logWarn } from "../logger.js";
 import { isTestDefaultMemorySlotDisabled } from "../plugins/config-state.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
@@ -260,6 +261,21 @@ export async function handleToolsInvokeHttpRequest(
       error: {
         type: "sandbox_boundary",
         message: "Unresolved agent session; tool call denied",
+      },
+    });
+    return true;
+  }
+
+  // Engram tools are valid only inside coordinator-launched embedded runs.
+  // `/tools/invoke` accepts a caller-supplied session key, so allowing an
+  // Engram-shaped key here would let an authenticated HTTP caller impersonate
+  // an active sleep session and mutate its target or settle its run.
+  if (agentId === ENGRAM_AGENT_ID) {
+    sendJson(res, 403, {
+      ok: false,
+      error: {
+        type: "reserved_agent_boundary",
+        message: "Engram tools can only run inside a coordinator-owned sleep session",
       },
     });
     return true;

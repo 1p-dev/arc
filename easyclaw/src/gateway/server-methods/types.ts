@@ -28,6 +28,8 @@ export type GatewayClient = {
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+    /** In-process only. Opaque coordinator authority for an Engram run. */
+    engramAdmission?: object;
   };
 };
 

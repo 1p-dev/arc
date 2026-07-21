@@ -1,5 +1,6 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import {
   createConfigIO,
@@ -135,6 +136,29 @@ function requireConfigBaseHash(
     return false;
   }
   return true;
+}
+
+function requireReservedEngramUnchanged(
+  currentSource: OpenClawConfig,
+  next: OpenClawConfig,
+  respond: RespondFn,
+): boolean {
+  if (!changesReservedEngramAgent({
+    currentSource,
+    currentRuntime: loadConfig(),
+    next,
+  })) {
+    return true;
+  }
+  respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      "Engram is a reserved system agent. Its agent configuration cannot be changed; configure only its Model Router rule.",
+    ),
+  );
+  return false;
 }
 
 function parseRawConfigOrRespond(
@@ -376,6 +400,9 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!parsed) {
       return;
     }
+    if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
+      return;
+    }
     await writeConfigFile(parsed.config, writeOptions);
     respond(
       true,
@@ -462,6 +489,9 @@ export const configHandlers: GatewayRequestHandlers = {
           details: { issues: validated.issues },
         }),
       );
+      return;
+    }
+    if (!requireReservedEngramUnchanged(snapshot.config, validated.config, respond)) {
       return;
     }
     const changedPaths = diffConfigPaths(snapshot.config, validated.config);
@@ -581,6 +611,9 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     const parsed = parseValidateConfigFromRawOrRespond(params, "config.apply", snapshot, respond);
     if (!parsed) {
+      return;
+    }
+    if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
       return;
     }
     const changedPaths = diffConfigPaths(snapshot.config, parsed.config);

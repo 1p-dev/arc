@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   isSidebarSessionKeyVisible,
+  isSidebarSessionVisible,
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+  SIDEBAR_HIDDEN_AGENTS,
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
 } from "@/lib/sidebarSessions";
 
@@ -17,6 +19,13 @@ describe("sidebar session visibility", () => {
     expect(isSidebarSessionKeyVisible("agent:main:flowdown:run-1")).toBe(false);
     expect(isSidebarSessionKeyVisible("agent:main:cron:job-1")).toBe(false);
     expect(isSidebarSessionKeyVisible("agent:main:aa:chat-1")).toBe(true);
+  });
+
+  it("keeps Engram sleep runs out of ordinary chat lists", () => {
+    expect(SIDEBAR_HIDDEN_AGENTS).toContain("engram");
+    expect(isSidebarSessionVisible("agent:engram:sleep:run-1", "engram")).toBe(false);
+    expect(isSidebarSessionVisible("agent:engram:sleep:run-2", null)).toBe(false);
+    expect(isSidebarSessionVisible("agent:main:aa:chat-1", "main")).toBe(true);
   });
 
   it("keeps the client guard aligned with the session-index query exceptions", () => {

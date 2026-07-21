@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 18;
+const EASY_DB_SCHEMA_VERSION = 19;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -350,6 +350,107 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_global_links_entity_type
       ON global_links(entity_type, created_at, entity_id);
+
+    -- Gateway-owned Engram coordinator. Memory Space files remain the content
+    -- authority; scheduling, settings, queue state and run history live here.
+    CREATE TABLE IF NOT EXISTS engram_coordinator_settings (
+      id                         INTEGER PRIMARY KEY CHECK (id = 1),
+      enabled                    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+      operator_paused            INTEGER NOT NULL DEFAULT 0 CHECK (operator_paused IN (0, 1)),
+      max_concurrent             INTEGER NOT NULL DEFAULT 2 CHECK (max_concurrent BETWEEN 1 AND 8),
+      scan_interval_seconds      INTEGER NOT NULL DEFAULT 60 CHECK (scan_interval_seconds BETWEEN 10 AND 3600),
+      min_start_interval_minutes INTEGER NOT NULL DEFAULT 60 CHECK (min_start_interval_minutes BETWEEN 60 AND 10080),
+      health_check_interval_minutes INTEGER NOT NULL DEFAULT 10 CHECK (health_check_interval_minutes BETWEEN 10 AND 1440),
+      health_reply_minutes       INTEGER NOT NULL DEFAULT 5 CHECK (health_reply_minutes BETWEEN 5 AND 60),
+      pause_on_resource_pressure INTEGER NOT NULL DEFAULT 1 CHECK (pause_on_resource_pressure IN (0, 1)),
+      pause_on_low_capacity      INTEGER NOT NULL DEFAULT 1 CHECK (pause_on_low_capacity IN (0, 1)),
+      capacity_reserve_percent   INTEGER NOT NULL DEFAULT 10 CHECK (capacity_reserve_percent BETWEEN 0 AND 100),
+      cooldown_until             INTEGER,
+      consecutive_failures       INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0),
+      last_failure_at            INTEGER,
+      last_failure_reason        TEXT,
+      circuit_disabled_at        INTEGER,
+      circuit_disabled_reason    TEXT,
+      probation_after_at         INTEGER,
+      updated_at                 TEXT NOT NULL
+    );
+
+    INSERT OR IGNORE INTO engram_coordinator_settings (id, updated_at)
+    VALUES (1, datetime('now'));
+
+    CREATE TABLE IF NOT EXISTS engram_memory_settings (
+      slug              TEXT PRIMARY KEY CHECK (length(trim(slug)) > 0),
+      title             TEXT,
+      sleep_enabled     INTEGER NOT NULL DEFAULT 1 CHECK (sleep_enabled IN (0, 1)),
+      threshold_files   INTEGER NOT NULL DEFAULT 10 CHECK (threshold_files >= 1),
+      threshold_minutes INTEGER NOT NULL DEFAULT 60 CHECK (threshold_minutes >= 1),
+      discovered_at     TEXT,
+      last_sleep_at     TEXT,
+      last_started_at   TEXT,
+      fault_at          TEXT,
+      fault_reason      TEXT,
+      migrated_at       TEXT NOT NULL,
+      updated_at        TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_engram_memory_settings_enabled
+      ON engram_memory_settings(sleep_enabled, fault_at, last_started_at);
+
+    CREATE TABLE IF NOT EXISTS engram_queue (
+      id                    TEXT PRIMARY KEY,
+      slug                  TEXT NOT NULL REFERENCES engram_memory_settings(slug) ON DELETE CASCADE,
+      trigger_kind          TEXT NOT NULL CHECK (trigger_kind IN ('automatic', 'manual')),
+      reason                TEXT NOT NULL CHECK (reason IN ('files', 'minutes', 'zone', 'manual')),
+      priority              INTEGER NOT NULL DEFAULT 0,
+      status                TEXT NOT NULL CHECK (status IN ('queued', 'launching', 'running')),
+      queued_at             INTEGER NOT NULL,
+      not_before_at         INTEGER NOT NULL,
+      started_at            INTEGER,
+      session_key           TEXT,
+      agent_run_id          TEXT,
+      pending_snapshot_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(pending_snapshot_json)),
+      last_error            TEXT,
+      attempts              INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      lease_owner           TEXT,
+      lease_expires_at      INTEGER,
+      last_checkpoint_at    INTEGER,
+      next_health_check_at  INTEGER,
+      health_check_deadline INTEGER,
+      updated_at            INTEGER NOT NULL,
+      UNIQUE (slug)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_engram_queue_dispatch
+      ON engram_queue(status, not_before_at, priority DESC, queued_at, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_engram_queue_session
+      ON engram_queue(session_key) WHERE session_key IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS engram_runs (
+      id                    TEXT PRIMARY KEY,
+      queue_id              TEXT,
+      slug                  TEXT NOT NULL,
+      trigger_kind          TEXT NOT NULL CHECK (trigger_kind IN ('automatic', 'manual')),
+      reason                TEXT NOT NULL CHECK (reason IN ('files', 'minutes', 'zone', 'manual')),
+      status                TEXT NOT NULL CHECK (
+        status IN ('running', 'completed', 'partial', 'faulted', 'failed', 'timed_out', 'cancelled')
+      ),
+      queued_at             INTEGER NOT NULL,
+      started_at            INTEGER NOT NULL,
+      finished_at           INTEGER,
+      session_key           TEXT NOT NULL,
+      agent_run_id          TEXT,
+      pending_before        INTEGER NOT NULL DEFAULT 0,
+      pending_after         INTEGER,
+      summary_json          TEXT CHECK (summary_json IS NULL OR json_valid(summary_json)),
+      error                 TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_engram_runs_recency
+      ON engram_runs(started_at DESC, id);
+    CREATE INDEX IF NOT EXISTS idx_engram_runs_slug_recency
+      ON engram_runs(slug, started_at DESC, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_engram_runs_queue
+      ON engram_runs(queue_id) WHERE queue_id IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS session_projects (
       session_key TEXT PRIMARY KEY,

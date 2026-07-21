@@ -24,6 +24,7 @@ The Manage expander contains direct Manage entries plus nested System and Advanc
 | Webhooks (`/manage/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/manage/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Resources (`/manage/system`) | the `ui-system` skill | the machine's live load: memory vs limit, CPU, pressure state, history graphs, top processes |
+| Engram (`/manage/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 
 Flows, Webhooks and Alerts have no dedicated page skill: the platform skill named above holds the real material, and those pages are mostly monitoring or configuration the operator drives.
 

@@ -94,4 +94,19 @@ describe("ResponsiveTabHeader", () => {
     expect(screen.queryByRole("button", { name: "Collapsed actions" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Always visible" })).toBeInTheDocument();
   });
+
+  it("can render a tab as a real link", () => {
+    render(
+      <ResponsiveTabHeader>
+        <ResponsiveTab asChild active>
+          <a href="/manage/engram" aria-current="page">Overview</a>
+        </ResponsiveTab>
+      </ResponsiveTabHeader>,
+    );
+
+    const tab = screen.getByRole("link", { name: "Overview" });
+    expect(tab).toHaveAttribute("href", "/manage/engram");
+    expect(tab).toHaveAttribute("aria-current", "page");
+    expect(tab).not.toHaveAttribute("type");
+  });
 });

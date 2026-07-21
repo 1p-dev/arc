@@ -13,6 +13,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
+import { canChatWithAgent, filterChatCapableAgents } from "@/lib/agent-detail-policy";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -811,7 +812,11 @@ function useSerifReady(): boolean {
 export default function Dashboard() {
   const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
   const allAgents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
-  const { agents, ready: projectAgentsReady } = useProjectScopedAgentsState(allAgents);
+  const { agents: projectAgents, ready: projectAgentsReady } = useProjectScopedAgentsState(allAgents);
+  const agents = useMemo(
+    () => filterChatCapableAgents(projectAgents),
+    [projectAgents],
+  );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
@@ -885,7 +890,12 @@ export default function Dashboard() {
   // Convert a session path back to its colon-separated key
   // (e.g. "agent/triage/aa/abc-123" <-> "agent:triage:aa:abc-123").
   const sessionKeyFromPath = isSessionPath ? chatSegments.join(":") : null;
-  const newChatAgentId = !isSessionPath && chatSegments.length === 1 ? chatSegments[0] : null;
+  const routeNewChatAgentId = !isSessionPath && chatSegments.length === 1 ? chatSegments[0] : null;
+  const newChatAgentId = canChatWithAgent(routeNewChatAgentId) ? routeNewChatAgentId : null;
+  useEffect(() => {
+    if (!routeNewChatAgentId || canChatWithAgent(routeNewChatAgentId)) return;
+    navigate("/chat", { replace: true });
+  }, [navigate, routeNewChatAgentId]);
   const openedChatLoadClockRef = useRef({
     key: sessionKeyFromPath,
     startedAt: Date.now(),

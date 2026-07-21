@@ -34,6 +34,15 @@ import {
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
+import { migrateEasyDb } from "../easy-db/schema.js";
+import { createEngramLaunchAdmission } from "../engram/admission.js";
+import { ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR } from "../engram/runtime-policy.js";
+import {
+  claimNextEngram,
+  enqueueEngram,
+  importLegacyEngramSettings,
+  prepareEngramLaunch,
+} from "../engram/store.js";
 import {
   appendInjectedAssistantMessageToTranscript,
   appendInjectedUserMessageToTranscript,
@@ -46,6 +55,7 @@ import {
   resetAgentRunContextForTest,
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
+import { requireNodeSqlite } from "../memory/sqlite.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
@@ -341,6 +351,22 @@ afterEach(() => {
 });
 
 describe("agentCommand", () => {
+  it("rejects the reserved Engram lane for an ordinary local agent run", async () => {
+    await expect(
+      agentCommand(
+        {
+          message: "Bypass the ordinary lane",
+          agentId: "main",
+          lane: "engram",
+        },
+        runtime,
+      ),
+    ).rejects.toThrow(
+      "The Engram execution lane is reserved for coordinator-admitted Engram runs.",
+    );
+    expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+  });
+
   it("runs conversation-memory reminder accounting on the homepage chat path", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -2014,6 +2040,102 @@ describe("agentCommand", () => {
       });
     } finally {
       vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+    }
+  });
+
+  it("fails an admitted Engram run before launching a CLI-backed model", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    migrateEasyDb(db);
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "runtime-guard-memory",
+          title: "Runtime guard memory",
+          sleepEnabled: true,
+          thresholdFiles: 1,
+          thresholdMinutes: 60,
+        },
+      ],
+      db,
+    );
+    const now = Date.now();
+    const leaseOwner = "coordinator:runtime-guard-test";
+    const queued = enqueueEngram(
+      {
+        slug: "runtime-guard-memory",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 1,
+      },
+      db,
+    );
+    const claimed = claimNextEngram(2, leaseOwner, 5 * 60_000, now, db);
+    expect(claimed?.id).toBe(queued.id);
+    const sessionKey = `agent:engram:sleep:runtime-guard-memory:${queued.id}`;
+    const leaseExpiresAt = now + 5 * 60_000;
+    prepareEngramLaunch(
+      {
+        queueId: queued.id,
+        sessionKey,
+        pendingSnapshot: ["inbox/note.md"],
+        leaseOwner,
+        leaseExpiresAt,
+      },
+      db,
+    );
+    const admission = createEngramLaunchAdmission(
+      {
+        queueId: queued.id,
+        sessionKey,
+        leaseOwner,
+        expiresAt: leaseExpiresAt,
+      },
+      db,
+    );
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "engram-runtime-guard-session",
+            updatedAt: now,
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(
+          home,
+          store,
+          {
+            model: { primary: "claude-cli/opus", fallbacks: [] },
+            models: { "claude-cli/opus": {} },
+          },
+          undefined,
+          [{ id: "engram" }],
+        );
+
+        await expect(
+          agentCommand(
+            {
+              message: "Consolidate the pending memory.",
+              agentId: "engram",
+              sessionKey,
+              engramAdmission: admission,
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(`${ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR}:cli`);
+        expect(runCliAgentSpy).not.toHaveBeenCalled();
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+      db.close();
     }
   });
 

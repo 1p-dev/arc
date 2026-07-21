@@ -1,8 +1,11 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { getApiProvider, unregisterApiProviders } from "@mariozechner/pi-ai";
+import { resolve } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
 import {
+  assertEngramExecutionAdmissionMock,
   contextEngineCompactMock,
   ensureRuntimePluginsLoaded,
   estimateTokensMock,
@@ -181,7 +184,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
     expect(ensureRuntimePluginsLoaded).toHaveBeenCalledWith({
       config: undefined,
-      workspaceDir: "/tmp/workspace",
+      workspaceDir: resolve("/tmp/workspace"),
     });
   });
 
@@ -204,9 +207,49 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
     expect(ensureRuntimePluginsLoaded).toHaveBeenCalledWith({
       config: undefined,
-      workspaceDir: "/tmp/workspace",
+      workspaceDir: resolve("/tmp/workspace"),
       allowGatewaySubagentBinding: true,
     });
+  });
+
+  it("rejects direct Engram compaction before runtime bootstrap without active admission", async () => {
+    resolveSessionAgentIdMock.mockReturnValue("engram");
+    assertEngramExecutionAdmissionMock.mockImplementation(() => {
+      throw new Error("engram_coordinator_admission_required");
+    });
+
+    await expect(
+      compactEmbeddedPiSessionDirect({
+        sessionId: "engram-session-1",
+        sessionKey: "agent:engram:sleep:test-memory:queue-1",
+        sessionFile: "/tmp/engram-session.jsonl",
+        workspaceDir: "/tmp/engram",
+      }),
+    ).rejects.toThrow("engram_coordinator_admission_required");
+
+    expect(assertEngramExecutionAdmissionMock).toHaveBeenCalledWith({
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:test-memory:queue-1",
+    });
+    expect(ensureRuntimePluginsLoaded).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["verified canonical prompt", "canonical compact Engram"],
+    ["completion-only fallback", ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT],
+  ])("uses the Engram %s instead of building an ordinary compaction prompt", (_label, prompt) => {
+    const buildOrdinary = vi.fn(() => "ordinary compact prompt");
+
+    expect(
+      compactTesting.resolveCompactionSystemPrompt({
+        engramPromptBuild: {
+          canonicalPromptAvailable: prompt !== ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT,
+          systemPrompt: prompt,
+        },
+        buildOrdinary,
+      }),
+    ).toBe(prompt);
+    expect(buildOrdinary).not.toHaveBeenCalled();
   });
 
   it("emits internal + plugin compaction hooks with counts", async () => {

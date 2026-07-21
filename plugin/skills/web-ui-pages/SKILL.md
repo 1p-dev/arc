@@ -92,6 +92,9 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
 | `/manage/vault` | Vault | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. The endless list shows safe metadata and dates, with access, rotation, status and permanent deletion controls. Stored values are never displayed. |
 | `/manage/system` | Resources | Live resource monitor — memory used vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with event markers, and the top processes by memory. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
+| `/manage/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
+| `/manage/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
+| `/manage/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
 | `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
 | `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |

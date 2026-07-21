@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { evaluateAutomaticEngramCandidate, verifiedEngramProgress } from "./policy.js";
+import type { EngramMemorySettings, EngramPendingWork } from "./types.js";
+
+const NOW = Date.parse("2026-07-21T12:00:00.000Z");
+
+function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySettings {
+  return {
+    slug: "legal-memory",
+    title: "Legal",
+    sleepEnabled: true,
+    thresholdFiles: 10,
+    thresholdMinutes: 60,
+    discoveredAt: "2026-07-01T00:00:00.000Z",
+    lastSleepAt: "2026-07-21T10:00:00.000Z",
+    lastStartedAt: null,
+    faultAt: null,
+    faultReason: null,
+    migratedAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: "2026-07-21T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function pending(overrides: Partial<EngramPendingWork> = {}): EngramPendingWork {
+  return {
+    hasWork: true,
+    inboxFiles: 1,
+    pendingKeys: ["inbox:one.md"],
+    hasZoneWork: false,
+    ...overrides,
+  };
+}
+
+describe("Engram scheduling policy", () => {
+  it("uses file, time and zone pressure in deterministic priority order", () => {
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory(),
+        pending: pending({ inboxFiles: 10 }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "files", priority: 30 });
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory(),
+        pending: pending(),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "minutes", priority: 20 });
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory({ lastSleepAt: "2026-07-21T11:30:00.000Z" }),
+        pending: pending({ inboxFiles: 0, hasZoneWork: true }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "zone", priority: 10 });
+  });
+
+  it("never schedules a start less than one hour after the previous start", () => {
+    const candidate = evaluateAutomaticEngramCandidate({
+      memory: memory({
+        lastStartedAt: "2026-07-21T11:30:00.000Z",
+        thresholdFiles: 1,
+      }),
+      pending: pending(),
+      now: NOW,
+      minStartIntervalMinutes: 0,
+    });
+    expect(candidate?.notBeforeAt).toBe(Date.parse("2026-07-21T12:30:00.000Z"));
+  });
+
+  it("does not wake for disabled or empty Memory Spaces", () => {
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory({ sleepEnabled: false }),
+        pending: pending(),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toBeNull();
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory(),
+        pending: pending({ hasWork: false, inboxFiles: 0, pendingKeys: [] }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toBeNull();
+  });
+
+  it("requires a real reduction in the durable pending snapshot", () => {
+    expect(verifiedEngramProgress(["a", "b"], ["b"])).toBe(true);
+    expect(verifiedEngramProgress(["a"], ["a"])).toBe(false);
+    expect(verifiedEngramProgress([], [])).toBe(false);
+  });
+});

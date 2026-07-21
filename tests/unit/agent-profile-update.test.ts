@@ -105,4 +105,18 @@ describe("agent_profile_update", () => {
     expect(disk.strengths).toBe("new strengths");
     expect(disk.model).toBeUndefined();
   });
+
+  it("refuses to mutate the reserved Engram profile", async () => {
+    const { getAgentProfile, tool } = await setup();
+    const before = getAgentProfile("engram");
+
+    const res = parse(await tool.execute("t", {
+      agentId: "engram",
+      strengths: "Do unrelated operator work",
+    }));
+
+    expect(res).toMatchObject({ updated: false, error: "protected_system_agent" });
+    expect(getAgentProfile("engram")).toEqual(before);
+    expect(fs.existsSync(path.join(stateDir, "agents", "engram", "profile.json"))).toBe(false);
+  });
 });

@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   getSubagentRunByChildSessionKey: vi.fn(),
   replaceSubagentRunAfterSteer: vi.fn(),
   isGatewayRestartRecoveryRunSuperseded: vi.fn(() => false),
+  resolveAgentIdFromSessionKey: vi.fn(() => "main"),
+  listAgentIds: vi.fn(() => ["main"]),
   loadConfigReturn: {} as Record<string, unknown>,
 }));
 
@@ -47,7 +49,8 @@ vi.mock("../../config/sessions.js", async () => {
   return {
     ...actual,
     updateSessionStore: mocks.updateSessionStore,
-    resolveAgentIdFromSessionKey: () => "main",
+    resolveAgentIdFromSessionKey: (...args: unknown[]) =>
+      (mocks.resolveAgentIdFromSessionKey as (...args: unknown[]) => unknown)(...args),
     resolveExplicitAgentSessionKey: () => undefined,
     resolveAgentMainSessionKey: ({
       cfg,
@@ -82,7 +85,8 @@ vi.mock("../../config/config.js", async () => {
 });
 
 vi.mock("../../agents/agent-scope.js", () => ({
-  listAgentIds: () => ["main"],
+  listAgentIds: (...args: unknown[]) =>
+    (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
 }));
 
 vi.mock("../../infra/agent-events.js", () => ({
@@ -339,6 +343,50 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("rejects an ordinary RPC run targeting the reserved Engram agent", async () => {
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("engram");
+    mocks.listAgentIds.mockReturnValue(["engram"]);
+    mocks.agentCommand.mockClear();
+    try {
+      const respond = await invokeAgent({
+        message: "Run outside the sleep coordinator",
+        agentId: "engram",
+        sessionKey: "agent:engram:main",
+        idempotencyKey: "engram-public-agent-run",
+      });
+
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message: "engram_coordinator_admission_required" }),
+      );
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+      mocks.listAgentIds.mockReturnValue(["main"]);
+    }
+  });
+
+  it("rejects the reserved Engram lane for an ordinary agent", async () => {
+    mocks.agentCommand.mockClear();
+    const respond = await invokeAgent({
+      message: "Bypass the ordinary lane",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      lane: "engram",
+      idempotencyKey: "engram-public-lane-run",
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        message: "The Engram execution lane is reserved for coordinator-admitted Engram runs.",
+      }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
   it("completes a superseded restart recovery without entering the session lane", async () => {
     const runId = "superseded-restart-recovery";
     const context = makeContext();

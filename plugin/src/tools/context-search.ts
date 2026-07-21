@@ -29,7 +29,6 @@ import {
   resolveMemorySystemFoldSourceId,
 } from "../context-sources.js";
 import { listMemorySystems } from "../memory-systems.js";
-import { engramSleepTargetSlug } from "../engram-sleep-session.js";
 import {
   querySearchIndex,
   type SearchQueryResult,
@@ -445,6 +444,7 @@ export function createContextSearchTool(
   agentId: string,
   workspaceDir?: string,
   sessionKey?: string,
+  engramTargetSlug?: string,
 ) {
   return {
     name: "context_search",
@@ -595,7 +595,7 @@ export function createContextSearchTool(
           return handleSources(agentId, projectId);
         }
 
-        const sleepTarget = engramSleepTargetSlug({ agentId, sessionKey });
+        const sleepTarget = agentId === "engram" ? engramTargetSlug : undefined;
         const callerPolicy = sleepTarget
           ? buildEngramMemoryCallerPolicy(sleepTarget)
           : { kind: "agent" as const };

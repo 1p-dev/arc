@@ -1,5 +1,6 @@
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 export const DEFAULT_PROJECT_NAME = "Default Project";
+export const ENGRAM_AGENT_ID = "engram";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 /** Ordinary agents seeded into a project once, while remaining removable. */
 export const DEFAULT_PROJECT_AGENT_IDS = ["general"] as const;

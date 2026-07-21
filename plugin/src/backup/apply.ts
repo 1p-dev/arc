@@ -30,6 +30,7 @@ import { splitFlowId, flowArchiveSegment, projectSkillArchiveBase } from "./pack
 import { mergeNoteContents } from "../skill-notes.js";
 import { getFlowProvider } from "../flowProviderRegistry.js";
 import { resolveWorkspaceBase } from "../workspace.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 import {
   applySettingsToRow,
   getMemorySystem,
@@ -601,11 +602,15 @@ export const workspaceApplier: EntityApplier = {
     const existing = db
       .prepare(`SELECT * FROM workspaces WHERE id = ?`)
       .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+    const incomingAgentId = mappedId(ctx, "agent", incoming.agentId);
+    if (existing?.agentId === ENGRAM_AGENT_ID || incomingAgentId === ENGRAM_AGENT_ID) {
+      throw new Error("protected_system_agent: backup restore cannot overwrite Engram's agent workspace");
+    }
     const meta = ctx.includeSecrets
       ? incoming
       : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
     meta.id = targetId;
-    meta.agentId = mappedId(ctx, "agent", meta.agentId);
+    meta.agentId = incomingAgentId;
     meta.localPath = typeof existing?.localPath === "string" && existing.localPath
       ? existing.localPath
       : portableWorkspacePath(meta, targetId);
@@ -659,6 +664,9 @@ export const agentApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
+    if (targetId === ENGRAM_AGENT_ID) {
+      throw new Error("protected_system_agent: backup restore cannot overwrite Engram");
+    }
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
 
     const rawIncoming = readJsonFromStaging<OpenClawAgentEntry>(

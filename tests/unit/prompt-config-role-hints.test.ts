@@ -11,6 +11,7 @@ import {
   inferPromptConfigRoleHint,
   inferSkillsRoleHint,
 } from "../../plugin/src/prompt-config.js";
+import { TOOLS_ENGRAM } from "../../plugin/src/agent-tool-groups.js";
 
 describe("prompt-config role inference", () => {
   it("maps blank Forge frontend roles to coder defaults", () => {
@@ -60,6 +61,22 @@ describe("prompt-config role inference", () => {
     expect(getDefaultHintedSkills("passthrough")).toEqual([]);
   });
 
+  it("keeps Engram outside ordinary skill and tool defaults", () => {
+    expect(inferSkillsRoleHint({ agentId: "engram" })).toBe("engram");
+    expect(inferPromptConfigRoleHint({ agentId: "engram" })).toBe("engram");
+    expect(getDefaultForceLoadedSkills("engram")).toEqual([]);
+    expect(getDefaultHintedSkills("engram")).toEqual([]);
+    const configured = {
+      version: 2 as const,
+      skills: { forceLoaded: ["nano-loop"], hinted: ["agent-memory"] },
+      tools: { forceLoaded: ["exec", "tools_load"], hinted: ["skills_load"] },
+    } as Parameters<typeof getEffectiveToolsConfig>[0];
+    expect(getEffectiveToolsConfig(configured, "engram", false)).toEqual({
+      forceLoaded: TOOLS_ENGRAM,
+      hinted: [],
+    });
+  });
+
   it("loads the loop and TODO skills for ordinary roles, with the TODO kept in sandbox", () => {
     for (const role of ["main", "coordinator", "coder", "general"]) {
       const skills = getDefaultForceLoadedSkills(role);
@@ -71,11 +88,12 @@ describe("prompt-config role inference", () => {
     expect(getDefaultForceLoadedSkills("sandbox")).not.toContain("nano-loop");
   });
 
-  it("force-loads the hosted-server guard for every active role except passthrough", () => {
+  it("force-loads the hosted-server guard for ordinary active roles only", () => {
     for (const role of ["main", "coordinator", "coder", "writer", "general", "sandbox"]) {
       expect(getDefaultForceLoadedSkills(role)).toContain("nano-hosting");
     }
     expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
+    expect(getDefaultForceLoadedSkills("engram")).toEqual([]);
   });
 
   it("adds the TODO skill and tool to existing persisted overrides", () => {

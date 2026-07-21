@@ -19,7 +19,7 @@ vi.mock("../wizard/clack-prompter.js", () => ({
 }));
 
 import { WizardCancelledError } from "../wizard/prompts.js";
-import { agentsAddCommand } from "./agents.js";
+import { agentsAddCommand, agentsDeleteCommand } from "./agents.js";
 
 const runtime = createTestRuntime();
 
@@ -51,6 +51,32 @@ describe("agents add command", () => {
     });
 
     expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("--workspace"));
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to create or update the reserved Engram agent", async () => {
+    readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot });
+
+    await agentsAddCommand(
+      { name: "Engram", workspace: "/tmp/replacement-engram", nonInteractive: true },
+      runtime,
+    );
+
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining('"engram" is reserved'));
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete the reserved Engram agent", async () => {
+    readConfigFileSnapshotMock.mockResolvedValue({
+      ...baseConfigSnapshot,
+      config: { agents: { list: [{ id: "engram", workspace: "/tmp/engram" }] } },
+    });
+
+    await agentsDeleteCommand({ id: "engram", force: true }, runtime);
+
+    expect(runtime.error).toHaveBeenCalledWith('"engram" cannot be deleted.');
     expect(runtime.exit).toHaveBeenCalledWith(1);
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });

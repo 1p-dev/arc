@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { resolveStateDir } from "../../config/paths.js";
+import { createPluginScopedEngramRuntime } from "../../engram/adapter-registry.js";
 import {
   listRuntimeImageGenerationProviders,
   generateImage,
@@ -288,6 +289,7 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
   const mediaUnderstanding = createRuntimeMediaUnderstandingFacade();
   const runtime = {
     version: resolveVersion(),
+    engram: createPluginScopedEngramRuntime(undefined),
     config: createRuntimeConfig(),
     agent: createRuntimeAgent(),
     subagent: createLateBindingSubagent(

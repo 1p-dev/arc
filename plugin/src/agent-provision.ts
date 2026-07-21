@@ -3,8 +3,8 @@
  *
  * Call `ensureCoreAgents(logger)` from plugin register().
  * This creates agent entries in openclaw.json and bootstraps their workspaces
- * with all standard files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
- * plus Engram directory structure.
+ * with their role-appropriate workspace and prompt configuration. Reserved
+ * passthrough and Engram agents receive no ordinary bootstrap files.
  *
  * Idempotent: skips agents that already exist in config. Existing workspace
  * files are never overwritten.
@@ -35,10 +35,21 @@ import { getAgentToolConfig } from "./agent-tool-config.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
+import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { persistAgentProfile } from "./tools/debug-utils.js";
 
 
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
+const ENGRAM_AGENT_ENTRY_KEYS = new Set([
+  "id",
+  "name",
+  "workspace",
+  "agentDir",
+  "skills",
+  "identity",
+  "tools",
+]);
 const FLOWDOWN_SKILL_HINTS = [
   "flowdown",
   "flowdown-compile",
@@ -127,6 +138,11 @@ export function resolveAgentTools(
     const dynamicNames = listToolsForAgent(agentId, "support");
     return applyDynamicTools(base, dynamicNames);
   }
+  // Engram is a reserved system agent. Its exact run-scoped wrapper surface
+  // cannot be widened by stored overrides or dynamic tools.
+  if (agentId === "engram" || role === "engram") {
+    return resolveTools("engram");
+  }
   const stored = getAgentToolConfig(agentId);
   const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, false, agentId);
   const overrides = stored
@@ -214,6 +230,66 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
   const list = config?.agents?.list;
   if (!Array.isArray(list)) return undefined;
   return list.find((a: any) => a.id === agentId);
+}
+
+export function canonicaliseEngramAgentEntry(
+  entry: Record<string, any>,
+  params: {
+    name: string;
+    emoji: string;
+    workspace: string;
+    agentDir: string;
+    tools: ResolvedToolConfig;
+  },
+): boolean {
+  let changed = false;
+  for (const key of Object.keys(entry)) {
+    if (ENGRAM_AGENT_ENTRY_KEYS.has(key)) continue;
+    delete entry[key];
+    changed = true;
+  }
+  const set = (key: string, value: unknown) => {
+    if (entry[key] === value) return;
+    entry[key] = value;
+    changed = true;
+  };
+  set("id", ENGRAM_AGENT_ID);
+  set("name", params.name);
+  set("workspace", params.workspace);
+  set("agentDir", params.agentDir);
+  if (!Array.isArray(entry.skills) || entry.skills.length > 0) {
+    entry.skills = [];
+    changed = true;
+  }
+  if (!sameResolvedConfig((entry.tools ?? {}) as ResolvedToolConfig, params.tools)) {
+    entry.tools = params.tools;
+    changed = true;
+  }
+  const identityKeys = entry.identity && typeof entry.identity === "object"
+    ? Object.keys(entry.identity)
+    : [];
+  if (
+    !entry.identity ||
+    typeof entry.identity !== "object" ||
+    entry.identity.name !== params.name ||
+    entry.identity.emoji !== params.emoji ||
+    entry.identity.avatar !== AVATAR_FILENAME ||
+    identityKeys.some((key) => !["name", "emoji", "avatar"].includes(key))
+  ) {
+    entry.identity = {
+      name: params.name,
+      emoji: params.emoji,
+      avatar: AVATAR_FILENAME,
+    };
+    changed = true;
+  }
+  return changed;
+}
+
+async function persistCanonicalEngramProfile(): Promise<void> {
+  const profile = BUILTIN_PROFILES.find((candidate) => candidate.agentId === ENGRAM_AGENT_ID);
+  if (!profile) throw new Error("Engram builtin profile is missing");
+  await persistAgentProfile({ ...profile, preloadSkills: [] });
 }
 
 async function ensureFlowdownCompilerPromptConfig(
@@ -465,9 +541,12 @@ export async function ensureCoreAgents(
 
     if (existing) {
       // Use the actual workspace path from config (may differ from default)
-      const existingWorkspace = typeof existing.workspace === "string"
+      const configuredWorkspace = typeof existing.workspace === "string"
         ? existing.workspace
         : agentWorkspaceDir(def.id);
+      const existingWorkspace = def.role === "engram"
+        ? agentWorkspaceDir(def.id)
+        : configuredWorkspace;
 
       // Passthrough agent: clean up stale files and ensure tools are denied.
       if (def.role === "passthrough") {
@@ -495,6 +574,35 @@ export async function ensureCoreAgents(
           configChanged = true;
         }
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
+        continue;
+      }
+
+      if (def.role === "engram") {
+        const canonicalAgentDir = agentDir(def.id);
+        const targetTools = resolveAgentTools(def.id, def.role, false);
+        if (canonicaliseEngramAgentEntry(existing, {
+          name: def.name,
+          emoji: def.emoji,
+          workspace: existingWorkspace,
+          agentDir: canonicalAgentDir,
+          tools: targetTools,
+        })) {
+          configChanged = true;
+          log.info("agent-provision: restored Engram's canonical system configuration");
+        }
+        try {
+          await fs.mkdir(existingWorkspace, { recursive: true });
+          await writePromptConfig(existingWorkspace, getDefaultConfig("engram"));
+        } catch (err) {
+          log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
+        }
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        if (refreshed) log.info("agent-provision: refreshed 'engram' avatar");
+        try {
+          await persistCanonicalEngramProfile();
+        } catch (err) {
+          log.warn(`agent-provision: failed to enforce Engram profile: ${err}`);
+        }
         continue;
       }
 
@@ -560,8 +668,8 @@ export async function ensureCoreAgents(
       name: def.name,
       workspace,
       agentDir: agDir,
-      skills: def.skills,
-      subagents: { allowAgents: ["*"] },
+      skills: def.role === "engram" ? [] : def.skills,
+      ...(def.role === "engram" ? {} : { subagents: { allowAgents: ["*"] } }),
       identity: {
         name: def.name,
         emoji: def.emoji,
@@ -607,6 +715,17 @@ export async function ensureCoreAgents(
         await ensureFlowdownCompilerPromptConfig(workspace, log);
       } catch (err) {
         log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
+      }
+    } else if (def.id === "engram") {
+      try {
+        await writePromptConfig(workspace, getDefaultConfig("engram"));
+      } catch (err) {
+        log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
+      }
+      try {
+        await persistCanonicalEngramProfile();
+      } catch (err) {
+        log.warn(`agent-provision: failed to enforce Engram profile: ${err}`);
       }
     }
     seedVoiceConfig(def, log);

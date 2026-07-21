@@ -79,7 +79,7 @@ A few things the bodies and call should carry:
 - **Owner and scope.** Pass `owner_agent` only for that agent's first canonical primary Memory. A shared Memory has no owning agent and must use project/global connection policy. `use` grants read/search; `manage` also grants write.
 - **Style skill.** If you picked a catalogue style in Turn 3, pass `style_skill: "memory-style-<x>"` — the skill then IS the canonical writer protocol, and WRITE.md carries LOCAL DELTAS ONLY (system-specific overrides like "here we sub-shard `people/` by team", extra don't-saves). Only draft a full bespoke WRITE.md when you invented a shape and pass no `style_skill`.
 - **Project resolution.** `style_skill` is a skill name, not a path. In a project chat, `skills_load` may resolve that name to the project's version, so the memory writer follows the same project-specific protocol as the agents working there.
-- **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the per-zone behaviour itself is the `engram` skill's.
+- **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the reserved Engram run prompt owns the per-zone behaviour.
 
 **Check the result before declaring victory.** A memory system without a working Fold index is 99% useless — `context_search` cannot see it, so nothing saved there ever comes back (see "Fold — the search index" below). The create result tells you both halves:
 
@@ -163,7 +163,7 @@ The full architecture — fan-out rules, access flags, how recall actually resol
 
 ## Sleep — when to use it, when not to
 
-Sleep is the background consolidation pass. Entries land in `<root>/memory/inbox/` as raw notes; the `engram` agent (spawned by a 1-min scheduler on the gateway) periodically reads inbox, applies the WRITE.md filing rules, files entries into `memory/concepts/<cat>/` or `memory/events/`, dedups against existing entries, and cleans up the inbox.
+Sleep is the background consolidation pass. Entries land in `<root>/memory/inbox/` as raw notes; the gateway queues the reserved `engram` agent when a Memory Space becomes eligible. Engram reads that one target, applies its WRITE.md filing rules, merges related material and cleans up only after preserving the useful content.
 
 **Sleep is optional. Decide whether this memory system needs it.**
 
@@ -196,7 +196,7 @@ A simple heuristic that matches the operator's words:
 
 ### How it works under the hood (for context, not the operator)
 
-`system/settings.json` holds the sleep config:
+The gateway stores authoritative sleep settings, queue state and run history in `easy.db`. A legacy `system/settings.json` may remain as a rollback mirror after the one-time import:
 
 ```json
 {
@@ -208,7 +208,9 @@ A simple heuristic that matches the operator's words:
 }
 ```
 
-The scheduler ticks every minute. For each enabled system: if `inbox files >= threshold_files` OR `minutes since last sleep >= threshold_minutes` (lowest-of-two wins), it spawns the `engram` agent for that system. One sleep runs at a time across the whole instance; the next eligible system has to wait. The engram agent calls `memory_system_sleep_complete` when done.
+The coordinator scans every minute by default. An enabled Memory Space becomes eligible when its inbox reaches `threshold_files`, its oldest pending work reaches `threshold_minutes`, or a fresh organise-once drop needs filing. Starts for the same Memory Space remain at least one hour apart, including manual requests. Eligible work enters a durable queue; the default cap is two concurrent runs and extra work starts as soon as a slot is free.
+
+An active run has no fixed runtime limit. Every ten minutes the gateway asks for a structured checkpoint and allows five minutes for the tool response. Missing or unverified responses stop all active Engram work and enter the global safety cooldown; repeated failures can safety-lock Engram until an operator reviews and re-enables it.
 
 ### Settings are mutable
 
@@ -248,9 +250,8 @@ Everything you need is already wrapped — never `exec` your way around the regi
 | `memory_system_rescan` | Reconcile the registry from disk — re-derive title/summary/categories/audience from the contract files (one slug, or all); without a slug it also discovers and registers unregistered systems across workspaces. Cheap, idempotent, touches no files. |
 | `memory_system_attach_fold` | Attach a Fold project to a system that has none, OR verify/heal a broken/stale/half binding on one that does. The "search finds nothing" / "shows unattached" repair tool. Safe to run any time. |
 | `fold_relocate` | After physically moving a system on disk: re-point the SAME Fold project at the new root (metadata-only, no re-index — every memory and embedding survives). Not a different project; errors if no Fold is bound. |
-| `memory_system_sleep_trigger` | Force a sleep / consolidation pass right now. Useful for diagnostics or when the operator says "sweep this". |
-| `memory_system_sleep_candidates` | Diagnostic: which systems are due for sleep. "What's about to be swept?" "Why hasn't engram slept lately?". |
-| `memory_system_sleep_complete` | **Engram's tool**, not yours. Engram calls this when finished a sleep run. Listed for completeness; you should not call it directly. |
+| `memory_system_sleep_trigger` | Queue a sleep / consolidation pass. It remains subject to the one-hour per-space start floor and global safety controls. |
+| `engram_status` | Read-only coordinator diagnostics: pause and circuit state, queue counts, scheduling and Memory Space faults. It cannot clear a cooldown or re-enable Engram. |
 
 For reading/writing content (not administering systems), use `save_memory` and `context_search`. Those are universal save/search tools, not in the memory-systems management surface.
 

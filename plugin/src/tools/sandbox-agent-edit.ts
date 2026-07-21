@@ -15,6 +15,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceDir } from "../openclaw-paths.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
@@ -115,6 +116,9 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, edits } = params as { agentId: string; edits: Edits };
       if (!agentId) return err("missing_agent_id", "agentId is required");
+      if (agentId === ENGRAM_AGENT_ID) {
+        return err("protected_system_agent", "Engram's system configuration is fixed.");
+      }
       if (!edits || typeof edits !== "object") return err("missing_edits", "edits is required");
 
       try {

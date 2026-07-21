@@ -1,0 +1,149 @@
+import type { PluginRuntime } from "openclaw/plugin-sdk";
+import {
+  getEngramMemoryStates,
+  type EngramMemoryCoordinatorState,
+  type EngramMemorySettings,
+  type EngramSleepTriggerResult,
+} from "openclaw/plugin-sdk/engram";
+
+import {
+  applySettingsToRow,
+  getMemorySystem,
+  readSettings,
+  writeSettings,
+  type MemorySystemSettings,
+} from "./memory-systems.js";
+
+type EngramMutationRuntime = Pick<
+  PluginRuntime["engram"],
+  "triggerSleep" | "updateMemorySettings"
+>;
+
+let mutationRuntime: EngramMutationRuntime | null = null;
+
+export function configureEngramMutationRuntime(runtime: EngramMutationRuntime): void {
+  mutationRuntime = runtime;
+}
+
+function requireMutationRuntime(): EngramMutationRuntime {
+  if (!mutationRuntime) throw new Error("engram_mutation_runtime_unavailable");
+  return mutationRuntime;
+}
+
+function requireMemorySystem(slug: string) {
+  const row = getMemorySystem(slug);
+  if (!row) throw new Error(`memory system not found: ${slug}`);
+  return row;
+}
+
+export type CoordinatedMemoryState = {
+  settings: MemorySystemSettings;
+  coordinator: EngramMemorySettings;
+  queue: EngramMemoryCoordinatorState["queue"];
+};
+
+const COORDINATOR_STATE_BATCH_SIZE = 200;
+
+async function readCoordinatorStates(
+  slugs: readonly string[],
+): Promise<Map<string, EngramMemoryCoordinatorState>> {
+  const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
+  const batches: string[][] = [];
+  for (let offset = 0; offset < normalized.length; offset += COORDINATOR_STATE_BATCH_SIZE) {
+    batches.push(normalized.slice(offset, offset + COORDINATOR_STATE_BATCH_SIZE));
+  }
+  const states = (await Promise.all(batches.map((batch) => getEngramMemoryStates(batch)))).flat();
+  return new Map(states.map((state) => [state.settings.slug, state]));
+}
+
+export async function readCoordinatedMemoryStates(
+  slugs: readonly string[],
+): Promise<Map<string, CoordinatedMemoryState>> {
+  const coordinatorBySlug = await readCoordinatorStates(slugs);
+  const result = new Map<string, CoordinatedMemoryState>();
+  for (const slug of [...new Set(slugs.map((value) => value.trim()).filter(Boolean))]) {
+    const row = requireMemorySystem(slug);
+    const coordinated = coordinatorBySlug.get(row.slug);
+    if (!coordinated) throw new Error(`engram memory settings not found: ${row.slug}`);
+    const local = readSettings(row.system_root);
+    result.set(row.slug, {
+      settings: {
+        ...local,
+        sleep: {
+          enabled: coordinated.settings.sleepEnabled,
+          threshold_files: coordinated.settings.thresholdFiles,
+          threshold_minutes: coordinated.settings.thresholdMinutes,
+        },
+      },
+      coordinator: coordinated.settings,
+      queue: coordinated.queue,
+    });
+  }
+  return result;
+}
+
+export async function readCoordinatedMemoryState(
+  slug: string,
+): Promise<CoordinatedMemoryState> {
+  const normalized = requireMemorySystem(slug).slug;
+  return (await readCoordinatedMemoryStates([normalized])).get(normalized)!;
+}
+
+export async function readCoordinatedMemorySettings(
+  slug: string,
+): Promise<MemorySystemSettings> {
+  return (await readCoordinatedMemoryState(slug)).settings;
+}
+
+export async function writeCoordinatedMemorySettings(
+  slug: string,
+  requested: MemorySystemSettings,
+): Promise<MemorySystemSettings> {
+  const row = requireMemorySystem(slug);
+  const current = readSettings(row.system_root);
+  await readCoordinatorStates([row.slug]);
+
+  // Non-sleep settings still belong to the Memory Space contract. Persist
+  // them first without changing the legacy sleep mirror if the coordinator
+  // update fails.
+  const local: MemorySystemSettings = {
+    ...requested,
+    sleep: current.sleep,
+    zones: requested.zones ?? current.zones,
+    space_kind: current.space_kind,
+    owner_agent_id: current.owner_agent_id,
+  };
+  writeSettings(row.system_root, local);
+
+  const coordinated = await requireMutationRuntime().updateMemorySettings(slug, {
+    sleepEnabled: requested.sleep.enabled,
+    thresholdFiles: requested.sleep.threshold_files,
+    thresholdMinutes: requested.sleep.threshold_minutes,
+  });
+  const settings: MemorySystemSettings = {
+    ...local,
+    sleep: {
+      enabled: coordinated.sleepEnabled,
+      threshold_files: coordinated.thresholdFiles,
+      threshold_minutes: coordinated.thresholdMinutes,
+    },
+  };
+  writeSettings(row.system_root, settings);
+  applySettingsToRow(slug);
+  return settings;
+}
+
+export async function triggerCoordinatedSleep(
+  slug: string,
+): Promise<EngramSleepTriggerResult> {
+  requireMemorySystem(slug);
+  return await requireMutationRuntime().triggerSleep({ slug });
+}
+
+export async function disableCoordinatedSleepForDeletion(
+  slug: string,
+): Promise<EngramMemorySettings> {
+  const row = requireMemorySystem(slug);
+  await readCoordinatorStates([row.slug]);
+  return await requireMutationRuntime().updateMemorySettings(slug, { sleepEnabled: false });
+}

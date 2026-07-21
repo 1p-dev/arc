@@ -1,0 +1,142 @@
+import { Link, useLocation } from "react-router-dom";
+
+import PageShell from "@/components/PageShell";
+import { EngramHistory } from "@/components/engram/EngramHistory";
+import { EngramOverview } from "@/components/engram/EngramOverview";
+import { EngramSettings } from "@/components/engram/EngramSettings";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { EasyLoader } from "@/components/EasyLoader";
+import { Button } from "@/components/ui/button";
+import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
+import { engramTabForPath, type EngramTab } from "@/lib/engram-route";
+
+const TAB_ORDER: EngramTab[] = ["overview", "history", "settings"];
+const TAB_LABELS: Record<EngramTab, string> = {
+  overview: "Overview",
+  history: "History",
+  settings: "Settings",
+};
+
+const ENGRAM_ASSIST_DEFINITIONS = [
+  defineAssist({
+    id: "manage-engram-overview",
+    title: "Engram overview",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can queue a Memory Space sleep run; queue cancellation and safety recovery remain operator controls on this page.",
+    },
+    summary: "The Engram overview shows the global sleep coordinator, its safety state, active and queued work, and every Memory Space it can process.",
+    skills: ["ui-engram"],
+    panel: { title: "Engram", placeholder: "Ask about memory sleep…" },
+    prompts: [
+      { id: "explain-status", label: "Explain this status", prompt: "Explain Engram's current status and what, if anything, needs attention." },
+    ],
+  }),
+  defineAssist({
+    id: "manage-engram-history",
+    title: "Engram history",
+    coverage: {
+      level: "info",
+      notes: "Run history is read-only and visible on this page; the assistant does not have a run-history tool.",
+    },
+    summary: "Engram run history shows completed, partial, failed and cancelled Memory Space sleep runs, including pending work before and after each run.",
+    skills: ["ui-engram"],
+    panel: { title: "Engram history", placeholder: "Ask about a sleep result…" },
+  }),
+  defineAssist({
+    id: "manage-engram-settings",
+    title: "Engram settings",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can explain the controls, but clearing a safety cooldown and re-enabling a locked coordinator require the operator on this page.",
+    },
+    summary: "Engram settings control scheduling, concurrency, health checks, resource pauses and per-Memory-Space sleep thresholds. Safety recovery is deliberately operator-only.",
+    skills: ["ui-engram"],
+    panel: { title: "Engram settings", placeholder: "Ask about a safeguard or setting…" },
+  }),
+] as const;
+
+export default function EngramCoordinator() {
+  const { pathname } = useLocation();
+  const tab = engramTabForPath(pathname);
+  const coordinator = useEngramCoordinator(200, true);
+  const definitionId = `manage-engram-${tab}`;
+  useAssistDefinitions(ENGRAM_ASSIST_DEFINITIONS, definitionId, "tab");
+
+  const stickyHeader = (
+    <ResponsiveTabHeader>
+      {TAB_ORDER.map((value) => {
+        const suffix = value === "overview" ? "" : `/${value}`;
+        const active = tab === value;
+        return (
+          <ResponsiveTab key={value} asChild active={active}>
+            <Link to={`/manage/engram${suffix}`} aria-current={active ? "page" : undefined}>
+              {TAB_LABELS[value]}
+            </Link>
+          </ResponsiveTab>
+        );
+      })}
+    </ResponsiveTabHeader>
+  );
+
+  if (coordinator.capable === false) {
+    return (
+      <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+        <div className="rounded-xl border border-border bg-card px-5 py-8 text-center">
+          <p className="text-sm font-semibold text-foreground">Engram coordination is not available on this gateway.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Update the gateway to manage memory sleep from this page.</p>
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (coordinator.loading && coordinator.data === null) {
+    return (
+      <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+        <div className="flex min-h-64 items-center justify-center">
+          <EasyLoader size="2.5rem" label="Loading Engram" />
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (coordinator.error && coordinator.data === null) {
+    return (
+      <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+        <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-5 py-6 text-center">
+          <p className="text-sm font-semibold text-foreground">Engram status could not be loaded.</p>
+          <p className="mt-1 text-xs text-muted-foreground">{coordinator.error}</p>
+          <Button className="mt-4" size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
+        </div>
+      </PageShell>
+    );
+  }
+
+  const snapshot = coordinator.data;
+  return (
+    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader padding="p-4 sm:p-6">
+      <div data-assist-surface={`Engram > ${TAB_LABELS[tab]}`} className="mx-auto w-full max-w-7xl">
+        {coordinator.error ? (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">The latest Engram refresh failed</p>
+              <p className="mt-0.5 break-words text-xs text-muted-foreground">The last known state remains visible. {coordinator.error}</p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
+          </div>
+        ) : null}
+        {snapshot ? (
+          tab === "history" ? (
+            <EngramHistory snapshot={snapshot} />
+          ) : tab === "settings" ? (
+            <EngramSettings snapshot={snapshot} refresh={coordinator.refresh} />
+          ) : (
+            <EngramOverview snapshot={snapshot} refresh={coordinator.refresh} />
+          )
+        ) : null}
+      </div>
+    </PageShell>
+  );
+}

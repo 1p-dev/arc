@@ -23,6 +23,7 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadConfig } from "../../config/config.js";
 import { createSessionTranscriptHeader, resolveSessionFilePath } from "../../config/sessions.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
@@ -88,6 +89,7 @@ import {
   appendInjectedAssistantMessageToTranscript,
   appendInjectedUserMessageToTranscript,
 } from "./chat-transcript-inject.js";
+import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type {
   GatewayRequestContext,
   GatewayRequestHandlerOptions,
@@ -1268,6 +1270,16 @@ export const chatHandlers: GatewayRequestHandlers = {
       runId?: string;
     };
 
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: rawSessionKey,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
+      return;
+    }
+
     const ops = createChatAbortOps(context);
     const requester = resolveChatAbortRequester(client);
 
@@ -1459,6 +1471,15 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const rawSessionKey = p.sessionKey;
     const { cfg, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
+    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
+    if (isEngramAgentId(sessionAgentId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
+      );
+      return;
+    }
     aliasGatewayEntry(rawSessionKey, sessionKey);
     // Surface a restart-interrupted previous run BEFORE this run is dispatched:
     // the embedded runner snapshots the transcript when it starts, so the
@@ -2024,6 +2045,16 @@ export const chatHandlers: GatewayRequestHandlers = {
       message: string;
       label?: string;
     };
+
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: p.sessionKey,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
+      return;
+    }
 
     // Load session to find transcript file
     const rawSessionKey = p.sessionKey;

@@ -102,6 +102,9 @@ export function createAvatarSetTool(callerAgentId?: string) {
       if (!agentId) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "agentId is required (caller identity unavailable)" }) }] };
       }
+      if (agentId === "engram") {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "protected_system_agent", message: "Engram's system avatar is fixed." }) }] };
+      }
 
       const config = await readConfig();
       if (!config) {

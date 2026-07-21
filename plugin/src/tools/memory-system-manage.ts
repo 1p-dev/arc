@@ -6,36 +6,36 @@
  * have?", show the current sleep cadence, change thresholds, or force a
  * sleep run for diagnostics.
  *
- * These are thin wrappers around the in-process functions in
- * memory-systems.ts + memory-systems-sleep.ts — same logic the gateway
- * RPCs call, just exposed as agent tools.
+ * These are thin wrappers around the Memory Space registry and the gateway
+ * Engram coordinator, exposed as agent tools.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
 
 import { existsSync } from "node:fs";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
-  applySettingsToRow,
   contractFilesPresent,
   countInboxFiles,
   deleteMemorySystem,
-  findSleepCandidates,
   getMemorySystem,
   getMemorySystemDetail,
   listMemorySystems,
   parseAccessJson,
-  readSettings,
   registerMemorySystem,
   scanForMemorySystems,
   updateAccessJson,
-  writeSettings,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { completeSleepFor, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
+import {
+  readCoordinatedMemoryState,
+  readCoordinatedMemoryStates,
+  readCoordinatedMemorySettings,
+  triggerCoordinatedSleep,
+  writeCoordinatedMemorySettings,
+} from "../engram-coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
 import {
@@ -58,12 +58,6 @@ function log(event: string, fields: Record<string, unknown> = {}): void {
   console.log(parts.join(" "));
 }
 
-function logWarn(event: string, fields: Record<string, unknown> = {}): void {
-  const parts: string[] = [`[memory-systems] ${event}`];
-  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
-  console.warn(parts.join(" "));
-}
-
 export function createMemorySystemListTool() {
   return {
     name: "memory_system_list",
@@ -73,31 +67,49 @@ export function createMemorySystemListTool() {
     parameters: { type: "object", properties: {} },
     async execute() {
       try {
-        const sleeping = isAnyoneSleeping();
         const globalAccessByMemory = listGlobalMemoryAccesses();
-        const rows = listMemorySystems().map((r) => ({
-          slug: r.slug,
-          audience: r.audience,
-          purpose: r.purpose,
-          inbox_files: countInboxFiles(r),
-          categories: r.categories,
-          sleep_enabled: r.sleep_enabled,
-          sleep_running: sleeping?.slug === r.slug,
-          last_sleep_at: r.last_sleep_at,
-          threshold_files: r.threshold_files,
-          threshold_minutes: r.threshold_minutes,
-          fold_project: r.fold_project,
-          is_legacy_engram: r.is_legacy_engram,
-          space_kind: r.space_kind,
-          owner_agent_id: r.owner_agent_id,
-          global_access: r.space_kind === "shared"
-            ? globalAccessByMemory.get(r.slug) ?? {
-                enabled: false,
-                linkPolicy: "use" as const,
-              }
-            : { enabled: false, linkPolicy: "use" as const },
-        }));
-        return ok({ systems: rows, count: rows.length, running_slug: sleeping?.slug ?? null });
+        const registered = listMemorySystems();
+        const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
+        const rows = registered.map((r) => {
+          const { settings, coordinator, queue } = coordinated.get(r.slug)!;
+          const sleepRunning = queue?.status === "launching" || queue?.status === "running";
+          return {
+            slug: r.slug,
+            audience: r.audience,
+            purpose: r.purpose,
+            inbox_files: countInboxFiles(r),
+            categories: r.categories,
+            sleep_enabled: settings.sleep.enabled,
+            sleep_running: sleepRunning,
+            sleep_queue_status: queue?.status ?? null,
+            sleep_session_key: queue?.sessionKey ?? null,
+            last_sleep_at: coordinator.lastSleepAt,
+            last_sleep_started_at: coordinator.lastStartedAt,
+            sleep_fault_at: coordinator.faultAt,
+            sleep_fault_reason: coordinator.faultReason,
+            threshold_files: settings.sleep.threshold_files,
+            threshold_minutes: settings.sleep.threshold_minutes,
+            fold_project: r.fold_project,
+            is_legacy_engram: r.is_legacy_engram,
+            space_kind: r.space_kind,
+            owner_agent_id: r.owner_agent_id,
+            global_access: r.space_kind === "shared"
+              ? globalAccessByMemory.get(r.slug) ?? {
+                  enabled: false,
+                  linkPolicy: "use" as const,
+                }
+              : { enabled: false, linkPolicy: "use" as const },
+          };
+        });
+        const runningSlugs = rows
+          .filter((row) => row.sleep_running)
+          .map((row) => row.slug);
+        return ok({
+          systems: rows,
+          count: rows.length,
+          running_slug: runningSlugs[0] ?? null,
+          running_slugs: runningSlugs,
+        });
       } catch (e: any) {
         return err("list_failed", e?.message ?? String(e));
       }
@@ -124,9 +136,26 @@ export function createMemorySystemGetTool() {
         if (!slug) return err("invalid_slug", "slug required");
         const detail = getMemorySystemDetail(slug);
         if (!detail) return err("not_found", `memory system not found: ${slug}`);
-        const settings = readSettings(detail.system_root);
+        const { settings, coordinator, queue } = await readCoordinatedMemoryState(detail.slug);
+        const sleepRunning = queue?.status === "launching" || queue?.status === "running";
         const inbox_files = countInboxFiles(detail);
-        return ok({ system: detail, settings, inbox_files });
+        return ok({
+          system: {
+            ...detail,
+            sleep_enabled: settings.sleep.enabled,
+            threshold_files: settings.sleep.threshold_files,
+            threshold_minutes: settings.sleep.threshold_minutes,
+            last_sleep_at: coordinator.lastSleepAt,
+            last_sleep_started_at: coordinator.lastStartedAt,
+            sleep_fault_at: coordinator.faultAt,
+            sleep_fault_reason: coordinator.faultReason,
+          },
+          settings,
+          inbox_files,
+          sleep_running: sleepRunning,
+          sleep_queue_status: queue?.status ?? null,
+          sleep_session_key: queue?.sessionKey ?? null,
+        });
       } catch (e: any) {
         return err("get_failed", e?.message ?? String(e));
       }
@@ -139,7 +168,7 @@ export function createMemorySystemSettingsGetTool() {
     name: "memory_system_settings_get",
     label: "Get Memory System Settings",
     description:
-      "Read the on-disk settings.json for a memory system. Currently returns the sleep config (threshold_files, threshold_minutes, enabled). Use when an operator asks 'how often does this sleep?' or before changing thresholds.",
+      "Read a Memory Space's settings. Sleep cadence and enabled state come from the gateway coordinator; filing style and zones come from the Memory Space contract.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -153,7 +182,7 @@ export function createMemorySystemSettingsGetTool() {
         if (!slug) return err("invalid_slug", "slug required");
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
-        const settings = readSettings(row.system_root);
+        const settings = await readCoordinatedMemorySettings(row.slug);
         return ok({ settings, system_root: row.system_root });
       } catch (e: any) {
         return err("get_failed", e?.message ?? String(e));
@@ -167,7 +196,7 @@ export function createMemorySystemSettingsSetTool() {
     name: "memory_system_settings_set",
     label: "Set Memory System Settings",
     description:
-      "Update settings for a memory system. Writes settings.json on disk AND syncs sleep values into the registry row so the scheduler picks them up immediately. Accepts partial updates; omitted fields keep their current values. File or time pressure can make a system eligible, but automatic runs never start more than once per hour. The `memory_write_skill` field names a `memory-style-*` skill (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook') that carries the canonical writer protocol. Pass an empty string or null to clear it (fall back to WRITE.md only).",
+      "Update settings for a Memory Space. Sleep cadence and enabled state are saved in the gateway coordinator. Filing style stays in the Memory Space contract. Accepts partial updates; omitted fields keep their current values.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -198,7 +227,7 @@ export function createMemorySystemSettingsSetTool() {
         if (!slug) return err("invalid_slug", "slug required");
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
-        const current = readSettings(row.system_root);
+        const current = await readCoordinatedMemorySettings(slug);
         let nextSkill = current.memory_write_skill;
         if (Object.prototype.hasOwnProperty.call(params, "memory_write_skill")) {
           const raw = params.memory_write_skill;
@@ -216,11 +245,10 @@ export function createMemorySystemSettingsSetTool() {
           space_kind: current.space_kind,
           owner_agent_id: current.owner_agent_id,
         };
-        writeSettings(row.system_root, next);
-        applySettingsToRow(slug);
+        const settings = await writeCoordinatedMemorySettings(slug, next);
         log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled, memory_write_skill: next.memory_write_skill });
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
-        return ok({ settings: next, message: `Updated sleep settings for "${slug}".` });
+        return ok({ settings, message: `Updated settings for "${slug}".` });
       } catch (e: any) {
         return err("set_failed", e?.message ?? String(e));
       }
@@ -421,29 +449,6 @@ export function createMemorySystemRegisterTool() {
   };
 }
 
-export function createMemorySystemSleepCandidatesTool() {
-  return {
-    name: "memory_system_sleep_candidates",
-    label: "List Sleep Candidates",
-    description:
-      "List Memory Spaces currently eligible for an automatic sleep pass after thresholds, the one-hour start floor, active runs and persistent faults are applied. Useful when the operator asks what is due or why Engram has not slept recently.",
-    parameters: { type: "object", properties: {} },
-    async execute() {
-      try {
-        const candidates = findSleepCandidates();
-        const sleeping = isAnyoneSleeping();
-        return ok({
-          candidates,
-          count: candidates.length,
-          currently_sleeping: sleeping?.slug ?? null,
-        });
-      } catch (e: any) {
-        return err("list_failed", e?.message ?? String(e));
-      }
-    },
-  };
-}
-
 export function createMemorySystemDeleteTool() {
   return {
     name: "memory_system_delete",
@@ -501,50 +506,12 @@ export function createMemorySystemDeleteTool() {
   };
 }
 
-export function createMemorySystemSleepCompleteTool(
-  sessionKey?: string,
-  logger: { info: (m: string) => void; warn: (m: string) => void } = console,
-) {
-  return {
-    name: "memory_system_sleep_complete",
-    label: "Complete Memory System Sleep",
-    description:
-      "Called by the engram agent when it's finished a sleep run. Releases the global sleep lock, bumps last_sleep_at, appends the summary to <root>/system/sleep-log.md, and emits an updated event so the UI refreshes. Pass the slug and a structured summary (counts of files processed/remaining + a short notes string).",
-    parameters: {
-      type: "object",
-      required: ["slug"],
-      properties: {
-        slug: { type: "string", description: "Memory system slug just consolidated." },
-        summary: {
-          type: "object",
-          description: "Optional structured summary of the sleep run: { processed, remaining, created_files, merged_files, notes }.",
-        },
-      },
-    },
-    async execute(_id: string, params: Record<string, unknown>) {
-      try {
-        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
-        const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
-        const summary = (params.summary && typeof params.summary === "object" ? params.summary : undefined) as Record<string, unknown> | undefined;
-        const result = await completeSleepFor(slug, summary, sessionKey, logger);
-        log("sleep_complete", { slug, summary: summary ?? null, result });
-        if (result.status === "rejected") return err("completion_rejected", result.message);
-        return ok({ result, message: result.message });
-      } catch (e: any) {
-        return err("complete_failed", e?.message ?? String(e));
-      }
-    },
-  };
-}
-
-export function createMemorySystemSleepTriggerTool(api?: OpenClawPluginApi | null) {
+export function createMemorySystemSleepTriggerTool() {
   return {
     name: "memory_system_sleep_trigger",
     label: "Trigger Memory System Sleep",
     description:
-      "Force a sleep / consolidation pass on a memory system NOW, regardless of thresholds. Useful for diagnostics or when the operator says 'sweep this'. Returns the result (completed / skipped / failed) and inbox count at the time. Only one sleep runs at a time across all systems.",
+      "Queue a manual sleep pass for one Memory Space through the gateway Engram coordinator. The coordinator applies its concurrency, pause and fault controls.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -556,24 +523,8 @@ export function createMemorySystemSleepTriggerTool(api?: OpenClawPluginApi | nul
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         if (!slug) return err("invalid_slug", "slug required");
-        const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
-        const inbox_files = countInboxFiles(row);
-        log("sleep_trigger", { slug, inbox_files });
-        const logger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
-        // Thread the plugin api through so runSleepFor can spawn the engram
-        // agent. Without it the run always bails with "no api context for
-        // spawn" from the agent-tool surface (#123) -- the RPC path
-        // (memory_systems.sleep_trigger) has always passed it.
-        const result = await runSleepFor(
-          slug,
-          { slug, reason: "files", inbox_files, minutes_since_last_sleep: null },
-          logger,
-          api,
-        );
-        if (result.status === "failed") {
-          logWarn("sleep_trigger.failed", { slug, message: result.message });
-        }
+        const result = await triggerCoordinatedSleep(slug);
+        log("sleep_trigger", { slug, queue_id: result.queueId, status: result.status });
         return ok({ result });
       } catch (e: any) {
         return err("sleep_failed", e?.message ?? String(e));

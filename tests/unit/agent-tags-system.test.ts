@@ -50,22 +50,25 @@ describe("System agent policy", () => {
       .toThrow("system_tag_required");
     expect(() => setAgentTags("ordinary-agent", ["System"]))
       .toThrow("system_tag_reserved");
+    expect(() => setAgentTags("engram", ["System", "Management"]))
+      .toThrow("protected_system_agent");
     expect(setAgentTags("coordinator", ["system", "Management", "management"]))
       .toEqual(["System", "management"]);
     expect(getAgentTags("coordinator")).toEqual(["System", "management"]);
   });
 
-  it("syncs tagged agents into every project while keeping passthrough implicit", () => {
+  it("syncs ordinary System agents into every project and keeps reserved agents in Default", () => {
     getDb();
     const project = createProject({ name: "Launch" });
     syncSystemAgentProjectPolicy();
 
     const membership = bulkMembership("agent");
-    for (const agentId of ["main", "coordinator", "flowdown-compiler", "engram"]) {
+    for (const agentId of ["main", "coordinator", "flowdown-compiler"]) {
       expect(membership[agentId]).toEqual([DEFAULT_PROJECT_ID, project.id]);
     }
     expect(membership.passthrough).toEqual([DEFAULT_PROJECT_ID]);
-    expect(getProject(project.id)?.counts.agent).toBe(5);
+    expect(membership.engram).toEqual([DEFAULT_PROJECT_ID]);
+    expect(getProject(project.id)?.counts.agent).toBe(4);
     expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(5);
   });
 });

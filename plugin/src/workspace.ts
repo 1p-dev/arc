@@ -128,6 +128,76 @@ function resolveWorkspacePath(ref: WorkspaceRef, relativePath?: string): { root:
   return { root, abs, relative: relative === "." ? "" : relative };
 }
 
+function isMissingPathError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function physicalPathIsWithin(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === "" || (
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+async function realpathOrNearestExistingAncestor(
+  target: string,
+  allowMissing: boolean,
+): Promise<string> {
+  let candidate = target;
+  while (true) {
+    try {
+      return await fs.realpath(candidate);
+    } catch (error) {
+      if (!allowMissing || !isMissingPathError(error)) throw error;
+
+      // A broken symlink can look like a missing leaf to realpath. Never
+      // climb past one, because a later write would still follow it.
+      try {
+        const stat = await fs.lstat(candidate);
+        if (stat.isSymbolicLink()) throw new Error("invalid_workspace_path");
+      } catch (lstatError) {
+        if (lstatError instanceof Error && lstatError.message === "invalid_workspace_path") {
+          throw lstatError;
+        }
+        if (!isMissingPathError(lstatError)) throw lstatError;
+      }
+
+      const parent = path.dirname(candidate);
+      if (parent === candidate) throw error;
+      candidate = parent;
+    }
+  }
+}
+
+/**
+ * Verify the physical target stays under the physical Workspace root. This
+ * resolves file symlinks, directory symlinks and Windows junctions. For a
+ * new write target, the nearest existing ancestor is the security boundary.
+ */
+export async function assertWorkspacePathPhysicallyContained(
+  ref: WorkspaceRef,
+  relativePath?: string,
+  options: { allowMissing?: boolean } = {},
+): Promise<void> {
+  const resolved = resolveWorkspacePath(ref, relativePath);
+  const rootReal = await fs.realpath(resolved.root);
+  const targetReal = await realpathOrNearestExistingAncestor(
+    resolved.abs,
+    options.allowMissing === true,
+  );
+  if (!physicalPathIsWithin(rootReal, targetReal)) {
+    throw new Error("invalid_workspace_path");
+  }
+}
+
+export type WorkspaceTraversalOptions = {
+  /** Clamp every traversed entry to the physical root, including symlinks. */
+  enforcePhysicalContainment?: boolean;
+};
+
 function isLikelyText(buffer: Buffer): boolean {
   const sample = buffer.subarray(0, 4096);
   let zeroCount = 0;
@@ -179,7 +249,11 @@ export async function listWorkspaceDirectory(
   ref: WorkspaceRef,
   relativePath?: string,
   includeHidden = false,
+  options: WorkspaceTraversalOptions = {},
 ): Promise<{ root: string; path: string; entries: WorkspaceDirEntry[] }> {
+  if (options.enforcePhysicalContainment) {
+    await assertWorkspacePathPhysicallyContained(ref, relativePath);
+  }
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
 
   const dirStat = await fs.stat(abs);
@@ -195,6 +269,14 @@ export async function listWorkspaceDirectory(
 
     const childRel = relative ? path.posix.join(relative.replaceAll("\\", "/"), dirent.name) : dirent.name;
     const childAbs = path.resolve(abs, dirent.name);
+
+    if (options.enforcePhysicalContainment) {
+      try {
+        await assertWorkspacePathPhysicallyContained(ref, childRel);
+      } catch {
+        continue;
+      }
+    }
 
     // Use fs.stat to follow symlinks and determine the resolved type
     let stat;
@@ -241,10 +323,14 @@ export async function searchWorkspace(
   query: string,
   relativePath?: string,
   limit = 100,
+  options: WorkspaceTraversalOptions = {},
 ): Promise<{ root: string; path: string; query: string; hits: WorkspaceSearchHit[] }> {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return { root: ref.uri, path: normaliseRelativePath(relativePath), query: "", hits: [] };
 
+  if (options.enforcePhysicalContainment) {
+    await assertWorkspacePathPhysicallyContained(ref, relativePath);
+  }
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
   const rootStat = await fs.stat(abs);
   if (!rootStat.isDirectory()) {
@@ -267,6 +353,14 @@ export async function searchWorkspace(
 
       const entryAbs = path.join(dir, dirent.name);
       const entryRel = path.relative(root, entryAbs).replaceAll("\\", "/");
+
+      if (options.enforcePhysicalContainment) {
+        try {
+          await assertWorkspacePathPhysicallyContained(ref, entryRel);
+        } catch {
+          continue;
+        }
+      }
 
       if (dirent.isDirectory()) {
         stack.push(entryAbs);

@@ -111,6 +111,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       antiPatterns?: string[];
     };
     if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+    if (agentId === "engram") {
+      respond(false, { error: "protected_system_agent", message: "Engram's system profile is fixed." });
+      return;
+    }
 
     const { getAgentProfile, registerAgent: regAgent } = await import("../agent-registry.js");
     const { persistAgentProfile, persistPreloadSkills } = await import("../tools/debug-utils.js");
@@ -161,6 +165,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {
     const { agentId, dataUrl } = (params ?? {}) as { agentId?: string; dataUrl?: string };
     if (!agentId || !dataUrl) { respond(false, { error: "missing agentId or dataUrl" }); return; }
+    if (agentId === "engram") {
+      respond(false, { error: "protected_system_agent", message: "Engram's system avatar is fixed." });
+      return;
+    }
 
     // Validate data URL format
     const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
@@ -495,6 +503,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       moveFilesToDefault?: boolean;
     };
     if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+    if (agentId === "engram") {
+      respond(false, { error: "protected_system_agent", message: "Engram is a reserved system agent and cannot be deleted." });
+      return;
+    }
 
     // Prevent deleting the default/main agent
     const configPath = getConfigPath();

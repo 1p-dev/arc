@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 171,
+            "line": 195,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -577,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 21,
+            "line": 32,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 58,
+            "line": 71,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3378,7 +3378,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 120,
+            "line": 122,
             "path": "src/gateway/server-methods/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 171,
+            "line": 195,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3855,6 +3855,242 @@
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/core.ts"
+      }
+    },
+    {
+      "category": "runtime",
+      "entrypoint": "engram",
+      "exports": [
+        {
+          "declaration": "export function getActiveEngramTarget(caller: EngramCallerContext): Promise<EngramActiveTarget | null>;",
+          "exportName": "getActiveEngramTarget",
+          "kind": "function",
+          "source": {
+            "line": 117,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export function getEngramCoordinatorStatus(input?: EngramCoordinatorStatusInput): Promise<EngramCoordinatorSnapshot>;",
+          "exportName": "getEngramCoordinatorStatus",
+          "kind": "function",
+          "source": {
+            "line": 111,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export function getEngramMemorySettings(slug: string): Promise<EngramMemorySettings | null>;",
+          "exportName": "getEngramMemorySettings",
+          "kind": "function",
+          "source": {
+            "line": 123,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export function getEngramMemoryStates(slugs: readonly string[]): Promise<EngramMemoryCoordinatorState[]>;",
+          "exportName": "getEngramMemoryStates",
+          "kind": "function",
+          "source": {
+            "line": 127,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramActiveTarget = EngramActiveTarget;",
+          "exportName": "EngramActiveTarget",
+          "kind": "type",
+          "source": {
+            "line": 30,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramAdapterUnavailableCode = EngramAdapterUnavailableCode;",
+          "exportName": "EngramAdapterUnavailableCode",
+          "kind": "type",
+          "source": {
+            "line": 7,
+            "path": "src/engram/adapter-registry.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramCallerContext = EngramCallerContext;",
+          "exportName": "EngramCallerContext",
+          "kind": "type",
+          "source": {
+            "line": 25,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramCoordinatorSnapshot = EngramCoordinatorSnapshot;",
+          "exportName": "EngramCoordinatorSnapshot",
+          "kind": "type",
+          "source": {
+            "line": 223,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramCoordinatorStatusInput = EngramCoordinatorStatusInput;",
+          "exportName": "EngramCoordinatorStatusInput",
+          "kind": "type",
+          "source": {
+            "line": 78,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramCoreBridge = EngramCoreBridge;",
+          "exportName": "EngramCoreBridge",
+          "kind": "type",
+          "source": {
+            "line": 85,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramFaultNotice = {    slug: string;    reason: string;    cooldownUntil: number | null;    consecutiveFailures: number;    globallyDisabled: boolean;};",
+          "exportName": "EngramFaultNotice",
+          "kind": "type",
+          "source": {
+            "line": 83,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramLaunchRequest = EngramLaunchRequest;",
+          "exportName": "EngramLaunchRequest",
+          "kind": "type",
+          "source": {
+            "line": 148,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramLegacyMemorySpace = EngramLegacyMemorySpace;",
+          "exportName": "EngramLegacyMemorySpace",
+          "kind": "type",
+          "source": {
+            "line": 54,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramMemoryCoordinatorState = EngramMemoryCoordinatorState;",
+          "exportName": "EngramMemoryCoordinatorState",
+          "kind": "type",
+          "source": {
+            "line": 110,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramMemorySettings = EngramMemorySettings;",
+          "exportName": "EngramMemorySettings",
+          "kind": "type",
+          "source": {
+            "line": 39,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramMemorySettingsPatch = Partial<Pick<EngramMemorySettings, \"sleepEnabled\" | \"thresholdFiles\" | \"thresholdMinutes\">>;",
+          "exportName": "EngramMemorySettingsPatch",
+          "kind": "type",
+          "source": {
+            "line": 74,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramPendingWork = EngramPendingWork;",
+          "exportName": "EngramPendingWork",
+          "kind": "type",
+          "source": {
+            "line": 67,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramRuntimeAdapter = EngramRuntimeAdapter;",
+          "exportName": "EngramRuntimeAdapter",
+          "kind": "type",
+          "source": {
+            "line": 158,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepCheckpointInput = EngramSleepCheckpointInput;",
+          "exportName": "EngramSleepCheckpointInput",
+          "kind": "type",
+          "source": {
+            "line": 50,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepCheckpointResult = EngramSleepCheckpointResult;",
+          "exportName": "EngramSleepCheckpointResult",
+          "kind": "type",
+          "source": {
+            "line": 55,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepCompletionInput = EngramSleepCompletionInput;",
+          "exportName": "EngramSleepCompletionInput",
+          "kind": "type",
+          "source": {
+            "line": 35,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepCompletionResult = EngramSleepCompletionResult;",
+          "exportName": "EngramSleepCompletionResult",
+          "kind": "type",
+          "source": {
+            "line": 42,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepTriggerInput = EngramSleepTriggerInput;",
+          "exportName": "EngramSleepTriggerInput",
+          "kind": "type",
+          "source": {
+            "line": 62,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramSleepTriggerResult = EngramSleepTriggerResult;",
+          "exportName": "EngramSleepTriggerResult",
+          "kind": "type",
+          "source": {
+            "line": 66,
+            "path": "src/plugin-sdk/engram.ts"
+          }
+        },
+        {
+          "declaration": "export class EngramAdapterUnavailableError",
+          "exportName": "EngramAdapterUnavailableError",
+          "kind": "class",
+          "source": {
+            "line": 11,
+            "path": "src/engram/adapter-registry.ts"
+          }
+        }
+      ],
+      "importSpecifier": "openclaw/plugin-sdk/engram",
+      "source": {
+        "line": 1,
+        "path": "src/plugin-sdk/engram.ts"
       }
     },
     {
@@ -4736,7 +4972,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 171,
+            "line": 195,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -4902,7 +5138,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 171,
+            "line": 195,
             "path": "src/plugins/runtime/types.ts"
           }
         },

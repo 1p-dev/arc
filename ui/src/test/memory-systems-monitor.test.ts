@@ -12,6 +12,7 @@ class MockGateway {
       payload: {
         systems: [],
         running_slug: "work",
+        running_slugs: ["work", "travel"],
         running_since: "2026-07-20T12:00:00.000Z",
         running_session_key: "agent:engram:sleep:work:123",
       },
@@ -35,6 +36,7 @@ describe("MemorySystemsMonitor", () => {
     await expect.poll(() => monitor.data).toMatchObject({
       systems: [],
       runningSlug: "work",
+      runningSlugs: ["work", "travel"],
       runningSince: "2026-07-20T12:00:00.000Z",
       runningSessionKey: "agent:engram:sleep:work:123",
     });

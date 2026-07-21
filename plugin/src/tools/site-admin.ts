@@ -10,6 +10,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import { isDeepStrictEqual } from "node:util";
 import { beginUpdateWalkthrough, clearUpdateGate, UPDATE_LOCK_STALE_MS } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
@@ -22,6 +23,7 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
 import { acquireConfigLock, composeAgentsIntoConfig, stripAgentsListForDisk } from "../config-write.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
 
@@ -253,6 +255,19 @@ async function writeConfig(
       before = {}; // first write or unreadable -- diff against empty
     }
 
+    const currentEngram = findAgent(composeAgentsIntoConfig(before), ENGRAM_AGENT_ID);
+    const nextEngram = findAgent(config, ENGRAM_AGENT_ID);
+    const routesToEngram = Array.isArray(config.bindings) && config.bindings.some(
+      (binding: { agentId?: unknown }) =>
+        typeof binding?.agentId === "string" &&
+        binding.agentId.trim().toLowerCase() === ENGRAM_AGENT_ID,
+    );
+    if (!isDeepStrictEqual(nextEngram, currentEngram) || routesToEngram) {
+      throw new Error(
+        "protected_system_agent: Engram's agent configuration and channel bindings are fixed; configure only its Model Router rule",
+      );
+    }
+
     // Diff the DISK PROJECTION, not the composed in-memory config. In files-only
     // mode writeConfigFile persists no agents.list (entries live in per-agent
     // files), so diffing the composed config reports the whole roster as a
@@ -369,6 +384,13 @@ function applyAgentOp(
   }
   const agent = findAgent(config, agentId);
   if (!agent) return { ok: false, error: "agent_not_found", message: `No agent with id '${agentId}'` };
+  if (agentId === "engram") {
+    return {
+      ok: false,
+      error: "protected_system_agent",
+      message: "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
+    };
+  }
 
   const rejected: string[] = [];
   const safeUpdates: Record<string, any> = {};

@@ -1,0 +1,190 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  assertEngramExecutionAdmission,
+  createEngramHealthAdmission,
+  withEngramRunAdmission,
+} from "../../engram/admission.js";
+import {
+  claimNextEngram,
+  enqueueEngram,
+  importLegacyEngramSettings,
+  markEngramHealthCheckSent,
+  markEngramRunning,
+  prepareEngramLaunch,
+} from "../../engram/store.js";
+import { migrateEasyDb } from "../../easy-db/schema.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import type { SubagentRunParams } from "../../plugins/runtime/types.js";
+import { createSessionInputQueueStore } from "./store.js";
+
+const mocks = vi.hoisted(() => ({
+  loadSessionEntry: vi.fn(),
+  steerSystemEntryIntoActiveRun: vi.fn(() => false),
+  steerIntoActiveRun: vi.fn(() => false),
+  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock("../../gateway/session-utils.js", () => ({
+  loadSessionEntry: mocks.loadSessionEntry,
+}));
+
+vi.mock("../steering.js", () => ({
+  steerSystemEntryIntoActiveRun: mocks.steerSystemEntryIntoActiveRun,
+  steerIntoActiveRun: mocks.steerIntoActiveRun,
+}));
+
+vi.mock("../../gateway/system-entry.js", () => ({
+  appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
+}));
+
+import { createGatewaySessionInputDeliveryService } from "./gateway.js";
+
+const openDatabases: DatabaseSync[] = [];
+
+function createDb(): DatabaseSync {
+  const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+  migrateEasyDb(db);
+  openDatabases.push(db);
+  return db;
+}
+
+function prepareRunningHealthCheck(db: DatabaseSync) {
+  const now = Date.now();
+  const owner = "coordinator:health-test";
+  importLegacyEngramSettings(
+    [
+      {
+        slug: "test-memory",
+        title: "Test memory",
+        sleepEnabled: true,
+        thresholdFiles: 1,
+        thresholdMinutes: 60,
+      },
+    ],
+    db,
+  );
+  const queued = enqueueEngram(
+    { slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 },
+    db,
+  );
+  const claimNow = now + 1_000;
+  const claimed = claimNextEngram(2, owner, 5 * 60_000, claimNow, db);
+  if (!claimed) throw new Error("test claim failed");
+  const sessionKey = `agent:engram:sleep:test-memory:${queued.id}`;
+  prepareEngramLaunch(
+    {
+      queueId: queued.id,
+      sessionKey,
+      pendingSnapshot: ["inbox/note.md"],
+      leaseOwner: owner,
+      leaseExpiresAt: claimNow + 5 * 60_000,
+    },
+    db,
+  );
+  markEngramRunning(
+    {
+      queueId: queued.id,
+      runId: queued.id,
+      agentRunId: "agent-run:health-test",
+      leaseOwner: owner,
+    },
+    db,
+  );
+  const marked = markEngramHealthCheckSent(
+    { queueId: queued.id, leaseOwner: owner, now: claimNow + 10 * 60_000 },
+    db,
+  );
+  const idempotencyKey = `engram-health:${marked.id}:${marked.healthCheckDeadline}`;
+  return {
+    owner,
+    marked,
+    sessionKey,
+    idempotencyKey,
+    capability: createEngramHealthAdmission(
+      {
+        queueId: marked.id,
+        sessionKey,
+        leaseOwner: owner,
+        healthCheckDeadline: marked.healthCheckDeadline!,
+        idempotencyKey,
+      },
+      db,
+    ),
+  };
+}
+
+afterEach(() => {
+  mocks.loadSessionEntry.mockReset();
+  mocks.steerSystemEntryIntoActiveRun.mockClear();
+  mocks.steerIntoActiveRun.mockClear();
+  mocks.appendSystemEntryInSessionLane.mockClear();
+  for (const db of openDatabases.splice(0)) db.close();
+});
+
+describe("Engram durable health input admission", () => {
+  it("keeps authority out of durable JSON and restores it for the same-process queued turn", async () => {
+    const db = createDb();
+    const health = prepareRunningHealthCheck(db);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-health-session" },
+      canonicalKey: health.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+
+    const run = vi.fn(async (params: SubagentRunParams) => {
+      await withEngramRunAdmission(
+        {
+          agentId: "engram",
+          sessionKey: params.sessionKey,
+          capability: params.engramAdmission,
+        },
+        async () => {
+          assertEngramExecutionAdmission({
+            agentId: "engram",
+            sessionKey: params.sessionKey,
+          });
+        },
+      );
+      return { runId: "health-follow-up" };
+    });
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        run,
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+    });
+
+    const receipt = service.deliver({
+      sessionKey: health.sessionKey,
+      idempotencyKey: health.idempotencyKey,
+      consumeOnClaim: true,
+      engramAdmission: health.capability,
+      input: {
+        kind: "system",
+        type: "system-notice",
+        text: "Gateway health check",
+        data: { kind: "engram-health-check" },
+        suppressAssistantDisplay: true,
+      },
+    });
+    expect(receipt.status).toBe("queued");
+
+    const stored = db
+      .prepare("SELECT payload_json FROM session_input_queue WHERE delivery_id = ?")
+      .get(receipt.deliveryId) as { payload_json: string };
+    expect(stored.payload_json).not.toContain("engramAdmission");
+    expect(stored.payload_json).not.toContain("coordinator:health-test");
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0]?.[0].engramAdmission).toBe(health.capability);
+  });
+});

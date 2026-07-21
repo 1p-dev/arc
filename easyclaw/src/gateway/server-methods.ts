@@ -23,6 +23,7 @@ import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
 import { deviceHandlers } from "./server-methods/devices.js";
 import { doctorHandlers } from "./server-methods/doctor.js";
+import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
 import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
 import { healthHandlers } from "./server-methods/health.js";
@@ -104,6 +105,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...webhookHandlers,
   ...deviceHandlers,
   ...doctorHandlers,
+  ...engramHandlers,
   ...execApprovalsHandlers,
   ...webHandlers,
   ...modelsHandlers,

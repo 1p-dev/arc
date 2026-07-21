@@ -30,6 +30,7 @@ import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../i
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { resolveUserPath } from "../../utils.js";
 import {
   ErrorCodes,
@@ -508,11 +509,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const cfg = loadConfig();
     const rawName = String(params.name ?? "").trim();
     const agentId = normalizeAgentId(rawName);
-    if (agentId === DEFAULT_AGENT_ID) {
+    if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `"${DEFAULT_AGENT_ID}" is reserved`),
+        errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" is reserved`),
       );
       return;
     }
@@ -569,6 +570,24 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    if (
+      agentId === ENGRAM_AGENT_ID &&
+      (params.name !== undefined ||
+        params.workspace !== undefined ||
+        params.model !== undefined ||
+        params.avatar !== undefined)
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `"${ENGRAM_AGENT_ID}" is a reserved system agent; configure only its Model Router rule`,
+        ),
+      );
+      return;
+    }
+
     const workspaceDir =
       typeof params.workspace === "string" && params.workspace.trim()
         ? resolveUserPath(params.workspace.trim())
@@ -604,11 +623,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const cfg = loadConfig();
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
-    if (agentId === DEFAULT_AGENT_ID) {
+    if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `"${DEFAULT_AGENT_ID}" cannot be deleted`),
+        errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" cannot be deleted`),
       );
       return;
     }
@@ -724,6 +743,17 @@ export const agentsHandlers: GatewayRequestHandlers = {
   "agents.files.set": async ({ params, respond }) => {
     if (!validateAgentsFilesSetParams(params)) {
       respondInvalidMethodParams(respond, "agents.files.set", validateAgentsFilesSetParams.errors);
+      return;
+    }
+    if (normalizeAgentId(params.agentId) === ENGRAM_AGENT_ID) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `"${ENGRAM_AGENT_ID}" is a reserved system agent; its workspace files cannot be changed`,
+        ),
+      );
       return;
     }
     const resolved = resolveAgentWorkspaceFileOrRespondError(params, respond);

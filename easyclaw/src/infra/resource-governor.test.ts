@@ -210,6 +210,7 @@ describe("enforce mode", () => {
     setResourceMonitorSnapshotForTests(snapshot("elevated"));
     expect(governLaneWidth("subagent", 8)).toBe(4);
     expect(governLaneWidth("cron", 4)).toBe(2);
+    expect(governLaneWidth("engram", 2)).toBe(1);
     expect(governLaneWidth("main", 4)).toBe(4);
     expect(governLaneWidth("nested", 1)).toBe(1);
     expect(governLaneWidth("session:agent:main:main", 1)).toBe(1);

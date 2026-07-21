@@ -3,6 +3,17 @@ import type {
   DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
 import type { ConnectionRuntime } from "../../connections/types.js";
+import type { EngramRuntimeAdapter } from "../../engram/types.js";
+import type {
+  EngramMemorySettings,
+  EngramMemorySettingsPatch,
+  EngramSleepCheckpointInput,
+  EngramSleepCheckpointResult,
+  EngramSleepCompletionInput,
+  EngramSleepCompletionResult,
+  EngramSleepTriggerInput,
+  EngramSleepTriggerResult,
+} from "../../plugin-sdk/engram.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type {
@@ -53,6 +64,8 @@ export type SubagentRunParams = {
   suppressAssistantDisplay?: boolean;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
+  /** In-process only. Opaque coordinator authority for the reserved Engram agent. */
+  engramAdmission?: object;
 };
 
 export type SubagentRunResult = {
@@ -167,8 +180,20 @@ export type SubagentDeleteSessionParams = {
   deleteTranscript?: boolean;
 };
 
+export type PluginRuntimeEngram = {
+  registerRuntimeAdapter: (adapter: EngramRuntimeAdapter) => () => void;
+  completeSleep: (input: EngramSleepCompletionInput) => Promise<EngramSleepCompletionResult>;
+  checkpointSleep: (input: EngramSleepCheckpointInput) => Promise<EngramSleepCheckpointResult>;
+  triggerSleep: (input: EngramSleepTriggerInput) => Promise<EngramSleepTriggerResult>;
+  updateMemorySettings: (
+    slug: string,
+    patch: EngramMemorySettingsPatch,
+  ) => Promise<EngramMemorySettings>;
+};
+
 /** Trusted in-process runtime surface injected into native plugins. */
 export type PluginRuntime = PluginRuntimeCore & {
+  engram: PluginRuntimeEngram;
   connections: ConnectionRuntime;
   sessionInput: {
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */

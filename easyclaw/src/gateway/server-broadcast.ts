@@ -21,6 +21,7 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],
+  "engram.coordinator.updated": [READ_SCOPE],
 };
 
 export type GatewayBroadcastStateVersion = {

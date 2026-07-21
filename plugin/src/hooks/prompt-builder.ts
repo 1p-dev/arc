@@ -53,13 +53,7 @@ import { getBuildInfo } from "../build-info.js";
 import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";
-import {
-  listJobs,
-  listRuns,
-  listTasks,
-  saveJob,
-  updateRun,
-} from "../registry.js";
+import { listJobs, listRuns, listTasks, saveJob, updateRun } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
 import {
   buildCoordinatorContext,
@@ -74,8 +68,11 @@ import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
+import { TOOLS_ENGRAM } from "../agent-tool-groups.js";
+import { readCanonicalBundledSkill } from "../skills-sync.js";
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
+export const ENGRAM_BASE_PROMPT_SKILL = "engram-base-prompt";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [
   "## Low-disk safeguard (mandatory)",
   "Stop ordinary work now and follow the force-loaded `heal-diskspace` skill.",
@@ -85,21 +82,26 @@ const DISK_SAFEGUARD_DIRECTIVE_LINES = [
 
 function humanDiskBytes(bytes: number): string {
   const gib = bytes / 1024 ** 3;
-  return gib >= 1 ? `${gib.toFixed(gib >= 10 ? 0 : 1)} GiB` : `${Math.round(bytes / 1024 ** 2)} MiB`;
+  return gib >= 1
+    ? `${gib.toFixed(gib >= 10 ? 0 : 1)} GiB`
+    : `${Math.round(bytes / 1024 ** 2)} MiB`;
 }
 
 function buildDiskSafeguardDirective(status: DiskSafeguardStatus): string {
   const facts = status.triggerMounts.map((mount) => {
     const freePercent =
-      mount.totalBytes > 0 ? `${((mount.freeBytes / mount.totalBytes) * 100).toFixed(2)}%` : "unknown";
+      mount.totalBytes > 0
+        ? `${((mount.freeBytes / mount.totalBytes) * 100).toFixed(2)}%`
+        : "unknown";
     return (
       `${mount.label}: ${humanDiskBytes(mount.freeBytes)} free of ` +
       `${humanDiskBytes(mount.totalBytes)} (${freePercent} free)`
     );
   });
-  const entryReading = facts.length > 0
-    ? `Cached entry reading: ${facts.join("; ")}.`
-    : "Cached entry reading: trigger-mount details unavailable.";
+  const entryReading =
+    facts.length > 0
+      ? `Cached entry reading: ${facts.join("; ")}.`
+      : "Cached entry reading: trigger-mount details unavailable.";
   return [...DISK_SAFEGUARD_DIRECTIVE_LINES, entryReading].join("\n\n");
 }
 
@@ -181,12 +183,19 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // filter here; the prompt context is built on the "context" phase below.
     // See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
+      if (agentId === "engram") {
+        const basePrompt = await readCanonicalBundledSkill(ENGRAM_BASE_PROMPT_SKILL);
+        return {
+          tools: {
+            allow: basePrompt ? [...TOOLS_ENGRAM] : ["memory_system_sleep_complete"],
+          },
+        };
+      }
       try {
         const agentEntry = (ctx.config?.agents?.list ?? []).find(
           (a: any) => a.id === agentId || (a.default && agentId === "main"),
         );
-        const workspaceDir = agentEntry?.workspace
-          ?? nodePath.join(getWorkspacesDir(), agentId);
+        const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
         const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
         // Loaded tools live on SessionEntry.loadedTools (G1 patch
@@ -223,13 +232,19 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           if (!sbEntry?.tools?.sandbox?.tools?.allow) {
             sbEntry = readAgentEntryFile(agentId) ?? sbEntry;
           }
-          const sb = (sbEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
-          let globalAllow: string[] | undefined = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}).allow;
+          const sb = (sbEntry?.tools?.sandbox?.tools ?? {}) as {
+            allow?: string[];
+            deny?: string[];
+          };
+          let globalAllow: string[] | undefined = ((ctx.config as any)?.tools?.sandbox?.tools ?? {})
+            .allow;
           if (!globalAllow && !sb.allow?.length) {
             try {
               const diskConfig = JSON.parse(nodeFs.readFileSync(getConfigPath(), "utf-8"));
               globalAllow = diskConfig?.tools?.sandbox?.tools?.allow;
-            } catch { /* kernel floor below still guarantees a usable set */ }
+            } catch {
+              /* kernel floor below still guarantees a usable set */
+            }
           }
           const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalAllow) ?? [];
           const deny = new Set(sb.deny ?? []);
@@ -271,13 +286,34 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
     }
 
-
     // Resolve agent workspace for prompt config lookup
-    const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
+    const agentEntry = (ctx.config?.agents?.list ?? []).find(
+      (a: any) => a.id === agentId || (a.default && agentId === "main"),
+    );
     const configuredDefaultAgentId = resolveConfiguredDefaultAgentId(ctx.config);
     const isDefaultAgent =
       agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
+
+    // Engram uses passthrough-style prompt replacement. Its one base-prompt
+    // skill is the complete system prompt: no native base, bootstrap files,
+    // paths, memory, surfaces, hints, jobs, updates or other skills follow it.
+    if (agentId === "engram") {
+      try {
+        const basePrompt = await readCanonicalBundledSkill(ENGRAM_BASE_PROMPT_SKILL);
+        if (!basePrompt) throw new Error("bundled skill is missing or empty");
+        return { systemPrompt: basePrompt };
+      } catch (err) {
+        console.error(
+          `[engram-prompt] failed to resolve ${ENGRAM_BASE_PROMPT_SKILL}: ${(err as Error).message}`,
+        );
+        // Let the gateway's Engram boundary enter its fixed completion-only
+        // mode. Returning any replacement prompt here would be indistinguishable
+        // from the canonical prompt and could accidentally retain mutation tools.
+        throw err;
+      }
+    }
+
     const sandboxed = isAgentSandboxed(agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
@@ -334,22 +370,28 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let updateGateDirective = "";
     if (isDefaultAgent) {
       try {
-        const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-          ?? agentEntry?.workspace
-          ?? nodePath.join(getWorkspacesDir(), "main");
-        const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
-          ?? getBuildInfo().version;
-        updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion, sessionKey });
-      } catch { /* gate is best-effort -- never block the prompt build */ }
+        const mainWs =
+          ((globalThis as any).__updateGateMainWorkspace as string | undefined) ??
+          agentEntry?.workspace ??
+          nodePath.join(getWorkspacesDir(), "main");
+        const currentVersion =
+          ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
+          getBuildInfo().version;
+        updateGateDirective = await buildMainUpdateDirective({
+          mainWorkspace: mainWs,
+          currentVersion,
+          sessionKey,
+        });
+      } catch {
+        /* gate is best-effort -- never block the prompt build */
+      }
     }
 
     // The gateway owns the state machine and keeps this status in memory.
     // Prompt construction only reads that cached state, and only for the
     // configured default agent that remains available for recovery.
     let diskSafeguardDirective = "";
-    let diskSafeguardSkillEntry:
-      | { name: string; content: string; path: string }
-      | null = null;
+    let diskSafeguardSkillEntry: { name: string; content: string; path: string } | null = null;
     if (isDefaultAgent) {
       const safeguard = await readCachedDiskSafeguardStatus();
       if (safeguard?.active) {
@@ -418,7 +460,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let agentSpecificSkillsPrompt = "";
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
-      const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
+      const skillsVisibility = await resolveSkillVisibility(
+        promptConfig,
+        agentId,
+        sessionKey,
+        workspaceDir,
+      );
       if (diskSafeguardSkillEntry) {
         // The safeguard has its own urgent prefix section. Remove a configured
         // duplicate from the normal cache buckets while the safeguard is active.
@@ -426,11 +473,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           (skill) => skill.name !== DISK_SAFEGUARD_SKILL,
         );
       }
-      const resolveAutoSkill = (name: string) => resolveSkillWithContext(name, {
-        sessionKey,
-        workspaceDir,
-        agentId,
-      });
+      const resolveAutoSkill = (name: string) =>
+        resolveSkillWithContext(name, {
+          sessionKey,
+          workspaceDir,
+          agentId,
+        });
 
       // Forge session: inject create-agent + forge skills into the
       // force-loaded set so the LLM has the full creation flow and UI
@@ -438,7 +486,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const forgeSessionActive = isForgeSession(sessionKey);
       if (forgeSessionActive) {
         const forgeSkillNames = ["create-agent", "forge"];
-        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
         for (const name of forgeSkillNames) {
           if (alreadyLoaded.has(name)) continue;
           const resolved = await resolveAutoSkill(name);
@@ -459,7 +507,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const flowEditorActive = isFlowEditorSession(sessionKey);
       if (flowEditorActive) {
         const flowEditorSkillNames = ["flow-router", "flowdown"];
-        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
         for (const name of flowEditorSkillNames) {
           if (alreadyLoaded.has(name)) continue;
           const resolved = await resolveAutoSkill(name);
@@ -491,14 +539,14 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const currentPromptText =
           typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
         const siteAssistActive =
-          hasDynamicSurface(sessionKey, "site-assist") ||
-          hasSiteContextMarker(currentPromptText);
-        const channelSkillNames: string[] = promptSource === "webchat"
-          ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
-          : gatewayChannel && gatewayChannel !== "voice-call"
-            ? [`channel-${gatewayChannel}`]
-            : [];
-        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+          hasDynamicSurface(sessionKey, "site-assist") || hasSiteContextMarker(currentPromptText);
+        const channelSkillNames: string[] =
+          promptSource === "webchat"
+            ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
+            : gatewayChannel && gatewayChannel !== "voice-call"
+              ? [`channel-${gatewayChannel}`]
+              : [];
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
         for (const channelSkillName of channelSkillNames) {
           if (alreadyLoaded.has(channelSkillName)) continue;
           const resolved = await resolveAutoSkill(channelSkillName);
@@ -538,19 +586,18 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // against pending asks and completes them directly. See
       // planning/flowdown-v5/SKELETON.md § 3c.
 
-      console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
+      console.log(
+        `[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map((s) => s.name).join(",")} hinted=${skillsVisibility.hinted.map((s) => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`,
+      );
       const orderedSkills = buildCacheOrderedSkillSections(skillsVisibility, workspaceDir);
       sharedSkillsPrompt = orderedSkills.shared;
       roleSpecificSkillsPrompt = orderedSkills.roleSpecific;
       agentSpecificSkillsPrompt = orderedSkills.agentSpecific;
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
-    const legacyFinalSystemContext = [
-      agentSpecificSkillsPrompt,
-      primaryMemoryReadSection,
-    ]
-      .filter(Boolean)
-      .join("\n\n") || undefined;
+    const legacyFinalSystemContext =
+      [agentSpecificSkillsPrompt, primaryMemoryReadSection].filter(Boolean).join("\n\n") ||
+      undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -561,38 +608,41 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Jailed agents have no tools_load, so hinting discoverable tools at them
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
-    console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
+    console.log(
+      `[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`,
+    );
     // Sandboxed agents receive their callable schemas through the API tools
     // field, but must not see the host's broader tool or toolset catalogue in
     // their base prompt. They cannot load those entries, and advertising them
     // leaks an inaccessible platform surface across the jail boundary.
     const toolsPrompt = sandboxed
       ? ""
-      : [
-          buildHintedToolsSection(toolsVisibility.hinted),
-          buildToolsetsSection(),
-        ].filter(Boolean).join("\n\n");
+      : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()]
+          .filter(Boolean)
+          .join("\n\n");
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
     const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-    const preloadSkillNames = (
+    const preloadSkillNames =
       !sharedSkillsPrompt &&
       !roleSpecificSkillsPrompt &&
       !agentSpecificSkillsPrompt &&
       promptConfig.plugin.skillPreload &&
       isFirstTurn
-    ) ? getPreloadSkills(agentId) : [];
-    const preloadDirective = preloadSkillNames.length > 0
-      ? [
-          "## Preloaded Skills (MANDATORY)",
-          "",
-          "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
-          "",
-          ...preloadSkillNames.map((s) => `- \`${nodePath.join(skillsDir, s, "SKILL.md")}\``),
-          "",
-        ].join("\n")
-      : "";
+        ? getPreloadSkills(agentId)
+        : [];
+    const preloadDirective =
+      preloadSkillNames.length > 0
+        ? [
+            "## Preloaded Skills (MANDATORY)",
+            "",
+            "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
+            "",
+            ...preloadSkillNames.map((s) => `- \`${nodePath.join(skillsDir, s, "SKILL.md")}\``),
+            "",
+          ].join("\n")
+        : "";
 
     // Custom prepend/append text from prompt config
     const customPrepend = promptConfig.plugin.prependText?.trim() || "";
@@ -601,9 +651,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const imageIntentDirective = isDirectImageRequest(latestUserText)
       ? buildImageIntentDirective(latestUserText)
       : "";
-    const forgeSessionDirective = isForgeSession(sessionKey)
-      ? buildForgeSessionDirective()
-      : "";
+    const forgeSessionDirective = isForgeSession(sessionKey) ? buildForgeSessionDirective() : "";
     const flowEditorDirective = isFlowEditorSession(sessionKey)
       ? buildFlowEditorDirective(sessionKey)
       : "";
@@ -694,7 +742,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Large-attachment interrupt block (companion to the force-load above).
     // Empty string when nothing is pending, so it is zero-cost and stable for
     // the prompt cache outside the brief window after a big upload.
-    const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
+    const largeUploadSection =
+      pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
 
     // Live component-versions block (Gateway / Orchestrator / Fold /
     // Voice / Search). Cached in-memory, refreshed in the background by
@@ -721,15 +770,15 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const buildFinalSystemContext = (jobContextText?: string): string | undefined => {
       const sections = [
         sandboxed ? "" : roleSpecificSkillsPrompt,
-        notFoundWarning,     // urgent loop-break
+        notFoundWarning, // urgent loop-break
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
-        largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
+        largeUploadSection, // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,
         flowEditorDirective,
-        toolsPrompt,         // ## Available Tools (hinted tier)
-        bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
+        toolsPrompt, // ## Available Tools (hinted tier)
+        bootstrapBlock, // ROLE.md, USER.md, AGENTS.md, memory dumps
         systemPathSections.agentSpecific,
         surfaceContext,
         conversationModeContext,
@@ -774,9 +823,14 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         preloadDirective,
         imageIntentDirective,
         customAppend,
-      ].filter(Boolean).join("\n\n");
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       return combined || legacyFinalSystemContext
-        ? { appendSystemContext: combined || undefined, appendFinalSystemContext: legacyFinalSystemContext }
+        ? {
+            appendSystemContext: combined || undefined,
+            appendFinalSystemContext: legacyFinalSystemContext,
+          }
         : {};
     }
 
@@ -796,8 +850,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // and the direct agent RPC from the UI. Once matched on first turn, the key
         // is persisted on the job so subsequent turns match by exact equality.
         const matchedJob = coordinatorJobs.find((job) => {
-          if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
-          const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
+          if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey)
+            return true;
+          const pattern = new RegExp(
+            `^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`,
+          );
           return pattern.test(sessionKey);
         });
 
@@ -816,9 +873,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
         const runs = await listRuns(job.id);
         const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
-        const runIdFromSession =
-          sessionKey?.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
-        const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
+        const runIdFromSession = sessionKey?.startsWith(runPrefix)
+          ? sessionKey.slice(runPrefix.length)
+          : undefined;
+        const runFromSession = runIdFromSession
+          ? runs.find((r) => r.id === runIdFromSession)
+          : undefined;
         const newestRun = job.runs
           .map((runId) => runs.find((r) => r.id === runId))
           .filter((r): r is Run => Boolean(r))
@@ -826,14 +886,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
         const runToSync =
           runFromSession ??
-          (
-            !runIdFromSession
-              ? (() => {
+          (!runIdFromSession
+            ? (() => {
                 const activeRuns = runs.filter((run) => run.status === "active");
                 return activeRuns.length === 1 ? activeRuns[0] : undefined;
               })()
-              : undefined
-          );
+            : undefined);
         if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
           runToSync.coordinatorSessionKey = sessionKey;
           await updateRun(runToSync.id, { coordinatorSessionKey: sessionKey });
@@ -846,12 +904,27 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
             const planText = await readPlanFile(workspace);
             // Look up the pre-created Setup & Plan task so the coordinator knows its ID
             const tasks = await listTasks(job.id);
-            const setupTask = tasks.find((t) => t.runId === run.id && t.title === "Setup & Plan" && ["pending", "claimed"].includes(t.status));
-            return { appendSystemContext: await buildJobSystemPrompt(job, run, "captain", planText, setupTask?.id) };
+            const setupTask = tasks.find(
+              (t) =>
+                t.runId === run.id &&
+                t.title === "Setup & Plan" &&
+                ["pending", "claimed"].includes(t.status),
+            );
+            return {
+              appendSystemContext: await buildJobSystemPrompt(
+                job,
+                run,
+                "captain",
+                planText,
+                setupTask?.id,
+              ),
+            };
           }
           const tasks = await listTasks(job.id);
           const pendingCount = tasks.filter((t) => t.status === "pending").length;
-          const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+          const inProgressCount = tasks.filter((t) =>
+            ["planning", "approved", "claimed"].includes(t.status),
+          ).length;
           const doneCount = tasks.filter((t) => t.status === "done").length;
           const failedCount = tasks.filter((t) => t.status === "failed").length;
           const plannedRunCount = runs.filter((run) => run.status === "planned").length;
@@ -878,9 +951,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         }
         // Subsequent turns: lightweight status only
         const pendingCount = tasks.filter((t) => t.status === "pending").length;
-        const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+        const inProgressCount = tasks.filter((t) =>
+          ["planning", "approved", "claimed"].includes(t.status),
+        ).length;
         const doneCount = tasks.filter((t) => t.status === "done").length;
-        return { appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]` };
+        return {
+          appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]`,
+        };
       }
 
       // --- Task worker: agent with an active task in this session ---
@@ -889,9 +966,10 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // it, but Job objects constructed off-DB elsewhere may still slip
         // through). A throw here used to take down the whole hook and silently
         // strip every force-loaded skill from the system prompt -- never again.
-        const memberJobs = jobs.filter((job) =>
-          Array.isArray(job.team?.members) &&
-          job.team.members.some((m) => m?.agentId === agentId),
+        const memberJobs = jobs.filter(
+          (job) =>
+            Array.isArray(job.team?.members) &&
+            job.team.members.some((m) => m?.agentId === agentId),
         );
         for (const job of memberJobs) {
           const tasks = await listTasks(job.id);
@@ -907,8 +985,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
             const { workspaces } = await ensureJobWorkspaceSelection(job);
             return { appendSystemContext: await buildTaskWorkerContext(job, match, workspaces) };
           }
-          const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
-          return { appendSystemContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
+          const sandboxLine = job.team.config.sandbox?.enabled
+            ? " " + buildSandboxStatusLine(job.team.config.sandbox)
+            : "";
+          return {
+            appendSystemContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}`,
+          };
         }
       }
 
@@ -943,7 +1025,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     logPromptSubStages();
 
     if (useCustomBuilder) {
-      const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
+      const combined = [sandboxKnowledge, jobContext?.appendSystemContext]
+        .filter(Boolean)
+        .join("\n\n");
       return {
         systemPrompt: buildSharedSystemPrompt(),
         appendFinalSystemContext: buildFinalSystemContext(combined || undefined),
@@ -975,8 +1059,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         appendFinalSystemContext: legacyFinalSystemContext,
       };
     }
-    return legacyFinalSystemContext
-      ? { appendFinalSystemContext: legacyFinalSystemContext }
-      : {};
+    return legacyFinalSystemContext ? { appendFinalSystemContext: legacyFinalSystemContext } : {};
   };
 }

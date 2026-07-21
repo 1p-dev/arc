@@ -97,8 +97,6 @@ import {
   createMemorySystemGetTool,
   createMemorySystemSettingsGetTool,
   createMemorySystemSettingsSetTool,
-  createMemorySystemSleepCandidatesTool,
-  createMemorySystemSleepCompleteTool,
   createMemorySystemSleepTriggerTool,
   createMemorySystemUpdateAccessTool,
   createMemorySystemRegisterTool,
@@ -175,6 +173,19 @@ import {
   createSearchReindexTool,
 } from "./tools/search-index.js";
 import { createContextSearchTool } from "./tools/context-search.js";
+import { createEngramContextSearchTool } from "./tools/engram-context-search.js";
+import {
+  createEngramWorkspaceDeleteFileTool,
+  createEngramWorkspaceEditFileTool,
+  createEngramWorkspaceListFilesTool,
+  createEngramWorkspaceMoveFileTool,
+  createEngramWorkspaceReadFileTool,
+  createEngramWorkspaceSearchTool,
+  createEngramWorkspaceWriteFileTool,
+} from "./tools/engram-workspace.js";
+import { createEngramSleepCheckpointTool } from "./tools/engram-sleep-checkpoint.js";
+import { createEngramSleepCompleteTool } from "./tools/engram-sleep-complete.js";
+import { createEngramStatusTool } from "./tools/engram-status.js";
 import { createFilesSearchTool } from "./tools/files-search.js";
 import type { WorkspaceCallerContext } from "./workspace-access.js";
 
@@ -419,13 +430,27 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWorkspaceListTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceGetTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceDeleteTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceListFilesTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceReadFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceWriteFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceEditFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceMoveFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceDeleteFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceSearchTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceListFilesTool(workspaceCallerContext(ctx))
+    : createWorkspaceListFilesTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceReadFileTool(workspaceCallerContext(ctx))
+    : createWorkspaceReadFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceWriteFileTool(workspaceCallerContext(ctx))
+    : createWorkspaceWriteFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceEditFileTool(workspaceCallerContext(ctx))
+    : createWorkspaceEditFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceMoveFileTool(workspaceCallerContext(ctx))
+    : createWorkspaceMoveFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceDeleteFileTool(workspaceCallerContext(ctx))
+    : createWorkspaceDeleteFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramWorkspaceSearchTool(workspaceCallerContext(ctx))
+    : createWorkspaceSearchTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceShowTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspacePreviewTool(workspaceCallerContext(ctx)));
   api.registerTool((_ctx: any) => createPreviewUrlTool());
@@ -447,7 +472,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWorkspaceCloudHistoryTool(workspaceCallerContext(ctx)));
 
   // --- Unified context search (non-sandboxed agents only) ---
-  api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey));
+  api.registerTool((ctx: any) => ctx.agentId === "engram"
+    ? createEngramContextSearchTool(workspaceCallerContext(ctx), ctx.workspaceDir)
+    : createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey));
 
   // --- files_search: sandbox-safe workspace-local search ---
   // Dedicated tool for customer-facing / sandboxed agents. Only returns
@@ -521,11 +548,14 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemGetTool());
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
-  // api threaded through so the tool can spawn the engram sleep agent (#123);
-  // without it runSleepFor always bails with "no api context for spawn".
-  api.registerTool(() => createMemorySystemSleepTriggerTool(api));
-  api.registerTool((ctx: any) => createMemorySystemSleepCompleteTool(ctx.sessionKey, api.logger));
-  api.registerTool(() => createMemorySystemSleepCandidatesTool());
+  api.registerTool(() => createEngramStatusTool());
+  api.registerTool(() => createMemorySystemSleepTriggerTool());
+  api.registerTool((ctx: any) =>
+    createEngramSleepCheckpointTool(workspaceCallerContext(ctx), api.runtime.engram),
+  );
+  api.registerTool((ctx: any) =>
+    createEngramSleepCompleteTool(workspaceCallerContext(ctx), api.runtime.engram),
+  );
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());
   api.registerTool(() => createMemorySystemRegisterTool());

@@ -445,13 +445,14 @@ describe("easy.db Projects store", () => {
     },
   );
 
-  it("derives System agents across projects and keeps passthrough in Default Project only", () => {
+  it("derives System agents across projects and keeps reserved agents in Default Project only", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
-    setSystemAgentIds(["coordinator", "flowdown-compiler", "passthrough"]);
+    setSystemAgentIds(["coordinator", "flowdown-compiler", "engram", "passthrough"]);
 
     expect(bulkMembership("agent")).toEqual({
       coordinator: [DEFAULT_PROJECT_ID, one.id, two.id],
+      engram: [DEFAULT_PROJECT_ID],
       "flowdown-compiler": [DEFAULT_PROJECT_ID, one.id, two.id],
       general: [DEFAULT_PROJECT_ID, one.id, two.id],
       main: [DEFAULT_PROJECT_ID, one.id, two.id],
@@ -468,6 +469,9 @@ describe("easy.db Projects store", () => {
     expect(listProjectsForEntity("agent", "passthrough").map((project) => project.id)).toEqual([
       DEFAULT_PROJECT_ID,
     ]);
+    expect(listProjectsForEntity("agent", "engram").map((project) => project.id)).toEqual([
+      DEFAULT_PROJECT_ID,
+    ]);
     expect(listLinksForProject(one.id, "agent")).toEqual([
       expect.objectContaining({ entityId: "coordinator", mutable: false }),
       expect.objectContaining({ entityId: "flowdown-compiler", mutable: false }),
@@ -480,9 +484,9 @@ describe("easy.db Projects store", () => {
       ),
     ).toBe(false);
     expect(getProject(one.id)?.counts.agent).toBe(4);
-    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(4);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(5);
 
-    for (const agentId of ["coordinator", "flowdown-compiler", "passthrough"]) {
+    for (const agentId of ["coordinator", "flowdown-compiler", "engram", "passthrough"]) {
       expect(() => linkEntity("agent", agentId, one.id)).toThrow(
         "project_entity_membership_immutable",
       );

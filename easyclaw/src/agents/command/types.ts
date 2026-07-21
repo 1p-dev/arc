@@ -125,6 +125,8 @@ export type AgentCommandOpts = {
   streamParams?: AgentStreamParams;
   /** Explicit workspace directory override (for subagents to inherit parent workspace). */
   workspaceDir?: SpawnedRunMetadata["workspaceDir"];
+  /** In-process only. Opaque coordinator authority for the reserved Engram agent. */
+  engramAdmission?: object;
 };
 
 export type AgentCommandIngressOpts = Omit<

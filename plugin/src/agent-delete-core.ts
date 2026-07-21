@@ -22,6 +22,7 @@ import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 import { deleteLinksForEntity } from "./projects.js";
+import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -75,6 +76,9 @@ export async function teardownAgentRegistration(params: {
   logger?: TeardownLogger;
 }): Promise<TeardownReport> {
   const { agentId, agentEntry, trashData, moveFilesToDefault } = params;
+  if (agentId === ENGRAM_AGENT_ID) {
+    throw new Error(`${ENGRAM_AGENT_ID} is a reserved system agent and cannot be deleted`);
+  }
   const log = params.logger ?? {};
   const steps: TeardownStep[] = [];
   const record = (step: string, ok: boolean, note?: string) => {

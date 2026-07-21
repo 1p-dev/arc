@@ -24,6 +24,8 @@ import {
 } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
+import { preflightEngramRunAdmission } from "../../engram/admission.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
@@ -572,6 +574,37 @@ export const agentHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+    }
+
+    const engramAdmission = client?.internal?.engramAdmission;
+    const runtimeAgentId = agentId ?? resolveAgentIdFromSessionKey(requestedSessionKey);
+    if (request.lane?.trim() === CommandLane.Engram && !isEngramAgentId(runtimeAgentId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "The Engram execution lane is reserved for coordinator-admitted Engram runs.",
+        ),
+      );
+      return;
+    }
+    try {
+      preflightEngramRunAdmission({
+        agentId: runtimeAgentId,
+        sessionKey: requestedSessionKey ?? "",
+        capability: engramAdmission,
+      });
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+      return;
     }
 
     // Webchat recordings arrive as base64 RPC attachments. Route them through
@@ -1124,6 +1157,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
         inputProvenance,
+        engramAdmission,
         teamChat: teamChat
           ? {
               ...teamChat,

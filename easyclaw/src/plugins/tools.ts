@@ -9,20 +9,12 @@ import {
   getActivePluginRegistryKey,
   getGatewayPluginToolRegistry,
 } from "./runtime.js";
+import { setPluginToolMeta } from "./tool-provenance.js";
 import type { OpenClawPluginToolContext } from "./types.js";
 
+export { getPluginToolMeta } from "./tool-provenance.js";
+
 const log = createSubsystemLogger("plugins");
-
-type PluginToolMeta = {
-  pluginId: string;
-  optional: boolean;
-};
-
-const pluginToolMeta = new WeakMap<AnyAgentTool, PluginToolMeta>();
-
-export function getPluginToolMeta(tool: AnyAgentTool): PluginToolMeta | undefined {
-  return pluginToolMeta.get(tool);
-}
 
 function normalizeAllowlist(list?: string[]) {
   return new Set((list ?? []).map(normalizeToolName).filter(Boolean));
@@ -156,7 +148,7 @@ export function resolvePluginTools(params: {
       }
       nameSet.add(tool.name);
       existing.add(tool.name);
-      pluginToolMeta.set(tool, {
+      setPluginToolMeta(tool, {
         pluginId: entry.pluginId,
         optional: entry.optional,
       });

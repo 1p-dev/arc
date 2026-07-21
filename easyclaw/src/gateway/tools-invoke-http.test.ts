@@ -398,6 +398,31 @@ describe("POST /tools/invoke", () => {
     expect(lastCreateOpenClawToolsContext?.allowGatewaySubagentBinding).toBe(true);
   });
 
+  it("rejects caller-supplied Engram session keys before constructing tools", async () => {
+    cfg = {
+      agents: {
+        list: [
+          { id: "main", default: true },
+          { id: "engram", tools: { allow: ["agents_list"] } },
+        ],
+      },
+    };
+
+    const res = await invokeToolAuthed({
+      tool: "agents_list",
+      sessionKey: "agent:engram:sleep:test-memory:queue-1",
+    });
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      error: {
+        type: "reserved_agent_boundary",
+      },
+    });
+    expect(lastCreateOpenClawToolsContext).toBeUndefined();
+  });
+
   it("blocks tool execution when before_tool_call rejects the invoke", async () => {
     setMainAllowedTools({ allow: ["tools_invoke_test"] });
     hookMocks.runBeforeToolCallHook.mockResolvedValueOnce({

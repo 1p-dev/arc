@@ -42,6 +42,7 @@ import {
   clearGatewayConnectionRuntime,
   initializeGatewayConnectionService,
 } from "../connections/runtime.js";
+import { startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
@@ -1795,6 +1796,39 @@ export async function startGatewayServer(
     }));
   }
 
+  if (!minimalTestGateway) {
+    try {
+      await startEngramCoordinator({
+        broadcast,
+        abortAllEngramSessions: (reason, sessionKeys) => {
+          const abortOps = {
+            chatAbortControllers,
+            chatRunBuffers,
+            chatDeltaSentAt,
+            chatDeltaLastBroadcastLen,
+            chatAbortedRuns: chatRunState.abortedRuns,
+            removeChatRun,
+            agentRunSeq,
+            broadcast,
+            nodeSendToSession,
+          };
+          for (const run of listActiveSessionRuns(chatAbortControllers)) {
+            if (run.agentId !== "engram") continue;
+            if (sessionKeys && !sessionKeys.has(run.sessionKey)) continue;
+            abortChatRunById(abortOps, {
+              runId: run.runId,
+              sessionKey: run.sessionKey,
+              stopReason: reason,
+              abortReason: "engram_safety",
+            });
+          }
+        },
+      });
+    } catch (error) {
+      log.warn(`Engram coordinator failed to start: ${String(error)}`);
+    }
+  }
+
   // Run gateway_start plugin hook (fire-and-forget)
   if (!minimalTestGateway) {
     const hookRunner = getGlobalHookRunner();
@@ -1901,6 +1935,7 @@ export async function startGatewayServer(
     resourceMonitor,
     diskSafeguardCoordinator,
     resourceGovernor,
+    engramCoordinatorStop: minimalTestGateway ? undefined : stopEngramCoordinator,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
     updateCheckStop: stopGatewayUpdateCheck,
     sessionInputStop: () => {

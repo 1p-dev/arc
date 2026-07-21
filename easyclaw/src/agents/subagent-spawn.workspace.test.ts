@@ -176,4 +176,30 @@ describe("spawnSubagentDirect workspace inheritance", () => {
       expectedWorkspaceDir: "/tmp/requester-workspace",
     });
   });
+
+  it("rejects the reserved Engram agent before creating a child session", async () => {
+    hoisted.configOverride = createConfigOverride({
+      agents: {
+        list: [
+          {
+            id: "main",
+            workspace: "/tmp/workspace-main",
+            subagents: { allowAgents: ["engram"] },
+          },
+          { id: "engram", workspace: "/tmp/workspace-engram" },
+        ],
+      },
+    });
+
+    await expect(
+      spawnSubagentDirect(
+        { task: "bypass the coordinator", agentId: "engram" },
+        { agentSessionKey: "agent:main:main" },
+      ),
+    ).resolves.toEqual({
+      status: "forbidden",
+      error: "Engram runs are owned by the gateway sleep coordinator.",
+    });
+    expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+  });
 });

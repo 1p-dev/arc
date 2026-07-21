@@ -22,6 +22,7 @@ import {
   SessionStore,
   updateSessionStore,
 } from "../../config/sessions.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import {
   normalizeAgentId,
   parseAgentSessionKey,
@@ -101,6 +102,7 @@ import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { chatHandlers } from "./chat.js";
+import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type {
   GatewayClient,
   GatewayRequestContext,
@@ -495,6 +497,14 @@ async function handleSessionSend(params: {
       false,
       undefined,
       errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`),
+    );
+    return;
+  }
+  if (isEngramAgentId(resolveAgentIdFromSessionKey(canonicalKey))) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
     );
     return;
   }
@@ -1031,6 +1041,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const key = requestedKey ?? buildDashboardSessionKey(agentId);
     const target = resolveGatewaySessionStoreTarget({ cfg, key });
     const targetAgentId = resolveAgentIdFromSessionKey(target.canonicalKey);
+    if (isEngramAgentId(targetAgentId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
+      );
+      return;
+    }
     const created = await updateSessionStore(target.storePath, async (store) => {
       const patched = await applySessionsPatchToStore({
         cfg,
@@ -1167,6 +1185,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+      return;
+    }
     const { canonicalKey } = loadSessionEntry(key);
     const abortSessionKey = resolveAbortSessionKey({
       context,
@@ -1224,6 +1245,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params;
     const key = requireSessionKey(p.key, respond);
     if (!key) {
+      return;
+    }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
       return;
     }
     if (rejectWebchatSessionMutation({ action: "patch", client, isWebchatConnect, respond })) {
@@ -1316,6 +1340,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params;
     const key = requireSessionKey(p.key, respond);
     if (!key) {
+      return;
+    }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
       return;
     }
     if (rejectWebchatSessionMutation({ action: "patch", client, isWebchatConnect, respond })) {
@@ -1551,6 +1578,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+      return;
+    }
 
     const reason = p.reason === "new" ? "new" : "reset";
     const result = await performGatewaySessionReset({
@@ -1575,6 +1605,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params;
     const key = requireSessionKey(p.key, respond);
     if (!key) {
+      return;
+    }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
       return;
     }
     if (rejectWebchatSessionMutation({ action: "delete", client, isWebchatConnect, respond })) {
@@ -2400,6 +2433,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params;
     const key = requireSessionKey(p.key, respond);
     if (!key) {
+      return;
+    }
+    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
       return;
     }
 

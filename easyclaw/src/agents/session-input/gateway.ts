@@ -2,11 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import {
+  preflightEngramRunAdmission,
+  releaseReservedEngramHealthAdmission,
+  reserveEngramHealthAdmission,
+} from "../../engram/admission.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
+import { resolveSessionAgentId } from "../agent-scope.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
@@ -116,26 +122,47 @@ export function createGatewaySessionInputDeliveryService(params: {
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
+  const healthAdmissions = new Map<string, object>();
+  const releaseHealthAdmission = (deliveryId: string) => {
+    const admission = healthAdmissions.get(deliveryId);
+    healthAdmissions.delete(deliveryId);
+    releaseReservedEngramHealthAdmission(admission);
+  };
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
     hasPersisted: (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
-      return transcriptPath
+      const persisted = transcriptPath
         ? transcriptHasSessionInputDelivery(transcriptPath, item.idempotencyKey)
         : false;
+      if (persisted) releaseHealthAdmission(item.deliveryId);
+      return persisted;
     },
     trySteer: (item, callbacks) => {
       const sessionId = loadSessionEntry(item.sessionKey).entry?.sessionId;
       if (!sessionId) return false;
       const input = item.payload.input;
+      const admission = healthAdmissions.get(item.deliveryId);
+      const guardedCallbacks = admission
+        ? {
+            onDrained: () => {
+              releaseHealthAdmission(item.deliveryId);
+              callbacks.onDrained();
+            },
+            onLost: (reason: "ended" | "aborted") => {
+              releaseHealthAdmission(item.deliveryId);
+              callbacks.onLost(reason);
+            },
+          }
+        : callbacks;
       if (input.kind === "user") {
         return steerIntoActiveRun(sessionId, input.text, {
           steerId: item.deliveryId,
           clientMessageId: item.idempotencyKey,
           displayText: input.text,
-          onDrained: callbacks.onDrained,
-          onLost: callbacks.onLost,
+          onDrained: guardedCallbacks.onDrained,
+          onLost: guardedCallbacks.onLost,
           ...(item.payload.origin ? { origin: item.payload.origin } : {}),
         });
       }
@@ -144,8 +171,8 @@ export function createGatewaySessionInputDeliveryService(params: {
         toInputSystemEntry(input, item.idempotencyKey),
         {
           steerId: item.deliveryId,
-          onDrained: callbacks.onDrained,
-          onLost: callbacks.onLost,
+          onDrained: guardedCallbacks.onDrained,
+          onLost: guardedCallbacks.onLost,
           ...(item.payload.origin ? { origin: item.payload.origin } : {}),
         },
       );
@@ -155,6 +182,8 @@ export function createGatewaySessionInputDeliveryService(params: {
         throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
+      const engramAdmission = healthAdmissions.get(item.deliveryId);
+      healthAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
       try {
         const started = await abortable(
@@ -175,6 +204,7 @@ export function createGatewaySessionInputDeliveryService(params: {
                     : {}),
                 }
               : {}),
+            ...(engramAdmission ? { engramAdmission } : {}),
           }),
           signal,
         );
@@ -213,17 +243,53 @@ export function createGatewaySessionInputDeliveryService(params: {
   });
   return {
     ...service,
+    stop() {
+      service.stop();
+      for (const deliveryId of healthAdmissions.keys()) {
+        releaseHealthAdmission(deliveryId);
+      }
+    },
     deliver(delivery: Parameters<typeof service.deliver>[0]) {
       const loaded = loadSessionEntry(delivery.sessionKey);
       if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError();
       }
-      // Aliases of one chat must share one FIFO rather than advancing as
-      // apparently separate queues.
-      return service.deliver({
+      const canonicalDelivery = {
         ...delivery,
         sessionKey: loaded.canonicalKey,
+      };
+      const agentId = resolveSessionAgentId({
+        sessionKey: loaded.canonicalKey,
+        config: loaded.cfg,
       });
+      const admission = delivery.engramAdmission;
+      preflightEngramRunAdmission({
+        agentId,
+        sessionKey: loaded.canonicalKey,
+        capability: admission,
+      });
+      if (admission) {
+        reserveEngramHealthAdmission({
+          agentId,
+          sessionKey: loaded.canonicalKey,
+          idempotencyKey: delivery.idempotencyKey,
+          capability: admission,
+        });
+      }
+      try {
+        // Aliases of one chat must share one FIFO rather than advancing as
+        // apparently separate queues.
+        const result = service.deliver(canonicalDelivery);
+        if (admission && result.status === "queued") {
+          healthAdmissions.set(result.deliveryId, admission);
+        } else if (admission) {
+          releaseReservedEngramHealthAdmission(admission);
+        }
+        return result;
+      } catch (error) {
+        releaseReservedEngramHealthAdmission(admission);
+        throw error;
+      }
     },
   };
 }

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSession } from "@/contexts/SessionContext";
+import { newChatPathForSelection, normaliseSidebarAgentSelection } from "@/lib/sidebar-agent-scope";
 
 export function useStartAgentChat(): (agentId: string) => void {
   const navigate = useNavigate();
@@ -8,8 +9,9 @@ export function useStartAgentChat(): (agentId: string) => void {
 
   return useCallback(
     (agentId: string) => {
-      resetChat(agentId);
-      navigate(`/chat/${encodeURIComponent(agentId)}`);
+      const safeAgentId = normaliseSidebarAgentSelection(agentId) ?? "main";
+      resetChat(safeAgentId);
+      navigate(newChatPathForSelection(safeAgentId));
     },
     [navigate, resetChat],
   );

@@ -15,6 +15,12 @@ import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
+import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
+import {
+  clampEngramTools,
+  isEngramAgentId,
+  shouldAppendMidTurnPrompt,
+} from "../../../engram/runtime-policy.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
   ensureGlobalUndiciEnvProxyDispatcher,
@@ -56,6 +62,7 @@ import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
 import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
+import { isAgentRunTimeoutUnbounded } from "../../lanes.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
@@ -196,6 +203,11 @@ type PromptBuildHookRunner = {
     // so callers can mark which build phase they are in. The runtime accepts
     // both legacy `{ prompt, messages }` events and phased events; the legacy
     // call path (no phase) is treated as "context" by plugins.
+    event: { prompt: string; messages: unknown[]; phase?: "tools" | "context" },
+    ctx: PluginHookAgentContext,
+  ) => Promise<PluginHookBeforePromptBuildResult | undefined>;
+  runBeforePromptBuildForPlugin: (
+    pluginId: string,
     event: { prompt: string; messages: unknown[]; phase?: "tools" | "context" },
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforePromptBuildResult | undefined>;
@@ -1528,6 +1540,8 @@ function wrapStreamFnDecodeXaiToolCallArguments(baseFn: StreamFn): StreamFn {
   };
 }
 
+export { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
+
 export async function resolvePromptBuildHookResult(params: {
   prompt: string;
   messages: unknown[];
@@ -1845,6 +1859,24 @@ export async function runEmbeddedAttempt(
       config: params.config,
       agentId: params.agentId,
     });
+    const promptHookCtx: PluginHookAgentContext = {
+      agentId: sessionAgentId,
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+      workspaceDir: params.workspaceDir,
+      messageProvider: params.messageProvider ?? undefined,
+      trigger: params.trigger,
+      channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+    };
+    const hookRunner = getGlobalHookRunner();
+    const engramPromptBuild = isEngramAgentId(sessionAgentId)
+      ? await resolveEngramPromptBuildResult({
+          prompt: params.prompt,
+          hookCtx: promptHookCtx,
+          hookRunner,
+          warn: (message) => log.warn(message),
+        })
+      : null;
     const effectiveFsWorkspaceOnly = resolveAttemptFsWorkspaceOnly({
       config: params.config,
       sessionAgentId,
@@ -1930,30 +1962,32 @@ export async function runEmbeddedAttempt(
       tools: toolsEnabled ? toolsRaw : [],
       provider: params.provider,
     });
-    const clientTools = toolsEnabled ? params.clientTools : undefined;
-    const bundleMcpRuntime = toolsEnabled
-      ? await createBundleMcpToolRuntime({
-          workspaceDir: effectiveWorkspace,
-          agentId: sessionAgentId,
-          cfg: params.config,
-          reservedToolNames: [
-            ...tools.map((tool) => tool.name),
-            ...(clientTools?.map((tool) => tool.function.name) ?? []),
-          ],
-        })
-      : undefined;
-    const bundleLspRuntime = toolsEnabled
-      ? await createBundleLspToolRuntime({
-          workspaceDir: effectiveWorkspace,
-          agentId: sessionAgentId,
-          cfg: params.config,
-          reservedToolNames: [
-            ...tools.map((tool) => tool.name),
-            ...(clientTools?.map((tool) => tool.function.name) ?? []),
-            ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
-          ],
-        })
-      : undefined;
+    const clientTools = toolsEnabled && !engramPromptBuild ? params.clientTools : undefined;
+    const bundleMcpRuntime =
+      toolsEnabled && !engramPromptBuild
+        ? await createBundleMcpToolRuntime({
+            workspaceDir: effectiveWorkspace,
+            agentId: sessionAgentId,
+            cfg: params.config,
+            reservedToolNames: [
+              ...tools.map((tool) => tool.name),
+              ...(clientTools?.map((tool) => tool.function.name) ?? []),
+            ],
+          })
+        : undefined;
+    const bundleLspRuntime =
+      toolsEnabled && !engramPromptBuild
+        ? await createBundleLspToolRuntime({
+            workspaceDir: effectiveWorkspace,
+            agentId: sessionAgentId,
+            cfg: params.config,
+            reservedToolNames: [
+              ...tools.map((tool) => tool.name),
+              ...(clientTools?.map((tool) => tool.function.name) ?? []),
+              ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
+            ],
+          })
+        : undefined;
     // G1 patch (tiered-tools-visibility): early `before_prompt_build` invocation
     // to gather a per-turn API tools filter from plugins. Plugins return
     // `{ tools: { allow?, deny? } }` on the "tools" phase. Empty messages here
@@ -1961,29 +1995,21 @@ export async function runEmbeddedAttempt(
     // context from messages branch on `event.phase === "context"` and skip this
     // phase. See planning/tiered-tools-visibility/README.md and
     // plugin/patches/README.md for the full design.
-    const earlyHookRunner = getGlobalHookRunner();
-    const earlyHookCtx: PluginHookAgentContext = {
-      agentId: sessionAgentId,
-      sessionKey: params.sessionKey,
-      sessionId: params.sessionId,
-      workspaceDir: params.workspaceDir,
-      messageProvider: params.messageProvider ?? undefined,
-      trigger: params.trigger,
-      channelId: params.messageChannel ?? params.messageProvider ?? undefined,
-    };
-    const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = (
-      await resolvePromptBuildHookResult({
-        prompt: params.prompt,
-        messages: [],
-        hookCtx: earlyHookCtx,
-        hookRunner: earlyHookRunner,
-        legacyBeforeAgentStartResult: undefined,
-        phase: "tools",
-      }).catch((err) => {
-        log.warn(`before_prompt_build (tools phase) failed: ${String(err)}`);
-        return undefined as unknown as PluginHookBeforePromptBuildResult;
-      })
-    )?.tools;
+    const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = engramPromptBuild
+      ? undefined
+      : (
+          await resolvePromptBuildHookResult({
+            prompt: params.prompt,
+            messages: [],
+            hookCtx: promptHookCtx,
+            hookRunner,
+            legacyBeforeAgentStartResult: undefined,
+            phase: "tools",
+          }).catch((err) => {
+            log.warn(`before_prompt_build (tools phase) failed: ${String(err)}`);
+            return undefined as unknown as PluginHookBeforePromptBuildResult;
+          })
+        )?.tools;
     const baseTools = (() => {
       if (!toolsFilter) {
         return tools;
@@ -2045,19 +2071,21 @@ export async function runEmbeddedAttempt(
       );
       return filtered;
     })();
-    const effectiveTools = [
-      ...baseTools,
-      ...(bundleMcpRuntime?.tools ?? []),
-      ...(bundleLspRuntime?.tools ?? []),
-    ];
+    const effectiveTools = clampEngramTools({
+      agentId: sessionAgentId,
+      tools: [...baseTools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
+      canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? false,
+    });
     const allowedToolNames = collectAllowedToolNames({
       tools: effectiveTools,
       clientTools,
     });
-    const loadableToolNames = buildLoadableToolNameSet({
-      allToolNames: tools.map((tool) => tool.name),
-      allowedToolNames,
-    });
+    const loadableToolNames = engramPromptBuild
+      ? new Set<string>()
+      : buildLoadableToolNameSet({
+          allToolNames: tools.map((tool) => tool.name),
+          allowedToolNames,
+        });
     logToolSchemasForGoogle({ tools: effectiveTools, provider: params.provider });
 
     const machineName = await getMachineDisplayName();
@@ -2347,9 +2375,6 @@ export async function runEmbeddedAttempt(
         });
         await resourceLoader.reload();
       }
-
-      // Get hook runner early so it's available when creating tools
-      const hookRunner = getGlobalHookRunner();
 
       const { builtInTools, customTools } = splitSdkTools({
         tools: effectiveTools,
@@ -3061,7 +3086,9 @@ export async function runEmbeddedAttempt(
           Math.max(1, delayMs),
         );
       };
-      scheduleAbortTimer(params.timeoutMs, "initial");
+      if (!isAgentRunTimeoutUnbounded(params.timeoutMs)) {
+        scheduleAbortTimer(params.timeoutMs, "initial");
+      }
 
       let messagesSnapshot: AgentMessage[] = [];
       let sessionIdUsed = activeSession.sessionId;
@@ -3100,34 +3127,31 @@ export async function runEmbeddedAttempt(
 
         // Run before_prompt_build hooks to allow plugins to inject prompt context.
         // Legacy compatibility: before_agent_start is also checked for context fields.
-        let effectivePrompt = prependBootstrapPromptWarning(
-          params.prompt,
-          bootstrapPromptWarning.lines,
-          {
-            preserveExactPrompt: heartbeatPrompt,
-          },
-        );
-        const hookCtx = {
-          agentId: hookAgentId,
-          sessionKey: params.sessionKey,
-          sessionId: params.sessionId,
-          workspaceDir: params.workspaceDir,
-          messageProvider: params.messageProvider ?? undefined,
-          trigger: params.trigger,
-          channelId: params.messageChannel ?? params.messageProvider ?? undefined,
-        };
-        const hookResult = await resolvePromptBuildHookResult({
-          prompt: params.prompt,
-          messages: activeSession.messages,
-          hookCtx,
-          hookRunner,
-          legacyBeforeAgentStartResult: params.legacyBeforeAgentStartResult,
-          // G1 patch (tiered-tools-visibility): mark this as the "context"
-          // phase so plugins know full messages are available here. The
-          // earlier "tools" phase fired before effectiveTools was built.
-          phase: "context",
-        });
-        {
+        let effectivePrompt = engramPromptBuild
+          ? params.prompt
+          : prependBootstrapPromptWarning(params.prompt, bootstrapPromptWarning.lines, {
+              preserveExactPrompt: heartbeatPrompt,
+            });
+        const hookResult = engramPromptBuild
+          ? { systemPrompt: engramPromptBuild.systemPrompt }
+          : await resolvePromptBuildHookResult({
+              prompt: params.prompt,
+              messages: activeSession.messages,
+              hookCtx: promptHookCtx,
+              hookRunner,
+              legacyBeforeAgentStartResult: params.legacyBeforeAgentStartResult,
+              // G1 patch (tiered-tools-visibility): mark this as the "context"
+              // phase so plugins know full messages are available here. The
+              // earlier "tools" phase fired before effectiveTools was built.
+              phase: "context",
+            });
+        if (engramPromptBuild) {
+          systemPromptText = engramPromptBuild.systemPrompt;
+          applySystemPromptOverrideToSession(activeSession, systemPromptText);
+          log.debug(
+            `Engram prompt boundary applied (${systemPromptText.length} chars, canonical=${engramPromptBuild.canonicalPromptAvailable})`,
+          );
+        } else {
           if (hookResult?.prependContext) {
             effectivePrompt = `${hookResult.prependContext}\n\n${effectivePrompt}`;
             log.debug(
@@ -3161,7 +3185,11 @@ export async function runEmbeddedAttempt(
           // Skip suppressed/passthrough prompts (empty or "."), which are kept
           // deliberately minimal.
           const trimmedSystemPrompt = systemPromptText.trim();
-          if (trimmedSystemPrompt && trimmedSystemPrompt !== ".") {
+          if (
+            shouldAppendMidTurnPrompt(sessionAgentId) &&
+            trimmedSystemPrompt &&
+            trimmedSystemPrompt !== "."
+          ) {
             systemPromptText = composeSystemPromptTerminalContext({
               baseSystemPrompt: systemPromptText,
               standingSystemContext: buildMidTurnSteeringPromptSection().join("\n"),

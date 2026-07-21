@@ -6,6 +6,7 @@
 import { getDb, repairRequiredSystemAgentTagsInDb } from "./db.js";
 import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
 import {
+  ENGRAM_AGENT_ID,
   isRequiredSystemAgentId,
   isSystemAgentTag,
   SYSTEM_AGENT_TAG,
@@ -69,6 +70,9 @@ export function syncSystemAgentProjectPolicy(): string[] {
 
 /** Replace all editable tags while protecting the reserved System marker. */
 export function setAgentTags(agentId: string, tags: string[]): string[] {
+  if (agentId === ENGRAM_AGENT_ID) {
+    throw new Error("protected_system_agent");
+  }
   const db = getDb();
   const current = getAgentTags(agentId);
   const currentlySystem = current.some(isSystemAgentTag);

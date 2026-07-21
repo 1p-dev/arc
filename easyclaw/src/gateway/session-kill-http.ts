@@ -15,6 +15,10 @@ import {
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import { ADMIN_SCOPE, WRITE_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import {
+  ENGRAM_SESSION_READ_ONLY_ERROR,
+  isReservedEngramSession,
+} from "./server-methods/reserved-engram-session.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 const REQUESTER_SESSION_KEY_HEADER = "x-openclaw-requester-session-key";
@@ -89,6 +93,16 @@ export async function handleSessionKillHttpRequest(
       error: {
         type: "not_found",
         message: `Session not found: ${sessionKey}`,
+      },
+    });
+    return true;
+  }
+  if (isReservedEngramSession({ sessionKey: canonicalKey, config: cfg })) {
+    sendJson(res, 409, {
+      ok: false,
+      error: {
+        type: "invalid_request",
+        message: ENGRAM_SESSION_READ_ONLY_ERROR,
       },
     });
     return true;

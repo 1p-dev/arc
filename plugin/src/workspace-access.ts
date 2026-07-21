@@ -23,9 +23,8 @@ import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
 } from "./project-workspace-scope.js";
-import { engramSleepTargetSlug } from "./engram-sleep-session.js";
-
-export { engramSleepTargetSlug } from "./engram-sleep-session.js";
+import { assertWorkspacePathPhysicallyContained } from "./workspace.js";
+import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
 
 export type WorkspaceAccessRequirement = "use" | "manage";
 
@@ -39,6 +38,8 @@ export type WorkspaceCallerContext = {
   sessionKey?: string;
   projectId?: string;
   inheritedProjectIds?: readonly string[];
+  /** Set only by the gateway-authenticated Engram wrapper for one tool call. */
+  engramMemorySlug?: string;
 };
 
 export type AccessibleWorkspace = {
@@ -169,6 +170,9 @@ export async function requireWorkspaceAccess(
 ): Promise<AccessibleWorkspace> {
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  if (requirement === "manage" && workspace.agentId === ENGRAM_AGENT_ID) {
+    throw new Error("protected_system_agent: Engram's agent workspace is fixed");
+  }
 
   // The canonical agent Workspace follows its owner across projects and also
   // works in project-less execution contexts. Avoid consulting project state
@@ -335,6 +339,7 @@ function memoryAccessForPath(
   read: boolean;
   write: boolean;
   sleepTarget?: boolean;
+  systemRoot?: string;
   scope?: EffectiveProjectResourceAccess["scope"];
 } {
   const target = path.resolve(targetPath);
@@ -342,12 +347,16 @@ function memoryAccessForPath(
     .filter((candidate) => pathIsWithin(candidate.system_root, target))
     .sort((left, right) => right.system_root.length - left.system_root.length)[0];
   if (!memory) return { matched: false, read: false, write: false };
-  if (engramSleepTargetSlug(context) === memory.slug) {
+  if (
+    clean(context.agentId) === "engram" &&
+    clean(context.engramMemorySlug) === memory.slug
+  ) {
     return {
       matched: true,
       read: true,
       write: true,
       sleepTarget: true,
+      systemRoot: memory.system_root,
       scope: "owner",
     };
   }
@@ -366,6 +375,7 @@ function memoryAccessForPath(
     matched: true,
     read: access.read,
     write: access.write,
+    systemRoot: memory.system_root,
     scope: access.scope === "primary"
       ? "owner"
       : access.scope === "global"
@@ -404,6 +414,14 @@ export async function requireWorkspaceFileAccess(
     }
     if (requirement === "manage" && !memoryAccess.write) {
       throw new Error("memory_write_access_required");
+    }
+    if (memoryAccess.sleepTarget && memoryAccess.systemRoot) {
+      const relativeToMemory = path.relative(memoryAccess.systemRoot, target);
+      await assertWorkspacePathPhysicallyContained(
+        { provider: "local", uri: memoryAccess.systemRoot },
+        relativeToMemory || ".",
+        { allowMissing: requirement === "manage" },
+      );
     }
     return {
       workspace,

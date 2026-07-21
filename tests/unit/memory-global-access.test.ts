@@ -4,6 +4,54 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
+  readCoordinatedMemoryState: vi.fn(async (slug: string) => ({
+    settings: {
+      sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },
+    },
+    coordinator: {
+      lastSleepAt: null,
+      lastStartedAt: null,
+      faultAt: slug === "shared" ? "2026-07-21T08:00:00.000Z" : null,
+      faultReason: slug === "shared" ? "The inbox could not be cleared." : null,
+    },
+    queue: slug === "shared"
+      ? {
+          status: "running",
+          sessionKey: "agent:engram:sleep:shared:queue-1",
+          startedAt: 100,
+          queuedAt: 50,
+        }
+      : null,
+  })),
+  readCoordinatedMemoryStates: vi.fn(async (slugs: string[]) => new Map(
+    slugs.map((slug) => [slug, {
+      settings: {
+        sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },
+      },
+      coordinator: {
+        lastSleepAt: null,
+        lastStartedAt: null,
+        faultAt: slug === "shared" ? "2026-07-21T08:00:00.000Z" : null,
+        faultReason: slug === "shared" ? "The inbox could not be cleared." : null,
+      },
+      queue: slug === "shared"
+        ? {
+            status: "running",
+            sessionKey: "agent:engram:sleep:shared:queue-1",
+            startedAt: 100,
+            queuedAt: 50,
+          }
+        : null,
+    }]),
+  )),
+  readCoordinatedMemorySettings: vi.fn(async () => ({
+    sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },
+  })),
+  triggerCoordinatedSleep: vi.fn(),
+  writeCoordinatedMemorySettings: vi.fn(),
+}));
+
 vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
@@ -16,7 +64,10 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
-import { createMemorySystemListTool } from "../../plugin/src/tools/memory-system-manage.js";
+import {
+  createMemorySystemGetTool,
+  createMemorySystemListTool,
+} from "../../plugin/src/tools/memory-system-manage.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 
 let directory: string;
@@ -115,6 +166,11 @@ describe("global Memory access RPCs", () => {
     expect(listed.payload.systems).toEqual(expect.arrayContaining([
       expect.objectContaining({
         slug: "shared",
+        sleep_running: true,
+        sleep_queue_status: "running",
+        sleep_session_key: "agent:engram:sleep:shared:queue-1",
+        sleep_fault_at: "2026-07-21T08:00:00.000Z",
+        sleep_fault_reason: "The inbox could not be cleared.",
         global_access: { enabled: true, linkPolicy: "manage" },
       }),
       expect.objectContaining({
@@ -122,6 +178,11 @@ describe("global Memory access RPCs", () => {
         global_access: { enabled: false, linkPolicy: "use" },
       }),
     ]));
+    expect(listed.payload).toMatchObject({
+      running_slug: "shared",
+      running_slugs: ["shared"],
+      running_session_key: "agent:engram:sleep:shared:queue-1",
+    });
     expect(await request("memory_systems.global_access_set", {
       slug: "primary",
       enabled: true,
@@ -145,6 +206,8 @@ describe("global Memory access RPCs", () => {
       expect.arrayContaining([
         expect.objectContaining({
           slug: "shared",
+          sleep_running: true,
+          sleep_queue_status: "running",
           global_access: { enabled: true, linkPolicy: "manage" },
         }),
       ]),
@@ -154,5 +217,12 @@ describe("global Memory access RPCs", () => {
         (system) => !("system_root" in system),
       ),
     ).toBe(true);
+
+    await expect(createMemorySystemGetTool().execute("call", { slug: "shared" })).resolves.toMatchObject({
+      status: "ok",
+      sleep_running: true,
+      sleep_queue_status: "running",
+      sleep_session_key: "agent:engram:sleep:shared:queue-1",
+    });
   });
 });

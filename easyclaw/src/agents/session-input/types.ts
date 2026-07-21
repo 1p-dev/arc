@@ -44,6 +44,8 @@ export type DeliverSessionInputParams = {
    * the item in the same transaction that claims it, before adapter work starts.
    */
   consumeOnClaim?: true;
+  /** In-process only. Opaque authority for an Engram health input. */
+  engramAdmission?: object;
 };
 
 export type SessionInputReceiptStatus = "queued" | "duplicate" | "processed" | "dropped";

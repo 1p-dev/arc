@@ -1,8 +1,24 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const engramBridge = vi.hoisted(() => ({
+  activeTarget: null as { slug: string; sessionKey: string } | null,
+}));
+
+vi.mock("openclaw/plugin-sdk/engram", () => ({
+  getActiveEngramTarget: vi.fn(async () => engramBridge.activeTarget),
+}));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
@@ -26,16 +42,31 @@ import {
   createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
 } from "../../plugin/src/tools/workspace-files.js";
-import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
+import {
+  workspaceCreate,
+  workspaceDelete,
+  workspaceSetDefault,
+  workspaceUpdate,
+} from "../../plugin/src/tools/workspace-manager.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
+import {
+  createEngramWorkspaceDeleteFileTool,
+  createEngramWorkspaceEditFileTool,
+  createEngramWorkspaceListFilesTool,
+  createEngramWorkspaceMoveFileTool,
+  createEngramWorkspaceReadFileTool,
+  createEngramWorkspaceSearchTool,
+  createEngramWorkspaceWriteFileTool,
+} from "../../plugin/src/tools/engram-workspace.js";
 import type { Workspace } from "../../plugin/src/types.js";
 
 let directory: string;
 
 beforeEach(() => {
+  engramBridge.activeTarget = null;
   directory = mkdtempSync(join(tmpdir(), "workspace-project-access-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
@@ -124,6 +155,27 @@ function insertSharedMemory(input: {
 }
 
 describe("Workspace project access", () => {
+  it("keeps Engram's agent workspace read-only and structurally fixed", async () => {
+    const project = createProject({ name: "Default-like project" });
+    const workspace = await createWorkspace({
+      name: "Engram workspace",
+      projectIds: [project.id],
+      agentId: "engram",
+    });
+
+    await expect(requireWorkspaceAccess(
+      workspace.id,
+      { agentId: "engram", projectId: project.id },
+      "manage",
+    )).rejects.toThrow("protected_system_agent");
+    await expect(workspaceUpdate(workspace.id, { name: "Replacement" }))
+      .rejects.toThrow("protected_system_agent");
+    await expect(workspaceSetDefault(workspace.id))
+      .rejects.toThrow("protected_system_agent");
+    await expect(workspaceDelete(workspace.id))
+      .rejects.toThrow("protected_system_agent");
+  });
+
   it("filters unrelated Workspaces and separates use from manage", async () => {
     const current = createProject({ name: "Current workspace project" });
     const other = createProject({ name: "Other workspace project" });
@@ -530,7 +582,7 @@ describe("Workspace project access", () => {
     })).toContain("# Memory System: `inherited-memory`");
   });
 
-  it("gives an Engram sleep run access only to its named target Memory", async () => {
+  it("binds Engram's reduced file tools to the active durable sleep target", async () => {
     const other = createProject({ name: "Sleep target project" });
     const workspace = await createWorkspace({ name: "Sleep container", projectIds: [other.id] });
     const targetRoot = join(workspace.localPath, "sleep-target");
@@ -553,42 +605,141 @@ describe("Workspace project access", () => {
       agentId: "engram",
       sessionKey: "agent:engram:sleep:sleep-target:123456",
     };
+    engramBridge.activeTarget = {
+      slug: "sleep-target",
+      sessionKey: context.sessionKey!,
+    };
 
-    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-target/inbox.md",
+    const readTool = createEngramWorkspaceReadFileTool(context);
+    expect(readTool.parameters).not.toHaveProperty("properties.workspaceId");
+    expect(readTool.parameters).not.toHaveProperty("properties.basePath");
+
+    expect(payload(await readTool.execute("call", {
+      path: "inbox.md",
     }))).toMatchObject({ content: "pending" });
-    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-target/consolidated.md",
+    expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("call", {
+      path: "consolidated.md",
       content: "done",
-    }))).toMatchObject({ message: "File written: sleep-target/consolidated.md" });
-    expect(payload(await createWorkspaceMoveFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-target/inbox.md",
-      destinationPath: "sleep-target/unsorted/inbox.md",
+    }))).toMatchObject({ message: "File written: consolidated.md" });
+    expect(payload(await createEngramWorkspaceMoveFileTool(context).execute("call", {
+      path: "inbox.md",
+      destinationPath: "unsorted/inbox.md",
     }))).toMatchObject({
-      from: "sleep-target/inbox.md",
-      path: "sleep-target/unsorted/inbox.md",
+      from: "inbox.md",
+      path: "unsorted/inbox.md",
     });
-    expect(payload(await createWorkspaceDeleteFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-target/unsorted/inbox.md",
+    expect(payload(await createEngramWorkspaceDeleteFileTool(context).execute("call", {
+      path: "unsorted/inbox.md",
     }))).toMatchObject({ deleted: true });
-    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-sibling/private.md",
+    expect(payload(await readTool.execute("call", {
+      path: "../sleep-sibling/private.md",
     }))).toMatchObject({
       error: "workspace_read_file_failed",
-      message: "memory_read_access_required",
+      message: "invalid_workspace_path",
     });
-    expect(payload(await createWorkspaceDeleteFileTool(context).execute("call", {
-      workspaceId: workspace.id,
-      path: "sleep-sibling/private.md",
-    }))).toMatchObject({
-      error: "workspace_delete_file_failed",
-      message: "memory_write_access_required",
+
+    engramBridge.activeTarget = null;
+    expect(payload(await readTool.execute("call", { path: "consolidated.md" }))).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_sleep_session_inactive",
     });
+  });
+
+  it("blocks physical symlink escapes from every Engram Workspace operation", async () => {
+    const project = createProject({ name: "Engram physical boundary" });
+    const workspace = await createWorkspace({
+      name: "Engram physical container",
+      projectIds: [project.id],
+    });
+    const targetRoot = join(workspace.localPath, "sleep-target");
+    const outsideRoot = join(directory, "outside-memory");
+    const outsideSecret = join(outsideRoot, "secret.md"); // secret-scan-ok
+    mkdirSync(targetRoot, { recursive: true });
+    mkdirSync(outsideRoot, { recursive: true });
+    writeFileSync(join(targetRoot, "movable.md"), "keep me inside", "utf8");
+    writeFileSync(outsideSecret, "outside secret", "utf8");
+    symlinkSync(
+      outsideRoot,
+      join(targetRoot, "outside-dir"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    if (process.platform !== "win32") {
+      symlinkSync(outsideSecret, join(targetRoot, "outside-file.md"), "file");
+    }
+    insertSharedMemory({
+      slug: "sleep-target",
+      workspacePath: workspace.localPath,
+      systemRoot: targetRoot,
+    });
+    const context: WorkspaceCallerContext = {
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:sleep-target:physical",
+    };
+    engramBridge.activeTarget = {
+      slug: "sleep-target",
+      sessionKey: context.sessionKey!,
+    };
+
+    const expectedEscape = {
+      message: "invalid_workspace_path",
+    };
+    const rootListing = payload<Array<{ name: string }>>(
+      await createEngramWorkspaceListFilesTool(context).execute("list-root", {}),
+    );
+    expect(rootListing.map((entry) => entry.name)).not.toContain("outside-dir");
+    expect(rootListing.map((entry) => entry.name)).not.toContain("outside-file.md");
+    expect(payload(await createEngramWorkspaceListFilesTool(context).execute("list", {
+      path: "outside-dir",
+    }))).toMatchObject({ error: "workspace_list_files_failed", ...expectedEscape });
+
+    expect(payload(await createEngramWorkspaceReadFileTool(context).execute("read", {
+      path: "outside-dir/secret.md",
+    }))).toMatchObject({ error: "workspace_read_file_failed", ...expectedEscape });
+    if (process.platform !== "win32") {
+      expect(payload(await createEngramWorkspaceReadFileTool(context).execute("read-link", {
+        path: "outside-file.md",
+      }))).toMatchObject({ error: "workspace_read_file_failed", ...expectedEscape });
+    }
+
+    expect(payload(await createEngramWorkspaceSearchTool(context).execute("search-root", {
+      query: "outside secret",
+    }))).toEqual([]);
+    expect(payload(await createEngramWorkspaceSearchTool(context).execute("search", {
+      query: "secret",
+      path: "outside-dir",
+    }))).toMatchObject({ error: "workspace_search_failed", ...expectedEscape });
+
+    expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("write", {
+      path: "outside-dir/created.md",
+      content: "escaped write",
+    }))).toMatchObject({ error: "workspace_write_file_failed", ...expectedEscape });
+    expect(existsSync(join(outsideRoot, "created.md"))).toBe(false);
+
+    expect(payload(await createEngramWorkspaceEditFileTool(context).execute("edit", {
+      path: "outside-dir/secret.md",
+      old_string: "outside",
+      new_string: "changed",
+    }))).toMatchObject({ error: "workspace_edit_file_failed", ...expectedEscape });
+
+    expect(payload(await createEngramWorkspaceMoveFileTool(context).execute("move", {
+      path: "movable.md",
+      destinationPath: "outside-dir/moved.md",
+    }))).toMatchObject({ error: "workspace_move_file_failed", ...expectedEscape });
+    expect(existsSync(join(targetRoot, "movable.md"))).toBe(true);
+    expect(existsSync(join(outsideRoot, "moved.md"))).toBe(false);
+
+    expect(payload(await createEngramWorkspaceDeleteFileTool(context).execute("delete", {
+      path: "outside-dir/secret.md",
+    }))).toMatchObject({ error: "workspace_delete_file_failed", ...expectedEscape });
+    expect(readFileSync(outsideSecret, "utf8")).toBe("outside secret");
+
+    if (process.platform !== "win32") {
+      expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("write-link", {
+        path: "outside-file.md",
+        content: "escaped rewrite",
+      }))).toMatchObject({ error: "workspace_write_file_failed", ...expectedEscape });
+      expect(readFileSync(outsideSecret, "utf8")).toBe("outside secret");
+    }
   });
 
   it("blocks indirect Flowdown reads and writes to an unrelated Workspace", async () => {

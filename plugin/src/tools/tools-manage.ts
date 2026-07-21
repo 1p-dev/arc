@@ -29,6 +29,7 @@ import {
 } from "../prompt-config.js";
 import { getTool } from "../tool-registry.js";
 import { expandToolset, getToolset, listToolsets } from "../toolsets.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 
 type Action = "force" | "hint" | "remove" | "reset";
 
@@ -97,6 +98,9 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
       try {
         const ws = ctx?.workspaceDir ?? workspaceDir;
         const aid = ctx?.agentId ?? agentId ?? "";
+        if (aid === ENGRAM_AGENT_ID) {
+          return err("protected_system_agent", "Engram's target-scoped tool surface is fixed.");
+        }
         if (!ws || typeof ws !== "string") {
           return err("no_workspace", "Cannot manage config: no workspace directory available.");
         }

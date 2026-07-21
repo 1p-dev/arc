@@ -44,6 +44,7 @@ import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/wo
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinks } from "@/hooks/useProjectLinks";
@@ -1106,13 +1107,21 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
   // Registry timestamps drive full detail refreshes. The monitor's separate
   // running fields keep sleep progress live without another detail RPC.
   const { data: memorySystemsState } = useMemorySystemsMonitor();
-  const lastUpdated = memorySystemsState?.systems.find((s) => s.slug === slug)?.updated_at;
-  const monitorHasSleepState = memorySystemsState?.runningSlug !== undefined;
+  const monitoredSystem = memorySystemsState?.systems.find((system) => system.slug === slug);
+  const lastUpdated = monitoredSystem?.updated_at;
+  const monitorHasSleepState =
+    memorySystemsState?.runningSlugs !== undefined ||
+    memorySystemsState?.runningSlug !== undefined;
   const sleepRunning = monitorHasSleepState
-    ? memorySystemsState.runningSlug === slug
+    ? monitoredSystem?.sleep_running ??
+      (memorySystemsState.runningSlugs ??
+        (memorySystemsState.runningSlug ? [memorySystemsState.runningSlug] : [])).includes(slug)
     : detailSleepRunning;
   const sleepSessionKey = sleepRunning
-    ? memorySystemsState?.runningSessionKey ?? detailSleepSessionKey
+    ? monitoredSystem?.sleep_session_key ??
+      (memorySystemsState?.runningSlug === slug
+        ? memorySystemsState.runningSessionKey
+        : detailSleepSessionKey)
     : null;
 
   useEffect(() => {
@@ -1465,7 +1474,7 @@ function MemoryDetailContent({
   );
 }
 
-function SleepEditor({
+export function SleepEditor({
   slug,
   settings,
   inboxCount,
@@ -1530,7 +1539,11 @@ function SleepEditor({
     setTriggering(true);
     try {
       const result = (await triggerSleep(gw, slug)) as { status?: string; message?: string };
-      if (result?.status === "completed") {
+      if (result?.status === "queued") {
+        toast.success(`Sleep queued for "${slug}"`);
+      } else if (result?.status === "launching" || result?.status === "running") {
+        toast.success(`Sleep started on "${slug}"`);
+      } else if (result?.status === "completed") {
         toast.success(`Sleep run finished on "${slug}"`);
       } else if (result?.status === "spawned") {
         toast.success(`Sleep started on "${slug}"`);
@@ -1550,13 +1563,20 @@ function SleepEditor({
     <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
       <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-5 text-sm text-foreground/80 rounded-r-lg">
         Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.{" "}
-        <span className="text-foreground/60">Ask your agent for more info!</span>
+        <AssistPromptButton
+          prompt={`Explain how sleep works for the ${slug} Memory Space, including when it runs and what its safety controls mean.`}
+          title="Ask Easy Support about this Memory Space's sleep"
+          icon={<MessageCircle aria-hidden className="h-3.5 w-3.5 shrink-0" />}
+          className="ml-1 inline-flex items-center gap-1 border-0 bg-transparent p-0 font-medium text-primary underline underline-offset-2 hover:text-primary/80 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Ask your agent for more information
+        </AssistPromptButton>
       </blockquote>
 
       {sleepRunning && (
         <div className="flex flex-col gap-3 rounded-md bg-primary/5 border border-primary/30 px-4 py-3 mb-5 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <Loader2 className="mt-0.5 w-4 h-4 shrink-0 animate-spin text-primary" />
+            <Loader2 className="mt-0.5 w-4 h-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
             <div className="min-w-0 text-sm">
               <div className="font-medium text-foreground">Sleeping…</div>
               <div className="text-xs text-muted-foreground">Reading inbox and organising into concepts via engram-style consolidation.</div>
@@ -1579,7 +1599,7 @@ function SleepEditor({
           <div className="min-w-0">
             <div className="font-medium text-foreground">Automatic sleep needs attention</div>
             <p className="mt-1 text-xs text-muted-foreground">{sleepFaultReason ?? "The last run could not safely finish."}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Fix the problem, then use ‘Sleep now’. Scheduling resumes only after that run makes progress.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Fix the problem, then queue another pass when the global safety controls allow it. A later verified run clears this warning.</p>
           </div>
         </div>
       ) : null}
@@ -1659,7 +1679,7 @@ function SleepEditor({
         </div>
 
         <p className="text-xs text-muted-foreground mb-5">
-          Whichever fires first makes this memory eligible. Automatic runs remain at least one hour apart, and only one runs at a time across the instance.
+          Whichever fires first makes this Memory Space eligible. Starts for the same Memory Space remain at least one hour apart. The coordinator starts up to its configured limit and queues extra runs.
         </p>
 
         <div className="flex items-center justify-between pt-4 border-t">

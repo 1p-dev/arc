@@ -56,6 +56,9 @@ export const pluginSdkDocMetadata = {
   "runtime-store": {
     category: "runtime",
   },
+  engram: {
+    category: "runtime",
+  },
   "allow-from": {
     category: "utilities",
   },

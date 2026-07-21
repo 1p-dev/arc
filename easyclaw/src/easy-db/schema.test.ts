@@ -18,8 +18,74 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "18",
+      value: "19",
     });
+    db.close();
+  });
+
+  it("creates the gateway-owned Engram coordinator state", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare(
+        `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name LIKE 'engram_%'
+          ORDER BY name`,
+      )
+      .all();
+    expect(tables).toEqual([
+      { name: "engram_coordinator_settings" },
+      { name: "engram_memory_settings" },
+      { name: "engram_queue" },
+      { name: "engram_runs" },
+    ]);
+    expect(db.prepare("SELECT * FROM engram_coordinator_settings").get()).toEqual(
+      expect.objectContaining({
+        id: 1,
+        enabled: 1,
+        max_concurrent: 2,
+        scan_interval_seconds: 60,
+        min_start_interval_minutes: 60,
+        health_check_interval_minutes: 10,
+        health_reply_minutes: 5,
+        cooldown_until: null,
+        consecutive_failures: 0,
+        circuit_disabled_at: null,
+      }),
+    );
+    const coordinatorColumns = db
+      .prepare("PRAGMA table_info(engram_coordinator_settings)")
+      .all() as Array<{ name: string }>;
+    expect(coordinatorColumns.map((column) => column.name)).not.toContain("run_timeout_minutes");
+    expect(
+      (
+        db.prepare("PRAGMA table_info(engram_memory_settings)").all() as Array<{ name: string }>
+      ).map((column) => column.name),
+    ).toContain("discovered_at");
+    expect(
+      (db.prepare("PRAGMA table_info(engram_queue)").all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "last_checkpoint_at",
+        "next_health_check_at",
+        "health_check_deadline",
+      ]),
+    );
+    expect(
+      db
+        .prepare(
+          `SELECT name FROM sqlite_master
+            WHERE type = 'index' AND name IN ('idx_engram_queue_session', 'idx_engram_runs_queue')
+            ORDER BY name`,
+        )
+        .all(),
+    ).toEqual([{ name: "idx_engram_queue_session" }, { name: "idx_engram_runs_queue" }]);
     db.close();
   });
 
@@ -530,7 +596,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "18",
+      value: "19",
     });
     db.close();
   });

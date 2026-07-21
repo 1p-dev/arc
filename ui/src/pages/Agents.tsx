@@ -26,6 +26,7 @@ import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
 import { toast } from "sonner";
+import { canChatWithAgent } from "@/lib/agent-detail-policy";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -430,13 +431,16 @@ export default function Agents() {
             || "Specialist agent ready to help with focused work in this domain.";
           const usageEntry = usage[agent.id];
           const gradient = BANNER_GRADIENTS[i % BANNER_GRADIENTS.length];
+          const chatCapable = canChatWithAgent(agent.id);
 
           const quickChat = () => startAgentChat(agent.id);
           // Right-click menu for the card: open (the card's click action)
           // and the same direct chat action as the visible button.
           const rowActions: RowAction[] = [
             { key: "open", label: "Open", icon: FolderOpen, onSelect: () => navigate(`/agents/${agent.id}`) },
-            { key: "quick-chat", label: "Quick chat", icon: MessageCircle, onSelect: quickChat },
+            ...(chatCapable
+              ? [{ key: "quick-chat", label: "Quick chat", icon: MessageCircle, onSelect: quickChat }]
+              : []),
           ];
 
           return (
@@ -466,11 +470,11 @@ export default function Agents() {
                 {agent.sandbox ? <AgentAvatarLock size="lg" /> : null}
               </div>
 
-              <AgentChatButton
+              {chatCapable ? <AgentChatButton
                 agentId={agent.id}
                 agentName={name}
                 appearance="overlay"
-              />
+              /> : null}
 
               {/* Body — name, status, description, tags (clears the 36px avatar overlap). */}
               <div className="pt-12 pb-5 px-5 flex-1 flex flex-col items-center text-center gap-2">

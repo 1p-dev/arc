@@ -11,6 +11,7 @@ import { clearAgentDeletionTombstone } from "../config/agent-files.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { resolveUserPath, shortenHomePath } from "../utils.js";
@@ -86,8 +87,8 @@ export async function agentsAddCommand(
       return;
     }
     const agentId = normalizeAgentId(nameInput);
-    if (agentId === DEFAULT_AGENT_ID) {
-      runtime.error(`"${DEFAULT_AGENT_ID}" is reserved. Choose another name.`);
+    if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
+      runtime.error(`"${agentId}" is reserved. Choose another name.`);
       runtime.exit(1);
       return;
     }
@@ -189,8 +190,8 @@ export async function agentsAddCommand(
             return "Required";
           }
           const normalized = normalizeAgentId(value);
-          if (normalized === DEFAULT_AGENT_ID) {
-            return `"${DEFAULT_AGENT_ID}" is reserved. Choose another name.`;
+          if (normalized === DEFAULT_AGENT_ID || normalized === ENGRAM_AGENT_ID) {
+            return `"${normalized}" is reserved. Choose another name.`;
           }
           return undefined;
         },
@@ -198,6 +199,11 @@ export async function agentsAddCommand(
 
     const agentName = String(name ?? "").trim();
     const agentId = normalizeAgentId(agentName);
+    if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
+      runtime.error(`"${agentId}" is reserved. Choose another name.`);
+      runtime.exit(1);
+      return;
+    }
     if (agentName !== agentId) {
       await prompter.note(`Normalized id to "${agentId}".`, "Agent id");
     }

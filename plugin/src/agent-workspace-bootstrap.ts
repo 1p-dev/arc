@@ -10,9 +10,10 @@
  * not force-update workspace files on restart -- once seeded, the files belong
  * to the agent/user.
  *
- * Supports three roles:
+ * Supports four roles:
  * - "worker" (default) -- specialist domain agents (coder, researcher, designer, general)
  * - "coordinator" -- pure orchestration machine, no personality
+ * - "engram" -- reserved sleep agent, no generic workspace files
  * - "passthrough" -- no workspace files
  */
 
@@ -118,7 +119,7 @@ async function buildFilesForRole(
   domain: string,
   description?: string,
 ): Promise<Array<[string, string]>> {
-  if (role === "passthrough") {
+  if (role === "passthrough" || role === "engram") {
     return [];
   }
 
@@ -166,7 +167,7 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
 // Bootstrap
 // ---------------------------------------------------------------------------
 
-export type AgentRole = "worker" | "coordinator" | "passthrough";
+export type AgentRole = "worker" | "coordinator" | "engram" | "passthrough";
 
 export type BootstrapResult = {
   workspace: string;
@@ -198,8 +199,21 @@ export async function bootstrapAgentWorkspace(params: {
     if (wrote) filesWritten.push(filename);
   }
 
-  // Passthrough agents get no workspace files at all.
+  // Passthrough has no prompt config. Engram has no generic workspace files,
+  // but does keep a fail-closed config for native prompt suppression.
   if (role === "passthrough") {
+    return { workspace, filesWritten };
+  }
+
+  if (role === "engram") {
+    const engramConfig = await buildSmartDefault(workspace, "engram");
+    const wrotePromptConfig = await writePromptConfigIfMissing(
+      workspace,
+      engramConfig,
+    );
+    if (wrotePromptConfig) filesWritten.push("prompt-config.json");
+    const wroteState = await markSetupCompleted(workspace);
+    if (wroteState) filesWritten.push(".openclaw/workspace-state.json");
     return { workspace, filesWritten };
   }
 

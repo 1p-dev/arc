@@ -115,6 +115,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.status",
     "system.resources.history",
     "system.resources.events",
+    "engram.coordinator.status",
+    "engram.queue.list",
+    "engram.runs.list",
     "node.list",
     "node.describe",
     "chat.activity",
@@ -182,6 +185,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // chat.abort -- WRITE, not the ADMIN gate that durable provider/config
     // mutations use.
     "cooldowns.clear",
+    "engram.memory.settings.update",
+    "engram.queue.cancel",
+    "engram.trigger",
     // Backup/restore writes (plugin-registered). import.preview is a WRITE: it
     // extracts the staged archive to disk, validates it, and flips import state.
     "backup.export.start",
@@ -276,6 +282,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.safeMode.clear",
     "system.resources.diskTestOverride.set",
     "system.resources.diskTestOverride.clear",
+    "engram.coordinator.settings.update",
+    "engram.coordinator.cooldown.clear",
+    "engram.coordinator.reenable",
   ],
 };
 

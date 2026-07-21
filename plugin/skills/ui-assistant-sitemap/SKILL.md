@@ -23,6 +23,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Automations (`/automations`) | One feed of everything running by itself -- jobs, flows, scheduled tasks; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
 | Manage and System (`/manage/*`, `/cron`) | Operational pages including messaging, memories, contacts and scheduled jobs, plus Active agents, flows, webhooks, alerts and the Resources monitor | partial | `ui-manage` |
+| Engram (`/manage/engram`) | Global Memory Space sleep queue, run history, health checks, scheduling and operator-only safety recovery | partial | `ui-engram` |
 | Vault (`/manage/vault`) | Encrypted credentials and secure notes: the Items inventory with tag search, pending operator access requests (Requests tab), sharing history and audit (Activity tab); per-item sharing as chips with project scopes including all projects. Stored values are never shown | partial | `ui-vault` |
 | LLM Endpoints (`/manage/endpoints`) | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a quickstart and tenant API-key table; the assistant can explain the endpoint and keys and link the page, but key creation/revocation is operator-only in the UI | partial | -- |
 | Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |

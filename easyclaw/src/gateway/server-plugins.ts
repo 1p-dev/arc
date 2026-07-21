@@ -217,6 +217,7 @@ function createSyntheticOperatorClient(params?: {
   allowModelOverride?: boolean;
   allowInternalSystemEntry?: boolean;
   allowEphemeralSessionDelete?: boolean;
+  engramAdmission?: object;
   scopes?: string[];
 }): GatewayRequestOptions["client"] {
   return {
@@ -236,6 +237,7 @@ function createSyntheticOperatorClient(params?: {
       allowModelOverride: params?.allowModelOverride === true,
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
+      ...(params?.engramAdmission ? { engramAdmission: params.engramAdmission } : {}),
     },
   };
 }
@@ -256,6 +258,7 @@ async function dispatchGatewayMethod<T>(
     allowSyntheticModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
+    engramAdmission?: object;
     syntheticScopes?: string[];
   },
 ): Promise<T> {
@@ -274,10 +277,13 @@ async function dispatchGatewayMethod<T>(
       allowModelOverride: options?.allowSyntheticModelOverride === true,
       allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
+      engramAdmission: options?.engramAdmission,
       scopes: options?.syntheticScopes,
     });
   const addInternalPermission =
-    options?.allowInternalSystemEntry === true || options?.allowEphemeralSessionDelete === true;
+    options?.allowInternalSystemEntry === true ||
+    options?.allowEphemeralSessionDelete === true ||
+    options?.engramAdmission !== undefined;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -286,6 +292,7 @@ async function dispatchGatewayMethod<T>(
             ...baseClient.internal,
             ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
             ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
+            ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
           },
         }
       : baseClient;
@@ -507,6 +514,7 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
             params.inputSystemEntry !== undefined ||
             params.suppressAssistantDisplay !== undefined ||
             params.clientMessageId !== undefined,
+          engramAdmission: params.engramAdmission,
         },
       );
       const runId = payload?.runId;

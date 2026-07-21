@@ -25,11 +25,13 @@ import {
   TOOLS_ANY_ACTIVE,
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
+  TOOLS_ENGRAM,
   TOOLS_SESSIONS,
   TOOLS_TIER_MANAGEMENT,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
+import { resolveTools } from "../../plugin/src/agent-groups";
 import { getToolset } from "../../plugin/src/toolsets";
 
 import {
@@ -79,7 +81,32 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
+  it("pins Engram to its exact wrapper surface", () => {
+    const resolved = resolveTools("engram");
+    expect(resolved.profile).toBeUndefined();
+    expect(resolved.allow).toEqual([...TOOLS_ENGRAM].sort());
+    expect(resolved.allow).toContain("memory_system_sleep_checkpoint");
+    expect(resolved.alsoAllow ?? []).toEqual([]);
+    for (const forbidden of ["exec", "read", "write", "skills_load", "tools_load", "save_memory", "memory_system_get"]) {
+      expect(resolved.allow).not.toContain(forbidden);
+    }
+  });
+
   describe("discovery and trusted operator surfaces", () => {
+    it("makes read-only Engram diagnostics available to ordinary roles only", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("engram_status");
+      expect(MAIN_EXTRA_TOOLS).toContain("engram_status");
+      expect(COORDINATOR_TOOLS).toContain("engram_status");
+      expect(WORKER_TOOLS).toContain("engram_status");
+      expect(TOOLS_ENGRAM).not.toContain("engram_status");
+      expect(SUPPORT_TOOLS).not.toContain("engram_status");
+      expect(SANDBOX_BUILTINS).not.toContain("engram_status");
+      expect(MAIN_EXTRA_TOOLS).not.toContain("memory_system_sleep_complete");
+      expect(COORDINATOR_TOOLS).not.toContain("memory_system_sleep_complete");
+      expect(MAIN_EXTRA_TOOLS).not.toContain("memory_system_sleep_candidates");
+      expect(COORDINATOR_TOOLS).not.toContain("memory_system_sleep_candidates");
+    });
+
     it("keeps skill loading on every ordinary active role", () => {
       expect(TOOLS_TIER_MANAGEMENT).toContain("skills_load");
       expect(MAIN_EXTRA_TOOLS).toContain("skills_load");

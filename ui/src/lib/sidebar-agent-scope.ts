@@ -1,4 +1,14 @@
+import { canChatWithAgent } from "@/lib/agent-detail-policy";
+
 const SIDEBAR_AGENT_SELECTIONS_KEY = "aa:sidebarAgentSelections";
+
+/** Keep reserved runtime agents out of shared chat-selection state. */
+export function normaliseSidebarAgentSelection(
+  agentId: string | null | undefined,
+): string | null {
+  if (agentId == null) return null;
+  return canChatWithAgent(agentId) ? agentId : "main";
+}
 
 export function readSidebarAgentSelection(projectId: string): string | null {
   try {
@@ -6,7 +16,7 @@ export function readSidebarAgentSelection(projectId: string): string | null {
     if (!Object.prototype.hasOwnProperty.call(parsed, projectId)) return "main";
     const stored = parsed[projectId];
     if (stored === null) return null;
-    return typeof stored === "string" ? stored : "main";
+    return typeof stored === "string" ? normaliseSidebarAgentSelection(stored) : "main";
   } catch {
     return "main";
   }
@@ -15,7 +25,7 @@ export function readSidebarAgentSelection(projectId: string): string | null {
 export function writeSidebarAgentSelection(projectId: string, agentId: string | null): void {
   try {
     const parsed = JSON.parse(localStorage.getItem(SIDEBAR_AGENT_SELECTIONS_KEY) ?? "{}") as Record<string, unknown>;
-    parsed[projectId] = agentId;
+    parsed[projectId] = normaliseSidebarAgentSelection(agentId);
     localStorage.setItem(SIDEBAR_AGENT_SELECTIONS_KEY, JSON.stringify(parsed));
   } catch {
     // Storage can be unavailable in private/restricted browser contexts.
@@ -45,11 +55,12 @@ export function resolveSidebarAgentScope(
   agentsReady: boolean,
 ): SidebarAgentScope {
   if (!agentsReady) return { agentId: null, ready: false };
-  if (!selectedAgentId) return { agentId: null, ready: true };
-  if (!agents.some((agent) => agent.id === selectedAgentId)) {
+  const safeAgentId = normaliseSidebarAgentSelection(selectedAgentId);
+  if (!safeAgentId) return { agentId: null, ready: true };
+  if (!agents.some((agent) => agent.id === safeAgentId)) {
     return { agentId: null, ready: false };
   }
-  return { agentId: selectedAgentId, ready: true };
+  return { agentId: safeAgentId, ready: true };
 }
 
 /**
@@ -61,15 +72,17 @@ export function sidebarAgentIdForPath(
   pathname: string,
   selectedAgentId: string | null | undefined,
 ): string | null {
+  const fallbackAgentId = normaliseSidebarAgentSelection(selectedAgentId);
   const agentPageMatch = /^\/agents\/([^/]+)(?:\/|$)/.exec(pathname);
   const newChatMatch = /^\/chat\/([^/]+)\/?$/.exec(pathname);
   const encodedAgentId = agentPageMatch?.[1] ?? newChatMatch?.[1];
-  if (!encodedAgentId) return selectedAgentId ?? null;
+  if (!encodedAgentId) return fallbackAgentId;
 
   try {
-    return decodeURIComponent(encodedAgentId) || selectedAgentId || null;
+    const routeAgentId = decodeURIComponent(encodedAgentId);
+    return canChatWithAgent(routeAgentId) ? routeAgentId : fallbackAgentId;
   } catch {
-    return selectedAgentId ?? null;
+    return fallbackAgentId;
   }
 }
 
@@ -85,9 +98,12 @@ export function initialSidebarAgentIdForPath(
   const sessionMatch = /^\/chat\/agent\/([^/]+)(?:\/|$)/.exec(pathname);
   if (!sessionMatch) return sidebarAgentIdForPath(pathname, storedAgentId);
   try {
-    return decodeURIComponent(sessionMatch[1]) || storedAgentId;
+    const sessionAgentId = decodeURIComponent(sessionMatch[1]);
+    return canChatWithAgent(sessionAgentId)
+      ? sessionAgentId
+      : normaliseSidebarAgentSelection(storedAgentId);
   } catch {
-    return storedAgentId;
+    return normaliseSidebarAgentSelection(storedAgentId);
   }
 }
 
@@ -101,5 +117,6 @@ export function agentPagePathForSelection(pathname: string, agentId: string | nu
 
 /** Canonical new-chat URL for the shared agent selector. */
 export function newChatPathForSelection(agentId: string): string {
-  return agentId === "main" ? "/chat" : `/chat/${encodeURIComponent(agentId)}`;
+  const safeAgentId = normaliseSidebarAgentSelection(agentId) ?? "main";
+  return safeAgentId === "main" ? "/chat" : `/chat/${encodeURIComponent(safeAgentId)}`;
 }

@@ -10,6 +10,7 @@ import { emitAgentEvent } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import {
   formatProviderAuthProfileApiKeyWithPlugin,
@@ -17,6 +18,7 @@ import {
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
@@ -361,6 +363,12 @@ function buildErrorAgentMeta(params: {
 export async function runEmbeddedPiAgent(
   params: RunEmbeddedPiAgentParams,
 ): Promise<EmbeddedPiRunResult> {
+  assertEngramExecutionAdmission({
+    agentId:
+      params.agentId ??
+      (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
+    sessionKey: params.sessionKey,
+  });
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {

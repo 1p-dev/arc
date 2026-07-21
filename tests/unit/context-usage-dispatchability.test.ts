@@ -4,13 +4,12 @@ import { resolveTools } from "../../plugin/src/agent-groups";
 import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config";
 
 describe("oc_context_usage dispatchability", () => {
-  it("aligns force-loaded visibility with every non-passthrough role policy", () => {
+  it("aligns force-loaded visibility with every ordinary active role policy", () => {
     const cases = [
       ["main", "main"],
       ["coordinator", "coordinator"],
       ["worker", "worker"],
       ["general", "worker"],
-      ["engram", "engram"],
       ["sandbox", "support"],
     ] as const;
 
@@ -23,6 +22,8 @@ describe("oc_context_usage dispatchability", () => {
     }
 
     expect(resolveTools("support").sandbox?.tools?.allow).toContain("oc_context_usage");
+    expect(getDefaultForceLoadedTools("engram")).not.toContain("oc_context_usage");
+    expect(resolveTools("engram").allow).not.toContain("oc_context_usage");
     expect(getDefaultForceLoadedTools("passthrough")).toEqual([]);
     expect(resolveTools("passthrough").deny).toContain("*");
   });

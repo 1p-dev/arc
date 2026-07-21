@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { Slot } from "@radix-ui/react-slot";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -224,25 +225,29 @@ function ResponsiveTabHeader({
 interface ResponsiveTabProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
   muted?: boolean;
+  asChild?: boolean;
 }
 
 const ResponsiveTab = forwardRef<HTMLButtonElement, ResponsiveTabProps>(
-  ({ active = false, muted = false, className, type = "button", ...props }, ref) => (
-    <button
-      ref={ref}
-      type={type}
-      className={cn(
-        "shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-        active
-          ? "border-primary text-primary"
-          : muted
-            ? "border-transparent text-muted-foreground/50 hover:text-muted-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground",
-        className,
-      )}
-      {...props}
-    />
-  ),
+  ({ active = false, muted = false, asChild = false, className, type = "button", ...props }, ref) => {
+    const Comp = asChild ? Slot : "button";
+    return (
+      <Comp
+        ref={ref}
+        {...(!asChild ? { type } : {})}
+        className={cn(
+          "shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
+          active
+            ? "border-primary text-primary"
+            : muted
+              ? "border-transparent text-muted-foreground/50 hover:text-muted-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          className,
+        )}
+        {...props}
+      />
+    );
+  },
 );
 ResponsiveTab.displayName = "ResponsiveTab";
 

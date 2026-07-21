@@ -1,0 +1,947 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { migrateEasyDb } from "../easy-db/schema.js";
+import { requireNodeSqlite } from "../memory/sqlite.js";
+import {
+  cancelActiveEngram,
+  clearEngramCircuitCooldown,
+  claimNextEngram,
+  enqueueEngram,
+  faultEngramQueueItem,
+  finishEngramRun,
+  getActiveEngramBySession,
+  getEngramCoordinatorSettings,
+  getEngramMemorySettings,
+  getEngramRun,
+  importLegacyEngramSettings,
+  listActiveEngramQueueItems,
+  listEngramQueue,
+  listEngramRuns,
+  listEngramHealthChecksDue,
+  listEngramMissedHealthChecks,
+  markEngramRunning,
+  markEngramHealthCheckSent,
+  prepareEngramLaunch,
+  recordEngramCheckpoint,
+  recordEngramFailureEpisode,
+  recordEngramProbationarySuccess,
+  recordEngramSuspiciousFailure,
+  recoverEngramLeases,
+  recoverExpiredEngramLaunches,
+  recoverExpiredEngramLeases,
+  reenableEngramCircuit,
+  syncEngramMemoryInventory,
+  updateEngramCoordinatorSettings,
+  updateEngramMemorySettings,
+} from "./store.js";
+
+const openDatabases: DatabaseSync[] = [];
+const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");
+
+function createDb(): DatabaseSync {
+  const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+  migrateEasyDb(db);
+  openDatabases.push(db);
+  return db;
+}
+
+function seedSpaces(db: DatabaseSync, slugs: readonly string[]): void {
+  importLegacyEngramSettings(
+    slugs.map((slug) => ({
+      slug,
+      title: slug,
+      sleepEnabled: true,
+      thresholdFiles: 10,
+      thresholdMinutes: 60,
+    })),
+    db,
+  );
+}
+
+function enqueue(db: DatabaseSync, slug: string, priority = 1) {
+  return enqueueEngram({ slug, triggerKind: "automatic", reason: "files", priority }, db);
+}
+
+function prepare(
+  db: DatabaseSync,
+  queueId: string,
+  owner: string,
+  sessionKey: string,
+  leaseExpiresAt: number,
+) {
+  return prepareEngramLaunch(
+    {
+      queueId,
+      leaseOwner: owner,
+      sessionKey,
+      pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
+      leaseExpiresAt,
+    },
+    db,
+  );
+}
+
+function startRun(
+  db: DatabaseSync,
+  slug: string,
+  runId: string,
+  owner = `owner:${slug}`,
+  leaseMs = 60_000,
+) {
+  enqueue(db, slug);
+  const now = Date.now();
+  const claimed = claimNextEngram(8, owner, leaseMs, now, db);
+  if (!claimed) throw new Error(`Failed to claim ${slug}`);
+  prepare(db, claimed.id, owner, `agent:engram:sleep:${slug}:${runId}`, now + leaseMs);
+  const run = markEngramRunning(
+    {
+      queueId: claimed.id,
+      runId,
+      agentRunId: `agent-run:${runId}`,
+      leaseOwner: owner,
+    },
+    db,
+  );
+  return { queueId: claimed.id, run };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(BASE_TIME);
+});
+
+afterEach(() => {
+  for (const db of openDatabases.splice(0)) db.close();
+  vi.useRealTimers();
+});
+
+describe("Engram coordinator store", () => {
+  it("imports legacy state once and preserves scheduling and fault fields", () => {
+    const db = createDb();
+    const legacy = {
+      slug: "travel-memory",
+      title: "Travel",
+      sleepEnabled: false,
+      thresholdFiles: 7,
+      thresholdMinutes: 90,
+      createdAt: "2026-07-01T00:00:00.000Z",
+      lastSleepAt: "2026-07-20T01:00:00.000Z",
+      lastStartedAt: "2026-07-20T00:55:00.000Z",
+      faultAt: "2026-07-20T01:05:00.000Z",
+      faultReason: "Inbox could not be moved",
+    };
+    const expected = {
+      slug: legacy.slug,
+      title: legacy.title,
+      sleepEnabled: legacy.sleepEnabled,
+      thresholdFiles: legacy.thresholdFiles,
+      thresholdMinutes: legacy.thresholdMinutes,
+      discoveredAt: legacy.createdAt,
+      lastSleepAt: legacy.lastSleepAt,
+      lastStartedAt: legacy.lastStartedAt,
+      faultAt: legacy.faultAt,
+      faultReason: legacy.faultReason,
+    };
+
+    expect(importLegacyEngramSettings([legacy], db)).toEqual({ imported: 1, discovered: 1 });
+    expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
+
+    expect(
+      importLegacyEngramSettings(
+        [{ ...legacy, title: "Changed", lastSleepAt: null, faultAt: null, faultReason: null }],
+        db,
+      ),
+    ).toEqual({ imported: 0, discovered: 1 });
+    expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
+    expect(() => {
+      db.exec("BEGIN IMMEDIATE");
+      db.exec("ROLLBACK");
+    }).not.toThrow();
+  });
+
+  it("retains a Memory Space fault until a verified run clears it", () => {
+    const db = createDb();
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "faulted",
+          sleepEnabled: true,
+          thresholdFiles: 10,
+          thresholdMinutes: 60,
+          faultAt: "2026-07-20T01:00:00.000Z",
+          faultReason: "Move failed",
+        },
+      ],
+      db,
+    );
+
+    expect(updateEngramMemorySettings("faulted", { thresholdFiles: 20 }, db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: "2026-07-20T01:00:00.000Z",
+      faultReason: "Move failed",
+    });
+    expect(updateEngramMemorySettings("faulted", { sleepEnabled: false }, db)).toMatchObject({
+      sleepEnabled: false,
+      faultReason: "Move failed",
+    });
+    expect(updateEngramMemorySettings("faulted", { sleepEnabled: true }, db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: "2026-07-20T01:00:00.000Z",
+      faultReason: "Move failed",
+    });
+  });
+
+  it("re-times queued work when the operator changes the start interval", () => {
+    const db = createDb();
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "paced",
+          sleepEnabled: true,
+          thresholdFiles: 1,
+          thresholdMinutes: 60,
+          lastStartedAt: "2026-07-21T11:30:00.000Z",
+        },
+      ],
+      db,
+    );
+    const queued = enqueueEngram(
+      {
+        slug: "paced",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 1,
+        notBeforeAt: Date.parse("2026-07-21T12:30:00.000Z"),
+      },
+      db,
+    );
+
+    updateEngramCoordinatorSettings({ minStartIntervalMinutes: 120 }, db);
+    expect(listEngramQueue({}, db).items[0]).toMatchObject({
+      id: queued.id,
+      notBeforeAt: Date.parse("2026-07-21T13:30:00.000Z"),
+    });
+    expect(
+      claimNextEngram(1, "coordinator-a", 1_000, Date.parse("2026-07-21T13:00:00.000Z"), db),
+    ).toBeNull();
+
+    updateEngramCoordinatorSettings({ minStartIntervalMinutes: 60 }, db);
+    expect(listEngramQueue({}, db).items[0]?.notBeforeAt).toBe(
+      Date.parse("2026-07-21T12:30:00.000Z"),
+    );
+  });
+
+  it("syncs newly discovered Memory Spaces without overwriting DB-owned settings", () => {
+    const db = createDb();
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "existing",
+          title: "Old title",
+          sleepEnabled: false,
+          thresholdFiles: 7,
+          thresholdMinutes: 90,
+          createdAt: "2026-06-01T00:00:00.000Z",
+        },
+      ],
+      db,
+    );
+
+    const inventory = [
+      {
+        slug: "existing",
+        title: "Current title",
+        sleepEnabled: true,
+        thresholdFiles: 100,
+        thresholdMinutes: 120,
+        createdAt: "2026-07-01T00:00:00.000Z",
+      },
+      {
+        slug: "new-space",
+        title: "New space",
+        sleepEnabled: true,
+        thresholdFiles: 12,
+        thresholdMinutes: 75,
+        createdAt: "2026-07-20T00:00:00.000Z",
+      },
+      {
+        slug: "undated",
+        title: "Undated",
+        sleepEnabled: true,
+        thresholdFiles: 5,
+        thresholdMinutes: 60,
+      },
+    ];
+
+    expect(syncEngramMemoryInventory(inventory, db)).toEqual({
+      inserted: 2,
+      updated: 1,
+      discovered: 3,
+    });
+    expect(getEngramMemorySettings("existing", db)).toMatchObject({
+      title: "Current title",
+      sleepEnabled: false,
+      thresholdFiles: 7,
+      thresholdMinutes: 90,
+      discoveredAt: "2026-06-01T00:00:00.000Z",
+    });
+    expect(getEngramMemorySettings("new-space", db)).toMatchObject({
+      title: "New space",
+      sleepEnabled: true,
+      thresholdFiles: 12,
+      thresholdMinutes: 75,
+      discoveredAt: "2026-07-20T00:00:00.000Z",
+    });
+    expect(getEngramMemorySettings("undated", db)?.discoveredAt).toBeNull();
+    expect(syncEngramMemoryInventory(inventory, db)).toEqual({
+      inserted: 0,
+      updated: 0,
+      discovered: 3,
+    });
+  });
+
+  it("removes deleted or renamed inventory rows, preserves run history, and supports re-registration", () => {
+    const db = createDb();
+    seedSpaces(db, ["old-space"]);
+    const { queueId } = startRun(db, "old-space", "old-run");
+    cancelActiveEngram(queueId, "test history", db);
+
+    syncEngramMemoryInventory(
+      [
+        {
+          slug: "renamed-space",
+          title: "Renamed",
+          sleepEnabled: true,
+          thresholdFiles: 4,
+          thresholdMinutes: 30,
+        },
+      ],
+      db,
+    );
+
+    expect(getEngramMemorySettings("old-space", db)).toBeNull();
+    expect(getEngramMemorySettings("renamed-space", db)?.title).toBe("Renamed");
+    expect(getEngramRun("old-run", db)?.status).toBe("cancelled");
+
+    syncEngramMemoryInventory([], db);
+    expect(getEngramMemorySettings("renamed-space", db)).toBeNull();
+
+    syncEngramMemoryInventory(
+      [
+        {
+          slug: "old-space",
+          title: "Registered again",
+          sleepEnabled: false,
+          thresholdFiles: 8,
+          thresholdMinutes: 90,
+        },
+      ],
+      db,
+    );
+    expect(getEngramMemorySettings("old-space", db)).toMatchObject({
+      title: "Registered again",
+      sleepEnabled: false,
+      thresholdFiles: 8,
+      thresholdMinutes: 90,
+    });
+    expect(getEngramRun("old-run", db)?.status).toBe("cancelled");
+  });
+
+  it("will not enqueue or claim work for a disabled Memory Space", () => {
+    const db = createDb();
+    seedSpaces(db, ["disabled-space"]);
+    const queued = enqueue(db, "disabled-space");
+    updateEngramMemorySettings("disabled-space", { sleepEnabled: false }, db);
+
+    expect(claimNextEngram(1, "coordinator-a", 1_000, BASE_TIME, db)).toBeNull();
+    expect(listEngramQueue({}, db).items).toContainEqual(
+      expect.objectContaining({ id: queued.id, status: "queued" }),
+    );
+    expect(() => enqueue(db, "disabled-space")).toThrow("engram_memory_space_sleep_disabled");
+  });
+
+  it("claims, prepares and starts a run under one live lease owner", () => {
+    const db = createDb();
+    seedSpaces(db, ["one"]);
+    enqueue(db, "one");
+    const claimed = claimNextEngram(1, "coordinator-a", 1_000, BASE_TIME, db);
+
+    expect(claimed).toMatchObject({
+      status: "launching",
+      attempts: 1,
+      leaseOwner: "coordinator-a",
+      leaseExpiresAt: BASE_TIME + 1_000,
+      updatedAt: BASE_TIME,
+    });
+    expect(() =>
+      prepare(
+        db,
+        claimed!.id,
+        "coordinator-b",
+        "agent:engram:sleep:one:session",
+        BASE_TIME + 2_000,
+      ),
+    ).toThrow("engram_queue_claim_lost");
+
+    const prepared = prepare(
+      db,
+      claimed!.id,
+      "coordinator-a",
+      "agent:engram:sleep:one:session",
+      BASE_TIME + 2_000,
+    );
+    expect(prepared).toMatchObject({
+      sessionKey: "agent:engram:sleep:one:session",
+      pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
+      leaseExpiresAt: BASE_TIME + 2_000,
+    });
+    expect(getActiveEngramBySession(prepared.sessionKey!, db)?.status).toBe("launching");
+
+    expect(() =>
+      markEngramRunning(
+        {
+          queueId: claimed!.id,
+          runId: "run-one",
+          agentRunId: "agent-run-one",
+          leaseOwner: "coordinator-b",
+        },
+        db,
+      ),
+    ).toThrow("engram_queue_claim_lost");
+    expect(getEngramRun("run-one", db)).toBeNull();
+
+    expect(
+      markEngramRunning(
+        {
+          queueId: claimed!.id,
+          runId: "run-one",
+          agentRunId: "agent-run-one",
+          leaseOwner: "coordinator-a",
+        },
+        db,
+      ),
+    ).toMatchObject({
+      id: "run-one",
+      queueId: claimed!.id,
+      status: "running",
+      pendingBefore: 2,
+      sessionKey: prepared.sessionKey,
+    });
+    expect(listEngramQueue({}, db).items[0]).toMatchObject({
+      status: "running",
+      agentRunId: "agent-run-one",
+      lastCheckpointAt: BASE_TIME,
+      nextHealthCheckAt: BASE_TIME + 10 * 60_000,
+      healthCheckDeadline: null,
+      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+    });
+  });
+
+  it("opens the global cooldown atomically and trips the circuit on the seventh failure", () => {
+    const db = createDb();
+    seedSpaces(db, ["manual"]);
+    enqueueEngram({ slug: "manual", triggerKind: "manual", reason: "manual", priority: 100 }, db);
+
+    const first = recordEngramSuspiciousFailure({ reason: "First failure", now: BASE_TIME }, db);
+    expect(first).toMatchObject({
+      circuitTripped: false,
+      settings: {
+        enabled: true,
+        consecutiveFailures: 1,
+        cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+        probationAfterAt: BASE_TIME + 24 * 60 * 60_000,
+        lastFailureReason: "First failure",
+      },
+    });
+    expect(claimNextEngram(2, "owner", 1_000, BASE_TIME + 1, db)).toBeNull();
+
+    for (let failure = 2; failure <= 7; failure += 1) {
+      const transition = recordEngramSuspiciousFailure(
+        { reason: `Failure ${failure}`, now: BASE_TIME + failure },
+        db,
+      );
+      expect(transition.circuitTripped).toBe(failure === 7);
+    }
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      enabled: false,
+      consecutiveFailures: 7,
+      lastFailureReason: "Failure 7",
+      circuitDisabledAt: BASE_TIME + 7,
+      circuitDisabledReason: "Failure 7",
+    });
+
+    expect(clearEngramCircuitCooldown(BASE_TIME + 10, db)).toMatchObject({
+      enabled: false,
+      consecutiveFailures: 7,
+      cooldownUntil: null,
+      probationAfterAt: BASE_TIME + 10,
+    });
+    expect(() => updateEngramCoordinatorSettings({ enabled: true }, db)).toThrow(
+      "engram_circuit_reenable_required",
+    );
+    expect(reenableEngramCircuit(BASE_TIME + 11, db)).toMatchObject({
+      enabled: true,
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+      circuitDisabledAt: null,
+      circuitDisabledReason: null,
+      probationAfterAt: BASE_TIME + 11,
+      lastFailureReason: "Failure 7",
+    });
+    expect(
+      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME + 12, now: BASE_TIME + 13 }, db),
+    ).toMatchObject({
+      accepted: true,
+      settings: { consecutiveFailures: 0, probationAfterAt: null },
+    });
+    expect(() => updateEngramCoordinatorSettings({ minStartIntervalMinutes: 59 }, db)).toThrow(
+      "min_start_interval_minutes_out_of_range",
+    );
+    expect(() => updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 9 }, db)).toThrow(
+      "health_check_interval_minutes_out_of_range",
+    );
+    expect(() => updateEngramCoordinatorSettings({ healthReplyMinutes: 4 }, db)).toThrow(
+      "health_reply_minutes_out_of_range",
+    );
+  });
+
+  it("accepts only a run started after the latest cooldown or operator clear as probation", () => {
+    const db = createDb();
+    recordEngramSuspiciousFailure({ reason: "Suspicious", now: BASE_TIME, cooldownMs: 1_000 }, db);
+
+    expect(
+      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME - 1, now: BASE_TIME + 1_000 }, db),
+    ).toMatchObject({ accepted: false, settings: { consecutiveFailures: 1 } });
+    expect(clearEngramCircuitCooldown(BASE_TIME + 1_100, db).consecutiveFailures).toBe(1);
+    expect(
+      recordEngramProbationarySuccess(
+        { runStartedAt: BASE_TIME + 1_100, now: BASE_TIME + 1_200 },
+        db,
+      ).accepted,
+    ).toBe(false);
+    expect(
+      recordEngramProbationarySuccess(
+        { runStartedAt: BASE_TIME + 1_101, now: BASE_TIME + 1_200 },
+        db,
+      ),
+    ).toMatchObject({ accepted: true, settings: { consecutiveFailures: 0 } });
+  });
+
+  it("settles runs atomically and advances last sleep only after useful completion", () => {
+    const db = createDb();
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "work",
+          sleepEnabled: true,
+          thresholdFiles: 10,
+          thresholdMinutes: 60,
+          lastSleepAt: "2026-07-19T00:00:00.000Z",
+        },
+      ],
+      db,
+    );
+    startRun(db, "work", "failed-run");
+
+    expect(
+      finishEngramRun(
+        { runId: "failed-run", status: "failed", pendingAfter: null, error: "Provider failed" },
+        db,
+      ),
+    ).toMatchObject({ status: "failed" });
+    expect(getEngramMemorySettings("work", db)).toMatchObject({
+      sleepEnabled: true,
+      lastSleepAt: "2026-07-19T00:00:00.000Z",
+      faultReason: "Provider failed",
+    });
+
+    vi.setSystemTime(BASE_TIME + 5_000);
+    startRun(db, "work", "partial-run");
+    expect(
+      finishEngramRun(
+        { runId: "partial-run", status: "partial", pendingAfter: 1, summary: { moved: 2 } },
+        db,
+      ),
+    ).toMatchObject({ status: "partial", pendingAfter: 1, summary: { moved: 2 } });
+    expect(getEngramMemorySettings("work", db)?.lastSleepAt).toBe(
+      new Date(BASE_TIME + 5_000).toISOString(),
+    );
+    expect(getEngramMemorySettings("work", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
+      faultReason: null,
+    });
+    expect(listEngramQueue({}, db)).toMatchObject({ items: [], total: 0, hasMore: false });
+    expect(listEngramRuns({ limit: 1 }, db)).toMatchObject({
+      total: 2,
+      hasMore: true,
+      limit: 1,
+      offset: 0,
+    });
+  });
+
+  it("schedules periodic health checks and accepts only owner-held checkpoints", () => {
+    const db = createDb();
+    seedSpaces(db, ["health"]);
+    const { queueId } = startRun(db, "health", "health-run", "health-owner");
+    const firstCheckAt = BASE_TIME + 10 * 60_000;
+
+    expect(() =>
+      recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: BASE_TIME + 1 }, db),
+    ).toThrow("engram_checkpoint_claim_lost");
+    expect(listEngramHealthChecksDue(firstCheckAt - 1, 10, db)).toEqual([]);
+    expect(listEngramHealthChecksDue(firstCheckAt, 10, db).map((item) => item.id)).toEqual([
+      queueId,
+    ]);
+    expect(() =>
+      markEngramHealthCheckSent({ queueId, leaseOwner: "wrong", now: firstCheckAt }, db),
+    ).toThrow("engram_health_check_claim_lost");
+
+    const awaitingReply = markEngramHealthCheckSent(
+      { queueId, leaseOwner: "health-owner", now: firstCheckAt },
+      db,
+    );
+    const deadline = firstCheckAt + 5 * 60_000;
+    expect(awaitingReply).toMatchObject({
+      nextHealthCheckAt: null,
+      healthCheckDeadline: deadline,
+      leaseExpiresAt: deadline,
+    });
+    expect(listEngramMissedHealthChecks(deadline - 1, 10, db)).toEqual([]);
+    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([
+      queueId,
+    ]);
+    expect(() =>
+      recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: deadline }, db),
+    ).toThrow("engram_checkpoint_claim_lost");
+
+    const checkpointAt = deadline - 1;
+    const checkpointed = recordEngramCheckpoint(
+      { queueId, leaseOwner: "health-owner", now: checkpointAt },
+      db,
+    );
+    expect(checkpointed).toMatchObject({
+      lastCheckpointAt: checkpointAt,
+      nextHealthCheckAt: checkpointAt + 10 * 60_000,
+      healthCheckDeadline: null,
+      leaseExpiresAt: checkpointAt + 15 * 60_000,
+    });
+    expect(() =>
+      recordEngramCheckpoint({ queueId, leaseOwner: "wrong", now: checkpointAt }, db),
+    ).toThrow("engram_checkpoint_claim_lost");
+  });
+
+  it("settles a missed health-check deadline as one recoverable failure event", () => {
+    const db = createDb();
+    seedSpaces(db, ["silent"]);
+    const { queueId } = startRun(db, "silent", "silent-run", "health-owner");
+    const firstCheckAt = BASE_TIME + 10 * 60_000;
+    const deadline = firstCheckAt + 5 * 60_000;
+    markEngramHealthCheckSent({ queueId, leaseOwner: "health-owner", now: firstCheckAt }, db);
+
+    expect(recoverExpiredEngramLeases(deadline, db)).toEqual({
+      requeuedQueueIds: [],
+      faultedRunIds: ["silent-run"],
+      orphanedQueueIds: [],
+      failureEvents: [
+        {
+          slug: "silent",
+          reason: "Engram run missed its health-check deadline",
+          runId: "silent-run",
+        },
+      ],
+    });
+    expect(getEngramRun("silent-run", db)).toMatchObject({
+      status: "timed_out",
+      error: "Engram run missed its health-check deadline",
+    });
+    expect(getEngramMemorySettings("silent", db)).toMatchObject({
+      sleepEnabled: true,
+      faultReason: "Engram run missed its health-check deadline",
+    });
+    expect(listActiveEngramQueueItems(db)).toEqual([]);
+  });
+
+  it("rolls back terminal history when the corresponding active queue row is missing", () => {
+    const db = createDb();
+    seedSpaces(db, ["broken"]);
+    const { queueId } = startRun(db, "broken", "broken-run");
+    db.prepare("DELETE FROM engram_queue WHERE id = ?").run(queueId);
+
+    expect(() =>
+      finishEngramRun({ runId: "broken-run", status: "completed", pendingAfter: 0 }, db),
+    ).toThrow("engram_queue_settlement_lost");
+    expect(getEngramRun("broken-run", db)?.status).toBe("running");
+    expect(getEngramMemorySettings("broken", db)?.lastSleepAt).toBeNull();
+  });
+
+  it("faults a running queue by updating its actual run record", () => {
+    const db = createDb();
+    seedSpaces(db, ["legal"]);
+    const { queueId } = startRun(db, "legal", "actual-run");
+
+    expect(faultEngramQueueItem(queueId, "Workspace move failed", "timed_out", db)).toMatchObject({
+      id: "actual-run",
+      queueId,
+      status: "timed_out",
+      error: "Workspace move failed",
+    });
+    expect(listEngramRuns({}, db).items.map((run) => run.id)).toEqual(["actual-run"]);
+    expect(getEngramMemorySettings("legal", db)).toMatchObject({
+      sleepEnabled: true,
+      faultReason: "Workspace move failed",
+      lastSleepAt: null,
+    });
+  });
+
+  it("cancels running and launching siblings without faulting Memory Spaces", () => {
+    const db = createDb();
+    seedSpaces(db, ["running-sibling", "launching-sibling"]);
+    const running = startRun(db, "running-sibling", "running-sibling-run", "owner");
+
+    enqueue(db, "launching-sibling");
+    const launching = claimNextEngram(2, "owner", 60_000, BASE_TIME, db)!;
+    prepare(
+      db,
+      launching.id,
+      "owner",
+      "agent:engram:sleep:launching-sibling:run",
+      BASE_TIME + 60_000,
+    );
+
+    expect(listActiveEngramQueueItems(db).map((item) => item.id)).toEqual([
+      running.queueId,
+      launching.id,
+    ]);
+    expect(
+      cancelActiveEngram(running.queueId, "Cancelled after sibling failure", db),
+    ).toMatchObject({
+      id: "running-sibling-run",
+      status: "cancelled",
+      error: "Cancelled after sibling failure",
+    });
+    expect(cancelActiveEngram(launching.id, "Cancelled after sibling failure", db)).toMatchObject({
+      id: `engram-cancel:${launching.id}`,
+      status: "cancelled",
+      sessionKey: "agent:engram:sleep:launching-sibling:run",
+      error: "Cancelled after sibling failure",
+    });
+    expect(cancelActiveEngram(launching.id, "Already gone", db)).toBeNull();
+    expect(listActiveEngramQueueItems(db)).toEqual([]);
+    expect(getEngramMemorySettings("running-sibling", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
+      faultReason: null,
+    });
+    expect(getEngramMemorySettings("launching-sibling", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
+      faultReason: null,
+    });
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+  });
+
+  it("rolls back the whole failure episode if the circuit transition cannot persist", () => {
+    const db = createDb();
+    seedSpaces(db, ["trigger", "sibling"]);
+    const trigger = startRun(db, "trigger", "trigger-run", "owner");
+    const sibling = startRun(db, "sibling", "sibling-run", "owner");
+    db.exec(`
+      CREATE TRIGGER fail_engram_circuit_transition
+      BEFORE UPDATE OF consecutive_failures ON engram_coordinator_settings
+      WHEN NEW.consecutive_failures > OLD.consecutive_failures
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated circuit persistence failure');
+      END
+    `);
+
+    expect(() =>
+      recordEngramFailureEpisode(
+        {
+          triggerQueueId: trigger.queueId,
+          reason: "Completion made no verified progress",
+          status: "failed",
+          now: BASE_TIME,
+        },
+        db,
+      ),
+    ).toThrow(/simulated circuit persistence failure/);
+    expect(getEngramRun("trigger-run", db)?.status).toBe("running");
+    expect(getEngramRun("sibling-run", db)?.status).toBe("running");
+    expect(listActiveEngramQueueItems(db).map((item) => item.id)).toEqual(
+      expect.arrayContaining([trigger.queueId, sibling.queueId]),
+    );
+    expect(getEngramMemorySettings("trigger", db)?.faultReason).toBeNull();
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+
+    db.exec("DROP TRIGGER fail_engram_circuit_transition");
+    expect(
+      recordEngramFailureEpisode(
+        {
+          triggerQueueId: trigger.queueId,
+          reason: "Completion made no verified progress",
+          status: "failed",
+          now: BASE_TIME,
+        },
+        db,
+      ),
+    ).toMatchObject({
+      applied: true,
+      faultedRunIds: ["trigger-run"],
+      cancelledRunIds: ["sibling-run"],
+      settings: { consecutiveFailures: 1 },
+    });
+    expect(getEngramRun("trigger-run", db)?.status).toBe("failed");
+    expect(getEngramRun("sibling-run", db)?.status).toBe("cancelled");
+    expect(listActiveEngramQueueItems(db)).toEqual([]);
+  });
+
+  it("atomically settles recovered launches, active siblings and the circuit", () => {
+    const db = createDb();
+    seedSpaces(db, ["expired-launch", "active-sibling"]);
+    enqueue(db, "expired-launch");
+    const prepared = claimNextEngram(2, "old-owner", 100, BASE_TIME, db)!;
+    prepare(db, prepared.id, "old-owner", "agent:engram:sleep:expired-launch:old", BASE_TIME + 100);
+    const sibling = startRun(db, "active-sibling", "active-sibling-run", "owner", 60_000);
+    db.exec(`
+      CREATE TRIGGER fail_recovered_engram_circuit_transition
+      BEFORE UPDATE OF consecutive_failures ON engram_coordinator_settings
+      WHEN NEW.consecutive_failures > OLD.consecutive_failures
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated recovered circuit persistence failure');
+      END
+    `);
+
+    expect(() => recoverExpiredEngramLaunches(BASE_TIME + 101, db)).toThrow(
+      /simulated recovered circuit persistence failure/,
+    );
+    expect(listActiveEngramQueueItems(db)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: prepared.id, status: "launching" }),
+        expect.objectContaining({ id: sibling.queueId, status: "running" }),
+      ]),
+    );
+    expect(getEngramRun(`engram-launch:${prepared.id}`, db)).toBeNull();
+    expect(getEngramRun("active-sibling-run", db)?.status).toBe("running");
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+
+    db.exec("DROP TRIGGER fail_recovered_engram_circuit_transition");
+    expect(recoverExpiredEngramLaunches(BASE_TIME + 101, db)).toEqual({
+      requeuedQueueIds: [],
+      faultedRunIds: [`engram-launch:${prepared.id}`],
+      orphanedQueueIds: [],
+      failureEvents: [
+        {
+          slug: "expired-launch",
+          reason: "Prepared Engram launch lease expired before ownership was confirmed",
+          runId: `engram-launch:${prepared.id}`,
+        },
+      ],
+    });
+    expect(getEngramRun(`engram-launch:${prepared.id}`, db)?.status).toBe("timed_out");
+    expect(getEngramRun("active-sibling-run", db)?.status).toBe("cancelled");
+    expect(listActiveEngramQueueItems(db)).toEqual([]);
+    expect(getEngramMemorySettings("expired-launch", db)?.faultReason).toBe(
+      "Prepared Engram launch lease expired before ownership was confirmed",
+    );
+    expect(getEngramMemorySettings("active-sibling", db)?.faultReason).toBeNull();
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 101 + 24 * 60 * 60_000,
+    });
+  });
+
+  it("immediately recovers leases owned by a previous gateway process", () => {
+    const db = createDb();
+    seedSpaces(db, ["unprepared", "prepared", "running"]);
+
+    enqueue(db, "unprepared");
+    const unprepared = claimNextEngram(3, "old-owner", 1_000, BASE_TIME, db)!;
+
+    enqueue(db, "prepared");
+    const prepared = claimNextEngram(3, "old-owner", 100, BASE_TIME, db)!;
+    prepare(db, prepared.id, "old-owner", "agent:engram:sleep:prepared:old", BASE_TIME + 100);
+
+    enqueue(db, "running");
+    const running = claimNextEngram(3, "old-owner", 100, BASE_TIME, db)!;
+    prepare(db, running.id, "old-owner", "agent:engram:sleep:running:old", BASE_TIME + 100);
+    markEngramRunning(
+      {
+        queueId: running.id,
+        runId: "interrupted-run",
+        agentRunId: "agent-run-interrupted",
+        leaseOwner: "old-owner",
+      },
+      db,
+    );
+
+    const recovery = recoverEngramLeases("new-owner", BASE_TIME + 101, db);
+    expect(recovery).toEqual({
+      requeuedQueueIds: [unprepared.id],
+      faultedRunIds: [`engram-launch:${prepared.id}`, "interrupted-run"],
+      orphanedQueueIds: [],
+      failureEvents: [
+        {
+          slug: "prepared",
+          reason: "Prepared Engram launch interrupted by gateway restart",
+          runId: `engram-launch:${prepared.id}`,
+        },
+        {
+          slug: "running",
+          reason: "Engram run interrupted by gateway restart",
+          runId: "interrupted-run",
+        },
+      ],
+    });
+    expect(listEngramQueue({}, db).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: unprepared.id, status: "queued", leaseOwner: null }),
+      ]),
+    );
+    expect(getActiveEngramBySession("agent:engram:sleep:prepared:old", db)).toBeNull();
+    expect(getEngramRun(`engram-launch:${prepared.id}`, db)?.status).toBe("failed");
+    expect(getEngramRun("interrupted-run", db)?.status).toBe("failed");
+    expect(getEngramMemorySettings("prepared", db)).toMatchObject({
+      sleepEnabled: true,
+      faultReason: "Prepared Engram launch interrupted by gateway restart",
+    });
+    expect(getEngramMemorySettings("running", db)).toMatchObject({
+      sleepEnabled: true,
+      faultReason: "Engram run interrupted by gateway restart",
+    });
+
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+    expect(claimNextEngram(3, "new-owner", 500, BASE_TIME + 101, db)).toBeNull();
+    clearEngramCircuitCooldown(BASE_TIME + 102, db);
+    const reclaimed = claimNextEngram(3, "new-owner", 500, BASE_TIME + 102, db);
+    expect(reclaimed?.id).toBe(unprepared.id);
+    expect(reclaimed).toMatchObject({
+      status: "launching",
+      attempts: 2,
+      leaseOwner: "new-owner",
+      leaseExpiresAt: BASE_TIME + 602,
+    });
+  });
+
+  it("returns bounded queue pages with stable totals", () => {
+    const db = createDb();
+    seedSpaces(db, ["one", "two", "three"]);
+    enqueue(db, "one", 3);
+    enqueue(db, "two", 2);
+    enqueue(db, "three", 1);
+
+    expect(listEngramQueue({ limit: 2 }, db)).toMatchObject({
+      total: 3,
+      hasMore: true,
+      limit: 2,
+      offset: 0,
+    });
+    expect(listEngramQueue({ limit: 2, offset: 2 }, db)).toMatchObject({
+      total: 3,
+      hasMore: false,
+      limit: 2,
+      offset: 2,
+    });
+    expect(listEngramQueue({ limit: 1_000 }, db).limit).toBe(200);
+  });
+});

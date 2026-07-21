@@ -16,6 +16,12 @@ import {
   ensureContextEnginesInitialized,
   resolveContextEngine,
 } from "../../context-engine/index.js";
+import { assertEngramExecutionAdmission } from "../../engram/admission.js";
+import {
+  resolveEngramPromptBuildResult,
+  type EngramPromptBuildResolution,
+} from "../../engram/prompt-boundary.js";
+import { clampEngramTools, isEngramAgentId } from "../../engram/runtime-policy.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
@@ -526,6 +532,13 @@ function containsRealConversationMessages(messages: AgentMessage[]): boolean {
   );
 }
 
+function resolveCompactionSystemPrompt(params: {
+  engramPromptBuild: EngramPromptBuildResolution | null;
+  buildOrdinary: () => string;
+}): string {
+  return params.engramPromptBuild?.systemPrompt ?? params.buildOrdinary();
+}
+
 function estimateTokensAfterCompaction(params: {
   messagesAfter: AgentMessage[];
   observedTokenCount?: number;
@@ -622,11 +635,37 @@ export async function compactEmbeddedPiSessionDirect(
   const maxAttempts = params.maxAttempts ?? 1;
   const runId = params.runId ?? params.sessionId;
   const resolvedWorkspace = resolveUserPath(params.workspaceDir);
+  const headerAgentId = resolveSessionAgentId({
+    sessionKey: params.sessionKey,
+    config: params.config,
+  });
+  assertEngramExecutionAdmission({
+    agentId: headerAgentId,
+    sessionKey: params.sessionKey,
+  });
   ensureRuntimePluginsLoaded({
     config: params.config,
     workspaceDir: resolvedWorkspace,
-    allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+    ...(params.allowGatewaySubagentBinding === undefined
+      ? {}
+      : { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }),
   });
+  const engramPromptBuild = isEngramAgentId(headerAgentId)
+    ? await resolveEngramPromptBuildResult({
+        prompt: params.customInstructions ?? "",
+        hookCtx: {
+          agentId: headerAgentId,
+          sessionKey: params.sessionKey,
+          sessionId: params.sessionId,
+          workspaceDir: resolvedWorkspace,
+          messageProvider: params.messageProvider,
+          trigger: params.trigger ?? "manual",
+          channelId: params.messageChannel ?? params.messageProvider,
+        },
+        hookRunner: getGlobalHookRunner(),
+        warn: (message) => log.warn(message),
+      })
+    : null;
   // Resolve compaction model: prefer config override, then fall back to caller-supplied model
   const compactionModelOverride = params.config?.agents?.defaults?.compaction?.model?.trim();
   let provider: string;
@@ -739,10 +778,6 @@ export async function compactEmbeddedPiSessionDirect(
       : sandbox.workspaceDir
     : resolvedWorkspace;
   await fs.mkdir(effectiveWorkspace, { recursive: true });
-  const headerAgentId = resolveSessionAgentId({
-    sessionKey: params.sessionKey,
-    config: params.config,
-  });
   const headerSessionEntry = params.sessionKey
     ? getSessionEntry(
         resolveStorePath(params.config?.session?.store, { agentId: headerAgentId }),
@@ -839,30 +874,32 @@ export async function compactEmbeddedPiSessionDirect(
       tools: toolsEnabled ? toolsRaw : [],
       provider,
     });
-    const bundleMcpRuntime = toolsEnabled
-      ? await createBundleMcpToolRuntime({
-          workspaceDir: effectiveWorkspace,
-          agentId: headerAgentId,
-          cfg: params.config,
-          reservedToolNames: tools.map((tool) => tool.name),
-        })
-      : undefined;
-    const bundleLspRuntime = toolsEnabled
-      ? await createBundleLspToolRuntime({
-          workspaceDir: effectiveWorkspace,
-          agentId: headerAgentId,
-          cfg: params.config,
-          reservedToolNames: [
-            ...tools.map((tool) => tool.name),
-            ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
-          ],
-        })
-      : undefined;
-    const effectiveTools = [
-      ...tools,
-      ...(bundleMcpRuntime?.tools ?? []),
-      ...(bundleLspRuntime?.tools ?? []),
-    ];
+    const bundleMcpRuntime =
+      toolsEnabled && !isEngramAgentId(headerAgentId)
+        ? await createBundleMcpToolRuntime({
+            workspaceDir: effectiveWorkspace,
+            agentId: headerAgentId,
+            cfg: params.config,
+            reservedToolNames: tools.map((tool) => tool.name),
+          })
+        : undefined;
+    const bundleLspRuntime =
+      toolsEnabled && !isEngramAgentId(headerAgentId)
+        ? await createBundleLspToolRuntime({
+            workspaceDir: effectiveWorkspace,
+            agentId: headerAgentId,
+            cfg: params.config,
+            reservedToolNames: [
+              ...tools.map((tool) => tool.name),
+              ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
+            ],
+          })
+        : undefined;
+    const effectiveTools = clampEngramTools({
+      agentId: headerAgentId,
+      tools: [...tools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
+      canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? true,
+    });
     logToolSchemasForGoogle({ tools: effectiveTools, provider });
     const machineName = await getMachineDisplayName();
     const runtimeChannel = normalizeMessageChannel(params.messageChannel ?? params.messageProvider);
@@ -963,33 +1000,37 @@ export async function compactEmbeddedPiSessionDirect(
         : "full";
     const ttsHint = params.config ? buildTtsSystemPromptHint(params.config) : undefined;
     const ownerDisplay = resolveOwnerDisplaySetting(params.config);
-    const appendPrompt = buildEmbeddedSystemPrompt({
-      workspaceDir: effectiveWorkspace,
-      defaultThinkLevel: params.thinkLevel,
-      reasoningLevel: params.reasoningLevel ?? "off",
-      extraSystemPrompt: params.extraSystemPrompt,
-      ownerNumbers: params.ownerNumbers,
-      ownerDisplay: ownerDisplay.ownerDisplay,
-      ownerDisplaySecret: ownerDisplay.ownerDisplaySecret,
-      reasoningTagHint,
-      heartbeatPrompt: isDefaultAgent
-        ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
-        : undefined,
-      skillsPrompt,
-      ttsHint,
-      promptMode,
-      acpEnabled: params.config?.acp?.enabled !== false,
-      runtimeInfo,
-      reactionGuidance,
-      messageToolHints,
-      sandboxInfo,
-      tools: effectiveTools,
-      modelAliasLines: buildModelAliasLines(params.config),
-      userTimezone,
-      userTime,
-      userTimeFormat,
-      contextFiles,
-      memoryCitationsMode: params.config?.memory?.citations,
+    const appendPrompt = resolveCompactionSystemPrompt({
+      engramPromptBuild,
+      buildOrdinary: () =>
+        buildEmbeddedSystemPrompt({
+          workspaceDir: effectiveWorkspace,
+          defaultThinkLevel: params.thinkLevel,
+          reasoningLevel: params.reasoningLevel ?? "off",
+          extraSystemPrompt: params.extraSystemPrompt,
+          ownerNumbers: params.ownerNumbers,
+          ownerDisplay: ownerDisplay.ownerDisplay,
+          ownerDisplaySecret: ownerDisplay.ownerDisplaySecret, // secret-scan-ok
+          reasoningTagHint,
+          heartbeatPrompt: isDefaultAgent
+            ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
+            : undefined,
+          skillsPrompt,
+          ttsHint,
+          promptMode,
+          acpEnabled: params.config?.acp?.enabled !== false,
+          runtimeInfo,
+          reactionGuidance,
+          messageToolHints,
+          sandboxInfo,
+          tools: effectiveTools,
+          modelAliasLines: buildModelAliasLines(params.config),
+          userTimezone,
+          userTime,
+          userTimeFormat,
+          contextFiles,
+          memoryCitationsMode: params.config?.memory?.citations,
+        }),
     });
     const systemPromptOverride = createSystemPromptOverride(appendPrompt);
 
@@ -1516,6 +1557,7 @@ export const __testing = {
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
   estimateTokensAfterCompaction,
+  resolveCompactionSystemPrompt,
   buildBeforeCompactionHookMetrics,
   runBeforeCompactionHooks,
   runAfterCompactionHooks,

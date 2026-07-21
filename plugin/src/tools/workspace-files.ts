@@ -54,6 +54,7 @@ async function resolveAccessibleRef(
   workspaceId: string;
   workspaceRoot: string;
   basePath?: string;
+  entitlement?: "workspace" | "job" | "memory" | "memory_sleep";
   ref: WorkspaceRef;
 }> {
   const access = relativePath !== undefined
@@ -77,6 +78,7 @@ async function resolveAccessibleRef(
     workspaceId: access.workspace.id,
     workspaceRoot: access.workspace.localPath,
     basePath: access.basePath,
+    entitlement: access.entitlement,
     ref: { provider: "local", uri },
   };
 }
@@ -296,14 +298,16 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
-        const { ref } = await resolveAccessibleRef(
+        const resolved = await resolveAccessibleRef(
           workspaceId,
           basePath,
           context,
           "use",
           relPath ?? ".",
         );
-        const result = await listWorkspaceDirectory(ref, relPath, false);
+        const result = await listWorkspaceDirectory(resolved.ref, relPath, false, {
+          enforcePhysicalContainment: resolved.entitlement === "memory_sleep",
+        });
         return ok(result.entries);
       } catch (error) {
         return err("workspace_list_files_failed", (error as Error).message);
@@ -822,14 +826,16 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
         path?: string;
       };
       try {
-        const { ref } = await resolveAccessibleRef(
+        const resolved = await resolveAccessibleRef(
           workspaceId,
           basePath,
           context,
           "use",
           relPath ?? ".",
         );
-        const result = await searchWorkspace(ref, query, relPath, 50);
+        const result = await searchWorkspace(resolved.ref, query, relPath, 50, {
+          enforcePhysicalContainment: resolved.entitlement === "memory_sleep",
+        });
         return ok(result.hits);
       } catch (error) {
         return err("workspace_search_failed", (error as Error).message);

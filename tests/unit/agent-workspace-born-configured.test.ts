@@ -96,4 +96,20 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     });
     expect(readState(workspace)).toBeNull();
   });
+
+  it("creates only reserved runtime state and prompt config for Engram", async () => {
+    const workspace = path.join(dir, "ws-engram");
+    await bootstrapAgentWorkspace({
+      workspace,
+      agentDir: path.join(dir, "agent-engram"),
+      name: "Engram",
+      domain: "memory",
+      role: "engram",
+    });
+    expect(typeof readState(workspace)?.setupCompletedAt).toBe("string");
+    expect(fs.existsSync(path.join(workspace, "prompt-config.json"))).toBe(true);
+    for (const filename of ["AGENTS.md", "ROLE.md", "USER.md", "SENTRY.md"]) {
+      expect(fs.existsSync(path.join(workspace, filename))).toBe(false);
+    }
+  });
 });

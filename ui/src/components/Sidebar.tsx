@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -27,12 +27,14 @@ import {
   resolveSidebarAgentScope,
   sidebarAgentIdForPath,
 } from "@/lib/sidebar-agent-scope";
+import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import {
-  isSidebarSessionKeyVisible,
+  isSidebarSessionVisible,
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+  SIDEBAR_HIDDEN_AGENTS,
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
 } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
@@ -125,8 +127,6 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 
 const SIDEBAR_SESSIONS_LIMIT = 100;
 const PINNED_FETCH_LIMIT = 200;
-const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
-
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
 type SidebarSession = TaggedSessionRow & { sessionId?: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
@@ -333,19 +333,15 @@ function useSidebarSessions(
         const pinnedRows = (pinnedRes.ok && pinnedRes.payload
           ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
-        // Drop system-agent sessions (passthrough is title-generation,
-        // coordinator/workers are job-orchestration noise the operator
-        // doesn't want to scroll through in the recents list).
+        // Drop reserved runtime sessions. Passthrough handles title generation;
+        // Engram sleep runs have their own History page and must not expose
+        // ordinary chat actions here.
         //
         // Ordinary spawned subagents stay inline in their parent chat. Pair
         // threads and registry-backed job workers are durable agent-owned chats,
         // so the server-side exception and this client guard keep those visible.
-        const hiddenAgents = new Set(SIDEBAR_HIDDEN_AGENTS);
         const visible = (rows: SessionIndexListRow[]) =>
-          rows.filter((r) => {
-            if (r.agentId && hiddenAgents.has(r.agentId)) return false;
-            return isSidebarSessionKeyVisible(r.sessionKey);
-          });
+          rows.filter((r) => isSidebarSessionVisible(r.sessionKey, r.agentId));
         const nextSessions = visible(recentRows).map(rowToSidebarSession);
         const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
         // A full page of raw rows (pre-filter) means more are likely available.
@@ -467,6 +463,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const chatAgents = useMemo(() => filterChatCapableAgents(agents), [agents]);
 
   // Highlight the open chat's row from the URL so selection moves in the same
   // render as navigation. activeSession is only a fallback for legacy paths;
@@ -480,10 +477,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const routeAgentId = sidebarAgentIdForPath(location.pathname, null);
   const requestedAgentId = routeAgentId ?? selectedAgentId;
-  const agentScope = resolveSidebarAgentScope(agents, requestedAgentId, agentsReady);
+  const agentScope = resolveSidebarAgentScope(chatAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
-    agentsReady ? agents : [],
+    agentsReady ? chatAgents : [],
     projectSelectedAgentId,
     projectsEnabled ? selectedProjectId : undefined,
     unreadOnly,
@@ -492,7 +489,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
-  const filterAgent = useMemo(() => agents.find((a) => a.id === projectSelectedAgentId), [agents, projectSelectedAgentId]);
+  const filterAgent = useMemo(() => chatAgents.find((a) => a.id === projectSelectedAgentId), [chatAgents, projectSelectedAgentId]);
   const filterAgentName = projectSelectedAgentId
     ? filterAgent?.name || filterAgent?.identity?.name || projectSelectedAgentId
     : null;
@@ -504,8 +501,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // not clear the persisted selection while their agent is being resolved.
   useEffect(() => {
     if (routeAgentId || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
-    setSelectedAgentId(agents.some((agent) => agent.id === "main") ? "main" : null);
-  }, [agents, agentsReady, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
+    setSelectedAgentId(chatAgents.some((agent) => agent.id === "main") ? "main" : null);
+  }, [agentsReady, chatAgents, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -517,8 +514,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const scopeLabel = !agentsReady ? "Loading agents..." : projectSelectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
-    () => agentsReady ? rankAgentsByUsage(agents, usage, ["main", "general", "passthrough"]) : [],
-    [agents, agentsReady, usage],
+    () => agentsReady ? rankAgentsByUsage(chatAgents, usage, ["main", "general", "passthrough"]) : [],
+    [agentsReady, chatAgents, usage],
   );
   const pickAgent = useCallback((id: string | null) => {
     // A pick is a nav interaction too: collapse any open menu section above.
@@ -1147,6 +1144,7 @@ const systemNavItems: NavItem[] = [
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
   { to: "/manage/system", label: "Resources", icon: Cpu },
+  { to: "/manage/engram", label: "Engram", icon: MoonStar },
   { to: "/activity", label: "Messages", icon: MessageSquare },
   { to: "/devices", label: "Devices", icon: MonitorSmartphone },
   { to: "/backups", label: "Backups", icon: Archive },
@@ -1292,11 +1290,15 @@ export default function Sidebar() {
   const { data: navAgentsData, loading: navAgentsLoading } = useAgentsMonitor();
   const allNavAgents = useMemo(() => navAgentsData?.agents ?? [], [navAgentsData?.agents]);
   const { agents: navAgents, ready: projectNavAgentsReady } = useProjectScopedAgentsState(allNavAgents);
+  const chatNavAgents = useMemo(
+    () => filterChatCapableAgents(navAgents),
+    [navAgents],
+  );
   const navAgentsReady = !navAgentsLoading && projectNavAgentsReady;
   const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
-  const projectSelectedAgentId = resolveSidebarAgentScope(navAgents, requestedAgentId, navAgentsReady).agentId;
+  const projectSelectedAgentId = resolveSidebarAgentScope(chatNavAgents, requestedAgentId, navAgentsReady).agentId;
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
-  const scopedAgent = scopedAgentId ? navAgents.find((a) => a.id === scopedAgentId) : undefined;
+  const scopedAgent = scopedAgentId ? chatNavAgents.find((a) => a.id === scopedAgentId) : undefined;
   const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;
   const { settings: siteSettings, initials, derivedAvatarUrl, userAvatarUrl } = useSiteSettings();
   // The uploaded operator avatar: the optimistic just-cropped dataURL if present,

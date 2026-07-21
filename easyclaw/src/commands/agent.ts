@@ -12,6 +12,8 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import { withEngramRunAdmission } from "../engram/admission.js";
+import { assertEngramEmbeddedRuntime, isEngramAgentId } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("commands/agent");
@@ -46,7 +48,10 @@ import {
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js";
-import { AGENT_LANE_SUBAGENT } from "../agents/lanes.js";
+import {
+  resolveAgentLaneDefaultTimeoutSeconds,
+  resolveEmbeddedAgentRunTimeoutMs,
+} from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   combineModelFallbackAbortSignals,
@@ -490,12 +495,16 @@ function runAgentAttempt(params: {
   );
   const bootstrapPromptWarningSignature =
     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
-  if (params.opts.inputSystemEntry && isCliProvider(params.providerOverride, params.cfg)) {
+  const cliProvider = isCliProvider(params.providerOverride, params.cfg);
+  if (cliProvider) {
+    assertEngramEmbeddedRuntime({ agentId: params.sessionAgentId, runtime: "cli" });
+  }
+  if (params.opts.inputSystemEntry && cliProvider) {
     throw new Error(
       "Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.",
     );
   }
-  if (isCliProvider(params.providerOverride, params.cfg)) {
+  if (cliProvider) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
     const cliPrompt =
       params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
@@ -692,7 +701,11 @@ function runAgentAttempt(params: {
     authProfileIdSource: authProfileId ? params.sessionEntry?.authProfileOverrideSource : undefined,
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
-    timeoutMs: params.timeoutMs,
+    timeoutMs: resolveEmbeddedAgentRunTimeoutMs(
+      params.opts.lane,
+      params.timeoutMs,
+      params.sessionAgentId,
+    ),
     runId: params.runId,
     lane: params.opts.lane,
     abortSignal: combineModelFallbackAbortSignals(
@@ -830,13 +843,10 @@ async function prepareAgentCommandExecution(
   }
 
   const laneRaw = typeof opts.lane === "string" ? opts.lane.trim() : "";
-  const isSubagentLane = laneRaw === String(AGENT_LANE_SUBAGENT);
   const timeoutSecondsRaw =
     opts.timeout !== undefined
       ? Number.parseInt(String(opts.timeout), 10)
-      : isSubagentLane
-        ? 0
-        : undefined;
+      : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
   if (
     timeoutSecondsRaw !== undefined &&
     (Number.isNaN(timeoutSecondsRaw) || timeoutSecondsRaw < 0)
@@ -938,7 +948,7 @@ async function prepareAgentCommandExecution(
   };
 }
 
-async function agentCommandInternal(
+async function agentCommandInternalAdmitted(
   opts: AgentCommandOpts & { senderIsOwner: boolean },
   runtime: RuntimeEnv = defaultRuntime,
   deps: CliDeps = createDefaultDeps(),
@@ -1092,6 +1102,7 @@ async function agentCommandInternal(
     }
 
     if (acpResolution?.kind === "ready" && sessionKey) {
+      assertEngramEmbeddedRuntime({ agentId: sessionAgentId, runtime: "acp" });
       if (opts.inputSystemEntry) {
         throw new Error(
           "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.",
@@ -1941,6 +1952,29 @@ async function agentCommandInternal(
   } finally {
     clearAgentRunContext(runId);
   }
+}
+
+async function agentCommandInternal(
+  opts: AgentCommandOpts & { senderIsOwner: boolean },
+  runtime: RuntimeEnv = defaultRuntime,
+  deps: CliDeps = createDefaultDeps(),
+) {
+  const requestedAgentId = opts.agentId
+    ? normalizeAgentId(opts.agentId)
+    : opts.sessionKey
+      ? resolveAgentIdFromSessionKey(opts.sessionKey)
+      : undefined;
+  if (opts.lane?.trim() === "engram" && !isEngramAgentId(requestedAgentId)) {
+    throw new Error("The Engram execution lane is reserved for coordinator-admitted Engram runs.");
+  }
+  return await withEngramRunAdmission(
+    {
+      agentId: requestedAgentId,
+      sessionKey: opts.sessionKey,
+      capability: opts.engramAdmission,
+    },
+    () => agentCommandInternalAdmitted(opts, runtime, deps),
+  );
 }
 
 export async function agentCommand(

@@ -15,6 +15,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
+import { TOOLS_ENGRAM } from "./agent-tool-groups.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -38,7 +39,7 @@ export interface PromptConfig {
   version: 1 | 2;
   basePrompt: {
     /** "full" = standard EasyClaw system prompt, "minimal" = bare minimum,
-     *  "none" = no system prompt (passthrough), "custom" = user-provided text */
+     *  "none" = suppress native prompt (passthrough or reserved Engram replacement), "custom" = user-provided text */
     mode: "full" | "minimal" | "none" | "custom";
     customText?: string;
   };
@@ -77,6 +78,7 @@ export type SkillsRoleHint =
   | "researcher"
   | "sysadmin"
   | "debugger"
+  | "engram"
   | "passthrough"
   | "sandbox";
 
@@ -244,6 +246,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   researcher: [...WORKER_COMMON],
   sysadmin: ["git-workspace", ...WORKER_COMMON],
   debugger: ["job-debugger", ...WORKER_COMMON],
+  engram: [],
   passthrough: [],
 };
 
@@ -399,6 +402,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
   general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
   "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "flowdown-compiler-system"],
+  engram: [],
   passthrough: [],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is
@@ -454,7 +458,7 @@ export interface CacheSharedSkillNames {
 }
 
 const CACHE_SHARED_ROLE_IDS = Object.keys(ROLE_FORCE_DEFAULTS).filter(
-  (role) => role !== "passthrough" && role !== "sandbox",
+  (role) => role !== "engram" && role !== "passthrough" && role !== "sandbox",
 );
 
 function intersectRoleSkillDefaults(
@@ -617,6 +621,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "save_memory",
     "oc_context_usage",
   ],
+  engram: [...TOOLS_ENGRAM],
   passthrough: [],
 };
 
@@ -632,6 +637,7 @@ export const ROLE_TOOL_HINT_DEFAULTS: Record<string, string[]> = {
   worker: [],
   general: [],
   sandbox: [],
+  engram: [],
   passthrough: [],
 };
 
@@ -681,6 +687,9 @@ export function getEffectiveToolsConfig(
   agentId: string,
   isSandbox: boolean = false,
 ): ToolsConfig {
+  if (agentId === "engram") {
+    return { forceLoaded: [...TOOLS_ENGRAM], hinted: [] };
+  }
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
     (name) => !(
@@ -787,8 +796,8 @@ function migrateConfig(config: any): PromptConfig {
  * plugin's before_prompt_build hook full control over the system prompt and
  * keeps EasyClaw from emitting its built-in base prompt sections.
  *
- * Passthrough agents keep "none" (suppresses prompt entirely). Everything else
- * is coerced to "custom" with empty customText (the hook builds the prompt).
+ * Passthrough and Engram keep "none". Engram's hook replaces it with its sole
+ * base-prompt skill; everything else is coerced to "custom".
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
   const mode = config.basePrompt?.mode;
@@ -846,7 +855,26 @@ function defaultPassthroughConfig(): PromptConfig {
   };
 }
 
-export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough" | "sandbox";
+function defaultEngramConfig(): PromptConfig {
+  return {
+    version: 2,
+    // The prompt hook replaces suppression with the sole engram-base-prompt
+    // body. Using "none" also prevents EasyClaw's native base prompt.
+    basePrompt: { mode: "none" },
+    bootstrap: {
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
+      custom: [],
+    },
+    plugin: {
+      jobContext: false,
+      skillPreload: false,
+    },
+    skills: { forceLoaded: [], hinted: [] },
+    tools: { forceLoaded: [...TOOLS_ENGRAM], hinted: [] },
+  };
+}
+
+export type AgentRoleHint = "main" | "coordinator" | "worker" | "engram" | "passthrough" | "sandbox";
 
 function normaliseRoleText(value: string | undefined): string {
   return value?.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() ?? "";
@@ -888,6 +916,7 @@ export function inferSkillsRoleHint(params: {
     case "researcher":
     case "sysadmin":
     case "debugger":
+    case "engram":
     case "passthrough":
       return directId;
   }
@@ -1013,6 +1042,7 @@ export function inferPromptConfigRoleHint(params: {
   if (
     skillRole === "main" ||
     skillRole === "coordinator" ||
+    skillRole === "engram" ||
     skillRole === "passthrough" ||
     skillRole === "sandbox"
   ) {
@@ -1052,6 +1082,7 @@ export function buildForgedSkillsConfig(params: {
 
 /** Get the default PromptConfig for a given role. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
+  if (role === "engram") return defaultEngramConfig();
   if (role === "passthrough") return defaultPassthroughConfig();
   // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
   // entire kernel prompt -- no EasyClaw base, no job/skill preload chatter.
@@ -1066,6 +1097,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
   main: getDefaultConfig("main"),
   coordinator: getDefaultConfig("coordinator"),
   worker: getDefaultConfig("worker"),
+  engram: getDefaultConfig("engram"),
   passthrough: getDefaultConfig("passthrough"),
   sandbox: getDefaultConfig("sandbox"),
 };

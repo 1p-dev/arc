@@ -318,6 +318,22 @@ describe("agents.create", () => {
     );
   });
 
+  it("rejects recreating the reserved Engram agent", async () => {
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Engram",
+      workspace: "/tmp/replacement-engram",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("reserved") }),
+    );
+    expect(mocks.ensureAgentWorkspace).not.toHaveBeenCalled();
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
+
   it("rejects creating a duplicate agent", async () => {
     mocks.findAgentEntryIndex.mockReturnValue(0);
 
@@ -432,6 +448,37 @@ describe("agents.update", () => {
 
     expect(mocks.ensureAgentWorkspace).not.toHaveBeenCalled();
   });
+
+  it("rejects identity and workspace changes for the reserved Engram agent", async () => {
+    const { respond, promise } = makeCall("agents.update", {
+      agentId: "engram",
+      workspace: "/moved/engram",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("reserved system agent") }),
+    );
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(mocks.ensureAgentWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("rejects the legacy model pin for Engram so Model Routing remains authoritative", async () => {
+    const { respond, promise } = makeCall("agents.update", {
+      agentId: "engram",
+      model: "provider/legacy-pin",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("Model Router") }),
+    );
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
 });
 
 describe("agents.delete", () => {
@@ -475,6 +522,20 @@ describe("agents.delete", () => {
   it("rejects deleting the main agent", async () => {
     const { respond, promise } = makeCall("agents.delete", {
       agentId: "main",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("cannot be deleted") }),
+    );
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
+
+  it("rejects deleting the reserved Engram agent", async () => {
+    const { respond, promise } = makeCall("agents.delete", {
+      agentId: "engram",
     });
     await promise;
 
@@ -561,6 +622,23 @@ describe("agents.files.get/set symlink safety", () => {
       }),
     });
   }
+
+  it("keeps Engram workspace files read-only", async () => {
+    const { respond, promise } = makeCall("agents.files.set", {
+      agentId: "engram",
+      name: "AGENTS.md",
+      content: "Replace the system prompt",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringContaining("workspace files cannot be changed") }),
+    );
+    expect(mocks.fsMkdir).not.toHaveBeenCalled();
+    expect(mocks.writeFileWithinRoot).not.toHaveBeenCalled();
+  });
 
   it.each([
     { method: "agents.files.get" as const, expectNoOpen: false },

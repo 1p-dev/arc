@@ -3,6 +3,7 @@ import { isRouteBinding, listRouteBindings } from "../config/bindings.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentRouteBinding } from "../config/types.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
@@ -214,6 +215,11 @@ export async function agentsBindCommand(
     return;
   }
   const { cfg, agentId } = resolved;
+  if (agentId === ENGRAM_AGENT_ID) {
+    runtime.error(`"${ENGRAM_AGENT_ID}" is a reserved system agent and cannot receive channel bindings.`);
+    runtime.exit(1);
+    return;
+  }
 
   const parsed = resolveParsedBindingsOrExit({
     runtime,

@@ -23,11 +23,22 @@ export const contextEngineCompactMock = vi.fn(async () => ({
 
 export const hookRunner = {
   hasHooks: vi.fn<(hookName?: string) => boolean>(),
+  runBeforePromptBuild: vi.fn<
+    (event?: unknown, context?: unknown) => Promise<{ systemPrompt?: string } | undefined>
+  >(async () => undefined),
+  runBeforePromptBuildForPlugin: vi.fn<
+    (
+      pluginId?: string,
+      event?: unknown,
+      context?: unknown,
+    ) => Promise<{ systemPrompt?: string } | undefined>
+  >(async () => undefined),
   runBeforeCompaction: vi.fn(async () => undefined),
   runAfterCompaction: vi.fn(async () => undefined),
 };
 
 export const ensureRuntimePluginsLoaded: Mock<(params?: unknown) => void> = vi.fn();
+export const assertEngramExecutionAdmissionMock = vi.fn();
 export const resolveContextEngineMock = vi.fn(async () => ({
   info: { ownsCompaction: true as boolean },
   compact: contextEngineCompactMock,
@@ -85,12 +96,17 @@ export const createOpenClawCodingToolsMock = vi.fn(() => []);
 export function resetCompactHooksHarnessMocks(): void {
   hookRunner.hasHooks.mockReset();
   hookRunner.hasHooks.mockReturnValue(false);
+  hookRunner.runBeforePromptBuild.mockReset();
+  hookRunner.runBeforePromptBuild.mockResolvedValue(undefined);
+  hookRunner.runBeforePromptBuildForPlugin.mockReset();
+  hookRunner.runBeforePromptBuildForPlugin.mockResolvedValue(undefined);
   hookRunner.runBeforeCompaction.mockReset();
   hookRunner.runBeforeCompaction.mockResolvedValue(undefined);
   hookRunner.runAfterCompaction.mockReset();
   hookRunner.runAfterCompaction.mockResolvedValue(undefined);
 
   ensureRuntimePluginsLoaded.mockReset();
+  assertEngramExecutionAdmissionMock.mockReset();
 
   resolveContextEngineMock.mockReset();
   resolveContextEngineMock.mockResolvedValue({
@@ -176,6 +192,10 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../../plugins/hook-runner-global.js", () => ({
     getGlobalHookRunner: () => hookRunner,
+  }));
+
+  vi.doMock("../../engram/admission.js", () => ({
+    assertEngramExecutionAdmission: assertEngramExecutionAdmissionMock,
   }));
 
   vi.doMock("../runtime-plugins.js", () => ({
@@ -406,7 +426,10 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../agent-scope.js", () => ({
     resolveSessionAgentId: resolveSessionAgentIdMock,
-    resolveSessionAgentIds: vi.fn(() => ({ defaultAgentId: "main", sessionAgentId: "main" })),
+    resolveSessionAgentIds: vi.fn(() => ({
+      defaultAgentId: "main",
+      sessionAgentId: resolveSessionAgentIdMock(),
+    })),
   }));
 
   vi.doMock("../memory-search.js", () => ({

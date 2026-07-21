@@ -5,6 +5,7 @@ import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { getConfigPath, statePath, workspaceDir } from "../openclaw-paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 
 const execFile = promisify(execFileCb);
 
@@ -230,9 +231,9 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
 
       // Validate agent ID
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-      if (normalised === "default") {
+      if (normalised === "default" || normalised === ENGRAM_AGENT_ID) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "reserved_id", message: "'default' is a reserved agent ID." }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "reserved_id", message: `'${normalised}' is a reserved agent ID.` }) }],
         };
       }
 

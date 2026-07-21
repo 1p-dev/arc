@@ -37,6 +37,13 @@ import {
 } from "./workspace-mounts.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+
+function assertMutableWorkspace(row: Record<string, unknown>): void {
+  if (row.agentId === ENGRAM_AGENT_ID) {
+    throw new Error("protected_system_agent: Engram's agent workspace is fixed");
+  }
+}
 
 /** Fire-and-forget: detach Fold from a workspace if it has a Fold project. */
 function autoDetachFold(workspaceId: string, foldProjectId: string | undefined): void {
@@ -579,6 +586,7 @@ export async function workspaceSetDefault(id: string): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
+  assertMutableWorkspace(row);
 
   const now = toIsoNow();
   db.prepare("UPDATE workspaces SET isDefault = 0, updatedAt = ? WHERE isDefault = 1").run(now);
@@ -592,6 +600,7 @@ export async function workspaceUpdate(id: string, params: { name?: string; descr
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
+  assertMutableWorkspace(row);
 
   const now = toIsoNow();
   const updates: string[] = [];
@@ -623,6 +632,7 @@ export async function workspaceSetPinned(id: string, pinned: boolean): Promise<W
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
+  assertMutableWorkspace(row);
 
   const now = toIsoNow();
   db.prepare("UPDATE workspaces SET isPinned = ?, updatedAt = ? WHERE id = ?").run(pinned ? 1 : 0, now, id);
@@ -641,6 +651,7 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
+  assertMutableWorkspace(row);
   if (row.isDefault) throw new Error("cannot_delete_default_workspace");
   const projectDefaults = listProjects().filter((project) => project.defaultWorkspaceId === id);
   if (projectDefaults.length > 0) {
@@ -788,8 +799,9 @@ export async function workspaceMountAdd(params: {
 }): Promise<WorkspaceMountPoint & { warnings?: string[] }> {
   const db = getDb();
 
-  const workspaceRow = db.prepare("SELECT id FROM workspaces WHERE id = ?").get(params.workspaceId);
+  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
   if (!workspaceRow) throw new Error("workspace_not_found");
+  assertMutableWorkspace(workspaceRow);
 
   workspaceRemoteGetForProject(params.remoteId, params.projectId);
 
@@ -891,6 +903,9 @@ export async function workspaceMountRemove(params: {
   mountId: string;
 }): Promise<{ removed: true; mountId: string }> {
   const db = getDb();
+  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  if (!workspaceRow) throw new Error("workspace_not_found");
+  assertMutableWorkspace(workspaceRow);
   const row = db.prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?").get(params.mountId, params.workspaceId) as Record<string, unknown> | undefined;
   if (!row) throw new Error("mount_point_not_found");
 
@@ -994,8 +1009,9 @@ export async function workspaceSyncAll(params: {
 }): Promise<WorkspaceSyncSummary[]> {
   const db = getDb();
 
-  const workspaceRow = db.prepare("SELECT id, localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  const workspaceRow = db.prepare("SELECT id, localPath, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
   if (!workspaceRow) throw new Error("workspace_not_found");
+  assertMutableWorkspace(workspaceRow);
   const localBasePath = workspaceRow.localPath as string;
 
   const mountRows = params.mountId

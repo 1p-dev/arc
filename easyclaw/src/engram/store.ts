@@ -1,0 +1,1752 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { getEasyDb } from "../easy-db/database.js";
+import type {
+  EngramCoordinatorSettings,
+  EngramLeaseRecovery,
+  EngramLegacyMemorySpace,
+  EngramMemorySettings,
+  EngramPage,
+  EngramQueueItem,
+  EngramQueueReason,
+  EngramRun,
+  EngramRunStatus,
+  EngramTriggerKind,
+} from "./types.js";
+
+type CoordinatorSettingsRow = {
+  enabled: number;
+  operator_paused: number;
+  max_concurrent: number;
+  scan_interval_seconds: number;
+  min_start_interval_minutes: number;
+  health_check_interval_minutes: number;
+  health_reply_minutes: number;
+  pause_on_resource_pressure: number;
+  pause_on_low_capacity: number;
+  capacity_reserve_percent: number;
+  cooldown_until: number | null;
+  consecutive_failures: number;
+  last_failure_at: number | null;
+  last_failure_reason: string | null;
+  circuit_disabled_at: number | null;
+  circuit_disabled_reason: string | null;
+  probation_after_at: number | null;
+  updated_at: string;
+};
+
+type MemorySettingsRow = {
+  slug: string;
+  title: string | null;
+  sleep_enabled: number;
+  threshold_files: number;
+  threshold_minutes: number;
+  discovered_at: string | null;
+  last_sleep_at: string | null;
+  last_started_at: string | null;
+  fault_at: string | null;
+  fault_reason: string | null;
+  migrated_at: string;
+  updated_at: string;
+};
+
+type QueueRow = {
+  id: string;
+  slug: string;
+  trigger_kind: EngramTriggerKind;
+  reason: EngramQueueReason;
+  priority: number;
+  status: "queued" | "launching" | "running";
+  queued_at: number;
+  not_before_at: number;
+  started_at: number | null;
+  session_key: string | null;
+  agent_run_id: string | null;
+  pending_snapshot_json: string;
+  last_error: string | null;
+  attempts: number;
+  lease_owner: string | null;
+  lease_expires_at: number | null;
+  last_checkpoint_at: number | null;
+  next_health_check_at: number | null;
+  health_check_deadline: number | null;
+  updated_at: number;
+};
+
+type RunRow = {
+  id: string;
+  queue_id: string | null;
+  slug: string;
+  trigger_kind: EngramTriggerKind;
+  reason: EngramQueueReason;
+  status: EngramRunStatus;
+  queued_at: number;
+  started_at: number;
+  finished_at: number | null;
+  session_key: string;
+  agent_run_id: string | null;
+  pending_before: number;
+  pending_after: number | null;
+  summary_json: string | null;
+  error: string | null;
+};
+
+export const ENGRAM_CIRCUIT_FAILURE_LIMIT = 7;
+export const ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60_000;
+
+type EngramCoordinatorSettingsPatch = Partial<
+  Omit<
+    EngramCoordinatorSettings,
+    | "updatedAt"
+    | "cooldownUntil"
+    | "consecutiveFailures"
+    | "lastFailureAt"
+    | "lastFailureReason"
+    | "circuitDisabledAt"
+    | "circuitDisabledReason"
+    | "probationAfterAt"
+  >
+>;
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function parseJsonObject(value: string | null): Record<string, unknown> | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseStringArray(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function coordinatorSettingsFromRow(row: CoordinatorSettingsRow): EngramCoordinatorSettings {
+  return {
+    enabled: row.enabled === 1,
+    operatorPaused: row.operator_paused === 1,
+    maxConcurrent: row.max_concurrent,
+    scanIntervalSeconds: row.scan_interval_seconds,
+    minStartIntervalMinutes: row.min_start_interval_minutes,
+    healthCheckIntervalMinutes: row.health_check_interval_minutes,
+    healthReplyMinutes: row.health_reply_minutes,
+    pauseOnResourcePressure: row.pause_on_resource_pressure === 1,
+    pauseOnLowCapacity: row.pause_on_low_capacity === 1,
+    capacityReservePercent: row.capacity_reserve_percent,
+    cooldownUntil: row.cooldown_until,
+    consecutiveFailures: row.consecutive_failures,
+    lastFailureAt: row.last_failure_at,
+    lastFailureReason: row.last_failure_reason,
+    circuitDisabledAt: row.circuit_disabled_at,
+    circuitDisabledReason: row.circuit_disabled_reason,
+    probationAfterAt: row.probation_after_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
+  return {
+    slug: row.slug,
+    title: row.title,
+    sleepEnabled: row.sleep_enabled === 1,
+    thresholdFiles: row.threshold_files,
+    thresholdMinutes: row.threshold_minutes,
+    discoveredAt: row.discovered_at,
+    lastSleepAt: row.last_sleep_at,
+    lastStartedAt: row.last_started_at,
+    faultAt: row.fault_at,
+    faultReason: row.fault_reason,
+    migratedAt: row.migrated_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function queueFromRow(row: QueueRow): EngramQueueItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    triggerKind: row.trigger_kind,
+    reason: row.reason,
+    priority: row.priority,
+    status: row.status,
+    queuedAt: row.queued_at,
+    notBeforeAt: row.not_before_at,
+    startedAt: row.started_at,
+    sessionKey: row.session_key,
+    agentRunId: row.agent_run_id,
+    pendingSnapshot: parseStringArray(row.pending_snapshot_json),
+    lastError: row.last_error,
+    attempts: row.attempts,
+    leaseOwner: row.lease_owner,
+    leaseExpiresAt: row.lease_expires_at,
+    lastCheckpointAt: row.last_checkpoint_at,
+    nextHealthCheckAt: row.next_health_check_at,
+    healthCheckDeadline: row.health_check_deadline,
+    updatedAt: row.updated_at,
+  };
+}
+
+function runFromRow(row: RunRow): EngramRun {
+  return {
+    id: row.id,
+    queueId: row.queue_id,
+    slug: row.slug,
+    triggerKind: row.trigger_kind,
+    reason: row.reason,
+    status: row.status,
+    queuedAt: row.queued_at,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+    sessionKey: row.session_key,
+    agentRunId: row.agent_run_id,
+    pendingBefore: row.pending_before,
+    pendingAfter: row.pending_after,
+    summary: parseJsonObject(row.summary_json),
+    error: row.error,
+  };
+}
+
+function positiveInteger(value: number, name: string, min: number, max: number): number {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name}_out_of_range`);
+  }
+  return value;
+}
+
+function pageBounds(params: { limit?: number; offset?: number }): {
+  limit: number;
+  offset: number;
+} {
+  const rawLimit = params.limit ?? 50;
+  const rawOffset = params.offset ?? 0;
+  if (!Number.isFinite(rawLimit) || !Number.isFinite(rawOffset)) {
+    throw new Error("engram_page_out_of_range");
+  }
+  return {
+    limit: Math.max(1, Math.min(200, Math.trunc(rawLimit))),
+    offset: Math.max(0, Math.trunc(rawOffset)),
+  };
+}
+
+function requireNonEmpty(value: string, name: string): string {
+  const normalized = value.trim();
+  if (!normalized) throw new Error(`${name}_required`);
+  return normalized;
+}
+
+function requireTimestamp(value: number, name: string): number {
+  if (!Number.isFinite(value)) throw new Error(`${name}_out_of_range`);
+  const timestamp = Math.trunc(value);
+  if (timestamp < 0 || !Number.isSafeInteger(timestamp)) {
+    throw new Error(`${name}_out_of_range`);
+  }
+  return timestamp;
+}
+
+function requireFutureLease(leaseExpiresAt: number, now: number): number {
+  if (!Number.isFinite(leaseExpiresAt) || leaseExpiresAt <= now) {
+    throw new Error("engram_lease_expired");
+  }
+  return Math.trunc(leaseExpiresAt);
+}
+
+function rollback(db: DatabaseSync, error: unknown): never {
+  try {
+    db.exec("ROLLBACK");
+  } catch {
+    // Preserve the original transaction error.
+  }
+  throw error;
+}
+
+export function getEngramCoordinatorSettings(
+  db: DatabaseSync = getEasyDb(),
+): EngramCoordinatorSettings {
+  const row = db.prepare("SELECT * FROM engram_coordinator_settings WHERE id = 1").get() as
+    | CoordinatorSettingsRow
+    | undefined;
+  if (!row) throw new Error("engram_coordinator_settings_missing");
+  return coordinatorSettingsFromRow(row);
+}
+
+export function updateEngramCoordinatorSettings(
+  patch: EngramCoordinatorSettingsPatch,
+  db: DatabaseSync = getEasyDb(),
+): EngramCoordinatorSettings {
+  const current = getEngramCoordinatorSettings(db);
+  if (patch.enabled === true && current.circuitDisabledAt !== null) {
+    throw new Error("engram_circuit_reenable_required");
+  }
+  const next = {
+    ...current,
+    ...patch,
+    maxConcurrent: positiveInteger(
+      patch.maxConcurrent ?? current.maxConcurrent,
+      "max_concurrent",
+      1,
+      8,
+    ),
+    scanIntervalSeconds: positiveInteger(
+      patch.scanIntervalSeconds ?? current.scanIntervalSeconds,
+      "scan_interval_seconds",
+      10,
+      3600,
+    ),
+    minStartIntervalMinutes: positiveInteger(
+      patch.minStartIntervalMinutes ?? current.minStartIntervalMinutes,
+      "min_start_interval_minutes",
+      60,
+      10080,
+    ),
+    healthCheckIntervalMinutes: positiveInteger(
+      patch.healthCheckIntervalMinutes ?? current.healthCheckIntervalMinutes,
+      "health_check_interval_minutes",
+      10,
+      1440,
+    ),
+    healthReplyMinutes: positiveInteger(
+      patch.healthReplyMinutes ?? current.healthReplyMinutes,
+      "health_reply_minutes",
+      5,
+      60,
+    ),
+    capacityReservePercent: positiveInteger(
+      patch.capacityReservePercent ?? current.capacityReservePercent,
+      "capacity_reserve_percent",
+      0,
+      100,
+    ),
+    updatedAt: nowIso(),
+  };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare(
+        `UPDATE engram_coordinator_settings
+          SET enabled = ?, operator_paused = ?, max_concurrent = ?, scan_interval_seconds = ?,
+              min_start_interval_minutes = ?, health_check_interval_minutes = ?,
+              health_reply_minutes = ?,
+              pause_on_resource_pressure = ?, pause_on_low_capacity = ?,
+              capacity_reserve_percent = ?, updated_at = ?
+        WHERE id = 1`,
+      )
+      .run(
+        next.enabled ? 1 : 0,
+        next.operatorPaused ? 1 : 0,
+        next.maxConcurrent,
+        next.scanIntervalSeconds,
+        next.minStartIntervalMinutes,
+        next.healthCheckIntervalMinutes,
+        next.healthReplyMinutes,
+        next.pauseOnResourcePressure ? 1 : 0,
+        next.pauseOnLowCapacity ? 1 : 0,
+        next.capacityReservePercent,
+        next.updatedAt,
+      );
+    if (Number(updated.changes) !== 1) throw new Error("engram_coordinator_settings_missing");
+
+    if (next.minStartIntervalMinutes !== current.minStartIntervalMinutes) {
+      const queued = db
+        .prepare(
+          `SELECT queue.id, queue.queued_at, memory.last_started_at
+           FROM engram_queue AS queue
+           INNER JOIN engram_memory_settings AS memory ON memory.slug = queue.slug
+          WHERE queue.status = 'queued'`,
+        )
+        .all() as Array<{ id: string; queued_at: number; last_started_at: string | null }>;
+      const retime = db.prepare(
+        "UPDATE engram_queue SET not_before_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+      );
+      const updatedAt = Date.parse(next.updatedAt);
+      for (const item of queued) {
+        const lastStartedAt = item.last_started_at ? Date.parse(item.last_started_at) : Number.NaN;
+        const notBeforeAt = Math.max(
+          item.queued_at,
+          Number.isFinite(lastStartedAt)
+            ? lastStartedAt + next.minStartIntervalMinutes * MINUTE_MS
+            : item.queued_at,
+        );
+        retime.run(notBeforeAt, updatedAt, item.id);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return getEngramCoordinatorSettings(db);
+}
+
+function recordEngramSuspiciousFailureInTransaction(
+  params: { reason: string; now?: number; cooldownMs?: number },
+  db: DatabaseSync,
+): { settings: EngramCoordinatorSettings; circuitTripped: boolean } {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const reason = requireNonEmpty(params.reason, "failure_reason").slice(0, 1000);
+  const cooldownMs = positiveInteger(
+    params.cooldownMs ?? ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+    "cooldown_ms",
+    1,
+    365 * 24 * 60 * 60 * 1000,
+  );
+  const updatedAt = new Date(now).toISOString();
+  const current = getEngramCoordinatorSettings(db);
+  const consecutiveFailures = current.consecutiveFailures + 1;
+  const cooldownUntil = Math.max(current.cooldownUntil ?? 0, now + cooldownMs);
+  const shouldDisable = consecutiveFailures >= ENGRAM_CIRCUIT_FAILURE_LIMIT;
+  const circuitTripped = shouldDisable && current.circuitDisabledAt === null;
+  const updated = db
+    .prepare(
+      `UPDATE engram_coordinator_settings
+            SET enabled = CASE WHEN ? = 1 THEN 0 ELSE enabled END,
+                cooldown_until = ?, consecutive_failures = ?,
+                last_failure_at = ?, last_failure_reason = ?,
+                circuit_disabled_at = CASE WHEN ? = 1 THEN COALESCE(circuit_disabled_at, ?) ELSE circuit_disabled_at END,
+                circuit_disabled_reason = CASE WHEN ? = 1 THEN COALESCE(circuit_disabled_reason, ?) ELSE circuit_disabled_reason END,
+                probation_after_at = ?, updated_at = ?
+          WHERE id = 1`,
+    )
+    .run(
+      shouldDisable ? 1 : 0,
+      cooldownUntil,
+      consecutiveFailures,
+      now,
+      reason,
+      shouldDisable ? 1 : 0,
+      now,
+      shouldDisable ? 1 : 0,
+      reason,
+      cooldownUntil,
+      updatedAt,
+    );
+  if (Number(updated.changes) !== 1) throw new Error("engram_coordinator_settings_missing");
+  return { settings: getEngramCoordinatorSettings(db), circuitTripped };
+}
+
+export function recordEngramSuspiciousFailure(
+  params: { reason: string; now?: number; cooldownMs?: number },
+  db: DatabaseSync = getEasyDb(),
+): { settings: EngramCoordinatorSettings; circuitTripped: boolean } {
+  let transition: { settings: EngramCoordinatorSettings; circuitTripped: boolean };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    transition = recordEngramSuspiciousFailureInTransaction(params, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return transition;
+}
+
+export function clearEngramCircuitCooldown(
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramCoordinatorSettings {
+  const clearedAt = requireTimestamp(now, "now");
+  const updatedAt = new Date(clearedAt).toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare(
+        `UPDATE engram_coordinator_settings
+            SET cooldown_until = NULL, probation_after_at = ?, updated_at = ?
+          WHERE id = 1`,
+      )
+      .run(clearedAt, updatedAt);
+    if (Number(updated.changes) !== 1) throw new Error("engram_coordinator_settings_missing");
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return getEngramCoordinatorSettings(db);
+}
+
+export function reenableEngramCircuit(
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramCoordinatorSettings {
+  const reenabledAt = requireTimestamp(now, "now");
+  const updatedAt = new Date(reenabledAt).toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = getEngramCoordinatorSettings(db);
+    if (current.circuitDisabledAt === null) throw new Error("engram_circuit_not_disabled");
+    const updated = db
+      .prepare(
+        `UPDATE engram_coordinator_settings
+            SET enabled = 1, cooldown_until = NULL, consecutive_failures = 0,
+                circuit_disabled_at = NULL, circuit_disabled_reason = NULL,
+                probation_after_at = ?, updated_at = ?
+          WHERE id = 1 AND circuit_disabled_at IS NOT NULL`,
+      )
+      .run(reenabledAt, updatedAt);
+    if (Number(updated.changes) !== 1) throw new Error("engram_circuit_reenable_lost");
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return getEngramCoordinatorSettings(db);
+}
+
+export function recordEngramProbationarySuccess(
+  params: { runStartedAt: number; now?: number },
+  db: DatabaseSync = getEasyDb(),
+): { settings: EngramCoordinatorSettings; accepted: boolean } {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const runStartedAt = requireTimestamp(params.runStartedAt, "run_started_at");
+  const updatedAt = new Date(now).toISOString();
+  let accepted = false;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = getEngramCoordinatorSettings(db);
+    accepted =
+      current.enabled &&
+      current.circuitDisabledAt === null &&
+      current.probationAfterAt !== null &&
+      runStartedAt > current.probationAfterAt &&
+      runStartedAt <= now &&
+      (current.cooldownUntil === null || current.cooldownUntil <= now);
+    if (accepted) {
+      const updated = db
+        .prepare(
+          `UPDATE engram_coordinator_settings
+              SET cooldown_until = NULL, consecutive_failures = 0,
+                  probation_after_at = NULL, updated_at = ?
+            WHERE id = 1 AND enabled = 1 AND circuit_disabled_at IS NULL
+              AND consecutive_failures = ? AND probation_after_at = ?
+              AND (cooldown_until IS NULL OR cooldown_until <= ?)`,
+        )
+        .run(updatedAt, current.consecutiveFailures, current.probationAfterAt, now);
+      if (Number(updated.changes) !== 1) throw new Error("engram_probation_settlement_lost");
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return { settings: getEngramCoordinatorSettings(db), accepted };
+}
+
+function syncEngramMemoryInventoryInTransaction(
+  spaces: readonly EngramLegacyMemorySpace[],
+  recordedAt: string,
+  db: DatabaseSync,
+): { inserted: number; updated: number } {
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO engram_memory_settings
+       (slug, title, sleep_enabled, threshold_files, threshold_minutes, discovered_at, last_sleep_at,
+        last_started_at, fault_at, fault_reason, migrated_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const updateMetadata = db.prepare(
+    `UPDATE engram_memory_settings
+        SET title = ?, discovered_at = COALESCE(discovered_at, ?), updated_at = ?
+      WHERE slug = ?
+        AND (COALESCE(title, '') <> COALESCE(?, '')
+          OR (discovered_at IS NULL AND ? IS NOT NULL))`,
+  );
+  let inserted = 0;
+  let updated = 0;
+  for (const space of spaces) {
+    const slug = space.slug.trim();
+    if (!slug) continue;
+    const title = space.title?.trim() || null;
+    const discoveredAt = space.createdAt?.trim() || null;
+    const result = insert.run(
+      slug,
+      title,
+      space.sleepEnabled ? 1 : 0,
+      Math.max(1, Math.trunc(space.thresholdFiles)),
+      Math.max(1, Math.trunc(space.thresholdMinutes)),
+      discoveredAt,
+      space.lastSleepAt ?? null,
+      space.lastStartedAt ?? null,
+      space.faultAt ?? null,
+      space.faultReason ?? null,
+      recordedAt,
+      recordedAt,
+    );
+    if (Number(result.changes) > 0) {
+      inserted += 1;
+      continue;
+    }
+    const metadata = updateMetadata.run(title, discoveredAt, recordedAt, slug, title, discoveredAt);
+    updated += Number(metadata.changes);
+  }
+  const slugs = [...new Set(spaces.map((space) => space.slug.trim()).filter(Boolean))];
+  if (slugs.length === 0) {
+    db.prepare("DELETE FROM engram_queue WHERE status = 'queued'").run();
+    db.prepare(
+      `DELETE FROM engram_memory_settings
+        WHERE NOT EXISTS (
+          SELECT 1 FROM engram_queue
+          WHERE engram_queue.slug = engram_memory_settings.slug
+            AND engram_queue.status IN ('launching', 'running')
+        )`,
+    ).run();
+  } else {
+    const placeholders = slugs.map(() => "?").join(", ");
+    db.prepare(
+      `DELETE FROM engram_queue
+        WHERE status = 'queued' AND slug NOT IN (${placeholders})`,
+    ).run(...slugs);
+    db.prepare(
+      `DELETE FROM engram_memory_settings
+        WHERE slug NOT IN (${placeholders})
+          AND NOT EXISTS (
+            SELECT 1 FROM engram_queue
+            WHERE engram_queue.slug = engram_memory_settings.slug
+              AND engram_queue.status IN ('launching', 'running')
+          )`,
+    ).run(...slugs);
+  }
+  return { inserted, updated };
+}
+
+export function importLegacyEngramSettings(
+  spaces: readonly EngramLegacyMemorySpace[],
+  db: DatabaseSync = getEasyDb(),
+): { imported: number; discovered: number } {
+  const importedAt = nowIso();
+  let imported = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const previous = db
+      .prepare("SELECT value FROM easy_meta WHERE key = 'engram_settings_import_v1'")
+      .get() as { value: string } | undefined;
+    if (previous) {
+      db.exec("COMMIT");
+      return { imported: 0, discovered: spaces.length };
+    }
+    imported = syncEngramMemoryInventoryInTransaction(spaces, importedAt, db).inserted;
+    db.prepare(
+      `INSERT INTO easy_meta (key, value) VALUES ('engram_settings_import_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(importedAt);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return { imported, discovered: spaces.length };
+}
+
+export function syncEngramMemoryInventory(
+  spaces: readonly EngramLegacyMemorySpace[],
+  db: DatabaseSync = getEasyDb(),
+): { inserted: number; updated: number; discovered: number } {
+  const recordedAt = nowIso();
+  let result = { inserted: 0, updated: 0 };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    result = syncEngramMemoryInventoryInTransaction(spaces, recordedAt, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return { ...result, discovered: spaces.length };
+}
+
+export function listEngramMemorySettings(db: DatabaseSync = getEasyDb()): EngramMemorySettings[] {
+  return (
+    db
+      .prepare("SELECT * FROM engram_memory_settings ORDER BY title COLLATE NOCASE, slug")
+      .all() as MemorySettingsRow[]
+  ).map(memorySettingsFromRow);
+}
+
+export function listEngramMemorySettingsForSlugs(
+  slugs: readonly string[],
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings[] {
+  const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
+  if (normalized.length === 0) return [];
+  if (normalized.length > 200) throw new Error("engram_slug_query_out_of_range");
+  const placeholders = normalized.map(() => "?").join(", ");
+  return (
+    db
+      .prepare(`SELECT * FROM engram_memory_settings WHERE slug IN (${placeholders})`)
+      .all(...normalized) as MemorySettingsRow[]
+  ).map(memorySettingsFromRow);
+}
+
+/**
+ * Add one newly registered Memory Space without reconciling absent rows. This
+ * is used by exact read paths before the next authoritative inventory scan.
+ */
+export function discoverEngramMemorySettings(
+  space: EngramLegacyMemorySpace,
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings {
+  const slug = requireNonEmpty(space.slug, "slug");
+  const recordedAt = nowIso();
+  const title = space.title?.trim() || null;
+  const discoveredAt = space.createdAt?.trim() || null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `INSERT OR IGNORE INTO engram_memory_settings
+         (slug, title, sleep_enabled, threshold_files, threshold_minutes, discovered_at,
+          last_sleep_at, last_started_at, fault_at, fault_reason, migrated_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      slug,
+      title,
+      space.sleepEnabled ? 1 : 0,
+      Math.max(1, Math.trunc(space.thresholdFiles)),
+      Math.max(1, Math.trunc(space.thresholdMinutes)),
+      discoveredAt,
+      space.lastSleepAt ?? null,
+      space.lastStartedAt ?? null,
+      space.faultAt ?? null,
+      space.faultReason ?? null,
+      recordedAt,
+      recordedAt,
+    );
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET title = ?, discovered_at = COALESCE(discovered_at, ?), updated_at = ?
+        WHERE slug = ?
+          AND (COALESCE(title, '') <> COALESCE(?, '')
+            OR (discovered_at IS NULL AND ? IS NOT NULL))`,
+    ).run(title, discoveredAt, recordedAt, slug, title, discoveredAt);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return getEngramMemorySettings(slug, db)!;
+}
+
+export function getEngramMemorySettings(
+  slug: string,
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings | null {
+  const row = db.prepare("SELECT * FROM engram_memory_settings WHERE slug = ?").get(slug.trim()) as
+    | MemorySettingsRow
+    | undefined;
+  return row ? memorySettingsFromRow(row) : null;
+}
+
+export function updateEngramMemorySettings(
+  slug: string,
+  patch: Partial<
+    Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">
+  >,
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings {
+  const current = getEngramMemorySettings(slug, db);
+  if (!current) throw new Error("engram_memory_space_not_found");
+  const thresholdFiles = positiveInteger(
+    patch.thresholdFiles ?? current.thresholdFiles,
+    "threshold_files",
+    1,
+    1_000_000,
+  );
+  const thresholdMinutes = positiveInteger(
+    patch.thresholdMinutes ?? current.thresholdMinutes,
+    "threshold_minutes",
+    1,
+    5_256_000,
+  );
+  const sleepEnabled = patch.sleepEnabled ?? current.sleepEnabled;
+  const updatedAt = nowIso();
+  db.prepare(
+    `UPDATE engram_memory_settings
+        SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?, updated_at = ?
+      WHERE slug = ?`,
+  ).run(sleepEnabled ? 1 : 0, thresholdFiles, thresholdMinutes, updatedAt, current.slug);
+  return getEngramMemorySettings(current.slug, db)!;
+}
+
+export function enqueueEngram(
+  params: {
+    slug: string;
+    triggerKind: EngramTriggerKind;
+    reason: EngramQueueReason;
+    priority: number;
+    notBeforeAt?: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const slug = params.slug.trim();
+  const memory = getEngramMemorySettings(slug, db);
+  if (!memory) throw new Error("engram_memory_space_not_found");
+  if (!memory.sleepEnabled) throw new Error("engram_memory_space_sleep_disabled");
+  const queuedAt = Date.now();
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO engram_queue
+       (id, slug, trigger_kind, reason, priority, status, queued_at, not_before_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+     ON CONFLICT(slug) DO UPDATE SET
+       trigger_kind = CASE WHEN engram_queue.status = 'queued' AND excluded.trigger_kind = 'manual' THEN 'manual' ELSE engram_queue.trigger_kind END,
+       reason = CASE WHEN engram_queue.status = 'queued' AND excluded.trigger_kind = 'manual' THEN excluded.reason ELSE engram_queue.reason END,
+       priority = CASE WHEN engram_queue.status = 'queued' THEN MAX(engram_queue.priority, excluded.priority) ELSE engram_queue.priority END,
+       not_before_at = CASE WHEN engram_queue.status = 'queued' THEN MIN(engram_queue.not_before_at, excluded.not_before_at) ELSE engram_queue.not_before_at END,
+       updated_at = CASE WHEN engram_queue.status = 'queued' THEN excluded.updated_at ELSE engram_queue.updated_at END`,
+  ).run(
+    id,
+    slug,
+    params.triggerKind,
+    params.reason,
+    Math.trunc(params.priority),
+    queuedAt,
+    params.notBeforeAt ?? queuedAt,
+    queuedAt,
+  );
+  const row = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(slug) as QueueRow;
+  return queueFromRow(row);
+}
+
+export function listEngramQueue(
+  params: { limit?: number; offset?: number } = {},
+  db: DatabaseSync = getEasyDb(),
+): EngramPage<EngramQueueItem> {
+  const { limit, offset } = pageBounds(params);
+  const totalRow = db.prepare("SELECT COUNT(*) AS count FROM engram_queue").get() as {
+    count: number;
+  };
+  const items = (
+    db
+      .prepare(
+        `SELECT * FROM engram_queue
+          ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'launching' THEN 1 ELSE 2 END,
+                   priority DESC, queued_at, id
+          LIMIT ? OFFSET ?`,
+      )
+      .all(limit, offset) as QueueRow[]
+  ).map(queueFromRow);
+  const total = Number(totalRow.count);
+  return { items, total, hasMore: offset + items.length < total, limit, offset };
+}
+
+export function listEngramQueueForSlugs(
+  slugs: readonly string[],
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem[] {
+  const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
+  if (normalized.length === 0) return [];
+  if (normalized.length > 200) throw new Error("engram_slug_query_out_of_range");
+  const placeholders = normalized.map(() => "?").join(", ");
+  return (
+    db
+      .prepare(`SELECT * FROM engram_queue WHERE slug IN (${placeholders})`)
+      .all(...normalized) as QueueRow[]
+  ).map(queueFromRow);
+}
+
+export function listActiveEngramQueueItems(db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+          ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, started_at, queued_at, id`,
+      )
+      .all() as QueueRow[]
+  ).map(queueFromRow);
+}
+
+export function countActiveEngrams(db: DatabaseSync = getEasyDb()): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')")
+    .get() as { count: number };
+  return Number(row.count);
+}
+
+export function claimNextEngram(
+  maxConcurrent: number,
+  leaseOwner: string,
+  leaseMs: number,
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem | null {
+  const capacity = positiveInteger(maxConcurrent, "max_concurrent", 1, 8);
+  const owner = requireNonEmpty(leaseOwner, "lease_owner");
+  const duration = positiveInteger(leaseMs, "lease_ms", 1, 604_800_000);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const coordinator = getEngramCoordinatorSettings(db);
+    if (
+      !coordinator.enabled ||
+      coordinator.operatorPaused ||
+      coordinator.circuitDisabledAt !== null ||
+      (coordinator.cooldownUntil !== null && coordinator.cooldownUntil > now)
+    ) {
+      db.exec("COMMIT");
+      return null;
+    }
+    const active = db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')",
+      )
+      .get() as { count: number };
+    if (Number(active.count) >= capacity) {
+      db.exec("COMMIT");
+      return null;
+    }
+    const row = db
+      .prepare(
+        `SELECT q.* FROM engram_queue AS q
+          INNER JOIN engram_memory_settings AS memory ON memory.slug = q.slug
+          WHERE q.status = 'queued' AND q.not_before_at <= ?
+            AND memory.sleep_enabled = 1
+          ORDER BY q.priority DESC, q.queued_at, q.id
+          LIMIT 1`,
+      )
+      .get(now) as QueueRow | undefined;
+    if (!row) {
+      db.exec("COMMIT");
+      return null;
+    }
+    const claimed = db
+      .prepare(
+        `UPDATE engram_queue
+            SET status = 'launching', last_error = NULL, attempts = attempts + 1,
+                lease_owner = ?, lease_expires_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'queued'
+            AND EXISTS (
+              SELECT 1 FROM engram_memory_settings
+              WHERE engram_memory_settings.slug = engram_queue.slug
+                AND engram_memory_settings.sleep_enabled = 1
+            )`,
+      )
+      .run(owner, now + duration, now, row.id);
+    if (claimed.changes !== 1) {
+      db.exec("COMMIT");
+      return null;
+    }
+    const refreshed = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(row.id) as
+      | QueueRow
+      | undefined;
+    if (!refreshed) throw new Error("engram_claim_disappeared");
+    db.exec("COMMIT");
+    return queueFromRow(refreshed);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
+export function releaseEngramClaim(
+  queueId: string,
+  leaseOwner: string,
+  error: string,
+  db: DatabaseSync = getEasyDb(),
+): boolean {
+  const owner = requireNonEmpty(leaseOwner, "lease_owner");
+  const now = Date.now();
+  const result = db
+    .prepare(
+      `UPDATE engram_queue
+        SET status = 'queued', last_error = ?, not_before_at = ?,
+            started_at = NULL, session_key = NULL, agent_run_id = NULL,
+            pending_snapshot_json = '[]', lease_owner = NULL, lease_expires_at = NULL,
+            updated_at = ?
+      WHERE id = ? AND status = 'launching' AND lease_owner = ?`,
+    )
+    .run(error.slice(0, 1000), now + 30_000, now, queueId, owner);
+  return Number(result.changes) === 1;
+}
+
+export function prepareEngramLaunch(
+  params: {
+    queueId: string;
+    sessionKey: string;
+    pendingSnapshot: string[];
+    leaseOwner: string;
+    leaseExpiresAt: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const now = Date.now();
+  const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  const sessionKey = requireNonEmpty(params.sessionKey, "session_key");
+  const leaseExpiresAt = requireFutureLease(params.leaseExpiresAt, now);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const prepared = db
+      .prepare(
+        `UPDATE engram_queue
+          SET session_key = ?, pending_snapshot_json = ?, lease_expires_at = ?, updated_at = ?
+        WHERE id = ? AND status = 'launching' AND lease_owner = ?
+          AND lease_expires_at IS NOT NULL AND lease_expires_at > ?
+          AND (session_key IS NULL OR session_key = ?)`,
+      )
+      .run(
+        sessionKey,
+        JSON.stringify(params.pendingSnapshot),
+        leaseExpiresAt,
+        now,
+        params.queueId,
+        owner,
+        now,
+        sessionKey,
+      );
+    if (Number(prepared.changes) !== 1) throw new Error("engram_queue_claim_lost");
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
+      | QueueRow
+      | undefined;
+    if (!row) throw new Error("engram_prepared_launch_disappeared");
+    db.exec("COMMIT");
+    return queueFromRow(row);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
+export function markEngramRunning(
+  params: {
+    queueId: string;
+    runId: string;
+    agentRunId: string;
+    leaseOwner: string;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramRun {
+  const startedAt = Date.now();
+  const startedIso = new Date(startedAt).toISOString();
+  const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  const runId = requireNonEmpty(params.runId, "run_id");
+  const agentRunId = requireNonEmpty(params.agentRunId, "agent_run_id");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const coordinator = getEngramCoordinatorSettings(db);
+    const nextHealthCheckAt = startedAt + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
+    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const marked = db
+      .prepare(
+        `UPDATE engram_queue
+          SET status = 'running', started_at = ?, agent_run_id = ?,
+              last_checkpoint_at = ?, next_health_check_at = ?, health_check_deadline = NULL,
+              lease_expires_at = ?, updated_at = ?
+        WHERE id = ? AND status = 'launching' AND lease_owner = ?
+          AND lease_expires_at IS NOT NULL AND lease_expires_at > ?
+          AND session_key IS NOT NULL`,
+      )
+      .run(
+        startedAt,
+        agentRunId,
+        startedAt,
+        nextHealthCheckAt,
+        leaseExpiresAt,
+        startedAt,
+        params.queueId,
+        owner,
+        startedAt,
+      );
+    if (Number(marked.changes) !== 1) throw new Error("engram_queue_claim_lost");
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
+      | QueueRow
+      | undefined;
+    if (!queue?.session_key) throw new Error("engram_prepared_launch_missing");
+    db.prepare(
+      `INSERT INTO engram_runs
+         (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
+          session_key, agent_run_id, pending_before)
+       VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`,
+    ).run(
+      runId,
+      queue.id,
+      queue.slug,
+      queue.trigger_kind,
+      queue.reason,
+      queue.queued_at,
+      startedAt,
+      queue.session_key,
+      agentRunId,
+      parseStringArray(queue.pending_snapshot_json).length,
+    );
+    const memoryUpdated = db
+      .prepare(
+        "UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?",
+      )
+      .run(startedIso, startedIso, queue.slug);
+    if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  const run = getEngramRun(runId, db);
+  if (!run) throw new Error("engram_run_missing_after_start");
+  return run;
+}
+
+export function recordEngramCheckpoint(
+  params: { queueId: string; leaseOwner: string; now?: number },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const coordinator = getEngramCoordinatorSettings(db);
+    const nextHealthCheckAt = now + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
+    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const checkpointed = db
+      .prepare(
+        `UPDATE engram_queue
+            SET last_checkpoint_at = ?, next_health_check_at = ?,
+                health_check_deadline = NULL, lease_expires_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'running' AND lease_owner = ?
+            AND health_check_deadline IS NOT NULL AND health_check_deadline > ?
+            AND next_health_check_at IS NULL
+            AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
+      )
+      .run(now, nextHealthCheckAt, leaseExpiresAt, now, params.queueId, owner, now, now);
+    if (Number(checkpointed.changes) !== 1) throw new Error("engram_checkpoint_claim_lost");
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
+      | QueueRow
+      | undefined;
+    if (!row) throw new Error("engram_checkpoint_disappeared");
+    db.exec("COMMIT");
+    return queueFromRow(row);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
+export function markEngramHealthCheckSent(
+  params: { queueId: string; leaseOwner: string; now?: number },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const coordinator = getEngramCoordinatorSettings(db);
+    const deadline = now + coordinator.healthReplyMinutes * MINUTE_MS;
+    const marked = db
+      .prepare(
+        `UPDATE engram_queue
+            SET next_health_check_at = NULL, health_check_deadline = ?,
+                lease_expires_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'running' AND lease_owner = ?
+            AND next_health_check_at IS NOT NULL AND next_health_check_at <= ?
+            AND health_check_deadline IS NULL
+            AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
+      )
+      .run(deadline, deadline, now, params.queueId, owner, now, now);
+    if (Number(marked.changes) !== 1) throw new Error("engram_health_check_claim_lost");
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
+      | QueueRow
+      | undefined;
+    if (!row) throw new Error("engram_health_check_disappeared");
+    db.exec("COMMIT");
+    return queueFromRow(row);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
+export function listEngramHealthChecksDue(
+  now = Date.now(),
+  limit = 100,
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem[] {
+  const boundedLimit = positiveInteger(limit, "limit", 1, 200);
+  return (
+    db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status = 'running' AND next_health_check_at IS NOT NULL
+            AND next_health_check_at <= ? AND health_check_deadline IS NULL
+          ORDER BY next_health_check_at, id
+          LIMIT ?`,
+      )
+      .all(now, boundedLimit) as QueueRow[]
+  ).map(queueFromRow);
+}
+
+export function listEngramMissedHealthChecks(
+  now = Date.now(),
+  limit = 100,
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem[] {
+  const boundedLimit = positiveInteger(limit, "limit", 1, 200);
+  return (
+    db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status = 'running' AND health_check_deadline IS NOT NULL
+            AND health_check_deadline <= ?
+          ORDER BY health_check_deadline, id
+          LIMIT ?`,
+      )
+      .all(now, boundedLimit) as QueueRow[]
+  ).map(queueFromRow);
+}
+
+export function getEngramRun(runId: string, db: DatabaseSync = getEasyDb()): EngramRun | null {
+  const row = db.prepare("SELECT * FROM engram_runs WHERE id = ?").get(runId) as RunRow | undefined;
+  return row ? runFromRow(row) : null;
+}
+
+export function getActiveEngramBySession(
+  sessionKey: string,
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem | null {
+  const row = db
+    .prepare(
+      "SELECT * FROM engram_queue WHERE status IN ('launching', 'running') AND session_key = ? LIMIT 1",
+    )
+    .get(sessionKey) as QueueRow | undefined;
+  return row ? queueFromRow(row) : null;
+}
+
+export function listEngramRuns(
+  params: { limit?: number; offset?: number; slug?: string } = {},
+  db: DatabaseSync = getEasyDb(),
+): EngramPage<EngramRun> {
+  const { limit, offset } = pageBounds(params);
+  const slug = params.slug?.trim() || null;
+  const totalRow = slug
+    ? (db.prepare("SELECT COUNT(*) AS count FROM engram_runs WHERE slug = ?").get(slug) as {
+        count: number;
+      })
+    : (db.prepare("SELECT COUNT(*) AS count FROM engram_runs").get() as { count: number });
+  const rows = slug
+    ? (db
+        .prepare(
+          "SELECT * FROM engram_runs WHERE slug = ? ORDER BY started_at DESC, id LIMIT ? OFFSET ?",
+        )
+        .all(slug, limit, offset) as RunRow[])
+    : (db
+        .prepare("SELECT * FROM engram_runs ORDER BY started_at DESC, id LIMIT ? OFFSET ?")
+        .all(limit, offset) as RunRow[]);
+  const items = rows.map(runFromRow);
+  const total = Number(totalRow.count);
+  return { items, total, hasMore: offset + items.length < total, limit, offset };
+}
+
+function cancelQueueRowInTransaction(
+  queue: QueueRow,
+  reason: string,
+  finishedAt: number,
+  db: DatabaseSync,
+): string {
+  const error = reason.slice(0, 2000);
+  let runId: string;
+  if (queue.status === "running") {
+    const activeRun = db
+      .prepare("SELECT id FROM engram_runs WHERE queue_id = ? AND status = 'running'")
+      .get(queue.id) as { id: string } | undefined;
+    if (!activeRun) throw new Error("engram_active_run_missing");
+    const settled = db
+      .prepare(
+        `UPDATE engram_runs
+              SET status = 'cancelled', finished_at = ?, error = ?
+            WHERE id = ? AND status = 'running'`,
+      )
+      .run(finishedAt, error, activeRun.id);
+    if (Number(settled.changes) !== 1) throw new Error("engram_run_cancellation_lost");
+    runId = activeRun.id;
+  } else {
+    runId = `engram-cancel:${queue.id}`;
+    db.prepare(
+      `INSERT INTO engram_runs
+           (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
+            finished_at, session_key, agent_run_id, pending_before, error)
+         VALUES (?, ?, ?, ?, ?, 'cancelled', ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      runId,
+      queue.id,
+      queue.slug,
+      queue.trigger_kind,
+      queue.reason,
+      queue.queued_at,
+      queue.started_at ?? finishedAt,
+      finishedAt,
+      queue.session_key ?? `agent:engram:cancelled:${queue.slug}:${finishedAt}`,
+      queue.agent_run_id,
+      parseStringArray(queue.pending_snapshot_json).length,
+      error,
+    );
+  }
+
+  const deleted = db
+    .prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?")
+    .run(queue.id, queue.status);
+  if (Number(deleted.changes) !== 1) throw new Error("engram_queue_cancellation_lost");
+  return runId;
+}
+
+export function cancelActiveEngram(
+  queueId: string,
+  reason: string,
+  db: DatabaseSync = getEasyDb(),
+): EngramRun | null {
+  const id = requireNonEmpty(queueId, "queue_id");
+  const error = requireNonEmpty(reason, "cancellation_reason");
+  const finishedAt = Date.now();
+  let runId: string | null = null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const queue = db
+      .prepare("SELECT * FROM engram_queue WHERE id = ? AND status IN ('launching', 'running')")
+      .get(id) as QueueRow | undefined;
+    if (!queue) {
+      db.exec("COMMIT");
+      return null;
+    }
+    runId = cancelQueueRowInTransaction(queue, error, finishedAt, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return runId ? getEngramRun(runId, db) : null;
+}
+
+export function finishEngramRun(
+  params: {
+    runId: string;
+    status: Exclude<EngramRunStatus, "running">;
+    pendingAfter: number | null;
+    summary?: Record<string, unknown>;
+    error?: string;
+    disableSpace?: boolean;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramRun {
+  if (
+    params.pendingAfter !== null &&
+    (!Number.isInteger(params.pendingAfter) || params.pendingAfter < 0)
+  ) {
+    throw new Error("engram_pending_after_out_of_range");
+  }
+  const finishedAt = Date.now();
+  const finishedIso = new Date(finishedAt).toISOString();
+  const summaryJson = params.summary ? JSON.stringify(params.summary) : null;
+  const error = params.error?.slice(0, 2000) ?? null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db
+      .prepare("SELECT * FROM engram_runs WHERE id = ? AND status = 'running'")
+      .get(params.runId) as RunRow | undefined;
+    if (!row?.queue_id) throw new Error("engram_run_not_active");
+    const run = runFromRow(row);
+    const settled = db
+      .prepare(
+        `UPDATE engram_runs
+          SET status = ?, finished_at = ?, pending_after = ?, summary_json = ?, error = ?
+        WHERE id = ? AND status = 'running'`,
+      )
+      .run(params.status, finishedAt, params.pendingAfter, summaryJson, error, run.id);
+    if (Number(settled.changes) !== 1) throw new Error("engram_run_not_active");
+    const deleted = db
+      .prepare(
+        `DELETE FROM engram_queue
+          WHERE id = ? AND status = 'running' AND session_key = ? AND agent_run_id = ?`,
+      )
+      .run(row.queue_id, run.sessionKey, run.agentRunId);
+    if (Number(deleted.changes) !== 1) throw new Error("engram_queue_settlement_lost");
+    const advancesLastSleep = params.status === "completed" || params.status === "partial";
+    const faulted = params.disableSpace === true || params.status === "faulted";
+    const recordsFault = faulted || params.status === "failed" || params.status === "timed_out";
+    const memoryUpdated = db
+      .prepare(
+        `UPDATE engram_memory_settings
+          SET last_sleep_at = CASE WHEN ? = 1 THEN ? ELSE last_sleep_at END,
+              sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+              fault_at = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_at END,
+              fault_reason = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_reason END,
+              updated_at = ?
+        WHERE slug = ?`,
+      )
+      .run(
+        advancesLastSleep ? 1 : 0,
+        finishedIso,
+        faulted ? 1 : 0,
+        recordsFault ? 1 : 0,
+        finishedIso,
+        advancesLastSleep ? 1 : 0,
+        recordsFault ? 1 : 0,
+        error?.slice(0, 1000) ?? "Engram run faulted",
+        advancesLastSleep ? 1 : 0,
+        finishedIso,
+        run.slug,
+      );
+    if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  const run = getEngramRun(params.runId, db);
+  if (!run) throw new Error("engram_run_missing_after_finish");
+  return run;
+}
+
+function faultQueueRowInTransaction(
+  queue: QueueRow,
+  reason: string,
+  status: "failed" | "timed_out",
+  now: number,
+  db: DatabaseSync,
+  disableSpace = false,
+): { runIds: string[]; orphaned: boolean } {
+  const error = reason.slice(0, 2000);
+  const nowText = new Date(now).toISOString();
+  let runIds: string[] = [];
+  let orphaned = false;
+
+  if (queue.status === "running") {
+    const activeRuns = db
+      .prepare("SELECT id FROM engram_runs WHERE queue_id = ? AND status = 'running' ORDER BY id")
+      .all(queue.id) as Array<{ id: string }>;
+    runIds = activeRuns.map((run) => run.id);
+    if (runIds.length === 0) {
+      orphaned = true;
+    } else {
+      const updated = db
+        .prepare(
+          `UPDATE engram_runs
+              SET status = ?, finished_at = ?, error = ?
+            WHERE queue_id = ? AND status = 'running'`,
+        )
+        .run(status, now, error, queue.id);
+      if (Number(updated.changes) !== runIds.length) {
+        throw new Error("engram_run_fault_settlement_lost");
+      }
+    }
+  } else {
+    const runId = `engram-launch:${queue.id}`;
+    db.prepare(
+      `INSERT INTO engram_runs
+         (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
+          finished_at, session_key, agent_run_id, pending_before, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      runId,
+      queue.id,
+      queue.slug,
+      queue.trigger_kind,
+      queue.reason,
+      status,
+      queue.queued_at,
+      queue.started_at ?? now,
+      now,
+      queue.session_key ?? `agent:engram:failed:${queue.slug}:${now}`,
+      queue.agent_run_id,
+      parseStringArray(queue.pending_snapshot_json).length,
+      error,
+    );
+    runIds = [runId];
+  }
+
+  const deleted = db
+    .prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?")
+    .run(queue.id, queue.status);
+  if (Number(deleted.changes) !== 1) throw new Error("engram_queue_fault_settlement_lost");
+  const memoryUpdated = db
+    .prepare(
+      `UPDATE engram_memory_settings
+        SET sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+            fault_at = ?, fault_reason = ?, updated_at = ?
+      WHERE slug = ?`,
+    )
+    .run(disableSpace ? 1 : 0, nowText, reason.slice(0, 1000), nowText, queue.slug);
+  if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
+  return { runIds, orphaned };
+}
+
+export function faultEngramQueueItem(
+  queueId: string,
+  reason: string,
+  status: "failed" | "timed_out" = "failed",
+  db: DatabaseSync = getEasyDb(),
+  disableSpace = false,
+): EngramRun | null {
+  const now = Date.now();
+  let runId: string | null = null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as
+      | QueueRow
+      | undefined;
+    if (!queue) {
+      db.exec("COMMIT");
+      return null;
+    }
+    const result = faultQueueRowInTransaction(queue, reason, status, now, db, disableSpace);
+    runId = result.runIds[0] ?? null;
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return runId ? getEngramRun(runId, db) : null;
+}
+
+export function recordEngramFailureEpisode(
+  params: {
+    triggerQueueId: string;
+    reason: string;
+    status: "failed" | "timed_out";
+    now?: number;
+    cooldownMs?: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): {
+  applied: boolean;
+  faultedRunIds: string[];
+  cancelledRunIds: string[];
+  settings: EngramCoordinatorSettings;
+  circuitTripped: boolean;
+} {
+  const triggerQueueId = requireNonEmpty(params.triggerQueueId, "trigger_queue_id");
+  const reason = requireNonEmpty(params.reason, "failure_reason");
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  let result: {
+    applied: boolean;
+    faultedRunIds: string[];
+    cancelledRunIds: string[];
+    settings: EngramCoordinatorSettings;
+    circuitTripped: boolean;
+  };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const active = db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+          ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, started_at, queued_at, id`,
+      )
+      .all() as QueueRow[];
+    const trigger = active.find((item) => item.id === triggerQueueId);
+    if (!trigger) {
+      result = {
+        applied: false,
+        faultedRunIds: [],
+        cancelledRunIds: [],
+        settings: getEngramCoordinatorSettings(db),
+        circuitTripped: false,
+      };
+      db.exec("COMMIT");
+      return result;
+    }
+
+    const faulted = faultQueueRowInTransaction(trigger, reason, params.status, now, db);
+    const cancelledRunIds: string[] = [];
+    const siblingReason = `Cancelled because another Engram run triggered the global safety cooldown: ${reason}`;
+    for (const sibling of active) {
+      if (sibling.id === trigger.id) continue;
+      cancelledRunIds.push(cancelQueueRowInTransaction(sibling, siblingReason, now, db));
+    }
+    const transition = recordEngramSuspiciousFailureInTransaction(
+      { reason, now, cooldownMs: params.cooldownMs },
+      db,
+    );
+    result = {
+      applied: true,
+      faultedRunIds: faulted.runIds,
+      cancelledRunIds,
+      ...transition,
+    };
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
+function recoverEngramRowsInTransaction(
+  rows: readonly QueueRow[],
+  now: number,
+  currentOwner: string | null,
+  db: DatabaseSync,
+): EngramLeaseRecovery {
+  const result: EngramLeaseRecovery = {
+    requeuedQueueIds: [],
+    faultedRunIds: [],
+    orphanedQueueIds: [],
+    failureEvents: [],
+  };
+  for (const queue of rows) {
+    const foreignOwner = currentOwner !== null && queue.lease_owner !== currentOwner;
+    const demonstrablyUnprepared =
+      queue.status === "launching" && queue.session_key === null && queue.agent_run_id === null;
+    if (demonstrablyUnprepared) {
+      const reason = foreignOwner
+        ? "Engram launch interrupted by gateway restart; queued again"
+        : "Engram launch lease expired; queued again";
+      const requeued = db
+        .prepare(
+          `UPDATE engram_queue
+                SET status = 'queued', not_before_at = ?, started_at = NULL,
+                    session_key = NULL, agent_run_id = NULL, pending_snapshot_json = '[]',
+                    last_error = ?, lease_owner = NULL, lease_expires_at = NULL,
+                    last_checkpoint_at = NULL, next_health_check_at = NULL,
+                    health_check_deadline = NULL, updated_at = ?
+              WHERE id = ? AND status = 'launching'`,
+        )
+        .run(now, reason, now, queue.id);
+      if (Number(requeued.changes) !== 1) throw new Error("engram_launch_recovery_lost");
+      result.requeuedQueueIds.push(queue.id);
+      continue;
+    }
+    const ambiguousLaunch = queue.status === "launching";
+    const reason = ambiguousLaunch
+      ? foreignOwner
+        ? "Prepared Engram launch interrupted by gateway restart"
+        : "Prepared Engram launch lease expired before ownership was confirmed"
+      : foreignOwner
+        ? "Engram run interrupted by gateway restart"
+        : "Engram run missed its health-check deadline";
+    const faulted = faultQueueRowInTransaction(
+      queue,
+      reason,
+      foreignOwner ? "failed" : "timed_out",
+      now,
+      db,
+    );
+    result.faultedRunIds.push(...faulted.runIds);
+    if (faulted.orphaned) result.orphanedQueueIds.push(queue.id);
+    result.failureEvents.push({
+      slug: queue.slug,
+      reason,
+      runId: faulted.runIds[0] ?? null,
+    });
+  }
+  return result;
+}
+
+function recordRecoveredFailureEpisodeInTransaction(
+  recovery: EngramLeaseRecovery,
+  reason: string,
+  now: number,
+  db: DatabaseSync,
+): void {
+  if (recovery.failureEvents.length === 0) return;
+  const cancellationReason = `Cancelled because recovered Engram state triggered the global safety cooldown: ${reason}`;
+  const remainingActive = db
+    .prepare(
+      `SELECT * FROM engram_queue
+        WHERE status IN ('launching', 'running')
+        ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, started_at, queued_at, id`,
+    )
+    .all() as QueueRow[];
+  for (const queue of remainingActive) {
+    cancelQueueRowInTransaction(queue, cancellationReason, now, db);
+  }
+  recordEngramSuspiciousFailureInTransaction({ reason, now }, db);
+}
+
+export function recoverEngramLeases(
+  currentOwner: string,
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramLeaseRecovery {
+  const owner = requireNonEmpty(currentOwner, "lease_owner");
+  let result: EngramLeaseRecovery;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const stale = db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+            AND (lease_owner IS NULL OR lease_owner <> ?
+              OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+          ORDER BY COALESCE(lease_expires_at, 0), id`,
+      )
+      .all(owner, now) as QueueRow[];
+    result = recoverEngramRowsInTransaction(stale, now, owner, db);
+    const failureReason =
+      result.failureEvents.length === 1
+        ? result.failureEvents[0]!.reason
+        : `${result.failureEvents.length} Engram runs were interrupted by gateway recovery.`;
+    recordRecoveredFailureEpisodeInTransaction(result, failureReason, now, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
+export function recoverExpiredEngramLeases(
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramLeaseRecovery {
+  let result: EngramLeaseRecovery;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const expired = db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+            AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+          ORDER BY lease_expires_at, id`,
+      )
+      .all(now) as QueueRow[];
+    result = recoverEngramRowsInTransaction(expired, now, null, db);
+    const failureReason =
+      result.failureEvents.length === 1
+        ? result.failureEvents[0]!.reason
+        : `${result.failureEvents.length} Engram runs missed their lease or health-check deadline.`;
+    recordRecoveredFailureEpisodeInTransaction(result, failureReason, now, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
+export function recoverExpiredEngramLaunches(
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramLeaseRecovery {
+  let result: EngramLeaseRecovery;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const expired = db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status = 'launching'
+            AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+          ORDER BY lease_expires_at, id`,
+      )
+      .all(now) as QueueRow[];
+    result = recoverEngramRowsInTransaction(expired, now, null, db);
+    const failureReason =
+      result.failureEvents.length === 1
+        ? result.failureEvents[0]!.reason
+        : `${result.failureEvents.length} prepared Engram launches expired before ownership was confirmed.`;
+    recordRecoveredFailureEpisodeInTransaction(result, failureReason, now, db);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
+export function listTimedOutEngramQueueItems(
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+            AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+          ORDER BY lease_expires_at, id`,
+      )
+      .all(now) as QueueRow[]
+  ).map(queueFromRow);
+}
+
+export function cancelQueuedEngramById(queueId: string, db: DatabaseSync = getEasyDb()): boolean {
+  const id = requireNonEmpty(queueId, "queue_id");
+  return (
+    db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = 'queued'").run(id).changes > 0
+  );
+}

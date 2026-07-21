@@ -4,6 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const engramBridge = vi.hoisted(() => ({
+  activeTarget: null as { slug: string; sessionKey: string } | null,
+}));
+
+vi.mock("openclaw/plugin-sdk/engram", () => ({
+  getActiveEngramTarget: vi.fn(async () => engramBridge.activeTarget),
+}));
+
 vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
@@ -37,10 +45,12 @@ import {
   handleSearch,
   resolveContextSearchSources,
 } from "../../plugin/src/tools/context-search.js";
+import { createEngramContextSearchTool } from "../../plugin/src/tools/engram-context-search.js";
 
 let directory: string;
 
 beforeEach(() => {
+  engramBridge.activeTarget = null;
   directory = mkdtempSync(join(tmpdir(), "context-search-policy-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
@@ -297,11 +307,14 @@ describe("context_search project source policy", () => {
 
     const sessionKey = "agent:engram:sleep:target-a:123456";
     setSessionProjectId(sessionKey, projectA);
-    const tool = createContextSearchTool("engram", undefined, sessionKey);
+    engramBridge.activeTarget = { slug: "target-a", sessionKey };
+    const tool = createEngramContextSearchTool({ agentId: "engram", sessionKey });
+    expect(tool.parameters).not.toHaveProperty("properties.sources");
+    expect(tool.parameters).not.toHaveProperty("properties.providers");
+    expect(tool.parameters).not.toHaveProperty("properties.action");
     const output = await tool.execute("call", {
       query: "cross-memory legal precedent",
-      sources: ["fold:private-b"],
-      providers: noProviders,
+      memory_space: "private-b",
     });
 
     expect(output).toContain("0 results");

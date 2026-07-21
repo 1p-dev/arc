@@ -70,7 +70,6 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
     ctx.respond(false, { error: "missing_agent_id" });
     return;
   }
-
   const stored = getAgentToolConfig(agentId);
   const entry = await readAgentEntry(agentId);
   const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
@@ -113,6 +112,13 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   const agentId = typeof params.agentId === "string" ? params.agentId : null;
   if (!agentId) {
     ctx.respond(false, { error: "missing_agent_id" });
+    return;
+  }
+  if (agentId === "engram") {
+    ctx.respond(false, {
+      error: "protected_system_agent",
+      message: "Engram's target-scoped tool surface is fixed.",
+    });
     return;
   }
 

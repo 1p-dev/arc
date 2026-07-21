@@ -1,26 +1,29 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
-  applySettingsToRow,
   countInboxFiles,
   deleteMemorySystem,
-  findSleepCandidates,
   getMemorySystem,
   getMemorySystemDetail,
   listMemorySystems,
   listTrashedMemorySystems,
   parseAccessJson,
-  readSettings,
   registerMemorySystem,
   resolveTrashedMemorySystemPath,
   scanForMemorySystems,
   setMemorySystemTitle,
   updateAccessJson,
-  writeSettings,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { completeSleepFor, isAnyoneSleeping, runSleepFor, tickOnce } from "../memory-systems-sleep.js";
+import {
+  disableCoordinatedSleepForDeletion,
+  readCoordinatedMemoryState,
+  readCoordinatedMemoryStates,
+  readCoordinatedMemorySettings,
+  triggerCoordinatedSleep,
+  writeCoordinatedMemorySettings,
+} from "../engram-coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import {
   getGlobalMemoryAccess,
@@ -47,21 +50,46 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("memory_systems.list", async ({ respond }: any) => {
     try {
       const globalAccessByMemory = listGlobalMemoryAccesses();
-      const rows = listMemorySystems().map((row) => ({
-        ...row,
-        global_access: row.space_kind === "shared"
-          ? globalAccessByMemory.get(row.slug) ?? {
-              enabled: false,
-              linkPolicy: "use" as const,
-            }
-          : { enabled: false, linkPolicy: "use" as const },
-      }));
-      const sleeping = isAnyoneSleeping();
+      const registered = listMemorySystems();
+      const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
+      const rows = registered.map((row) => {
+        const { settings, coordinator, queue } = coordinated.get(row.slug)!;
+        const sleepRunning = queue?.status === "launching" || queue?.status === "running";
+        return {
+          ...row,
+          sleep_enabled: settings.sleep.enabled,
+          threshold_files: settings.sleep.threshold_files,
+          threshold_minutes: settings.sleep.threshold_minutes,
+          last_sleep_at: coordinator.lastSleepAt,
+          last_sleep_started_at: coordinator.lastStartedAt,
+          sleep_fault_at: coordinator.faultAt,
+          sleep_fault_reason: coordinator.faultReason,
+          sleep_running: sleepRunning,
+          sleep_queue_status: queue?.status ?? null,
+          sleep_session_key: queue?.sessionKey ?? null,
+          global_access: row.space_kind === "shared"
+            ? globalAccessByMemory.get(row.slug) ?? {
+                enabled: false,
+                linkPolicy: "use" as const,
+              }
+            : { enabled: false, linkPolicy: "use" as const },
+        };
+      });
+      const active = [...coordinated.entries()]
+        .filter(([, state]) => state.queue?.status === "launching" || state.queue?.status === "running")
+        .sort((left, right) => {
+          const leftAt = left[1].queue?.startedAt ?? left[1].queue?.queuedAt ?? 0;
+          const rightAt = right[1].queue?.startedAt ?? right[1].queue?.queuedAt ?? 0;
+          return leftAt - rightAt;
+        });
+      const firstActive = active[0];
+      const firstActiveAt = firstActive?.[1].queue?.startedAt ?? firstActive?.[1].queue?.queuedAt;
       respond(true, {
         systems: rows,
-        running_slug: sleeping?.slug ?? null,
-        running_since: sleeping ? new Date(sleeping.startedAt).toISOString() : null,
-        running_session_key: sleeping?.sessionKey ?? null,
+        running_slug: firstActive?.[0] ?? null,
+        running_slugs: active.map(([slug]) => slug),
+        running_since: firstActiveAt === undefined ? null : new Date(firstActiveAt).toISOString(),
+        running_session_key: firstActive?.[1].queue?.sessionKey ?? null,
       });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list memory systems" });
@@ -78,11 +106,25 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       // Enrich with the on-disk inbox file count + settings + current
       // sleep flag (UI shows the "Sleeping…" indicator from this).
       const inbox_count = countInboxFiles(detail);
-      const settings = readSettings(detail.system_root);
-      const sleeping = isAnyoneSleeping();
-      const sleep_running = sleeping?.slug === detail.slug;
-      const sleep_session_key = sleep_running ? sleeping.sessionKey : null;
-      respond(true, { system: detail, inbox_count, settings, sleep_running, sleep_session_key });
+      const { settings, coordinator, queue } = await readCoordinatedMemoryState(detail.slug);
+      const sleepRunning = queue?.status === "launching" || queue?.status === "running";
+      respond(true, {
+        system: {
+          ...detail,
+          sleep_enabled: settings.sleep.enabled,
+          threshold_files: settings.sleep.threshold_files,
+          threshold_minutes: settings.sleep.threshold_minutes,
+          last_sleep_at: coordinator.lastSleepAt,
+          last_sleep_started_at: coordinator.lastStartedAt,
+          sleep_fault_at: coordinator.faultAt,
+          sleep_fault_reason: coordinator.faultReason,
+        },
+        inbox_count,
+        settings,
+        sleep_running: sleepRunning,
+        sleep_queue_status: queue?.status ?? null,
+        sleep_session_key: queue?.sessionKey ?? null,
+      });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get memory system" });
     }
@@ -95,7 +137,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      const settings = readSettings(row.system_root);
+      const settings = await readCoordinatedMemorySettings(row.slug);
       respond(true, { settings });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read settings" });
@@ -108,69 +150,19 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       const row = getMemorySystem(p.slug);
       if (!row) { respond(false, { error: `memory system not found: ${p.slug}` }); return; }
-      // Preserve zones across a whole-object settings write (the UI editor
-      // doesn't touch them) — otherwise a sleep/skill change would clobber a
-      // system's custom zone config.
-      const current = readSettings(row.system_root);
-      const merged: MemorySystemSettings = {
-        ...p.settings,
-        zones: p.settings.zones ?? current.zones,
-        // Identity is platform-owned and must survive older whole-object UI
-        // writes that know only about sleep/style/zone settings.
-        space_kind: current.space_kind,
-        owner_agent_id: current.owner_agent_id,
-      };
-      writeSettings(row.system_root, merged);
-      applySettingsToRow(p.slug);
+      const settings = await writeCoordinatedMemorySettings(p.slug, p.settings);
       emitMemorySystemsUpdated(p.slug, { action: "settings_set" });
-      respond(true, { ok: true });
+      respond(true, { ok: true, settings });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to write settings" });
     }
   });
 
-  // --- Sleep: manual trigger + scheduler probe ---
-  api.registerGatewayMethod("memory_systems.sleep_candidates", async ({ respond }: any) => {
-    try {
-      respond(true, { candidates: findSleepCandidates() });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to list sleep candidates" });
-    }
-  });
-
-  // --- Sleep: completion callback (called by the engram agent when done) ---
-  api.registerGatewayMethod("memory_systems.sleep_complete", async ({ params, respond }: any) => {
-    const p = (params ?? {}) as { slug?: string; session_key?: string; summary?: Record<string, unknown> };
-    if (!p.slug) { respond(false, { error: "missing slug" }); return; }
-    try {
-      const result = await completeSleepFor(p.slug, p.summary, p.session_key, api.logger);
-      api.logger.info(`[memory-systems] sleep_complete slug=${p.slug} result=${result.status} summary=${p.summary ? JSON.stringify(p.summary) : "(none)"}`);
-      if (result.status === "rejected") {
-        respond(false, { error: "completion_rejected", message: result.message });
-        return;
-      }
-      respond(true, { ok: true, result });
-    } catch (err: any) {
-      api.logger.warn(`[memory-systems] sleep_complete.failed slug=${p.slug}: ${err?.message ?? err}`);
-      respond(false, { message: err?.message ?? "Failed to mark sleep complete" });
-    }
-  });
-
   api.registerGatewayMethod("memory_systems.sleep_trigger", async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
+    if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      const logger = (api as any).logger ?? { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
-      if (slug) {
-        // Force a sleep on this specific system, regardless of thresholds.
-        const row = getMemorySystem(slug);
-        if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-        const inbox_files = countInboxFiles(row);
-        const result = await runSleepFor(slug, { slug, reason: "files", inbox_files, minutes_since_last_sleep: null }, logger, api);
-        respond(true, { ok: true, result });
-        return;
-      }
-      // No slug — run one scheduler tick.
-      const result = await tickOnce(logger, api);
+      const result = await triggerCoordinatedSleep(slug);
       respond(true, { ok: true, result });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to trigger sleep" });
@@ -304,6 +296,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       const { getMemorySystem } = await import("../memory-systems.js");
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { message: `memory system not found: ${slug}` }); return; }
+      await disableCoordinatedSleepForDeletion(slug);
       let trashed_to: string | null = null;
       if (trash === true) {
         const fs = await import("fs/promises");

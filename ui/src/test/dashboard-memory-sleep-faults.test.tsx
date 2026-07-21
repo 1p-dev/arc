@@ -44,7 +44,7 @@ describe("MemorySleepFaults", () => {
     );
 
     expect(screen.getByRole("alert", { name: "Memory sleep errors" })).toHaveTextContent(
-      "Automatic sleep has stopped for 1 Memory Space",
+      "A fault does not switch sleep off",
     );
     expect(screen.getByText("The inbox could not be cleared.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Legal memory/ })).toHaveAttribute(

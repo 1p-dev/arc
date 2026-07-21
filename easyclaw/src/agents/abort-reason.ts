@@ -32,6 +32,7 @@ export type AbortReason =
   | "compaction_timeout" // timed out while compacting history
   | "connection_lost" // transport/socket dropped
   | "disk_safeguard" // final-capacity disk latch stopped agent-owned work
+  | "engram_safety" // Engram coordinator stopped all runs after a suspicious failure
   | "unknown"; // anything we did not tag
 
 const ALL_REASONS: readonly AbortReason[] = [
@@ -44,6 +45,7 @@ const ALL_REASONS: readonly AbortReason[] = [
   "compaction_timeout",
   "connection_lost",
   "disk_safeguard",
+  "engram_safety",
   "unknown",
 ];
 
@@ -179,6 +181,8 @@ export function describeAbortReason(reason: AbortReason): string {
       return "The connection dropped.";
     case "disk_safeguard":
       return "Stopped by the low-disk safeguard.";
+    case "engram_safety":
+      return "Stopped by the Engram safety circuit.";
     default:
       return "Stopped (reason unknown).";
   }

@@ -19,6 +19,7 @@
  */
 
 import { emitAgentsUpdated } from "../events/publishers.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -60,6 +61,9 @@ export function createAgentProfileUpdateTool() {
     async execute(_id: string, params: Record<string, unknown> = {}) {
       const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
       if (!agentId) return err("invalid_agentId", "agentId is required");
+      if (agentId === ENGRAM_AGENT_ID) {
+        return err("protected_system_agent", "Engram's system profile is fixed.");
+      }
 
       const { getAgentProfile, registerAgent } = await import("../agent-registry.js");
       const { persistAgentProfile } = await import("./debug-utils.js");

@@ -498,6 +498,44 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
   }
 
   /**
+   * Run prompt mutation hooks owned by one loaded plugin. Unlike the general
+   * hook path, any handler error rejects the whole targeted result so a
+   * security-sensitive caller can fail closed.
+   */
+  async function runBeforePromptBuildForPlugin(
+    pluginId: string,
+    event: PluginHookBeforePromptBuildEvent,
+    ctx: PluginHookAgentContext,
+  ): Promise<PluginHookBeforePromptBuildResult | undefined> {
+    const pluginLoaded = registry.plugins.some(
+      (plugin) => plugin.id === pluginId && plugin.status === "loaded",
+    );
+    if (!pluginLoaded) return undefined;
+
+    const hooks = getHooksForNameAndPlugin(registry, "before_prompt_build", pluginId);
+    if (hooks.length === 0) return undefined;
+
+    logger?.debug?.(
+      `[hooks] running before_prompt_build for ${pluginId} (${hooks.length} handlers, targeted strict)`,
+    );
+
+    let result: PluginHookBeforePromptBuildResult | undefined;
+    for (const hook of hooks) {
+      try {
+        const next = await hook.handler(event, ctx);
+        if (next !== undefined && next !== null) {
+          result = result === undefined ? next : mergeBeforePromptBuild(result, next);
+        }
+      } catch (error) {
+        const message = `[hooks] before_prompt_build handler from ${hook.pluginId} failed: ${String(error)}`;
+        logger?.error(message);
+        throw new Error(message, { cause: error });
+      }
+    }
+    return result;
+  }
+
+  /**
    * Run before_agent_start hook.
    * Legacy compatibility hook that combines model resolve + prompt build phases.
    */
@@ -965,6 +1003,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     // Agent hooks
     runBeforeModelResolve,
     runBeforePromptBuild,
+    runBeforePromptBuildForPlugin,
     runBeforeAgentStart,
     runLlmInput,
     runLlmOutput,

@@ -2,6 +2,7 @@ import path from "node:path";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { registerContextEngineForOwner } from "../context-engine/registry.js";
+import { createPluginScopedEngramRuntime } from "../engram/adapter-registry.js";
 import type {
   GatewayRequestHandler,
   GatewayRequestHandlers,
@@ -850,8 +851,12 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     if (cached) {
       return cached;
     }
+    const engram = createPluginScopedEngramRuntime(pluginId);
     const runtime = new Proxy(registryParams.runtime, {
       get(target, prop, receiver) {
+        if (prop === "engram") {
+          return engram;
+        }
         if (prop !== "subagent") {
           return Reflect.get(target, prop, receiver);
         }

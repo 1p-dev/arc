@@ -1,6 +1,7 @@
 import { MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
+import { canChatWithAgent } from "@/lib/agent-detail-policy";
 import { cn } from "@/lib/utils";
 
 export function AgentChatButton({
@@ -17,6 +18,8 @@ export function AgentChatButton({
   const startAgentChat = useStartAgentChat();
   const label = `Chat with ${agentName}`;
   const overlay = appearance === "overlay";
+
+  if (!canChatWithAgent(agentId)) return null;
 
   return (
     <Button

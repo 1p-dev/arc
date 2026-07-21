@@ -22,6 +22,7 @@ export function createGatewayCloseHandler(params: {
   resourceMonitor: ResourceMonitor;
   diskSafeguardCoordinator?: DiskSafeguardCoordinator;
   resourceGovernor: ResourceGovernor;
+  engramCoordinatorStop?: () => Promise<void>;
   /** #138 Phase 4: records that this exit is deliberate (clean-shutdown
    *  sentinel). Belt-and-braces with the run-loop's intent write — this leg
    *  covers embedders that bypass the run loop. */
@@ -65,6 +66,11 @@ export function createGatewayCloseHandler(params: {
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
           ? Math.max(0, Math.floor(opts.restartExpectedMs))
           : null;
+      try {
+        await params.engramCoordinatorStop?.();
+      } catch {
+        /* ignore */
+      }
       try {
         params.sessionInputStop?.();
       } catch {

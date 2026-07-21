@@ -41,6 +41,13 @@ export const mockedGlobalHookRunner = {
       _ctx: PluginHookAgentContext,
     ): Promise<PluginHookBeforePromptBuildResult | undefined> => undefined,
   ),
+  runBeforePromptBuildForPlugin: vi.fn(
+    async (
+      _pluginId: string,
+      _event: { prompt: string; messages: unknown[] },
+      _ctx: PluginHookAgentContext,
+    ): Promise<PluginHookBeforePromptBuildResult | undefined> => undefined,
+  ),
   runBeforeModelResolve: vi.fn(
     async (
       _event: { prompt: string },
@@ -156,6 +163,8 @@ export function resetRunOverflowCompactionHarnessMocks(): void {
   mockedGlobalHookRunner.runBeforeAgentStart.mockResolvedValue(undefined);
   mockedGlobalHookRunner.runBeforePromptBuild.mockReset();
   mockedGlobalHookRunner.runBeforePromptBuild.mockResolvedValue(undefined);
+  mockedGlobalHookRunner.runBeforePromptBuildForPlugin.mockReset();
+  mockedGlobalHookRunner.runBeforePromptBuildForPlugin.mockResolvedValue(undefined);
   mockedGlobalHookRunner.runBeforeModelResolve.mockReset();
   mockedGlobalHookRunner.runBeforeModelResolve.mockResolvedValue(undefined);
   mockedGlobalHookRunner.runBeforeCompaction.mockReset();

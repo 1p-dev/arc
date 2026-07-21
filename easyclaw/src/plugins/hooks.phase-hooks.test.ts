@@ -26,6 +26,10 @@ function addTypedHook(
   } as PluginHookRegistration);
 }
 
+function addLoadedPlugin(registry: PluginRegistry, pluginId: string): void {
+  registry.plugins.push({ id: pluginId, status: "loaded" } as PluginRegistry["plugins"][number]);
+}
+
 describe("phase hooks merger", () => {
   let registry: PluginRegistry;
 
@@ -103,5 +107,47 @@ describe("phase hooks merger", () => {
     expect(result?.prependSystemContext).toBe("prepend A\n\nprepend B");
     expect(result?.appendSystemContext).toBe("append A\n\nappend B");
     expect(result?.appendFinalSystemContext).toBe("final A\n\nfinal B");
+  });
+
+  it("targets prompt output by exact loaded plugin identity", async () => {
+    addLoadedPlugin(registry, "team-orchestration");
+    addLoadedPlugin(registry, "lookalike");
+    addTypedHook(
+      registry,
+      "before_prompt_build",
+      "lookalike",
+      () => ({ systemPrompt: "impostor prompt" }),
+      100,
+    );
+    addTypedHook(
+      registry,
+      "before_prompt_build",
+      "team-orchestration",
+      () => ({ systemPrompt: "trusted prompt" }),
+      1,
+    );
+
+    const result = await createHookRunner(registry).runBeforePromptBuildForPlugin(
+      "team-orchestration",
+      { prompt: "test", messages: [] },
+      {},
+    );
+
+    expect(result?.systemPrompt).toBe("trusted prompt");
+  });
+
+  it("rejects a targeted prompt result when any trusted handler fails", async () => {
+    addLoadedPlugin(registry, "team-orchestration");
+    addTypedHook(registry, "before_prompt_build", "team-orchestration", () => {
+      throw new Error("prompt unavailable");
+    });
+
+    await expect(
+      createHookRunner(registry).runBeforePromptBuildForPlugin(
+        "team-orchestration",
+        { prompt: "test", messages: [] },
+        {},
+      ),
+    ).rejects.toThrow("prompt unavailable");
   });
 });
