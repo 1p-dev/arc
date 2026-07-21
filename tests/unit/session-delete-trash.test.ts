@@ -223,6 +223,65 @@ describe("oc_sessions_delete Trash modes", () => {
     ]);
   });
 
+  it("force-deletes a broken Trash generation without resolving or aborting the live tree", async () => {
+    gateway.request.mockImplementation(async (method: string) => {
+      if (method === "trash.subtree") {
+        return {
+          items: [{
+            key: "agent:main:aa:broken-trash",
+            parentKey: null,
+            parentRelation: null,
+            sessionId: "session-old",
+            generationIds: ["session-old"],
+          }],
+        };
+      }
+      if (method === "sessions.delete") {
+        return {
+          storeVerified: true,
+          purgeVerified: true,
+          linksVerified: true,
+          purgeOutcome: "deleted",
+          preservedCurrentGeneration: true,
+        };
+      }
+      if (method === "trash.purge") {
+        return { purged: true, sessionKeys: ["agent:main:aa:broken-trash"] };
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    const result = await createSessionsDeleteTool().execute("force-purge", {
+      key: "agent:main:aa:broken-trash",
+      mode: "force_permanent",
+    });
+
+    expect(result).toMatchObject({
+      status: "ok",
+      mode: "force_permanent",
+      permanentlyDeleted: true,
+      forced: true,
+    });
+    expect(gateway.request.mock.calls).toEqual([
+      ["trash.subtree", { type: "chat", key: "agent:main:aa:broken-trash" }],
+      ["sessions.delete", {
+        key: "agent:main:aa:broken-trash",
+        purgeTranscript: true,
+        sessionId: "session-old",
+        trashEntityType: "chat",
+        forceTrashGeneration: true,
+      }],
+      ["trash.subtree", { type: "chat", key: "agent:main:aa:broken-trash" }],
+      ["trash.purge", {
+        type: "chat",
+        key: "agent:main:aa:broken-trash",
+        verifiedSessionKeys: ["agent:main:aa:broken-trash"],
+        forceTrashGeneration: true,
+      }],
+    ]);
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+  });
+
   it("rejects unknown modes before making a gateway call", async () => {
     const result = await createSessionsDeleteTool().execute("invalid", {
       key: "agent:main:aa:keep-me",

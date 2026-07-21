@@ -815,12 +815,14 @@ function hardDeleteUntrashedChat(sessionKey: string, agentId: string): TrashChat
 
 /**
  * Remove a Trash subtree only after every captured transcript generation is
- * proven absent. A newer live generation at the same key is preserved.
+ * proven absent. Strict deletion refuses a different live generation; the
+ * explicit recovery override preserves and reindexes it.
  */
 export function trashChatPurgeTreeResult(
   sessionKeyValue: string,
   agentId?: string,
   loadAuthoritativeGroup?: AuthoritativeChatTrashGroupLoader,
+  options?: { forceTrashGeneration?: boolean },
 ): TrashChatPurgeResult {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return { purgedKeys: [], deletedIndexKeys: [], preservedIndexKeys: [] };
@@ -834,10 +836,12 @@ export function trashChatPurgeTreeResult(
     return { purgedKeys: [], deletedIndexKeys: [], preservedIndexKeys: [] };
   }
 
-  if (loadAuthoritativeGroup) {
+  const forceTrashGeneration = options?.forceTrashGeneration === true;
+  if (loadAuthoritativeGroup && !forceTrashGeneration) {
     assertNoAuthoritativeChildrenOutsideTrash(items, loadAuthoritativeGroup, "before_purge");
   }
 
+  const preservedRuntimeByKey = new Map<string, SessionEntry>();
   for (const item of items) {
     const stored = getTrashItem(CHAT_TRASH_TYPE, item.sessionKey);
     if (!stored) throw new Error(`trash_chat_snapshot_missing:${item.sessionKey}`);
@@ -864,9 +868,31 @@ export function trashChatPurgeTreeResult(
       throw new Error(`trash_chat_purge_runtime_same_generation_remaining:${item.sessionKey}`);
     }
     if (runtimeSessionId) {
-      throw new Error(`trash_chat_purge_runtime_newer_generation_conflict:${item.sessionKey}`);
+      if (!forceTrashGeneration) {
+        throw new Error(`trash_chat_purge_runtime_newer_generation_conflict:${item.sessionKey}`);
+      }
+      preservedRuntimeByKey.set(item.sessionKey, runtime);
+      continue;
     }
     throw new Error(`trash_chat_purge_runtime_generation_unverified:${item.sessionKey}`);
+  }
+  if (forceTrashGeneration) {
+    for (const item of items) {
+      let runtime: SessionEntry | undefined;
+      try {
+        runtime = runtimeChat(item.agentId, item.sessionKey);
+      } catch {
+        throw new Error(`trash_chat_purge_runtime_probe_failed:${item.sessionKey}`);
+      }
+      const previous = preservedRuntimeByKey.get(item.sessionKey);
+      const runtimeSessionId = runtime?.sessionId?.trim() || "";
+      if (runtimeSessionId === item.sessionId) {
+        throw new Error(`trash_chat_purge_runtime_same_generation_remaining:${item.sessionKey}`);
+      }
+      if ((previous?.sessionId?.trim() || "") !== runtimeSessionId) {
+        throw new Error(`trash_chat_purge_runtime_changed:${item.sessionKey}`);
+      }
+    }
   }
   for (const item of items) {
     const stored = getTrashItem(CHAT_TRASH_TYPE, item.sessionKey);
@@ -879,7 +905,9 @@ export function trashChatPurgeTreeResult(
   const preservedIndexKeys: string[] = [];
   for (const item of items) {
     const current = indexedChat(item.sessionKey);
-    if (!current || !current.sessionId || current.sessionId === item.sessionId) {
+    if (preservedRuntimeByKey.has(item.sessionKey)) {
+      preservedIndexKeys.push(item.sessionKey);
+    } else if (!current || !current.sessionId || current.sessionId === item.sessionId) {
       deletedIndexKeys.push(item.sessionKey);
     } else {
       preservedIndexKeys.push(item.sessionKey);
@@ -893,9 +921,31 @@ export function trashChatPurgeTreeResult(
     "DELETE FROM session_index WHERE sessionKey = ? AND (sessionId = ? OR sessionId = '')",
   );
   const removeProject = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
+  const preserveRuntimeIndex = db.prepare(
+    `INSERT INTO session_index
+      (sessionKey, sessionId, agentId, projectId, title, createdAt, updatedAt, deletedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       sessionId = excluded.sessionId,
+       agentId = excluded.agentId,
+       projectId = excluded.projectId,
+       title = COALESCE(session_index.title, excluded.title),
+       updatedAt = CASE
+         WHEN excluded.updatedAt > session_index.updatedAt THEN excluded.updatedAt
+         ELSE session_index.updatedAt
+       END,
+       deletedAt = NULL`,
+  );
+  const preserveRuntimeProject = db.prepare(
+    `INSERT INTO session_projects (session_key, project_id, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(session_key) DO UPDATE SET
+       project_id = excluded.project_id,
+       updated_at = excluded.updated_at`,
+  );
   db.exec("BEGIN IMMEDIATE");
   try {
-    if (loadAuthoritativeGroup) {
+    if (loadAuthoritativeGroup && !forceTrashGeneration) {
       assertNoAuthoritativeChildrenOutsideTrash(
         items,
         loadAuthoritativeGroup,
@@ -903,6 +953,25 @@ export function trashChatPurgeTreeResult(
       );
     }
     for (const item of items) {
+      const preservedRuntime = preservedRuntimeByKey.get(item.sessionKey);
+      if (preservedRuntime) {
+        const timestamp = now();
+        const runtimeTimestamp = typeof preservedRuntime.updatedAt === "number"
+          && Number.isFinite(preservedRuntime.updatedAt)
+          ? new Date(preservedRuntime.updatedAt).toISOString()
+          : timestamp;
+        const projectId = validProjectId(item.projectId);
+        preserveRuntimeIndex.run(...sqlParams(
+          item.sessionKey,
+          preservedRuntime.sessionId,
+          item.agentId,
+          projectId,
+          item.title,
+          runtimeTimestamp,
+          runtimeTimestamp,
+        ));
+        preserveRuntimeProject.run(...sqlParams(item.sessionKey, projectId, timestamp));
+      }
       if (Number(removeTrash.run(...sqlParams(CHAT_TRASH_TYPE, item.sessionKey)).changes ?? 0) !== 1) {
         throw new Error(`trash_chat_marker_purge_unverified:${item.sessionKey}`);
       }

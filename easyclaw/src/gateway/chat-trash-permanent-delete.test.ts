@@ -166,6 +166,64 @@ describe("permanent chat deletion", () => {
     });
   });
 
+  it("plans an explicit force delete against only the captured Trash generation", () => {
+    seedLineage();
+    const item = trashItem();
+
+    const result = preparePermanentChatDelete({
+      requestedSessionKey: SESSION_KEY,
+      requestedSessionId: CURRENT_ID,
+      targetAgentId: "main",
+      runtime: {
+        sessionKey: SESSION_KEY,
+        sessionId: NEWER_ID,
+        agentId: "main",
+        parent: { key: "agent:main:aa:new-parent", relation: "parentSessionKey" },
+      },
+      catalogue: {
+        sessionKey: SESSION_KEY,
+        sessionId: NEWER_ID,
+        agentId: "main",
+      },
+      trash: item,
+      requireTrashItem: true,
+      forceTrashGeneration: true,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      plan: {
+        currentSessionId: CURRENT_ID,
+        generationIds: [CURRENT_ID, PREVIOUS_ID],
+        runtimeState: "different_generation",
+        preserveCurrentGeneration: true,
+      },
+    });
+
+    const brokenParent = preparePermanentChatDelete({
+      requestedSessionKey: SESSION_KEY,
+      requestedSessionId: CURRENT_ID,
+      targetAgentId: "main",
+      runtime: {
+        sessionKey: SESSION_KEY,
+        sessionId: CURRENT_ID,
+        agentId: "main",
+        parent: { key: "agent:main:aa:missing-parent", relation: "parentSessionKey" },
+      },
+      catalogue: null,
+      trash: item,
+      requireTrashItem: true,
+      forceTrashGeneration: true,
+    });
+    expect(brokenParent).toMatchObject({
+      ok: true,
+      plan: {
+        runtimeState: "present",
+        preserveCurrentGeneration: false,
+      },
+    });
+  });
+
   it("requires a Trash snapshot when the typed permanent-delete contract requests one", () => {
     const result = preparePermanentChatDelete({
       requestedSessionKey: SESSION_KEY,

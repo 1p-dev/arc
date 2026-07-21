@@ -107,6 +107,22 @@ function payloadObject(response: ResponseFrame): Record<string, unknown> {
     : {};
 }
 
+async function readChatTrashSubtree(
+  gateway: GatewayClient,
+  sessionKey: string,
+): Promise<{ rootKey: string; items: TrashedChat[]; alreadyAbsentCount: number }> {
+  const response = await gateway.request("trash.subtree", {
+    type: CHAT_TRASH_TYPE,
+    key: sessionKey,
+  });
+  requireSuccessfulResponse(response, "The broken Trash record could not be read.");
+  const items = payloadObject(response).items;
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error("The chat is no longer in Trash.");
+  }
+  return { rootKey: sessionKey, items: items as TrashedChat[], alreadyAbsentCount: 0 };
+}
+
 function sessionGroupSubtree(
   group: SessionGroup,
   fallback: { sessionKey: string; sessionId?: string; title?: string | null },
@@ -467,8 +483,12 @@ export async function restoreChatFromTrash(
 export async function permanentlyDeleteChat(
   gateway: GatewayClient,
   chat: { sessionKey: string; sessionId?: string; title?: string | null },
+  options: { forceTrashGeneration?: boolean } = {},
 ): Promise<number> {
-  let tree = await syncChatTrashTree(gateway, chat);
+  const forceTrashGeneration = options.forceTrashGeneration === true;
+  let tree = forceTrashGeneration
+    ? await readChatTrashSubtree(gateway, chat.sessionKey)
+    : await syncChatTrashTree(gateway, chat);
   if (tree.alreadyAbsentCount > 0) return tree.alreadyAbsentCount;
   const verifiedSessionKeys = new Set<string>();
   let stable = false;
@@ -486,12 +506,15 @@ export async function permanentlyDeleteChat(
         purgeTranscript: true,
         sessionId: item.sessionId,
         trashEntityType: CHAT_TRASH_TYPE,
+        ...(forceTrashGeneration ? { forceTrashGeneration: true } : {}),
         ...(item.parentKey ? { parentKey: item.parentKey } : {}),
       });
       requireVerifiedDeleteResponse(deleteResponse, item.title?.trim() || item.sessionKey);
       verifiedSessionKeys.add(item.sessionKey);
     }
-    tree = await syncChatTrashTree(gateway, { sessionKey: tree.rootKey });
+    tree = forceTrashGeneration
+      ? await readChatTrashSubtree(gateway, tree.rootKey)
+      : await syncChatTrashTree(gateway, { sessionKey: tree.rootKey });
     stable = tree.items.every((item) => verifiedSessionKeys.has(item.sessionKey));
     if (stable) break;
   }
@@ -503,6 +526,7 @@ export async function permanentlyDeleteChat(
     type: CHAT_TRASH_TYPE,
     key: tree.rootKey,
     verifiedSessionKeys: [...verifiedSessionKeys],
+    ...(forceTrashGeneration ? { forceTrashGeneration: true } : {}),
   });
   requireSuccessfulResponse(purgeResponse, "The chat could not be removed from Trash.");
   if (!payloadFlag(purgeResponse, "purged")) {

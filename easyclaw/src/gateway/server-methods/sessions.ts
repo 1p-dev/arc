@@ -638,6 +638,7 @@ function loadPermanentChatDeletePlan(params: {
   requestedParentKey?: string;
   entry?: SessionEntry;
   requireTrashItem: boolean;
+  forceTrashGeneration?: boolean;
 }): {
   result: PermanentChatDeletePlanResult;
   trash: TrashItem<"chat"> | null;
@@ -677,6 +678,7 @@ function loadPermanentChatDeletePlan(params: {
     catalogue,
     trash,
     requireTrashItem: params.requireTrashItem,
+    forceTrashGeneration: params.forceTrashGeneration,
   });
   const childAbsence = trash
     ? verifyChatTrashChildProofsAbsent(listAllChatTrashChildren(trash.entityKey))
@@ -1591,6 +1593,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const purgeTranscript = p.purgeTranscript === true;
+    const forceTrashGeneration = p.forceTrashGeneration === true;
     const deleteTranscript =
       purgeTranscript || (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
     const internalDeleteKind = p.internalDeleteKind;
@@ -1601,6 +1604,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         errorShape(
           ErrorCodes.INVALID_REQUEST,
           "Typed Trash deletion cannot also claim an internal cleanup kind.",
+        ),
+      );
+      return;
+    }
+    if (forceTrashGeneration && (!purgeTranscript || p.trashEntityType !== CHAT_TRASH_TYPE)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "forceTrashGeneration is only valid for permanent deletion from typed chat Trash.",
         ),
       );
       return;
@@ -1728,6 +1742,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!verifyStaleAbsence("before runtime cleanup")) return;
 
     let permanentPlan: PermanentChatDeletePlan | null = null;
+    let preserveCurrentGeneration = false;
     let initialTrashSnapshot = "";
     if (purgeTranscript && requestedSessionId) {
       let loaded: ReturnType<typeof loadPermanentChatDeletePlan>;
@@ -1740,6 +1755,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           requestedParentKey: p.parentKey,
           entry,
           requireTrashItem: p.trashEntityType === CHAT_TRASH_TYPE,
+          forceTrashGeneration,
         });
       } catch (error) {
         respond(
@@ -1775,6 +1791,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       permanentPlan = loaded.result.plan;
+      preserveCurrentGeneration = permanentPlan.preserveCurrentGeneration;
       if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         respond(
           false,
@@ -1788,63 +1805,70 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
       initialTrashSnapshot = permanentPlan.snapshot ? JSON.stringify(permanentPlan.snapshot) : "";
 
-      let linkedChildren: string[];
+      if (permanentPlan.runtimeState !== "different_generation") {
+        let linkedChildren: string[] | null = null;
+        try {
+          linkedChildren = loadPermanentDeleteLinkedChildren(key);
+        } catch (error) {
+          if (!forceTrashGeneration) {
+            respond(
+              false,
+              undefined,
+              permanentChatDeleteUnverifiedError(
+                "child_session_read_unverified",
+                `Linked child chats could not be checked safely: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+            );
+            return;
+          }
+        }
+        if (linkedChildren && linkedChildren.length > 0) {
+          respond(
+            false,
+            undefined,
+            permanentChatDeleteUnverifiedError(
+              "live_children_remain",
+              `Linked child chats must be permanently deleted first: ${linkedChildren.join(", ")}`,
+            ),
+          );
+          return;
+        }
+      }
+    }
+
+    const shouldCleanRuntime = !forceTrashGeneration || permanentPlan?.runtimeState === "present";
+    if (shouldCleanRuntime) {
+      let mutationCleanupError: Awaited<ReturnType<typeof cleanupSessionBeforeMutation>>;
       try {
-        linkedChildren = loadPermanentDeleteLinkedChildren(key);
+        mutationCleanupError = await cleanupSessionBeforeMutation({
+          cfg,
+          key,
+          target,
+          entry,
+          legacyKey,
+          canonicalKey,
+          reason: "session-delete",
+        });
       } catch (error) {
         respond(
           false,
           undefined,
-          permanentChatDeleteUnverifiedError(
-            "child_session_read_unverified",
-            `Linked child chats could not be checked safely: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+          purgeTranscript
+            ? permanentChatDeleteUnverifiedError(
+                "runtime_cleanup_unverified",
+                `The live session could not be stopped safely: ${error instanceof Error ? error.message : String(error)}`,
+              )
+            : errorShape(
+                ErrorCodes.UNAVAILABLE,
+                `The live session could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
+              ),
         );
         return;
       }
-      if (linkedChildren.length > 0) {
-        respond(
-          false,
-          undefined,
-          permanentChatDeleteUnverifiedError(
-            "live_children_remain",
-            `Linked child chats must be permanently deleted first: ${linkedChildren.join(", ")}`,
-          ),
-        );
+      if (mutationCleanupError) {
+        respond(false, undefined, mutationCleanupError);
         return;
       }
-    }
-
-    let mutationCleanupError: Awaited<ReturnType<typeof cleanupSessionBeforeMutation>>;
-    try {
-      mutationCleanupError = await cleanupSessionBeforeMutation({
-        cfg,
-        key,
-        target,
-        entry,
-        legacyKey,
-        canonicalKey,
-        reason: "session-delete",
-      });
-    } catch (error) {
-      respond(
-        false,
-        undefined,
-        purgeTranscript
-          ? permanentChatDeleteUnverifiedError(
-              "runtime_cleanup_unverified",
-              `The live session could not be stopped safely: ${error instanceof Error ? error.message : String(error)}`,
-            )
-          : errorShape(
-              ErrorCodes.UNAVAILABLE,
-              `The live session could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-      );
-      return;
-    }
-    if (mutationCleanupError) {
-      respond(false, undefined, mutationCleanupError);
-      return;
     }
 
     if (purgeTranscript && requestedSessionId && permanentPlan) {
@@ -1859,6 +1883,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           requestedParentKey: p.parentKey,
           entry: refreshed.entry,
           requireTrashItem: p.trashEntityType === CHAT_TRASH_TYPE || permanentPlan.mode === "trash",
+          forceTrashGeneration,
         });
       } catch (error) {
         respond(
@@ -1908,6 +1933,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       permanentPlan = loaded.result.plan;
+      preserveCurrentGeneration ||= permanentPlan.preserveCurrentGeneration;
       if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         respond(
           false,
@@ -1920,77 +1946,88 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
 
-      let linkedChildren: string[];
-      try {
-        linkedChildren = loadPermanentDeleteLinkedChildren(key);
-      } catch (error) {
-        respond(
-          false,
-          undefined,
-          permanentChatDeleteUnverifiedError(
-            "child_session_read_unverified",
-            `Linked child chats could not be rechecked safely: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        );
-        return;
-      }
-      if (linkedChildren.length > 0) {
-        respond(
-          false,
-          undefined,
-          permanentChatDeleteUnverifiedError(
-            "live_children_remain",
-            `Linked child chats must be permanently deleted first: ${linkedChildren.join(", ")}`,
-          ),
-        );
-        return;
+      if (permanentPlan.runtimeState !== "different_generation") {
+        let linkedChildren: string[] | null = null;
+        try {
+          linkedChildren = loadPermanentDeleteLinkedChildren(key);
+        } catch (error) {
+          if (!forceTrashGeneration) {
+            respond(
+              false,
+              undefined,
+              permanentChatDeleteUnverifiedError(
+                "child_session_read_unverified",
+                `Linked child chats could not be rechecked safely: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+            );
+            return;
+          }
+        }
+        if (linkedChildren && linkedChildren.length > 0) {
+          respond(
+            false,
+            undefined,
+            permanentChatDeleteUnverifiedError(
+              "live_children_remain",
+              `Linked child chats must be permanently deleted first: ${linkedChildren.join(", ")}`,
+            ),
+          );
+          return;
+        }
       }
     }
 
     if (!verifyStaleAbsence("before the session-store delete")) return;
-    let storeMutation: SessionStoreDeleteResult;
-    try {
-      storeMutation = await deleteSessionStoreEntry({
-        cfg,
-        key,
-        storePath,
-        expectedSessionId:
-          purgeTranscript && permanentPlan ? permanentPlan.currentSessionId : undefined,
-      });
-    } catch (error) {
-      respond(
-        false,
-        undefined,
-        purgeTranscript
-          ? permanentChatDeleteUnverifiedError(
-              "session_store_delete_unverified",
-              `The session store could not be updated safely: ${error instanceof Error ? error.message : String(error)}`,
-            )
-          : errorShape(
-              ErrorCodes.UNAVAILABLE,
-              `The session store could not be updated: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-      );
-      return;
+    let storeMutation: SessionStoreDeleteResult = { deleted: false, identityMismatch: null };
+    if (permanentPlan?.runtimeState !== "different_generation") {
+      try {
+        storeMutation = await deleteSessionStoreEntry({
+          cfg,
+          key,
+          storePath,
+          expectedSessionId:
+            purgeTranscript && permanentPlan ? permanentPlan.currentSessionId : undefined,
+        });
+      } catch (error) {
+        respond(
+          false,
+          undefined,
+          purgeTranscript
+            ? permanentChatDeleteUnverifiedError(
+                "session_store_delete_unverified",
+                `The session store could not be updated safely: ${error instanceof Error ? error.message : String(error)}`,
+              )
+            : errorShape(
+                ErrorCodes.UNAVAILABLE,
+                `The session store could not be updated: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+        );
+        return;
+      }
     }
     if (storeMutation.identityMismatch) {
-      respond(
-        false,
-        undefined,
-        permanentChatDeleteUnverifiedError(
-          "runtime_generation_changed",
-          `The live session generation changed from ${storeMutation.identityMismatch.expected} to ${storeMutation.identityMismatch.actual}; permanent deletion was refused.`,
-          { storeKey: storeMutation.identityMismatch.storeKey },
-        ),
-      );
-      return;
+      if (forceTrashGeneration) {
+        preserveCurrentGeneration = true;
+      } else {
+        respond(
+          false,
+          undefined,
+          permanentChatDeleteUnverifiedError(
+            "runtime_generation_changed",
+            `The live session generation changed from ${storeMutation.identityMismatch.expected} to ${storeMutation.identityMismatch.actual}; permanent deletion was refused.`,
+            { storeKey: storeMutation.identityMismatch.storeKey },
+          ),
+        );
+        return;
+      }
     }
     const deleted = storeMutation.deleted;
-    let remainingStoreKeys: string[];
+    let remainingStoreEntries: Array<{ storeKey: string; sessionId: string }>;
     try {
-      remainingStoreKeys = target.storeKeys.filter((storeKey) =>
-        Boolean(SessionStore.get(storePath, storeKey)),
-      );
+      remainingStoreEntries = target.storeKeys.flatMap((storeKey) => {
+        const remaining = SessionStore.get(storePath, storeKey);
+        return remaining ? [{ storeKey, sessionId: remaining.sessionId?.trim() || "missing" }] : [];
+      });
     } catch (error) {
       if (deleted) {
         emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
@@ -2010,7 +2047,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    if (purgeTranscript && remainingStoreKeys.length > 0) {
+    const capturedSessionId = permanentPlan?.currentSessionId;
+    const capturedStoreKeys = capturedSessionId
+      ? remainingStoreEntries
+          .filter((remaining) => remaining.sessionId === capturedSessionId)
+          .map((remaining) => remaining.storeKey)
+      : [];
+    const unverifiedStoreKeys = preserveCurrentGeneration
+      ? capturedStoreKeys
+      : remainingStoreEntries.map((remaining) => remaining.storeKey);
+    if (purgeTranscript && unverifiedStoreKeys.length > 0) {
       if (deleted) {
         emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
       }
@@ -2019,7 +2065,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         undefined,
         permanentChatDeleteUnverifiedError(
           "session_store_delete_unverified",
-          `Session store deletion could not be verified for: ${remainingStoreKeys.join(", ")}`,
+          `The captured Trash generation is still bound in the session store for: ${unverifiedStoreKeys.join(", ")}`,
         ),
       );
       return;
@@ -2067,6 +2113,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           requestedParentKey: p.parentKey,
           entry: afterStore.entry,
           requireTrashItem: p.trashEntityType === CHAT_TRASH_TYPE || permanentPlan.mode === "trash",
+          forceTrashGeneration,
         });
       } catch (error) {
         if (deleted) {
@@ -2119,6 +2166,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       permanentPlan = loaded.result.plan;
+      preserveCurrentGeneration ||= permanentPlan.preserveCurrentGeneration;
+      if (permanentPlan.runtimeState === "present") {
+        if (deleted) emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+        respond(
+          false,
+          undefined,
+          permanentChatDeleteUnverifiedError(
+            "captured_generation_rebound",
+            "The captured Trash generation returned to the session store before transcript deletion, so deletion stopped safely.",
+          ),
+        );
+        return;
+      }
       if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         if (deleted) emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
         respond(
@@ -2131,7 +2191,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      if (deleted) {
+      if (deleted && !preserveCurrentGeneration) {
         const emitLifecycleHooks = p.emitLifecycleHooks !== false;
         try {
           await emitSessionUnboundLifecycleEvent({
@@ -2185,27 +2245,29 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       historyIndexesDropped = transcriptPurge.historyIndexesDropped;
-      // Permanent retries may begin after the store row has already gone.
-      try {
-        deleteSessionRoutingRows(target.canonicalKey ?? key);
-      } catch (error) {
-        if (deleted) {
-          emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+      if (!preserveCurrentGeneration) {
+        // Permanent retries may begin after the store row has already gone.
+        try {
+          deleteSessionRoutingRows(target.canonicalKey ?? key);
+        } catch (error) {
+          if (deleted) {
+            emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+          }
+          respond(
+            false,
+            undefined,
+            permanentChatDeleteUnverifiedError(
+              "session_routing_delete_unverified",
+              `Transcript files were purged, but session routing cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+          );
+          return;
         }
-        respond(
-          false,
-          undefined,
-          permanentChatDeleteUnverifiedError(
-            "session_routing_delete_unverified",
-            `Transcript files were purged, but session routing cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        );
-        return;
       }
     }
 
     let linksVerified = true;
-    if (purgeTranscript) {
+    if (purgeTranscript && !preserveCurrentGeneration) {
       const childKeys = [
         ...new Set([key, target.canonicalKey, legacyKey ?? "", canonicalKey ?? ""].filter(Boolean)),
       ];
@@ -2228,14 +2290,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       try {
-        linksVerified = await removeChildBacklink({
-          parentKey:
-            permanentPlan?.parent?.key ??
-            entry?.spawnedBy ??
-            entry?.parentSessionKey ??
-            p.parentKey,
-          childKeys,
-        });
+        const parentKeys = [
+          permanentPlan?.parent?.key,
+          entry?.spawnedBy,
+          entry?.parentSessionKey,
+          p.parentKey,
+        ];
+        for (const parentKey of new Set(parentKeys.map((value) => value?.trim()).filter(Boolean))) {
+          linksVerified = (await removeChildBacklink({ parentKey, childKeys })) && linksVerified;
+        }
       } catch (error) {
         linksVerified = false;
         if (deleted) {
@@ -2275,7 +2338,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         deleted,
         archived,
         purged,
-        storeVerified: remainingStoreKeys.length === 0,
+        storeVerified: unverifiedStoreKeys.length === 0,
         purgeVerified: purgeTranscript,
         linksVerified,
         ...(purgeTranscript
@@ -2284,6 +2347,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               purgedGenerationIds,
               historyIndexesDropped,
               trashSnapshotVersion: permanentPlan?.snapshot?.version,
+              preservedCurrentGeneration: preserveCurrentGeneration,
             }
           : {}),
       },

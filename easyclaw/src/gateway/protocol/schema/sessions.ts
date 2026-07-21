@@ -216,6 +216,8 @@ export const SessionsDeleteParamsSchema = Type.Object(
     sessionId: Type.Optional(NonEmptyString),
     /** Require an immutable typed Trash snapshot for this permanent deletion. */
     trashEntityType: Type.Optional(Type.Literal("chat")),
+    /** Purge only the captured Trash generation while preserving a different current generation. */
+    forceTrashGeneration: Type.Optional(Type.Boolean()),
     /**
      * Explicit bypass for server-authorised ephemeral cleanup or a caller that
      * has already proved the transcript absent. Ordinary chat deletion uses Trash.

@@ -382,6 +382,28 @@ describe("Trash page", () => {
     expect(screen.getByRole("button", { name: "Delete all" })).toBeInTheDocument();
   });
 
+  it("offers an explicit force delete for a broken Trash record", async () => {
+    const broken = trashedChat(0);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [broken],
+      total: 1,
+      projectCounts,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", {
+      name: `Delete ${broken.title} permanently`,
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Force delete broken chat" }));
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledWith(
+      state.gateway,
+      broken,
+      { forceTrashGeneration: true },
+    ));
+  });
+
   it("keeps a row's action footprint mounted while work is pending", async () => {
     let finishRestore: ((value: number) => void) | undefined;
     state.listTrashedChats.mockResolvedValue({

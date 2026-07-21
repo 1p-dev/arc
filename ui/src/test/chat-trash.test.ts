@@ -287,6 +287,56 @@ describe("chat trash lifecycle", () => {
     ]);
   });
 
+  it("force-deletes from the immutable Trash subtree without aborting a current chat", async () => {
+    const chat = trashedChat({
+      sessionKey: "agent:main:aa:broken-trash",
+      sessionId: "session-old",
+    });
+    const request = vi.fn(async (method: string) => {
+      if (method === "trash.subtree") {
+        return { ok: true, payload: { items: [chat] } };
+      }
+      if (method === "sessions.delete") {
+        return {
+          ok: true,
+          payload: {
+            deleted: false,
+            storeVerified: true,
+            purgeVerified: true,
+            linksVerified: true,
+            purgeOutcome: "deleted",
+            preservedCurrentGeneration: true,
+          },
+        };
+      }
+      if (method === "trash.purge") {
+        return { ok: true, payload: { purged: true, sessionKeys: [chat.sessionKey] } };
+      }
+      throw new Error(`Unexpected method: ${method}`);
+    });
+
+    await permanentlyDeleteChat(gatewayWith(request), chat, { forceTrashGeneration: true });
+
+    expect(request.mock.calls).toEqual([
+      ["trash.subtree", { type: "chat", key: chat.sessionKey }],
+      ["sessions.delete", {
+        key: chat.sessionKey,
+        purgeTranscript: true,
+        sessionId: chat.sessionId,
+        trashEntityType: "chat",
+        forceTrashGeneration: true,
+      }],
+      ["trash.subtree", { type: "chat", key: chat.sessionKey }],
+      ["trash.purge", {
+        type: "chat",
+        key: chat.sessionKey,
+        verifiedSessionKeys: [chat.sessionKey],
+        forceTrashGeneration: true,
+      }],
+    ]);
+    expect(request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+  });
+
   it("permanently deletes linked children deepest-first before clearing Trash", async () => {
     const root = trashedChat({ sessionKey: "agent:main:aa:root", sessionId: "session-root" });
     const child = trashedChat({

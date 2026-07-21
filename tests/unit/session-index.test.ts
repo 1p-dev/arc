@@ -38,6 +38,7 @@ import {
   trashChatMoveTree,
   trashChatProjectCounts,
   trashChatPurgeTree,
+  trashChatPurgeTreeResult,
   trashChatRestoreTree,
   setTrashProofCaptureForTests,
   type AuthoritativeChatTrashGroupMember,
@@ -972,7 +973,7 @@ describe("verified Trash moves", () => {
     expect(trashChatCount()).toBe(2);
   });
 
-  it("blocks permanent purge until every authoritative runtime row is absent", () => {
+  it("keeps strict purge guarded and force-purges only the stale generation", () => {
     const sessionKey = "agent:main:aa:runtime-purge-guard";
     insertRow({ sessionKey, sessionId: "sid-runtime-purge-guard" });
     trashChatMoveTree(
@@ -998,6 +999,25 @@ describe("verified Trash moves", () => {
       `trash_chat_purge_runtime_probe_failed:${sessionKey}`,
     );
     expect(trashChatCount()).toBe(1);
+
+    sessionStoreMocks.get.mockReturnValue({ sessionId: "sid-newer-generation" });
+    expect(trashChatPurgeTreeResult(
+      sessionKey,
+      undefined,
+      undefined,
+      { forceTrashGeneration: true },
+    )).toEqual({
+      purgedKeys: [sessionKey],
+      deletedIndexKeys: [],
+      preservedIndexKeys: [sessionKey],
+    });
+    expect(sessionIndexList({ limit: 10 })).toEqual([
+      expect.objectContaining({
+        sessionKey,
+        sessionId: "sid-newer-generation",
+      }),
+    ]);
+    expect(trashChatCount()).toBe(0);
   });
 
   it("refuses an agent-scoped purge when any Trash descendant belongs to another agent", () => {

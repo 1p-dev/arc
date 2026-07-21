@@ -20,7 +20,8 @@ export type PermanentChatDeletePlan = Readonly<{
   generationIds: readonly string[];
   agentId: string;
   parent: ChatTrashParentProof | null;
-  runtimeState: "present" | "already_absent";
+  runtimeState: "present" | "already_absent" | "different_generation";
+  preserveCurrentGeneration: boolean;
   snapshot: ChatTrashProofSnapshotV1 | null;
 }>;
 
@@ -99,6 +100,12 @@ export function preparePermanentChatDelete(params: {
   catalogue: Pick<ChatRecord, "sessionKey" | "sessionId" | "agentId"> | null;
   trash: TrashItem<"chat"> | null;
   requireTrashItem: boolean;
+  /**
+   * Delete only the immutable Trash generation when the mutable runtime or
+   * catalogue has moved on. The current generation is never selected as a
+   * replacement target.
+   */
+  forceTrashGeneration?: boolean;
 }): PermanentChatDeletePlanResult {
   const requestedSessionKey = params.requestedSessionKey.trim();
   const requestedSessionId = params.requestedSessionId.trim();
@@ -160,12 +167,45 @@ export function preparePermanentChatDelete(params: {
       requestedSessionId,
       runtime: params.runtime,
     });
-    if (!identity.ok) {
+    if (!identity.ok && !params.forceTrashGeneration) {
       return mismatch({
         code: "trash_identity_mismatch",
         subject: identity.code,
         expected: identity.expected,
         actual: identity.actual,
+      });
+    }
+    const requestedIdentity = verifyChatTrashProofIdentity({
+      snapshot,
+      requestedSessionKey,
+      requestedSessionId,
+      runtime: null,
+    });
+    if (!requestedIdentity.ok) {
+      return mismatch({
+        code: "trash_identity_mismatch",
+        subject: requestedIdentity.code,
+        expected: requestedIdentity.expected,
+        actual: requestedIdentity.actual,
+      });
+    }
+    if (
+      params.runtime?.sessionKey !== undefined &&
+      params.runtime.sessionKey !== snapshot.sessionKey
+    ) {
+      return mismatch({
+        code: "trash_identity_mismatch",
+        subject: "runtime_session_key_mismatch",
+        expected: snapshot.sessionKey,
+        actual: params.runtime.sessionKey,
+      });
+    }
+    if (params.runtime?.agentId !== undefined && params.runtime.agentId !== snapshot.agentId) {
+      return mismatch({
+        code: "trash_identity_mismatch",
+        subject: "runtime_agent_id_mismatch",
+        expected: snapshot.agentId,
+        actual: params.runtime.agentId,
       });
     }
     if (params.targetAgentId !== snapshot.agentId) {
@@ -176,7 +216,11 @@ export function preparePermanentChatDelete(params: {
         actual: params.targetAgentId,
       });
     }
-    if (params.catalogue && params.catalogue.sessionId !== snapshot.currentSessionId) {
+    if (
+      params.catalogue &&
+      params.catalogue.sessionId !== snapshot.currentSessionId &&
+      !params.forceTrashGeneration
+    ) {
       return mismatch({
         code: "catalogue_session_id_mismatch",
         subject: "The current chat catalogue generation",
@@ -201,7 +245,16 @@ export function preparePermanentChatDelete(params: {
         generationIds: snapshot.generationIds,
         agentId: snapshot.agentId,
         parent: snapshot.parent,
-        runtimeState: identity.runtimeState,
+        runtimeState: params.runtime
+          ? params.runtime.sessionId === snapshot.currentSessionId
+            ? "present"
+            : "different_generation"
+          : "already_absent",
+        preserveCurrentGeneration:
+          (params.runtime?.sessionId !== undefined &&
+            params.runtime.sessionId !== snapshot.currentSessionId) ||
+          (params.catalogue?.sessionId !== undefined &&
+            params.catalogue.sessionId !== snapshot.currentSessionId),
         snapshot,
       },
     };
@@ -241,6 +294,7 @@ export function preparePermanentChatDelete(params: {
       agentId: params.targetAgentId,
       parent: planParent(params),
       runtimeState: params.runtime ? "present" : "already_absent",
+      preserveCurrentGeneration: false,
       snapshot: null,
     },
   };

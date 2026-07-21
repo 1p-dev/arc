@@ -40,13 +40,15 @@ Restoring from Trash must repoint every captured parent and child to its snapsho
 
 Permanent deletion must work from the immutable Trash proof, not a mutable group response or a caller-supplied list. It purges all captured transcript generations for every child, verifies runtime rows and links, drops their paging offsets, then removes Trash and catalogue rows. `purgeOutcome: "already_absent"` is success only when authoritative probes completed and every verification flag is true. `unverified`, permission errors, database errors and failed probes are failures.
 
+If ordinary permanent deletion finds that the session key now belongs to a different generation, its refusal is protecting that current chat. With explicit operator approval, `mode: "force_permanent"` removes only the immutable generations captured by the broken Trash record. It must not abort, unbind, remove routing for or overwrite the different current generation. It may tolerate stale or missing parent metadata from the captured generation, but incomplete transcript proof and filesystem or database uncertainty still block deletion.
+
 ## Tool routing
 
 - `oc_sessions_repoint({ key, sessionId })` reconnects a stable sessionKey to a proven live transcript generation, clears stale `sessionFile` compatibility data and the binding cache, and emits `sessions.changed`.
 - `oc_sessions_adopt({ key, sessionId })` recreates a missing runtime row from an existing, verified JSONL and imports its metadata into the gateway chat catalogue.
 - `oc_sessions_restore_from_archive({ key, archive, sessionId })` verifies an archived JSONL header, renames that exact generation into place and adopts it. It rolls the rename back if the runtime write fails.
 - `oc_sessions_restore_from_trash({ key })` restores the complete immutable Trash subtree, including child chats and parent links.
-- `oc_sessions_delete({ key })` moves the complete chat tree to Trash. `mode: "permanent"` is irreversible and requires verified deletion of every captured generation before Trash markers are removed.
+- `oc_sessions_delete({ key })` moves the complete chat tree to Trash. `mode: "permanent"` is irreversible and requires verified deletion of every captured generation before Trash markers are removed. Use `mode: "force_permanent"` only after the operator explicitly approves deleting a broken Trash record; it preserves any different current generation at the same key.
 - `oc_session_index_repair({ apply: false })` repairs only an existing easy.db catalogue row whose sessionId is empty while `sessions.db` names a non-empty generation and its JSONL is proven present. Dry-run first.
 - `oc_sessions_find_reset_stubs` finds runtime generations that are valid but contain only reset or model-switch directives and pairs them with a likely reset archive.
 - `oc_sessions_reload` clears the binding cache when disk and databases agree but messages still land in an old transcript.
@@ -95,6 +97,7 @@ Apply only reviewed proposals. `transcript-already-absent` is a clean skip. `tra
 | Search finds chats but sidebar does not | Derived search and bounded catalogue view differ | Inspect active catalogue filtering and recency before touching transcripts. |
 | Trash restore misses a child | Incomplete group restore or parent-link verification | Stop and use `oc_sessions_restore_from_trash` on the group; do not clear markers manually. |
 | Permanent delete reports a missing transcript | Could be already absent or a failed probe | Accept only `already_absent` with every verification true. Treat `unverified` as failure. |
+| Permanent delete reports a generation or parent mismatch | The Trash proof is stale or its old hierarchy is broken | Preserve the current generation. With explicit operator approval, use `force_permanent` to purge only the immutable Trash generations. |
 
 ## Guardrails
 

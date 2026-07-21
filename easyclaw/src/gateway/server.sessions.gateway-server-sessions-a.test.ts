@@ -1762,7 +1762,7 @@ describe("gateway server sessions", () => {
     }
   });
 
-  test("sessions.delete refuses an old Trash generation when a newer chat is live", async () => {
+  test("sessions.delete force-purges an old Trash generation without deleting a newer chat", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     const sessionKey = "agent:main:aa:trash-generation-guard";
     const oldSessionId = "11111111-1111-4111-8111-111111111111";
@@ -1838,37 +1838,33 @@ describe("gateway server sessions", () => {
       await expect(fs.stat(oldTranscript)).resolves.toBeDefined();
       await expect(fs.stat(newTranscript)).resolves.toBeDefined();
 
-      await writeSessionStore({
-        entries: {
-          [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
-        },
-      });
-      importChats([
-        {
-          sessionKey,
-          sessionId: oldSessionId,
-          agentId: "main",
-          createdAt: "2026-07-18T12:00:00.000Z",
-          updatedAt: "2026-07-18T13:30:00.000Z",
-        },
-      ]);
       const purged = await rpcReq<{
         ok: true;
+        deleted: boolean;
+        storeVerified: boolean;
+        linksVerified: boolean;
         purgeOutcome: "deleted" | "already_absent" | "unverified";
         purgedGenerationIds: string[];
         trashSnapshotVersion: number;
+        preservedCurrentGeneration: boolean;
       }>(ws, "sessions.delete", {
         key: sessionKey,
         purgeTranscript: true,
         sessionId: oldSessionId,
         trashEntityType: "chat",
+        forceTrashGeneration: true,
       });
       expect(purged.ok).toBe(true);
       expect(purged.payload).toMatchObject({
+        deleted: false,
+        storeVerified: true,
+        linksVerified: true,
         purgeOutcome: "deleted",
         purgedGenerationIds: [oldSessionId],
         trashSnapshotVersion: 1,
+        preservedCurrentGeneration: true,
       });
+      expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(newSessionId);
       await expect(fs.stat(oldTranscript)).rejects.toMatchObject({ code: "ENOENT" });
       await expect(fs.stat(newTranscript)).resolves.toBeDefined();
     } finally {

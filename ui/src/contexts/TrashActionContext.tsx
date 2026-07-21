@@ -65,6 +65,7 @@ type TrashActionContextValue = {
   runTrashAction: (
     action: TrashBulkAction,
     chats: TrashedChat[],
+    options?: { forceTrashGeneration?: boolean },
   ) => Promise<TrashBulkActionResult>;
 };
 
@@ -190,6 +191,7 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
   const runTrashAction = useCallback(async (
     action: TrashBulkAction,
     chats: TrashedChat[],
+    options: { forceTrashGeneration?: boolean } = {},
   ): Promise<TrashBulkActionResult> => {
     if (runningRef.current) throw new Error("A Trash operation is already running.");
 
@@ -229,7 +231,9 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
         try {
           affected += action === "restore"
             ? await restoreChatFromTrash(gateway, chat)
-            : await permanentlyDeleteChat(gateway, chat);
+            : options.forceTrashGeneration
+              ? await permanentlyDeleteChat(gateway, chat, { forceTrashGeneration: true })
+              : await permanentlyDeleteChat(gateway, chat);
         } catch (error) {
           failures.push({
             title: chat.title?.trim() || chat.sessionKey,

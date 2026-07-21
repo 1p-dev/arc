@@ -307,12 +307,18 @@ export function createSessionsReloadTool() {
 // oc_sessions_batch -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
+type SessionDeleteMode = "trash" | "permanent" | "force_permanent";
+
+function sessionDeleteMode(value: unknown): SessionDeleteMode {
+  return value === "permanent" || value === "force_permanent" ? value : "trash";
+}
+
 interface BatchOp {
   do: "repoint" | "adopt" | "delete";
   key: string;
   sessionId?: string;
   skipExistenceCheck?: boolean;
-  mode?: "trash" | "permanent";
+  mode?: SessionDeleteMode;
 }
 
 interface BatchOpResult {
@@ -492,6 +498,22 @@ async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
   };
 }
 
+async function readExistingTrashTree(c: LoopbackGatewayClient, key: string) {
+  const payload = await c.request<{ items?: TrashTreeItem[] }>("trash.subtree", {
+    type: "chat",
+    key,
+  });
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  if (items.length === 0) throw new Error(`trash_snapshot_missing:${key}`);
+  return {
+    rootKey: key,
+    moved: false,
+    alreadyAbsent: false,
+    alreadyAbsentKeys: [] as string[],
+    items,
+  };
+}
+
 async function verifyAlreadyAbsentTree(
   c: LoopbackGatewayClient,
   items: TrashTreeItem[],
@@ -588,14 +610,17 @@ async function runRestoreFromTrashOp(
 async function runDeleteOp(
   c: LoopbackGatewayClient,
   key: string,
-  mode: "trash" | "permanent",
+  mode: SessionDeleteMode,
 ): Promise<{
   canonicalKey: string;
   storeDeleted: boolean;
   indexDeleted: boolean;
   alreadyAbsent: boolean;
 }> {
-  let tree = await syncTrashTree(c, key);
+  const forceTrashGeneration = mode === "force_permanent";
+  let tree = forceTrashGeneration
+    ? await readExistingTrashTree(c, key)
+    : await syncTrashTree(c, key);
   if (tree.alreadyAbsent) {
     await verifyAlreadyAbsentTree(c, tree.items);
     const verifiedSessionKeys = tree.items.map((item) => item.key);
@@ -658,6 +683,7 @@ async function runDeleteOp(
         purgeTranscript: true,
         sessionId: item.sessionId,
         trashEntityType: "chat",
+        ...(forceTrashGeneration ? { forceTrashGeneration: true } : {}),
         ...(item.parentKey ? { parentKey: item.parentKey } : {}),
       });
       if (
@@ -672,7 +698,9 @@ async function runDeleteOp(
       }
       verifiedSessionKeys.add(item.key);
     }
-    tree = await syncTrashTree(c, tree.rootKey);
+    tree = forceTrashGeneration
+      ? await readExistingTrashTree(c, tree.rootKey)
+      : await syncTrashTree(c, tree.rootKey);
     stable = tree.items.every((item) => verifiedSessionKeys.has(item.key));
     if (stable) break;
   }
@@ -681,6 +709,7 @@ async function runDeleteOp(
     type: "chat",
     key: tree.rootKey,
     verifiedSessionKeys: [...verifiedSessionKeys],
+    ...(forceTrashGeneration ? { forceTrashGeneration: true } : {}),
   });
   const purgedKeys = new Set(
     Array.isArray(purged?.sessionKeys)
@@ -725,8 +754,8 @@ export function createSessionsBatchTool() {
               skipExistenceCheck: { type: "boolean" },
               mode: {
                 type: "string",
-                enum: ["trash", "permanent"],
-                description: "Delete mode. Defaults to the reversible Trash.",
+                enum: ["trash", "permanent", "force_permanent"],
+                description: "Delete mode. Defaults to reversible Trash. force_permanent is only for a broken typed Trash record and preserves any different current generation at the same key.",
               },
             },
             required: ["do", "key"],
@@ -798,7 +827,7 @@ export function createSessionsBatchTool() {
                 const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                   c,
                   key,
-                  op.mode === "permanent" ? "permanent" : "trash",
+                  sessionDeleteMode(op.mode),
                 );
                 const matched = storeDeleted || indexDeleted;
                 out.push({
@@ -859,7 +888,7 @@ interface RecoverableAction {
   key: string;
   sessionId?: string;
   skipExistenceCheck?: boolean;
-  mode?: "trash" | "permanent";
+  mode?: SessionDeleteMode;
   reason?: string;
 }
 
@@ -889,7 +918,7 @@ export function createSessionsRecoverAllTool() {
               skipExistenceCheck: { type: "boolean" },
               mode: {
                 type: "string",
-                enum: ["trash", "permanent"],
+                enum: ["trash", "permanent", "force_permanent"],
               },
               reason: { type: "string" },
             },
@@ -1006,7 +1035,7 @@ export function createSessionsRecoverAllTool() {
                   const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                     c,
                     key,
-                    op.mode === "permanent" ? "permanent" : "trash",
+                    sessionDeleteMode(op.mode),
                   );
                   const matched = storeDeleted || indexDeleted;
                   out.push({
@@ -1288,7 +1317,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Trash or Permanently Delete Chat",
     description:
-      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and probe uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.",
+      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. Use `mode: \"force_permanent\"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.",
     parameters: {
       type: "object",
       properties: {
@@ -1298,18 +1327,26 @@ export function createSessionsDeleteTool() {
         },
         mode: {
           type: "string",
-          enum: ["trash", "permanent"],
+          enum: ["trash", "permanent", "force_permanent"],
           description:
-            "`trash` keeps the chat recoverable (default). `permanent` removes the session and every live/deleted/reset transcript variant and cannot be undone.",
+            "`trash` keeps the chat recoverable (default). `permanent` performs guarded irreversible deletion. `force_permanent` removes only the generations frozen in a broken Trash record and preserves any different current generation.",
         },
       },
       required: ["key"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const key = typeof params.key === "string" ? params.key.trim() : "";
-      const mode = params.mode === "permanent" ? "permanent" : "trash";
-      if (params.mode !== undefined && params.mode !== "trash" && params.mode !== "permanent") {
-        return err("invalid_argument", "`mode` must be `trash` or `permanent`.");
+      const mode = sessionDeleteMode(params.mode);
+      if (
+        params.mode !== undefined
+        && params.mode !== "trash"
+        && params.mode !== "permanent"
+        && params.mode !== "force_permanent"
+      ) {
+        return err(
+          "invalid_argument",
+          "`mode` must be `trash`, `permanent` or `force_permanent`.",
+        );
       }
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
       try {
@@ -1332,7 +1369,8 @@ export function createSessionsDeleteTool() {
           key: canonicalKey,
           mode,
           trashed: mode === "trash" && indexDeleted && !alreadyAbsent,
-          permanentlyDeleted: mode === "permanent" && (storeDeleted || indexDeleted),
+          permanentlyDeleted: mode !== "trash" && (storeDeleted || indexDeleted),
+          forced: mode === "force_permanent",
           alreadyAbsent,
           storeDeleted,
           indexDeleted,
