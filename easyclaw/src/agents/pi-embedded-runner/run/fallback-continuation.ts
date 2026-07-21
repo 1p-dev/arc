@@ -73,7 +73,7 @@ function hasActionableCurrentTurn(params: {
   );
 }
 
-function stripTrailingFailedAssistantMessages(session: AgentSession): void {
+export function stripTrailingFailedAssistantMessages(session: AgentSession): void {
   const messages = session.agent.state.messages;
   let keepCount = messages.length;
   while (keepCount > 0 && isFailedAssistantMessage(asMessageRecord(messages[keepCount - 1]))) {
@@ -272,6 +272,59 @@ export function appendFallbackTransitionSystemEntry(params: {
   params.sessionManager.appendMessage(entry);
   params.session.agent.appendMessage(entry);
   return entry;
+}
+
+/**
+ * Prepare the in-memory context for one fallback candidate. Engram keeps the
+ * provider transition in diagnostics only: provider-controlled errors and
+ * ordinary transition notices must never enter its isolated model context.
+ */
+export function prepareFallbackTransitionContext(params: {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  preDispatchFallbackTransition?: ModelFallbackTransition;
+  fallbackTransition?: ModelFallbackTransition;
+  runId: string;
+  resumeFailedTurn: boolean;
+  suppressModelContext: boolean;
+}): SystemEntryAgentMessage | undefined {
+  if (params.suppressModelContext) {
+    if (params.resumeFailedTurn) {
+      stripTrailingFailedAssistantMessages(params.session);
+    }
+    return undefined;
+  }
+
+  if (params.resumeFailedTurn) {
+    if (params.preDispatchFallbackTransition) {
+      appendFallbackTransitionSystemEntry({
+        session: params.session,
+        sessionManager: params.sessionManager,
+        transition: params.preDispatchFallbackTransition,
+        runId: params.runId,
+        resumeFailedTurn: false,
+      });
+    }
+    return params.fallbackTransition
+      ? appendFallbackTransitionSystemEntry({
+          session: params.session,
+          sessionManager: params.sessionManager,
+          transition: params.fallbackTransition,
+          runId: params.runId,
+          resumeFailedTurn: true,
+        })
+      : undefined;
+  }
+
+  const stagedFallbackEntries = stageFallbackTransitionSystemEntriesForPrompt({
+    session: params.session,
+    sessionManager: params.sessionManager,
+    transitions: [params.preDispatchFallbackTransition, params.fallbackTransition].filter(
+      (transition): transition is ModelFallbackTransition => transition !== undefined,
+    ),
+    runId: params.runId,
+  });
+  return params.fallbackTransition ? stagedFallbackEntries.at(-1) : undefined;
 }
 
 /** Continue an already-persisted turn without appending another user prompt. */

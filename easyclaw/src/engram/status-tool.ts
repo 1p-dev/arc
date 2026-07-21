@@ -1,11 +1,10 @@
-import { getEngramCoordinatorStatus } from "openclaw/plugin-sdk/engram";
+import type { AnyAgentTool } from "../agents/tools/common.js";
+import { getEngramCoordinator } from "./coordinator.js";
+import { engramToolResult } from "./control-tools.js";
 
-function result(data: Record<string, unknown>) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
-}
-
-/** Read-only coordinator diagnostics for ordinary agents and heal flows. */
-export function createEngramStatusTool() {
+/** Read-only native coordinator diagnostics. Role/tool visibility remains in
+ * the general plugin catalogue until EasyClaw owns that catalogue too. */
+export function createEngramStatusTool(): AnyAgentTool {
   return {
     name: "engram_status",
     label: "Inspect Engram Status",
@@ -34,13 +33,13 @@ export function createEngramStatusTool() {
           typeof params.memoryLimit === "number" ? Math.trunc(params.memoryLimit) : undefined;
         const memoryOffset =
           typeof params.memoryOffset === "number" ? Math.trunc(params.memoryOffset) : undefined;
-        return result({
-          status: await getEngramCoordinatorStatus({ memoryLimit, memoryOffset }),
+        return engramToolResult({
+          status: await getEngramCoordinator().snapshot({ memoryLimit, memoryOffset }),
           guidance:
             "If status.memorySpaces.hasMore is true, call again with memoryOffset increased by status.memorySpaces.items.length.",
         });
       } catch (cause) {
-        return result({
+        return engramToolResult({
           error: "engram_status_failed",
           message: cause instanceof Error ? cause.message : String(cause),
         });

@@ -1,4 +1,11 @@
 import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import { settlePersistedEngramSleepCompletion } from "../engram/adapter-registry.js";
+import {
+  ENGRAM_COMPLETION_TOOL_NAME,
+  isEngramAgentId,
+  resolveGenericPluginHookRunner,
+} from "../engram/runtime-policy.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import {
@@ -8,6 +15,8 @@ import {
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
+
+const log = createSubsystemLogger("engram-completion-settlement");
 
 export type GuardedSessionManager = SessionManager & {
   /** Flush any synthetic tool results for pending tool calls. Idempotent. */
@@ -36,7 +45,10 @@ export function guardSessionManager(
     return sessionManager as GuardedSessionManager;
   }
 
-  const hookRunner = getGlobalHookRunner();
+  const hookRunner = resolveGenericPluginHookRunner({
+    agentId: opts?.agentId,
+    load: getGlobalHookRunner,
+  });
   const beforeMessageWrite = hookRunner?.hasHooks("before_message_write")
     ? (event: { message: import("@mariozechner/pi-agent-core").AgentMessage }) => {
         const result = hookRunner.runBeforeMessageWrite(event, {
@@ -91,6 +103,18 @@ export function guardSessionManager(
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,
     beforeMessageWriteHook: beforeMessageWrite,
+    onToolResultPersisted:
+      isEngramAgentId(opts?.agentId) && opts?.sessionKey
+        ? ({ toolName }) => {
+            if (toolName?.trim().toLowerCase() !== ENGRAM_COMPLETION_TOOL_NAME) return;
+            void settlePersistedEngramSleepCompletion({
+              agentId: opts.agentId,
+              sessionKey: opts.sessionKey,
+            }).catch((error) => {
+              log.warn(`failed to settle persisted Engram completion: ${String(error)}`);
+            });
+          }
+        : undefined,
   });
   (sessionManager as GuardedSessionManager).flushPendingToolResults = guard.flushPendingToolResults;
   (sessionManager as GuardedSessionManager).clearPendingToolResults = guard.clearPendingToolResults;

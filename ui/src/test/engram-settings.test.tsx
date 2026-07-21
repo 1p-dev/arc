@@ -74,11 +74,13 @@ describe("Engram settings", () => {
     expect(engramTabForPath("/manage/engram/settings")).toBe("settings");
   });
 
-  it("shows the structured health windows and operator-only re-enable control without a run limit", () => {
+  it("shows the fixed health watchdog and operator-only re-enable control without a run limit", () => {
     render(<MemoryRouter><EngramSettings snapshot={snapshot} refresh={vi.fn()} /></MemoryRouter>);
 
-    expect(screen.getByLabelText("Health check interval")).toHaveValue(10);
-    expect(screen.getByLabelText("Health reply window")).toHaveValue(5);
+    expect(screen.getByText("Health watchdog")).toBeInTheDocument();
+    expect(screen.getByText("10 + 5 min")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Health check interval")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Health reply window")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Re-enable Engram" })).toBeInTheDocument();
     expect(screen.queryByText(/run timeout/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Sleep remains enabled unless you switch it off/)).toBeInTheDocument();

@@ -96,5 +96,7 @@ describe("Engram scheduling policy", () => {
     expect(verifiedEngramProgress(["a", "b"], ["b"])).toBe(true);
     expect(verifiedEngramProgress(["a"], ["a"])).toBe(false);
     expect(verifiedEngramProgress([], [])).toBe(false);
+    expect(verifiedEngramProgress(["new"], ["old"])).toBe(false);
+    expect(verifiedEngramProgress(["a", "b"], ["b", "resurrected"])).toBe(false);
   });
 });

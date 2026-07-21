@@ -28,7 +28,7 @@ export const hookRunner = {
   >(async () => undefined),
   runBeforePromptBuildForPlugin: vi.fn<
     (
-      pluginId?: string,
+      pluginInstance?: unknown,
       event?: unknown,
       context?: unknown,
     ) => Promise<{ systemPrompt?: string } | undefined>
@@ -405,7 +405,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("./extensions.js", () => ({
-    buildEmbeddedExtensionFactories: vi.fn(() => ({ factories: [] })),
+    buildEmbeddedExtensionFactories: vi.fn(() => []),
   }));
 
   vi.doMock("./history.js", () => ({

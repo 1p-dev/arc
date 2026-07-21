@@ -282,7 +282,7 @@ export function applyExtraParamsToAgent(
   }
 
   // Re-assert the system blocks for Anthropic OAuth requests, plus the Easy
-  // identity overlay (suppressed for the passthrough agent). The wrapper self-gates on
+  // identity overlay (suppressed for passthrough and Engram). The wrapper self-gates on
   // api + OAuth token, so it is a no-op for API-key and non-Anthropic paths.
   agent.streamFn = createAnthropicOAuthPreambleWrapper(agent.streamFn, { agentId });
 

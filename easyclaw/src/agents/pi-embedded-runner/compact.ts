@@ -3,7 +3,6 @@ import os from "node:os";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import {
   createAgentSession,
-  DefaultResourceLoader,
   estimateTokens,
   SessionManager,
 } from "@mariozechner/pi-coding-agent";
@@ -12,16 +11,17 @@ import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../config/sessions.js";
-import {
-  ensureContextEnginesInitialized,
-  resolveContextEngine,
-} from "../../context-engine/index.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
   resolveEngramPromptBuildResult,
   type EngramPromptBuildResolution,
 } from "../../engram/prompt-boundary.js";
-import { clampEngramTools, isEngramAgentId } from "../../engram/runtime-policy.js";
+import {
+  clampEngramTools,
+  ensureRuntimePluginsLoadedForAgent,
+  isEngramAgentId,
+  resolveGenericPluginHookRunner,
+} from "../../engram/runtime-policy.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
@@ -100,6 +100,11 @@ import {
   resolveCompactionTimeoutMs,
 } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
+import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
+import {
+  assertEngramSessionIsolation,
+  createEmbeddedResourceLoader,
+} from "./engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "./extensions.js";
 import {
   logToolSchemasForGoogle,
@@ -111,6 +116,7 @@ import { resolveGlobalLane, resolveSessionLane } from "./lanes.js";
 import { log } from "./logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "./message-action-discovery-input.js";
 import { buildModelAliasLines, resolveModelAsync } from "./model.js";
+import { resolveOrdinaryAgentPromptResources } from "./prompt-resource-policy.js";
 import { buildEmbeddedSandboxInfo } from "./sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "./session-manager-cache.js";
 import { truncateSessionAfterCompaction } from "./session-truncation.js";
@@ -643,26 +649,19 @@ export async function compactEmbeddedPiSessionDirect(
     agentId: headerAgentId,
     sessionKey: params.sessionKey,
   });
-  ensureRuntimePluginsLoaded({
-    config: params.config,
-    workspaceDir: resolvedWorkspace,
-    ...(params.allowGatewaySubagentBinding === undefined
-      ? {}
-      : { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }),
+  ensureRuntimePluginsLoadedForAgent({
+    agentId: headerAgentId,
+    load: () =>
+      ensureRuntimePluginsLoaded({
+        config: params.config,
+        workspaceDir: resolvedWorkspace,
+        ...(params.allowGatewaySubagentBinding === undefined
+          ? {}
+          : { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }),
+      }),
   });
   const engramPromptBuild = isEngramAgentId(headerAgentId)
     ? await resolveEngramPromptBuildResult({
-        prompt: params.customInstructions ?? "",
-        hookCtx: {
-          agentId: headerAgentId,
-          sessionKey: params.sessionKey,
-          sessionId: params.sessionId,
-          workspaceDir: resolvedWorkspace,
-          messageProvider: params.messageProvider,
-          trigger: params.trigger ?? "manual",
-          channelId: params.messageChannel ?? params.messageProvider,
-        },
-        hookRunner: getGlobalHookRunner(),
         warn: (message) => log.warn(message),
       })
     : null;
@@ -796,36 +795,45 @@ export async function compactEmbeddedPiSessionDirect(
 
   let restoreSkillEnv: (() => void) | undefined;
   try {
-    const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
-      workspaceDir: effectiveWorkspace,
-      config: params.config,
-      skillsSnapshot: params.skillsSnapshot,
-    });
-    restoreSkillEnv = params.skillsSnapshot
-      ? applySkillEnvOverridesFromSnapshot({
-          snapshot: params.skillsSnapshot,
-          config: params.config,
-        })
-      : applySkillEnvOverrides({
-          skills: skillEntries ?? [],
-          config: params.config,
-        });
-    const skillsPrompt = resolveSkillsPromptForRun({
-      skillsSnapshot: params.skillsSnapshot,
-      entries: shouldLoadSkillEntries ? skillEntries : undefined,
-      config: params.config,
-      workspaceDir: effectiveWorkspace,
-    });
-
-    const sessionLabel = params.sessionKey ?? params.sessionId;
     const resolvedMessageProvider = params.messageChannel ?? params.messageProvider;
-    const { contextFiles } = await resolveBootstrapContextForRun({
-      workspaceDir: effectiveWorkspace,
-      config: params.config,
-      sessionKey: params.sessionKey,
-      sessionId: params.sessionId,
-      warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+    const promptResources = await resolveOrdinaryAgentPromptResources({
+      agentId: headerAgentId,
+      resolveSkills: () => {
+        const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          skillsSnapshot: params.skillsSnapshot,
+        });
+        restoreSkillEnv = params.skillsSnapshot
+          ? applySkillEnvOverridesFromSnapshot({
+              snapshot: params.skillsSnapshot,
+              config: params.config,
+            })
+          : applySkillEnvOverrides({
+              skills: skillEntries ?? [],
+              config: params.config,
+            });
+        return resolveSkillsPromptForRun({
+          skillsSnapshot: params.skillsSnapshot,
+          entries: shouldLoadSkillEntries ? skillEntries : undefined,
+          config: params.config,
+          workspaceDir: effectiveWorkspace,
+        });
+      },
+      resolveBootstrap: async () => {
+        const sessionLabel = params.sessionKey ?? params.sessionId;
+        const { contextFiles } = await resolveBootstrapContextForRun({
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          sessionKey: params.sessionKey,
+          sessionId: params.sessionId,
+          warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+        });
+        return contextFiles;
+      },
     });
+    const skillsPrompt = promptResources?.skills ?? "";
+    const contextFiles = promptResources?.bootstrap ?? [];
     // Apply contextTokens cap to model so pi-coding-agent's auto-compaction
     // threshold uses the effective limit, not the native context window.
     const ctxInfo = resolveContextWindowInfo({
@@ -1065,25 +1073,23 @@ export async function compactEmbeddedPiSessionDirect(
       });
       // Sets compaction/pruning runtime state and returns extension factories
       // that must be passed to the resource loader for the safeguard to be active.
-      const extensionFactories = buildEmbeddedExtensionFactories({
-        cfg: params.config,
-        sessionManager,
-        provider,
-        modelId,
-        model,
+      const extensionFactories = engramPromptBuild
+        ? []
+        : buildEmbeddedExtensionFactories({
+            cfg: params.config,
+            sessionManager,
+            provider,
+            modelId,
+            model,
+          });
+      const resourceLoader = await createEmbeddedResourceLoader({
+        agentId: sessionAgentId,
+        cwd: resolvedWorkspace,
+        agentDir,
+        settingsManager,
+        extensionFactories,
+        systemPrompt: systemPromptOverride(),
       });
-      // Only create an explicit resource loader when there are extension factories
-      // to register; otherwise let createAgentSession use its built-in default.
-      let resourceLoader: DefaultResourceLoader | undefined;
-      if (extensionFactories.length > 0) {
-        resourceLoader = new DefaultResourceLoader({
-          cwd: resolvedWorkspace,
-          agentDir,
-          settingsManager,
-          extensionFactories,
-        });
-        await resourceLoader.reload();
-      }
 
       const { builtInTools, customTools } = splitSdkTools({
         tools: effectiveTools,
@@ -1104,6 +1110,12 @@ export async function compactEmbeddedPiSessionDirect(
         resourceLoader,
       });
       applySystemPromptOverrideToSession(session, systemPromptOverride());
+      assertEngramSessionIsolation({
+        agentId: sessionAgentId,
+        session,
+        expectedToolNames: effectiveTools.map((tool) => tool.name),
+        expectedSystemPrompt: systemPromptOverride(),
+      });
       if (model.api === "ollama") {
         const providerBaseUrl =
           typeof params.config?.models?.providers?.[model.provider]?.baseUrl === "string"
@@ -1177,7 +1189,12 @@ export async function compactEmbeddedPiSessionDirect(
         if (modelVisible.length > 0) {
           session.agent.replaceMessages(modelVisible);
         }
-        const hookRunner = asCompactionHookRunner(getGlobalHookRunner());
+        const hookRunner = asCompactionHookRunner(
+          resolveGenericPluginHookRunner({
+            agentId: sessionAgentId,
+            load: getGlobalHookRunner,
+          }),
+        );
         const observedTokenCount = normalizeObservedTokenCount(params.currentTokenCount);
         const beforeHookMetrics = buildBeforeCompactionHookMetrics({
           originalMessages,
@@ -1374,13 +1391,23 @@ export async function compactEmbeddedPiSession(
     params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
   return enqueueCommandInLane(sessionLane, () =>
     enqueueGlobal(async () => {
-      ensureRuntimePluginsLoaded({
+      const { sessionAgentId } = resolveSessionAgentIds({
+        sessionKey: params.sessionKey,
         config: params.config,
-        workspaceDir: params.workspaceDir,
-        allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
       });
-      ensureContextEnginesInitialized();
-      const contextEngine = await resolveContextEngine(params.config);
+      ensureRuntimePluginsLoadedForAgent({
+        agentId: sessionAgentId,
+        load: () =>
+          ensureRuntimePluginsLoaded({
+            config: params.config,
+            workspaceDir: params.workspaceDir,
+            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+          }),
+      });
+      const contextEngine = await resolveEmbeddedContextEngineForAgent({
+        agentId: sessionAgentId,
+        config: params.config,
+      });
       const engineCompactionOperationId = `${params.runId ?? params.sessionId}:${
         params.diagId?.trim() || createCompactionDiagId()
       }`;
@@ -1428,13 +1455,14 @@ export async function compactEmbeddedPiSession(
         // are notified regardless of which engine is active.
         const engineOwnsCompaction = contextEngine.info.ownsCompaction === true;
         const hookRunner = engineOwnsCompaction
-          ? asCompactionHookRunner(getGlobalHookRunner())
+          ? asCompactionHookRunner(
+              resolveGenericPluginHookRunner({
+                agentId: sessionAgentId,
+                load: getGlobalHookRunner,
+              }),
+            )
           : null;
         const hookSessionKey = params.sessionKey?.trim() || params.sessionId;
-        const { sessionAgentId } = resolveSessionAgentIds({
-          sessionKey: params.sessionKey,
-          config: params.config,
-        });
         const resolvedMessageProvider = params.messageChannel ?? params.messageProvider;
         const hookCtx = {
           sessionId: params.sessionId,

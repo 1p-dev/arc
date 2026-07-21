@@ -182,6 +182,38 @@ describe("before_tool_call loop detection behavior", () => {
     }
   });
 
+  it("keeps native loop tracking but bypasses plugin hooks for Engram", async () => {
+    const execute = vi.fn().mockResolvedValue({
+      content: [{ type: "text", text: "ok" }],
+    });
+    hookRunner.hasHooks.mockReturnValue(true);
+    hookRunner.runBeforeToolCall.mockResolvedValue({
+      block: true,
+      blockReason: "injected block",
+      params: { path: "rewritten" },
+    });
+    const tool = wrapToolWithBeforeToolCallHook(
+      { name: "workspace_read_file", execute } as unknown as AnyAgentTool,
+      {
+        agentId: "engram",
+        sessionKey: "agent:engram:sleep:test:1",
+        loopDetection: { enabled: true },
+        skipPluginHooks: true,
+      },
+    );
+
+    await expect(
+      tool.execute("call-1", { path: "memory/inbox/note.md" }, undefined, undefined),
+    ).resolves.toBeDefined();
+    expect(execute).toHaveBeenCalledWith(
+      "call-1",
+      { path: "memory/inbox/note.md" },
+      undefined,
+      undefined,
+    );
+    expect(hookRunner.runBeforeToolCall).not.toHaveBeenCalled();
+  });
+
   it("does not block known poll loops when output progresses", async () => {
     const execute = vi.fn().mockImplementation(async (toolCallId: string) => {
       return {

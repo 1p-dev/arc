@@ -11,7 +11,6 @@ import {
   inferPromptConfigRoleHint,
   inferSkillsRoleHint,
 } from "../../plugin/src/prompt-config.js";
-import { TOOLS_ENGRAM } from "../../plugin/src/agent-tool-groups.js";
 
 describe("prompt-config role inference", () => {
   it("maps blank Forge frontend roles to coder defaults", () => {
@@ -72,7 +71,7 @@ describe("prompt-config role inference", () => {
       tools: { forceLoaded: ["exec", "tools_load"], hinted: ["skills_load"] },
     } as Parameters<typeof getEffectiveToolsConfig>[0];
     expect(getEffectiveToolsConfig(configured, "engram", false)).toEqual({
-      forceLoaded: TOOLS_ENGRAM,
+      forceLoaded: [],
       hinted: [],
     });
   });

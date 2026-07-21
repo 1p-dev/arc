@@ -9,7 +9,6 @@ import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "./src/log.js";
 import { registerAgentTools } from "./src/register-agent-tools.js";
-import { configureEngramMutationRuntime } from "./src/engram-coordinator-bridge.js";
 import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 
@@ -181,7 +180,6 @@ const teamOrchestration = {
     // [orch]/[task-claim]/etc. log lines without threading the logger
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
-    configureEngramMutationRuntime(api.runtime.engram);
 
     // register() and bootTimeSync() run synchronously on the gateway's single
     // JavaScript thread. Keep this migration above every hook, RPC and tool

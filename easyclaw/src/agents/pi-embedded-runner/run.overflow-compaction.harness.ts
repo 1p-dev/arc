@@ -43,7 +43,7 @@ export const mockedGlobalHookRunner = {
   ),
   runBeforePromptBuildForPlugin: vi.fn(
     async (
-      _pluginId: string,
+      _pluginInstance: unknown,
       _event: { prompt: string; messages: unknown[] },
       _ctx: PluginHookAgentContext,
     ): Promise<PluginHookBeforePromptBuildResult | undefined> => undefined,
@@ -75,6 +75,14 @@ export const mockedRunEmbeddedAttempt =
   vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 export const mockedEnqueueCommandInLane = vi.fn((_lane: string, task: () => unknown) => task());
 export const mockedRunContextEngineMaintenance = vi.fn(async () => undefined);
+export const mockedResolveRunWorkspaceDir = vi.fn(
+  (params: { workspaceDir: string; agentId?: string }) => ({
+    workspaceDir: params.workspaceDir,
+    usedFallback: false,
+    fallbackReason: undefined,
+    agentId: params.agentId ?? "main",
+  }),
+);
 export const mockedSessionLikelyHasOversizedToolResults = vi.fn(() => false);
 export const mockedTruncateOversizedToolResultsInSession = vi.fn<
   () => Promise<MockTruncateOversizedToolResultsResult>
@@ -188,6 +196,15 @@ export function resetRunOverflowCompactionHarnessMocks(): void {
   mockedEnqueueCommandInLane.mockImplementation((_lane: string, task: () => unknown) => task());
   mockedRunContextEngineMaintenance.mockReset();
   mockedRunContextEngineMaintenance.mockResolvedValue(undefined);
+  mockedResolveRunWorkspaceDir.mockReset();
+  mockedResolveRunWorkspaceDir.mockImplementation(
+    (params: { workspaceDir: string; agentId?: string }) => ({
+      workspaceDir: params.workspaceDir,
+      usedFallback: false,
+      fallbackReason: undefined,
+      agentId: params.agentId ?? "main",
+    }),
+  );
   mockedSessionLikelyHasOversizedToolResults.mockReset();
   mockedSessionLikelyHasOversizedToolResults.mockReturnValue(false);
   mockedTruncateOversizedToolResultsInSession.mockReset();
@@ -250,8 +267,16 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     getGlobalHookRunner: vi.fn(() => mockedGlobalHookRunner),
   }));
 
+  vi.doMock("../../engram/admission.js", () => ({
+    assertEngramExecutionAdmission: vi.fn(),
+  }));
+
   vi.doMock("../../context-engine/index.js", () => ({
     ensureContextEnginesInitialized: vi.fn(),
+    LegacyContextEngine: class LegacyContextEngine {
+      readonly info = mockedContextEngine.info;
+      readonly compact = mockedContextEngine.compact;
+    },
     resolveContextEngine: vi.fn(async () => mockedContextEngine),
   }));
 
@@ -290,12 +315,7 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   }));
 
   vi.doMock("../workspace-run.js", () => ({
-    resolveRunWorkspaceDir: vi.fn((params: { workspaceDir: string }) => ({
-      workspaceDir: params.workspaceDir,
-      usedFallback: false,
-      fallbackReason: undefined,
-      agentId: "main",
-    })),
+    resolveRunWorkspaceDir: mockedResolveRunWorkspaceDir,
     redactRunIdentifier: vi.fn((value?: string) => value ?? ""),
   }));
 

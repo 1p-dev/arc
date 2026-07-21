@@ -10,6 +10,12 @@ export type EngramCapacityDecision = {
   reason: string | null;
 };
 
+export type EngramCapacityDependencies = {
+  loadConfig?: typeof loadConfig;
+  resolveRoute?: typeof resolveRoute;
+  loadProviderUsageSummaryCached?: typeof loadProviderUsageSummaryCached;
+};
+
 export function evaluateEngramCapacity(params: {
   provider: string;
   reservePercent: number;
@@ -45,11 +51,19 @@ export function evaluateEngramCapacity(params: {
 
 export async function getEngramCapacityDecision(
   reservePercent: number,
+  dependencies: EngramCapacityDependencies = {},
 ): Promise<EngramCapacityDecision> {
   let provider = "unknown";
   try {
-    provider = resolveRoute({ cfg: loadConfig(), context: { agentId: "engram" } }).primary.provider;
-    const summary = await loadProviderUsageSummaryCached();
+    provider = (dependencies.resolveRoute ?? resolveRoute)({
+      cfg: (dependencies.loadConfig ?? loadConfig)(),
+      // Engram sessions use agent:engram:sleep:<slug>:<queue-id>. Capacity
+      // admission must evaluate the same agent + scope rule as the real run.
+      context: { agentId: "engram", scope: "sleep" },
+    }).primary.provider;
+    const summary = await (
+      dependencies.loadProviderUsageSummaryCached ?? loadProviderUsageSummaryCached
+    )();
     return evaluateEngramCapacity({ provider, reservePercent, summary });
   } catch {
     return { paused: false, provider, reason: null };

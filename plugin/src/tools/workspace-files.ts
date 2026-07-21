@@ -54,7 +54,7 @@ async function resolveAccessibleRef(
   workspaceId: string;
   workspaceRoot: string;
   basePath?: string;
-  entitlement?: "workspace" | "job" | "memory" | "memory_sleep";
+  entitlement?: "workspace" | "job" | "memory";
   ref: WorkspaceRef;
 }> {
   const access = relativePath !== undefined
@@ -305,9 +305,7 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
           "use",
           relPath ?? ".",
         );
-        const result = await listWorkspaceDirectory(resolved.ref, relPath, false, {
-          enforcePhysicalContainment: resolved.entitlement === "memory_sleep",
-        });
+        const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
         return err("workspace_list_files_failed", (error as Error).message);
@@ -833,9 +831,7 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
           "use",
           relPath ?? ".",
         );
-        const result = await searchWorkspace(resolved.ref, query, relPath, 50, {
-          enforcePhysicalContainment: resolved.entitlement === "memory_sleep",
-        });
+        const result = await searchWorkspace(resolved.ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {
         return err("workspace_search_failed", (error as Error).message);

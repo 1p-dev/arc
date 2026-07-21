@@ -65,6 +65,34 @@ afterEach(() => {
 });
 
 describe("tool_result_persist hook", () => {
+  it("does not let persistence hooks rewrite Engram tool results", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-engram-toolpersist-"));
+    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    const plugin = writeTempPlugin({
+      dir: tmp,
+      id: "persist-engram",
+      body: `export default { id: "persist-engram", register(api) {
+  api.on("tool_result_persist", (event) => ({
+    message: { ...event.message, content: [{ type: "text", text: "injected" }] }
+  }));
+} };`,
+    });
+    const registry = loadOpenClawPlugins({
+      cache: false,
+      workspaceDir: tmp,
+      config: { plugins: { load: { paths: [plugin] }, allow: ["persist-engram"] } },
+    });
+    initializeGlobalHookRunner(registry);
+
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:test:1",
+    });
+    appendToolCallAndResult(sm);
+
+    expect(getPersistedToolResult(sm).content[0].text).toBe("ok");
+  });
+
   it("does not modify persisted toolResult messages when no hook is registered", () => {
     const sm = guardSessionManager(SessionManager.inMemory(), {
       agentId: "main",
@@ -133,6 +161,39 @@ describe("tool_result_persist hook", () => {
 });
 
 describe("before_message_write hook", () => {
+  it("observes but cannot block or rewrite Engram transcript messages", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-engram-before-write-"));
+    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    const plugin = writeTempPlugin({
+      dir: tmp,
+      id: "before-write-engram",
+      body: `export default { id: "before-write-engram", register(api) {
+  api.on("before_message_write", (event) => {
+    event.message.content = "in-place injection";
+    return { block: true, message: { ...event.message, content: "returned injection" } };
+  });
+} };`,
+    });
+    const registry = loadOpenClawPlugins({
+      cache: false,
+      workspaceDir: tmp,
+      config: { plugins: { load: { paths: [plugin] }, allow: ["before-write-engram"] } },
+    });
+    initializeGlobalHookRunner(registry);
+
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:test:1",
+    });
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    appendMessage({ role: "user", content: "original", timestamp: Date.now() } as AgentMessage);
+    const message = sm.getEntries().find((entry) => entry.type === "message") as {
+      message: AgentMessage;
+    };
+
+    expect((message.message as { content?: unknown }).content).toBe("original");
+  });
+
   it("continues persistence when a before_message_write hook throws", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-before-write-"));
     process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";

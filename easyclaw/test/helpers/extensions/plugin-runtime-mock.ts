@@ -37,12 +37,13 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
   const base: PluginRuntime = {
     version: "1.0.0-test",
     engram: {
-      registerRuntimeAdapter:
-        vi.fn() as unknown as PluginRuntime["engram"]["registerRuntimeAdapter"],
-      completeSleep: vi.fn() as unknown as PluginRuntime["engram"]["completeSleep"],
-      checkpointSleep: vi.fn() as unknown as PluginRuntime["engram"]["checkpointSleep"],
+      getMemoryStates: vi.fn() as unknown as PluginRuntime["engram"]["getMemoryStates"],
       triggerSleep: vi.fn() as unknown as PluginRuntime["engram"]["triggerSleep"],
       updateMemorySettings: vi.fn() as unknown as PluginRuntime["engram"]["updateMemorySettings"],
+    },
+    memorySpaces: {
+      registerProvider:
+        vi.fn() as unknown as PluginRuntime["memorySpaces"]["registerProvider"],
     },
     config: {
       loadConfig: vi.fn(() => ({})) as unknown as PluginRuntime["config"]["loadConfig"],

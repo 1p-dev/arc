@@ -2,15 +2,15 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
-  ensureContextEnginesInitialized,
-  resolveContextEngine,
-} from "../../context-engine/index.js";
+  ensureRuntimePluginsLoadedForAgent,
+  resolveGenericPluginHookRunner,
+} from "../../engram/runtime-policy.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
-import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import {
   formatProviderAuthProfileApiKeyWithPlugin,
@@ -94,6 +94,7 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js"
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
+import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
 import { resolveGlobalLane, resolveSessionLane } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
@@ -446,10 +447,14 @@ export async function runEmbeddedPiAgent(
           startedAtMs: started,
         });
       }
-      ensureRuntimePluginsLoaded({
-        config: params.config,
-        workspaceDir: resolvedWorkspace,
-        allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+      ensureRuntimePluginsLoadedForAgent({
+        agentId: workspaceResolution.agentId,
+        load: () =>
+          ensureRuntimePluginsLoaded({
+            config: params.config,
+            workspaceDir: resolvedWorkspace,
+            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+          }),
       });
 
       let provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
@@ -475,7 +480,10 @@ export async function runEmbeddedPiAgent(
       // fields if present. New hook takes precedence when both are set.
       let modelResolveOverride: { providerOverride?: string; modelOverride?: string } | undefined;
       let legacyBeforeAgentStartResult: PluginHookBeforeAgentStartResult | undefined;
-      const hookRunner = getGlobalHookRunner();
+      const hookRunner = resolveGenericPluginHookRunner({
+        agentId: workspaceResolution.agentId,
+        load: getGlobalHookRunner,
+      });
       const hookCtx = {
         agentId: workspaceResolution.agentId,
         sessionKey: params.sessionKey,
@@ -1237,10 +1245,12 @@ export async function runEmbeddedPiAgent(
       };
       // Resolve the context engine once and reuse across retries to avoid
       // repeated initialization/connection overhead per attempt.
-      let contextEngine: Awaited<ReturnType<typeof resolveContextEngine>>;
+      let contextEngine: Awaited<ReturnType<typeof resolveEmbeddedContextEngineForAgent>>;
       try {
-        ensureContextEnginesInitialized();
-        contextEngine = await resolveContextEngine(params.config);
+        contextEngine = await resolveEmbeddedContextEngineForAgent({
+          agentId: workspaceResolution.agentId,
+          config: params.config,
+        });
       } catch (error) {
         unsubscribeCredentialUpdates();
         stopRuntimeAuthRefreshTimer();

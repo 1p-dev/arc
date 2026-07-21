@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockPluginRegistry } from "./hooks.test-helpers.js";
+import { pinGatewayPluginToolRegistry, resetPluginRuntimeStateForTest } from "./runtime.js";
 
 async function importHookRunnerGlobalModule() {
   return import("./hook-runner-global.js");
@@ -8,6 +9,7 @@ async function importHookRunnerGlobalModule() {
 afterEach(async () => {
   const mod = await importHookRunnerGlobalModule();
   mod.resetGlobalHookRunner();
+  resetPluginRuntimeStateForTest();
   vi.resetModules();
 });
 
@@ -45,5 +47,28 @@ describe("hook-runner-global", () => {
     const modC = await importHookRunnerGlobalModule();
     expect(modC.getGlobalHookRunner()).toBeNull();
     expect(modC.getGlobalPluginRegistry()).toBeNull();
+  });
+
+  it("keeps a gateway-pinned hook runner when a separate registry becomes global", async () => {
+    const gatewayHandler = vi.fn(async () => ({ systemPrompt: "gateway prompt" }));
+    const schemaHandler = vi.fn(async () => ({ systemPrompt: "schema prompt" }));
+    const gatewayRegistry = createMockPluginRegistry([
+      { hookName: "before_prompt_build", handler: gatewayHandler },
+    ]);
+    const schemaRegistry = createMockPluginRegistry([
+      { hookName: "before_prompt_build", handler: schemaHandler },
+    ]);
+    const mod = await importHookRunnerGlobalModule();
+
+    mod.initializeGlobalHookRunner(gatewayRegistry);
+    pinGatewayPluginToolRegistry(gatewayRegistry);
+    mod.initializeGlobalHookRunner(schemaRegistry);
+
+    await mod
+      .getGatewayPluginHookRunner()
+      ?.runBeforePromptBuild({ prompt: "sleep", messages: [] }, {});
+
+    expect(gatewayHandler).toHaveBeenCalledOnce();
+    expect(schemaHandler).not.toHaveBeenCalled();
   });
 });

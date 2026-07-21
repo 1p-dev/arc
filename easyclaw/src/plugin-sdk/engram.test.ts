@@ -1,40 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPluginScopedEngramRuntime,
-  getEngramRuntimeAdapter,
-  hasEngramRuntimeAdapter,
+  getEngramCoreBridge,
   registerEngramCoreBridge,
+  type EngramCoreBridge,
 } from "../engram/adapter-registry.js";
-import type { EngramRuntimeAdapter } from "../engram/types.js";
-import { createPluginRegistry, type PluginRecord } from "../plugins/registry.js";
-import { createPluginRuntime } from "../plugins/runtime/index.js";
 import {
-  EngramAdapterUnavailableError,
-  getActiveEngramTarget,
-  getEngramCoordinatorStatus,
-  getEngramMemorySettings,
-  getEngramMemoryStates,
-} from "./engram.js";
-import type {
-  EngramCoordinatorSnapshot,
-  EngramCoreBridge,
-  EngramMemorySettings,
-} from "./engram.js";
-
-function runtimeAdapter(label: string): EngramRuntimeAdapter {
-  return {
-    listMemorySpaces: () => [],
-    inspectPending: () => ({
-      hasWork: false,
-      inboxFiles: 0,
-      pendingKeys: [],
-      hasZoneWork: false,
-    }),
-    launch: async () => ({ agentRunId: label }),
-    injectHealthCheck: vi.fn(),
-    waitForRun: vi.fn(),
-  };
-}
+  setTrustedEngramPluginInstance,
+  TRUSTED_ENGRAM_PLUGIN_ID,
+} from "../engram/trusted-plugin.js";
+import type { EngramMemorySettings } from "../engram/types.js";
+import { getPluginInstanceIdentity } from "../plugins/plugin-instance.js";
 
 function memorySettings(slug: string): EngramMemorySettings {
   return {
@@ -57,6 +33,9 @@ function coreBridge(overrides: Partial<EngramCoreBridge> = {}): EngramCoreBridge
   return {
     getEngramCoordinatorStatus: vi.fn(),
     getActiveTarget: () => null,
+    beginOperation: vi.fn(),
+    assertOperationActive: vi.fn(),
+    endOperation: vi.fn(),
     completeSleep: vi.fn(),
     checkpointEngramSleep: vi.fn(),
     triggerEngramSleep: vi.fn(),
@@ -71,164 +50,24 @@ const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
-});
-
-describe("Engram adapter registry", () => {
-  it("derives adapter registration authority from the registry-owned plugin identity", () => {
-    const { createApi } = createPluginRegistry({
-      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-      runtime: createPluginRuntime(),
-    });
-    const apiFor = (id: string) =>
-      createApi(
-        {
-          id,
-          name: id,
-          source: `${id}.ts`,
-          status: "loaded",
-        } as PluginRecord,
-        { config: {} },
-      );
-    const adapter = runtimeAdapter("trusted");
-
-    expect(() => apiFor("lookalike").runtime.engram.registerRuntimeAdapter(adapter)).toThrow(
-      "engram_runtime_plugin_not_authorized",
-    );
-    cleanups.push(apiFor("team-orchestration").runtime.engram.registerRuntimeAdapter(adapter));
-    expect(getEngramRuntimeAdapter()).toBe(adapter);
-  });
-
-  it("admits only the trusted plugin and refuses replacement", () => {
-    const first = runtimeAdapter("first");
-    const second = runtimeAdapter("second");
-    const untrusted = createPluginScopedEngramRuntime("lookalike");
-    const trusted = createPluginScopedEngramRuntime("team-orchestration");
-
-    expect(() => untrusted.registerRuntimeAdapter(first)).toThrow(
-      "engram_runtime_plugin_not_authorized",
-    );
-    const dispose = trusted.registerRuntimeAdapter(first);
-    cleanups.push(dispose);
-
-    expect(() => trusted.registerRuntimeAdapter(second)).toThrow(
-      "engram_runtime_adapter_already_registered",
-    );
-    expect(getEngramRuntimeAdapter()).toBe(first);
-    expect(hasEngramRuntimeAdapter()).toBe(true);
-
-    dispose();
-    expect(hasEngramRuntimeAdapter()).toBe(false);
-  });
-
-  it("shares the exact runtime registration across module evaluation graphs", async () => {
-    const adapter = runtimeAdapter("shared");
-    cleanups.push(
-      createPluginScopedEngramRuntime("team-orchestration").registerRuntimeAdapter(adapter),
-    );
-
-    vi.resetModules();
-    const secondGraph = await import("../engram/adapter-registry.js");
-
-    expect(secondGraph.getEngramRuntimeAdapter()).toBe(adapter);
-  });
-
-  it("fails explicitly when the runtime adapter is unavailable", () => {
-    expect(() => getEngramRuntimeAdapter()).toThrowError(
-      expect.objectContaining<Partial<EngramAdapterUnavailableError>>({
-        code: "ENGRAM_RUNTIME_ADAPTER_UNAVAILABLE",
-      }),
-    );
-  });
+  setTrustedEngramPluginInstance(undefined);
 });
 
 describe("Engram core bridge", () => {
-  it("keeps core registration single-owner and fail-closed", async () => {
-    const dispose = registerEngramCoreBridge(
-      coreBridge({ getActiveTarget: () => ({ slug: "first", sessionKey: "first" }) }),
-    );
-    cleanups.push(dispose);
+  it("keeps core registration single-owner and internal", () => {
+    const first = coreBridge();
+    cleanups.push(registerEngramCoreBridge(first));
 
-    expect(() =>
-      registerEngramCoreBridge(
-        coreBridge({ getActiveTarget: () => ({ slug: "second", sessionKey: "second" }) }),
-      ),
-    ).toThrow("engram_core_bridge_already_registered");
-    await expect(getActiveEngramTarget({})).resolves.toMatchObject({ slug: "first" });
+    expect(() => registerEngramCoreBridge(coreBridge())).toThrow(
+      "engram_core_bridge_already_registered",
+    );
+    expect(getEngramCoreBridge()).toBe(first);
   });
 
-  it("exposes read-only coordinator state through the public SDK", async () => {
+  it("exposes only coordinator compatibility calls to the trusted plugin runtime", async () => {
     const settings = memorySettings("legal-memory");
     const states = [{ settings, queue: null }];
-    const snapshot = {
-      settings: {
-        enabled: true,
-        operatorPaused: false,
-        maxConcurrent: 2,
-        scanIntervalSeconds: 60,
-        minStartIntervalMinutes: 60,
-        healthCheckIntervalMinutes: 10,
-        healthReplyMinutes: 5,
-        pauseOnResourcePressure: true,
-        pauseOnLowCapacity: true,
-        capacityReservePercent: 10,
-        cooldownUntil: null,
-        consecutiveFailures: 0,
-        lastFailureAt: null,
-        lastFailureReason: null,
-        circuitDisabledAt: null,
-        circuitDisabledReason: null,
-        probationAfterAt: null,
-        updatedAt: "2026-07-21T00:00:00.000Z",
-      },
-      circuit: {
-        cooldownUntil: null,
-        consecutiveFailures: 0,
-        lastFailureAt: null,
-        lastFailureReason: null,
-        circuitDisabledAt: null,
-        circuitDisabledReason: null,
-        probationAfterAt: null,
-      },
-      pause: { paused: false, code: null, reason: null },
-      activeCount: 0,
-      queuedCount: 0,
-      lastScanAt: 100,
-      nextScanAt: 200,
-      memorySpaces: { items: [], total: 0, hasMore: false, limit: 50, offset: 0 },
-    } satisfies EngramCoordinatorSnapshot;
-    const getStatus = vi.fn(() => snapshot);
     const getStates = vi.fn(() => states);
-    cleanups.push(
-      registerEngramCoreBridge(
-        coreBridge({
-          getEngramCoordinatorStatus: getStatus,
-          getEngramMemorySettings: () => settings,
-          getEngramMemoryStates: getStates,
-        }),
-      ),
-    );
-
-    await expect(getEngramCoordinatorStatus({ memoryLimit: 200 })).resolves.toBe(snapshot);
-    await expect(getEngramMemorySettings("legal-memory")).resolves.toBe(settings);
-    await expect(getEngramMemoryStates(["legal-memory"])).resolves.toBe(states);
-    expect(getStatus).toHaveBeenCalledWith({ memoryLimit: 200 });
-    expect(getStates).toHaveBeenCalledWith(["legal-memory"]);
-  });
-
-  it("allows mutations only through the trusted plugin runtime", async () => {
-    const complete = vi.fn().mockResolvedValue({
-      slug: "legal-memory",
-      status: "completed",
-      pendingBefore: 1,
-      pendingAfter: 0,
-      message: "complete",
-    });
-    const checkpoint = vi.fn().mockResolvedValue({
-      slug: "legal-memory",
-      status: "recorded",
-      checkpointedAt: 100,
-      nextHealthCheckAt: 200,
-    });
     const trigger = vi.fn().mockResolvedValue({
       queueId: "queue-1",
       slug: "legal-memory",
@@ -236,46 +75,61 @@ describe("Engram core bridge", () => {
       queuedAt: 100,
       sessionKey: null,
     });
-    const update = vi.fn().mockResolvedValue({
-      ...memorySettings("legal-memory"),
-      sleepEnabled: false,
-    });
-    cleanups.push(
-      registerEngramCoreBridge(
-        coreBridge({
-          completeSleep: complete,
-          checkpointEngramSleep: checkpoint,
-          triggerEngramSleep: trigger,
-          updateEngramMemorySettings: update,
-        }),
-      ),
-    );
-    const trusted = createPluginScopedEngramRuntime("team-orchestration");
+    const update = vi.fn().mockResolvedValue({ ...settings, sleepEnabled: false });
+    cleanups.push(registerEngramCoreBridge(coreBridge({
+      getEngramMemoryStates: getStates,
+      triggerEngramSleep: trigger,
+      updateEngramMemorySettings: update,
+    })));
 
-    await expect(
-      trusted.completeSleep({ caller: { agentId: "engram", sessionKey: "sleep-1" } }),
-    ).resolves.toMatchObject({ status: "completed" });
-    await expect(
-      trusted.checkpointSleep({ caller: { agentId: "engram", sessionKey: "sleep-1" } }),
-    ).resolves.toMatchObject({ status: "recorded" });
-    await expect(trusted.triggerSleep({ slug: "legal-memory" })).resolves.toMatchObject({
+    const trustedIdentity = getPluginInstanceIdentity({
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/configured/team-orchestration/index.ts",
+    });
+    setTrustedEngramPluginInstance(trustedIdentity);
+    const runtime = createPluginScopedEngramRuntime(trustedIdentity);
+
+    await expect(runtime.getMemoryStates(["legal-memory"])).resolves.toBe(states);
+    await expect(runtime.triggerSleep({ slug: "legal-memory" })).resolves.toMatchObject({
       status: "queued",
     });
-    await expect(
-      trusted.updateMemorySettings("legal-memory", { sleepEnabled: false }),
-    ).resolves.toMatchObject({ sleepEnabled: false });
+    await expect(runtime.updateMemorySettings("legal-memory", {
+      sleepEnabled: false,
+    })).resolves.toMatchObject({ sleepEnabled: false });
+    expect(Object.keys(runtime).sort()).toEqual([
+      "getMemoryStates",
+      "triggerSleep",
+      "updateMemorySettings",
+    ]);
   });
 
-  it("rejects mutation calls from every other plugin identity", () => {
-    const untrusted = createPluginScopedEngramRuntime("lookalike");
-    expect(() =>
-      untrusted.completeSleep({ caller: { agentId: "engram", sessionKey: "sleep-1" } }),
-    ).toThrow("engram_runtime_plugin_not_authorized");
-    expect(() => untrusted.triggerSleep({ slug: "legal-memory" })).toThrow(
+  it("rejects every compatibility call from a same-id plugin impostor", () => {
+    const trustedIdentity = getPluginInstanceIdentity({
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/configured/team-orchestration/index.ts",
+    });
+    const impostorIdentity = getPluginInstanceIdentity({
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/bundled/team-orchestration/index.ts",
+    });
+    setTrustedEngramPluginInstance(trustedIdentity);
+    const runtime = createPluginScopedEngramRuntime(impostorIdentity);
+
+    expect(() => runtime.getMemoryStates([])).toThrow("engram_runtime_plugin_not_authorized");
+    expect(() => runtime.triggerSleep({ slug: "legal-memory" })).toThrow(
       "engram_runtime_plugin_not_authorized",
     );
-    expect(() => untrusted.updateMemorySettings("legal-memory", {})).toThrow(
+    expect(() => runtime.updateMemorySettings("legal-memory", {})).toThrow(
       "engram_runtime_plugin_not_authorized",
     );
+  });
+
+  it("does not export active-target or completion bridge functions from the public SDK", async () => {
+    const sdk = await import("./engram.js") as Record<string, unknown>;
+    expect(sdk).not.toHaveProperty("getActiveEngramTarget");
+    expect(sdk).not.toHaveProperty("getEngramMemoryStates");
+    expect(sdk).not.toHaveProperty("getCoordinatorStatus");
+    expect(sdk).not.toHaveProperty("triggerEngramSleep");
+    expect(sdk).not.toHaveProperty("updateEngramMemorySettings");
   });
 });

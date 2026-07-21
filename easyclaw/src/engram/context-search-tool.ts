@@ -1,0 +1,83 @@
+import type { AnyAgentTool } from "../agents/tools/common.js";
+import {
+  requireActiveNativeEngramTarget,
+  type EngramToolCaller,
+  type NativeEngramTargetDependencies,
+} from "./active-target.js";
+
+function error(message: string) {
+  return {
+    content: [{ type: "text" as const, text: `context_search: error | ${message}` }],
+    details: { error: message },
+  };
+}
+
+/** Fold-only search for the active Memory Space, with explicit read-only
+ * cross-reference to another registered Memory Space. */
+export function createEngramContextSearchTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "context_search",
+    label: "Search Memory Space Context",
+    description:
+      "Search Fold for the active Memory Space, or name another registered Memory Space for read-only cross-reference.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["query"],
+      properties: {
+        query: { type: "string", description: "Semantic search query." },
+        query2: {
+          type: "string",
+          description: "Optional genuinely different second search angle.",
+        },
+        memory_space: {
+          type: "string",
+          description: "Optional registered Memory Space slug. Omit for the active target.",
+        },
+        limit: { type: "number", description: "Maximum results. Default 5." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>, signal?: AbortSignal) {
+      let release: (() => Promise<void>) | undefined;
+      try {
+        signal?.throwIfAborted();
+        const query = typeof params.query === "string" ? params.query.trim() : "";
+        if (!query) throw new Error("query_required");
+        const active = await requireActiveNativeEngramTarget(caller, dependencies);
+        release = active.release;
+        await active.assertActive();
+
+        const requestedSlug =
+          typeof params.memory_space === "string" ? params.memory_space.trim() : "";
+        const selectedId = requestedSlug
+          ? (await active.provider.listSpaces()).find((space) => space.slug === requestedSlug)?.id
+          : active.snapshot.id;
+        if (!selectedId) throw new Error(`Memory Space not found: ${requestedSlug}`);
+        const selector = { id: selectedId } as const;
+        const limit =
+          typeof params.limit === "number" && Number.isFinite(params.limit)
+            ? Math.max(1, Math.min(20, Math.floor(params.limit)))
+            : 5;
+        const result = await active.provider.searchContext(selector, {
+          query,
+          ...(typeof params.query2 === "string" && params.query2.trim()
+            ? { query2: params.query2.trim() }
+            : {}),
+          limit,
+        });
+        await active.assertActive();
+        return {
+          content: [{ type: "text" as const, text: result.text }],
+          details: result,
+        };
+      } catch (cause) {
+        return error(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        await release?.();
+      }
+    },
+  };
+}

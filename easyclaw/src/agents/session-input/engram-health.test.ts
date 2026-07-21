@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { migrateEasyDb } from "../../easy-db/schema.js";
 import {
   assertEngramExecutionAdmission,
   createEngramHealthAdmission,
@@ -13,7 +14,6 @@ import {
   markEngramRunning,
   prepareEngramLaunch,
 } from "../../engram/store.js";
-import { migrateEasyDb } from "../../easy-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -76,6 +76,21 @@ function prepareRunningHealthCheck(db: DatabaseSync) {
     {
       queueId: queued.id,
       sessionKey,
+      targetBinding: {
+        memoryId: "memory:test-memory",
+        bindingVersion: 1,
+        rootFingerprint: "root:test-memory",
+        workspaceId: "workspace:test-memory",
+        basePath: null,
+        foldSourceId: "fold:test-memory",
+        foldProjectSlug: "test-memory",
+        foldProjectId: "fold-project:test-memory",
+        foldEndpointUrl: null,
+        layout: "two-zone",
+        indexedRoot: "memory",
+        excludedRoots: [],
+        zones: [{ path: "inbox", policy: "curated" }],
+      },
       pendingSnapshot: ["inbox/note.md"],
       leaseOwner: owner,
       leaseExpiresAt: claimNow + 5 * 60_000,

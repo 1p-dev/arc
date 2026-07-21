@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage, StreamFn } from "@mariozechner/pi-agent-core";
 import { streamSimple } from "@mariozechner/pi-ai";
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  SessionManager,
-} from "@mariozechner/pi-coding-agent";
+import { createAgentSession, SessionManager } from "@mariozechner/pi-coding-agent";
 import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
@@ -19,6 +15,7 @@ import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.
 import {
   clampEngramTools,
   isEngramAgentId,
+  resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
@@ -29,6 +26,7 @@ import {
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
+import type { PluginInstanceIdentity } from "../../../plugins/plugin-instance.js";
 import type {
   PluginHookAgentContext,
   PluginHookBeforeAgentStartResult,
@@ -50,7 +48,6 @@ import {
   buildBootstrapPromptWarning,
   buildBootstrapTruncationReportMeta,
   buildBootstrapInjectionStats,
-  prependBootstrapPromptWarning,
 } from "../../bootstrap-budget.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../../bootstrap-files.js";
 import { createCacheTrace } from "../../cache-trace.js";
@@ -123,6 +120,10 @@ import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
+import {
+  assertEngramSessionIsolation,
+  createEmbeddedResourceLoader,
+} from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent } from "../extra-params.js";
 import {
@@ -134,6 +135,7 @@ import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.j
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
+import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
@@ -162,6 +164,15 @@ import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
 import {
+  dispatchAttemptPluginObservation,
+  injectAttemptInboundSystemContext,
+  installAttemptReplyTimeContext,
+  resolveAttemptContextEngine,
+  resolveAttemptSystemPrompt,
+  resolveAttemptUserPrompt,
+  shouldLoadAttemptPromptImages,
+} from "./attempt-prompt-isolation.js";
+import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,
   runAttemptContextEngineBootstrap,
@@ -183,16 +194,11 @@ import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
-import {
-  appendFallbackTransitionSystemEntry,
-  continueFailedTurn,
-  stageFallbackTransitionSystemEntriesForPrompt,
-} from "./fallback-continuation.js";
+import { continueFailedTurn, prepareFallbackTransitionContext } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
-import { installAgentReplyTimeContext } from "./reply-time-context.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
@@ -207,7 +213,7 @@ type PromptBuildHookRunner = {
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforePromptBuildResult | undefined>;
   runBeforePromptBuildForPlugin: (
-    pluginId: string,
+    pluginInstance: PluginInstanceIdentity,
     event: { prompt: string; messages: unknown[]; phase?: "tools" | "context" },
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforePromptBuildResult | undefined>;
@@ -219,11 +225,6 @@ type PromptBuildHookRunner = {
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "openclaw.sessions_yield";
-// System-provided request context injected as a HIDDEN entry immediately before
-// the turn: the model reads it (this turn + on replay), while the transcript
-// reader skips display:false custom_messages. This keeps changing context out
-// of the stable base prompt and out of the user interface.
-const INBOUND_CONTEXT_CUSTOM_TYPE = "openclaw.inbound_context";
 const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.OPENCLAW_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
 
@@ -1796,69 +1797,97 @@ export async function runEmbeddedAttempt(
 
   let restoreSkillEnv: (() => void) | undefined;
   try {
-    const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
-      workspaceDir: effectiveWorkspace,
-      config: params.config,
-      skillsSnapshot: params.skillsSnapshot,
-    });
-    restoreSkillEnv = params.skillsSnapshot
-      ? applySkillEnvOverridesFromSnapshot({
-          snapshot: params.skillsSnapshot,
-          config: params.config,
-        })
-      : applySkillEnvOverrides({
-          skills: skillEntries ?? [],
-          config: params.config,
-        });
-
-    const skillsPrompt = resolveSkillsPromptForRun({
-      skillsSnapshot: params.skillsSnapshot,
-      entries: shouldLoadSkillEntries ? skillEntries : undefined,
-      config: params.config,
-      workspaceDir: effectiveWorkspace,
-    });
-
-    const sessionLabel = params.sessionKey ?? params.sessionId;
-    const { bootstrapFiles: hookAdjustedBootstrapFiles, contextFiles } =
-      await resolveBootstrapContextForRun({
-        workspaceDir: effectiveWorkspace,
-        config: params.config,
-        sessionKey: params.sessionKey,
-        sessionId: params.sessionId,
-        warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
-        contextMode: params.bootstrapContextMode,
-        runKind: params.bootstrapContextRunKind,
-      });
-    const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
-    const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
-    const bootstrapAnalysis = analyzeBootstrapBudget({
-      files: buildBootstrapInjectionStats({
-        bootstrapFiles: hookAdjustedBootstrapFiles,
-        injectedFiles: contextFiles,
-      }),
-      bootstrapMaxChars,
-      bootstrapTotalMaxChars,
-    });
-    const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
-    const bootstrapPromptWarning = buildBootstrapPromptWarning({
-      analysis: bootstrapAnalysis,
-      mode: bootstrapPromptWarningMode,
-      seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
-      previousSignature: params.bootstrapPromptWarningSignature,
-    });
-    const workspaceNotes = hookAdjustedBootstrapFiles.some(
-      (file) => file.name === DEFAULT_BOOTSTRAP_FILENAME && !file.missing,
-    )
-      ? ["Reminder: commit your changes in this workspace after edits."]
-      : undefined;
-
-    const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
-
     const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
       sessionKey: params.sessionKey,
       config: params.config,
       agentId: params.agentId,
     });
+    const promptResources = await resolveOrdinaryAgentPromptResources({
+      agentId: sessionAgentId,
+      resolveSkills: () => {
+        const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          skillsSnapshot: params.skillsSnapshot,
+        });
+        restoreSkillEnv = params.skillsSnapshot
+          ? applySkillEnvOverridesFromSnapshot({
+              snapshot: params.skillsSnapshot,
+              config: params.config,
+            })
+          : applySkillEnvOverrides({
+              skills: skillEntries ?? [],
+              config: params.config,
+            });
+        return resolveSkillsPromptForRun({
+          skillsSnapshot: params.skillsSnapshot,
+          entries: shouldLoadSkillEntries ? skillEntries : undefined,
+          config: params.config,
+          workspaceDir: effectiveWorkspace,
+        });
+      },
+      resolveBootstrap: async () => {
+        const sessionLabel = params.sessionKey ?? params.sessionId;
+        const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          sessionKey: params.sessionKey,
+          sessionId: params.sessionId,
+          warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+          contextMode: params.bootstrapContextMode,
+          runKind: params.bootstrapContextRunKind,
+        });
+        const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
+        const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
+        const bootstrapAnalysis = analyzeBootstrapBudget({
+          files: buildBootstrapInjectionStats({
+            bootstrapFiles,
+            injectedFiles: contextFiles,
+          }),
+          bootstrapMaxChars,
+          bootstrapTotalMaxChars,
+        });
+        const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(
+          params.config,
+        );
+        const bootstrapPromptWarning = buildBootstrapPromptWarning({
+          analysis: bootstrapAnalysis,
+          mode: bootstrapPromptWarningMode,
+          seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
+          previousSignature: params.bootstrapPromptWarningSignature,
+        });
+        const workspaceNotes = bootstrapFiles.some(
+          (file) => file.name === DEFAULT_BOOTSTRAP_FILENAME && !file.missing,
+        )
+          ? ["Reminder: commit your changes in this workspace after edits."]
+          : undefined;
+        return {
+          bootstrapFiles,
+          contextFiles,
+          bootstrapMaxChars,
+          bootstrapTotalMaxChars,
+          bootstrapAnalysis,
+          bootstrapPromptWarningMode,
+          bootstrapPromptWarning,
+          workspaceNotes,
+        };
+      },
+    });
+    const skillsPrompt = promptResources?.skills ?? "";
+    const hookAdjustedBootstrapFiles = promptResources?.bootstrap.bootstrapFiles ?? [];
+    const contextFiles = promptResources?.bootstrap.contextFiles ?? [];
+    const bootstrapMaxChars = promptResources?.bootstrap.bootstrapMaxChars ?? 0;
+    const bootstrapTotalMaxChars = promptResources?.bootstrap.bootstrapTotalMaxChars ?? 0;
+    const bootstrapPromptWarning: ReturnType<typeof buildBootstrapPromptWarning> = promptResources
+      ?.bootstrap.bootstrapPromptWarning ?? {
+      signature: undefined,
+      warningShown: false,
+      lines: [],
+      warningSignaturesSeen: [],
+    };
+    const workspaceNotes = promptResources?.bootstrap.workspaceNotes;
+
+    const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
     const promptHookCtx: PluginHookAgentContext = {
       agentId: sessionAgentId,
       sessionKey: params.sessionKey,
@@ -1871,12 +1900,17 @@ export async function runEmbeddedAttempt(
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
       ? await resolveEngramPromptBuildResult({
-          prompt: params.prompt,
-          hookCtx: promptHookCtx,
-          hookRunner,
           warn: (message) => log.warn(message),
         })
       : null;
+    const genericHookRunner = resolveGenericPluginHookRunner({
+      agentId: sessionAgentId,
+      load: () => hookRunner ?? undefined,
+    });
+    const attemptContextEngine = resolveAttemptContextEngine({
+      agentId: sessionAgentId,
+      contextEngine: params.contextEngine,
+    });
     const effectiveFsWorkspaceOnly = resolveAttemptFsWorkspaceOnly({
       config: params.config,
       sessionAgentId,
@@ -2193,34 +2227,38 @@ export async function runEmbeddedAttempt(
       ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
       : undefined;
 
-    const appendPrompt = buildEmbeddedSystemPrompt({
-      workspaceDir: effectiveWorkspace,
-      defaultThinkLevel: params.thinkLevel,
-      reasoningLevel: params.reasoningLevel ?? "off",
-      extraSystemPrompt: params.extraSystemPrompt,
-      ownerNumbers: params.ownerNumbers,
-      ownerDisplay: ownerDisplay.ownerDisplay,
-      ownerDisplaySecret: ownerDisplay.ownerDisplaySecret,
-      reasoningTagHint,
-      heartbeatPrompt,
-      skillsPrompt,
-      ttsHint,
-      workspaceNotes,
-      reactionGuidance,
-      promptMode,
-      acpEnabled: params.config?.acp?.enabled !== false,
-      runtimeInfo,
-      messageToolHints,
-      sandboxInfo,
-      tools: effectiveTools,
-      modelAliasLines: buildModelAliasLines(params.config),
-      userTimezone,
-      userTime,
-      userTimeFormat,
-      contextFiles,
-      memoryCitationsMode: params.config?.memory?.citations,
-      suppressSections: (globalThis as { __promptSuppressSections?: Set<string> })
-        .__promptSuppressSections,
+    const appendPrompt = resolveAttemptSystemPrompt({
+      engramPromptBuild,
+      buildOrdinary: () =>
+        buildEmbeddedSystemPrompt({
+          workspaceDir: effectiveWorkspace,
+          defaultThinkLevel: params.thinkLevel,
+          reasoningLevel: params.reasoningLevel ?? "off",
+          extraSystemPrompt: params.extraSystemPrompt,
+          ownerNumbers: params.ownerNumbers,
+          ownerDisplay: ownerDisplay.ownerDisplay,
+          ownerDisplaySecret: ownerDisplay.ownerDisplaySecret, // secret-scan-ok
+          reasoningTagHint,
+          heartbeatPrompt,
+          skillsPrompt,
+          ttsHint,
+          workspaceNotes,
+          reactionGuidance,
+          promptMode,
+          acpEnabled: params.config?.acp?.enabled !== false,
+          runtimeInfo,
+          messageToolHints,
+          sandboxInfo,
+          tools: effectiveTools,
+          modelAliasLines: buildModelAliasLines(params.config),
+          userTimezone,
+          userTime,
+          userTimeFormat,
+          contextFiles,
+          memoryCitationsMode: params.config?.memory?.citations,
+          suppressSections: (globalThis as { __promptSuppressSections?: Set<string> })
+            .__promptSuppressSections,
+        }),
     });
     const systemPromptReport = buildSystemPromptReport({
       source: "run",
@@ -2232,11 +2270,13 @@ export async function runEmbeddedAttempt(
       workspaceDir: effectiveWorkspace,
       bootstrapMaxChars,
       bootstrapTotalMaxChars,
-      bootstrapTruncation: buildBootstrapTruncationReportMeta({
-        analysis: bootstrapAnalysis,
-        warningMode: bootstrapPromptWarningMode,
-        warning: bootstrapPromptWarning,
-      }),
+      bootstrapTruncation: promptResources
+        ? buildBootstrapTruncationReportMeta({
+            analysis: promptResources.bootstrap.bootstrapAnalysis,
+            warningMode: promptResources.bootstrap.bootstrapPromptWarningMode,
+            warning: bootstrapPromptWarning,
+          })
+        : undefined,
       sandbox: (() => {
         const runtime = resolveSandboxRuntimeStatus({
           cfg: params.config,
@@ -2312,7 +2352,7 @@ export async function runEmbeddedAttempt(
 
       await runAttemptContextEngineBootstrap({
         hadSessionFile,
-        contextEngine: params.contextEngine,
+        contextEngine: attemptContextEngine,
         sessionId: params.sessionId,
         sessionKey: params.sessionKey,
         sessionFile: params.sessionFile,
@@ -2351,30 +2391,28 @@ export async function runEmbeddedAttempt(
       });
       applyPiAutoCompactionGuard({
         settingsManager,
-        contextEngineInfo: params.contextEngine?.info,
+        contextEngineInfo: attemptContextEngine?.info,
       });
 
       // Sets compaction/pruning runtime state and returns extension factories
       // that must be passed to the resource loader for the safeguard to be active.
-      const extensionFactories = buildEmbeddedExtensionFactories({
-        cfg: params.config,
-        sessionManager,
-        provider: params.provider,
-        modelId: params.modelId,
-        model: params.model,
+      const extensionFactories = engramPromptBuild
+        ? []
+        : buildEmbeddedExtensionFactories({
+            cfg: params.config,
+            sessionManager,
+            provider: params.provider,
+            modelId: params.modelId,
+            model: params.model,
+          });
+      const resourceLoader = await createEmbeddedResourceLoader({
+        agentId: sessionAgentId,
+        cwd: resolvedWorkspace,
+        agentDir,
+        settingsManager,
+        extensionFactories,
+        systemPrompt: systemPromptText,
       });
-      // Only create an explicit resource loader when there are extension factories
-      // to register; otherwise let createAgentSession use its built-in default.
-      let resourceLoader: DefaultResourceLoader | undefined;
-      if (extensionFactories.length > 0) {
-        resourceLoader = new DefaultResourceLoader({
-          cwd: resolvedWorkspace,
-          agentDir,
-          settingsManager,
-          extensionFactories,
-        });
-        await resourceLoader.reload();
-      }
 
       const { builtInTools, customTools } = splitSdkTools({
         tools: effectiveTools,
@@ -2422,44 +2460,31 @@ export async function runEmbeddedAttempt(
       if (!session) {
         throw new Error("Embedded agent session missing");
       }
+      assertEngramSessionIsolation({
+        agentId: sessionAgentId,
+        session,
+        expectedToolNames: effectiveTools.map((tool) => tool.name),
+        expectedSystemPrompt: systemPromptText,
+      });
       const activeSession = session;
-      let fallbackSystemEntry;
-      if (params.resumeFailedTurn) {
-        if (params.preDispatchFallbackTransition) {
-          appendFallbackTransitionSystemEntry({
-            session: activeSession,
-            sessionManager,
-            transition: params.preDispatchFallbackTransition,
-            runId: params.runId,
-            resumeFailedTurn: false,
-          });
-        }
-        fallbackSystemEntry = params.fallbackTransition
-          ? appendFallbackTransitionSystemEntry({
-              session: activeSession,
-              sessionManager,
-              transition: params.fallbackTransition,
-              runId: params.runId,
-              resumeFailedTurn: true,
-            })
-          : undefined;
-      } else {
-        const stagedFallbackEntries = stageFallbackTransitionSystemEntriesForPrompt({
-          session: activeSession,
-          sessionManager,
-          transitions: [params.preDispatchFallbackTransition, params.fallbackTransition].filter(
-            (transition) => transition !== undefined,
-          ),
-          runId: params.runId,
-        });
-        fallbackSystemEntry = params.fallbackTransition ? stagedFallbackEntries.at(-1) : undefined;
-      }
+      const fallbackSystemEntry = prepareFallbackTransitionContext({
+        session: activeSession,
+        sessionManager,
+        preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+        fallbackTransition: params.fallbackTransition,
+        runId: params.runId,
+        resumeFailedTurn: params.resumeFailedTurn === true,
+        suppressModelContext: isEngramAgentId(sessionAgentId),
+      });
       // Drain the ENTIRE steering queue at each tool-call seam instead of one
       // message per seam (pi default "one-at-a-time"). So when several mid-turn
       // messages are queued, they all land at the first seam together rather
       // than trickling out across successive tool calls.
       activeSession.agent.setSteeringMode("all");
-      removeReplyTimeContext = installAgentReplyTimeContext({ agent: activeSession.agent });
+      removeReplyTimeContext = installAttemptReplyTimeContext({
+        agentId: sessionAgentId,
+        agent: activeSession.agent,
+      });
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
@@ -2830,10 +2855,10 @@ export async function runEmbeddedAttempt(
           activeSession.agent.replaceMessages(limited);
         }
 
-        if (params.contextEngine) {
+        if (attemptContextEngine) {
           try {
             const assembled = await assembleAttemptContextEngine({
-              contextEngine: params.contextEngine,
+              contextEngine: attemptContextEngine,
               sessionId: params.sessionId,
               sessionKey: params.sessionKey,
               messages: activeSession.messages,
@@ -2940,7 +2965,7 @@ export async function runEmbeddedAttempt(
         session: activeSession,
         sessionManager,
         runId: params.runId,
-        hookRunner: getGlobalHookRunner() ?? undefined,
+        hookRunner: genericHookRunner,
         verboseLevel: params.verboseLevel,
         reasoningMode: params.reasoningLevel ?? "off",
         toolResultFormat: params.toolResultFormat,
@@ -3127,11 +3152,12 @@ export async function runEmbeddedAttempt(
 
         // Run before_prompt_build hooks to allow plugins to inject prompt context.
         // Legacy compatibility: before_agent_start is also checked for context fields.
-        let effectivePrompt = engramPromptBuild
-          ? params.prompt
-          : prependBootstrapPromptWarning(params.prompt, bootstrapPromptWarning.lines, {
-              preserveExactPrompt: heartbeatPrompt,
-            });
+        let effectivePrompt = resolveAttemptUserPrompt({
+          engramPromptBuild,
+          prompt: params.prompt,
+          bootstrapWarningLines: bootstrapPromptWarning.lines,
+          preserveExactPrompt: heartbeatPrompt,
+        });
         const hookResult = engramPromptBuild
           ? { systemPrompt: engramPromptBuild.systemPrompt }
           : await resolvePromptBuildHookResult({
@@ -3245,23 +3271,26 @@ export async function runEmbeddedAttempt(
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).
-          const imageResult =
-            params.resumeFailedTurn || params.inputSystemEntry
-              ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
-              : await detectAndLoadPromptImages({
-                  prompt: promptForModel,
-                  workspaceDir: effectiveWorkspace,
-                  model: params.model,
-                  existingImages: params.images,
-                  maxBytes: MAX_IMAGE_BYTES,
-                  maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
-                  workspaceOnly: effectiveFsWorkspaceOnly,
-                  // Enforce sandbox path restrictions when sandbox is enabled
-                  sandbox:
-                    sandbox?.enabled && sandbox?.fsBridge
-                      ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
-                      : undefined,
-                });
+          const imageResult = !shouldLoadAttemptPromptImages({
+            agentId: sessionAgentId,
+            resumeFailedTurn: params.resumeFailedTurn,
+            inputSystemEntry: params.inputSystemEntry,
+          })
+            ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
+            : await detectAndLoadPromptImages({
+                prompt: promptForModel,
+                workspaceDir: effectiveWorkspace,
+                model: params.model,
+                existingImages: params.images,
+                maxBytes: MAX_IMAGE_BYTES,
+                maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
+                workspaceOnly: effectiveFsWorkspaceOnly,
+                // Enforce sandbox path restrictions when sandbox is enabled
+                sandbox:
+                  sandbox?.enabled && sandbox?.fsBridge
+                    ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
+                    : undefined,
+              });
 
           cacheTrace?.recordStage("prompt:images", {
             prompt: promptForModel,
@@ -3287,9 +3316,11 @@ export async function runEmbeddedAttempt(
             );
           }
 
-          if (hookRunner?.hasHooks("llm_input")) {
-            hookRunner
-              .runLlmInput(
+          dispatchAttemptPluginObservation({
+            agentId: sessionAgentId,
+            hasHook: () => genericHookRunner?.hasHooks("llm_input") === true,
+            invoke: () =>
+              genericHookRunner!.runLlmInput(
                 {
                   runId: params.runId,
                   sessionId: params.sessionId,
@@ -3310,11 +3341,11 @@ export async function runEmbeddedAttempt(
                   trigger: params.trigger,
                   channelId: params.messageChannel ?? params.messageProvider ?? undefined,
                 },
-              )
-              .catch((err) => {
-                log.warn(`llm_input hook failed: ${String(err)}`);
-              });
-          }
+              ),
+            onError: (err) => {
+              log.warn(`llm_input hook failed: ${String(err)}`);
+            },
+          });
 
           const btwSnapshotMessages = activeSession.messages.slice(-MAX_BTW_SNAPSHOT_MESSAGES);
           updateActiveEmbeddedRunSnapshot(params.sessionId, {
@@ -3329,19 +3360,15 @@ export async function runEmbeddedAttempt(
           // SessionManager and would fork the parentId chain mid-run -- so it
           // lands in both the model's in-memory context (seen this turn) and the
           // transcript (seen on replay), ordered [context][turn]. display:false
-          // keeps it out of the UI. Skip when continuing a persisted turn: the
+          // keeps it out of the UI. Prompt-isolated Engram runs never receive
+          // this ordinary context. Skip when continuing a persisted turn: the
           // first attempt already injected it.
-          if (params.inboundSystemContext && !params.resumeFailedTurn) {
-            await activeSession.sendCustomMessage(
-              {
-                customType: INBOUND_CONTEXT_CUSTOM_TYPE,
-                content: params.inboundSystemContext,
-                display: false,
-                details: { source: "request_context" },
-              },
-              { triggerTurn: false },
-            );
-          }
+          await injectAttemptInboundSystemContext({
+            agentId: sessionAgentId,
+            inboundSystemContext: params.inboundSystemContext,
+            resumeFailedTurn: params.resumeFailedTurn,
+            session: activeSession,
+          });
 
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter
@@ -3518,14 +3545,14 @@ export async function runEmbeddedAttempt(
         }
 
         // Let the active context engine run its post-turn lifecycle.
-        if (params.contextEngine) {
+        if (attemptContextEngine) {
           const afterTurnRuntimeContext = buildAfterTurnRuntimeContext({
             attempt: params,
             workspaceDir: effectiveWorkspace,
             agentDir,
           });
           await finalizeAttemptContextEngineTurn({
-            contextEngine: params.contextEngine,
+            contextEngine: attemptContextEngine,
             promptError: Boolean(promptError),
             aborted,
             yieldAborted,
@@ -3565,9 +3592,11 @@ export async function runEmbeddedAttempt(
         // Run agent_end hooks to allow plugins to analyze the conversation
         // This is fire-and-forget, so we don't await
         // Run even on compaction timeout so plugins can log/cleanup
-        if (hookRunner?.hasHooks("agent_end")) {
-          hookRunner
-            .runAgentEnd(
+        dispatchAttemptPluginObservation({
+          agentId: sessionAgentId,
+          hasHook: () => genericHookRunner?.hasHooks("agent_end") === true,
+          invoke: () =>
+            genericHookRunner!.runAgentEnd(
               {
                 messages: messagesSnapshot,
                 success: !aborted && !promptError,
@@ -3583,11 +3612,11 @@ export async function runEmbeddedAttempt(
                 trigger: params.trigger,
                 channelId: params.messageChannel ?? params.messageProvider ?? undefined,
               },
-            )
-            .catch((err) => {
-              log.warn(`agent_end hook failed: ${err}`);
-            });
-        }
+            ),
+          onError: (err) => {
+            log.warn(`agent_end hook failed: ${err}`);
+          },
+        });
       } finally {
         clearTimeout(abortTimer);
         if (abortWarnTimer) {
@@ -3642,9 +3671,11 @@ export async function runEmbeddedAttempt(
         )
         .map((entry) => ({ toolName: entry.toolName, meta: entry.meta }));
 
-      if (hookRunner?.hasHooks("llm_output")) {
-        hookRunner
-          .runLlmOutput(
+      dispatchAttemptPluginObservation({
+        agentId: sessionAgentId,
+        hasHook: () => genericHookRunner?.hasHooks("llm_output") === true,
+        invoke: () =>
+          genericHookRunner!.runLlmOutput(
             {
               runId: params.runId,
               sessionId: params.sessionId,
@@ -3672,11 +3703,11 @@ export async function runEmbeddedAttempt(
               trigger: params.trigger,
               channelId: params.messageChannel ?? params.messageProvider ?? undefined,
             },
-          )
-          .catch((err) => {
-            log.warn(`llm_output hook failed: ${String(err)}`);
-          });
-      }
+          ),
+        onError: (err) => {
+          log.warn(`llm_output hook failed: ${String(err)}`);
+        },
+      });
 
       return {
         aborted,

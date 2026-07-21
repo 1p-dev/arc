@@ -11,6 +11,7 @@ import type {
   EngramQueueReason,
   EngramRun,
   EngramRunStatus,
+  EngramTargetBinding,
   EngramTriggerKind,
 } from "./types.js";
 
@@ -62,6 +63,7 @@ type QueueRow = {
   started_at: number | null;
   session_key: string | null;
   agent_run_id: string | null;
+  target_binding_json: string | null;
   pending_snapshot_json: string;
   last_error: string | null;
   attempts: number;
@@ -85,6 +87,7 @@ type RunRow = {
   finished_at: number | null;
   session_key: string;
   agent_run_id: string | null;
+  target_binding_json: string | null;
   pending_before: number;
   pending_after: number | null;
   summary_json: string | null;
@@ -93,6 +96,8 @@ type RunRow = {
 
 export const ENGRAM_CIRCUIT_FAILURE_LIMIT = 7;
 export const ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES = 10;
+export const ENGRAM_HEALTH_REPLY_MINUTES = 5;
 const MINUTE_MS = 60_000;
 
 type EngramCoordinatorSettingsPatch = Partial<
@@ -134,6 +139,108 @@ function parseStringArray(value: string): string[] {
   } catch {
     return [];
   }
+}
+
+function parseTargetBinding(value: string | null): EngramTargetBinding | null {
+  const parsed = parseJsonObject(value);
+  if (!parsed) return null;
+  const memoryId = typeof parsed.memoryId === "string" ? parsed.memoryId.trim() : "";
+  const rootFingerprint =
+    typeof parsed.rootFingerprint === "string" ? parsed.rootFingerprint.trim() : "";
+  const workspaceId = typeof parsed.workspaceId === "string" ? parsed.workspaceId.trim() : "";
+  const bindingVersion = parsed.bindingVersion;
+  const basePath = parsed.basePath;
+  const nullableString = (value: unknown): string | null | undefined => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string") return undefined;
+    const normalized = value.trim();
+    return normalized || undefined;
+  };
+  const foldSourceId = nullableString(parsed.foldSourceId);
+  const foldProjectSlug = nullableString(parsed.foldProjectSlug);
+  const foldProjectId = nullableString(parsed.foldProjectId);
+  const foldEndpointUrl = nullableString(parsed.foldEndpointUrl);
+  const layout = parsed.layout;
+  const indexedRoot = typeof parsed.indexedRoot === "string" ? parsed.indexedRoot.trim() : "";
+  const rawExcludedRoots = parsed.excludedRoots;
+  const rawZones = parsed.zones;
+  const validRelativePath = (value: string, allowDot = false) => {
+    if (allowDot && value === ".") return true;
+    return !!value &&
+      !value.startsWith("/") &&
+      !/^[A-Za-z]:/.test(value) &&
+      !value.includes("\\") &&
+      value.split("/").every((segment) => !!segment && segment !== "." && segment !== "..");
+  };
+  // Bindings written before nested-root freezing remain readable for run
+  // history. New serialisation always persists the explicit empty array.
+  const excludedRoots = rawExcludedRoots === undefined
+    ? []
+    : Array.isArray(rawExcludedRoots)
+      ? rawExcludedRoots.flatMap((raw) => {
+          const root = typeof raw === "string" ? raw.trim() : "";
+          return validRelativePath(root) ? [root] : [];
+        })
+      : [];
+  const zones = Array.isArray(rawZones)
+    ? rawZones.flatMap((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+        const zone = raw as Record<string, unknown>;
+        const path = typeof zone.path === "string" ? zone.path.trim() : "";
+        const policy = zone.policy;
+        return validRelativePath(path) &&
+          ["curated", "organize-once", "sharded", "untouched"].includes(String(policy))
+          ? [{ path, policy: policy as EngramTargetBinding["zones"][number]["policy"] }]
+          : [];
+      })
+    : [];
+  if (
+    !memoryId ||
+    !rootFingerprint ||
+    !workspaceId ||
+    !Number.isInteger(bindingVersion) ||
+    (bindingVersion as number) < 1 ||
+    (basePath !== null && typeof basePath !== "string") ||
+    foldSourceId === undefined ||
+    foldProjectSlug === undefined ||
+    foldProjectId === undefined ||
+    foldEndpointUrl === undefined ||
+    (layout !== "legacy" && layout !== "two-zone") ||
+    !validRelativePath(indexedRoot, true) ||
+    excludedRoots.length !==
+      (Array.isArray(rawExcludedRoots)
+        ? rawExcludedRoots.length
+        : rawExcludedRoots === undefined
+          ? 0
+          : -1) ||
+    new Set(
+      excludedRoots.map((root) => process.platform === "win32" ? root.toLowerCase() : root),
+    ).size !== excludedRoots.length ||
+    zones.length !== (Array.isArray(rawZones) ? rawZones.length : -1)
+  ) {
+    throw new Error("engram_target_binding_invalid");
+  }
+  return {
+    memoryId,
+    bindingVersion: bindingVersion as number,
+    rootFingerprint,
+    workspaceId,
+    basePath,
+    foldSourceId,
+    foldProjectSlug,
+    foldProjectId,
+    foldEndpointUrl,
+    layout,
+    indexedRoot,
+    excludedRoots,
+    zones,
+  };
+}
+
+function serializeTargetBinding(binding: EngramTargetBinding): string {
+  const parsed = parseTargetBinding(JSON.stringify(binding));
+  if (!parsed) throw new Error("engram_target_binding_required");
+  return JSON.stringify(parsed);
 }
 
 function coordinatorSettingsFromRow(row: CoordinatorSettingsRow): EngramCoordinatorSettings {
@@ -189,6 +296,7 @@ function queueFromRow(row: QueueRow): EngramQueueItem {
     startedAt: row.started_at,
     sessionKey: row.session_key,
     agentRunId: row.agent_run_id,
+    targetBinding: parseTargetBinding(row.target_binding_json),
     pendingSnapshot: parseStringArray(row.pending_snapshot_json),
     lastError: row.last_error,
     attempts: row.attempts,
@@ -214,6 +322,7 @@ function runFromRow(row: RunRow): EngramRun {
     finishedAt: row.finished_at,
     sessionKey: row.session_key,
     agentRunId: row.agent_run_id,
+    targetBinding: parseTargetBinding(row.target_binding_json),
     pendingBefore: row.pending_before,
     pendingAfter: row.pending_after,
     summary: parseJsonObject(row.summary_json),
@@ -292,6 +401,18 @@ export function updateEngramCoordinatorSettings(
   if (patch.enabled === true && current.circuitDisabledAt !== null) {
     throw new Error("engram_circuit_reenable_required");
   }
+  if (
+    patch.healthCheckIntervalMinutes !== undefined &&
+    patch.healthCheckIntervalMinutes !== ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES
+  ) {
+    throw new Error("engram_health_check_interval_fixed");
+  }
+  if (
+    patch.healthReplyMinutes !== undefined &&
+    patch.healthReplyMinutes !== ENGRAM_HEALTH_REPLY_MINUTES
+  ) {
+    throw new Error("engram_health_reply_window_fixed");
+  }
   const next = {
     ...current,
     ...patch,
@@ -313,18 +434,8 @@ export function updateEngramCoordinatorSettings(
       60,
       10080,
     ),
-    healthCheckIntervalMinutes: positiveInteger(
-      patch.healthCheckIntervalMinutes ?? current.healthCheckIntervalMinutes,
-      "health_check_interval_minutes",
-      10,
-      1440,
-    ),
-    healthReplyMinutes: positiveInteger(
-      patch.healthReplyMinutes ?? current.healthReplyMinutes,
-      "health_reply_minutes",
-      5,
-      60,
-    ),
+    healthCheckIntervalMinutes: ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
+    healthReplyMinutes: ENGRAM_HEALTH_REPLY_MINUTES,
     capacityReservePercent: positiveInteger(
       patch.capacityReservePercent ?? current.capacityReservePercent,
       "capacity_reserve_percent",
@@ -589,30 +700,16 @@ function syncEngramMemoryInventoryInTransaction(
   const slugs = [...new Set(spaces.map((space) => space.slug.trim()).filter(Boolean))];
   if (slugs.length === 0) {
     db.prepare("DELETE FROM engram_queue WHERE status = 'queued'").run();
-    db.prepare(
-      `DELETE FROM engram_memory_settings
-        WHERE NOT EXISTS (
-          SELECT 1 FROM engram_queue
-          WHERE engram_queue.slug = engram_memory_settings.slug
-            AND engram_queue.status IN ('launching', 'running')
-        )`,
-    ).run();
   } else {
     const placeholders = slugs.map(() => "?").join(", ");
     db.prepare(
       `DELETE FROM engram_queue
         WHERE status = 'queued' AND slug NOT IN (${placeholders})`,
     ).run(...slugs);
-    db.prepare(
-      `DELETE FROM engram_memory_settings
-        WHERE slug NOT IN (${placeholders})
-          AND NOT EXISTS (
-            SELECT 1 FROM engram_queue
-            WHERE engram_queue.slug = engram_memory_settings.slug
-              AND engram_queue.status IN ('launching', 'running')
-          )`,
-    ).run(...slugs);
   }
+  // Missing registry entries are durable tombstones, not deletions. A
+  // transient or partial inventory must never erase the one-hour start gate,
+  // fault state or operator-owned schedule. Re-registration reuses this row.
   return { inserted, updated };
 }
 
@@ -770,6 +867,25 @@ export function updateEngramMemorySettings(
   return getEngramMemorySettings(current.slug, db)!;
 }
 
+export function disableEngramMemoryAfterScanFailure(
+  params: { slug: string; reason: string; now?: number },
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings {
+  const slug = requireNonEmpty(params.slug, "slug");
+  const reason = requireNonEmpty(params.reason, "fault_reason").slice(0, 1000);
+  const faultAt = requireTimestamp(params.now ?? Date.now(), "fault_at");
+  const faultAtText = new Date(faultAt).toISOString();
+  const updated = db
+    .prepare(
+      `UPDATE engram_memory_settings
+          SET sleep_enabled = 0, fault_at = ?, fault_reason = ?, updated_at = ?
+        WHERE slug = ?`,
+    )
+    .run(faultAtText, reason, faultAtText, slug);
+  if (Number(updated.changes) !== 1) throw new Error("engram_memory_space_not_found");
+  return getEngramMemorySettings(slug, db)!;
+}
+
 export function enqueueEngram(
   params: {
     slug: string;
@@ -873,9 +989,10 @@ export function claimNextEngram(
   now = Date.now(),
   db: DatabaseSync = getEasyDb(),
 ): EngramQueueItem | null {
-  const capacity = positiveInteger(maxConcurrent, "max_concurrent", 1, 8);
+  const requestedCapacity = positiveInteger(maxConcurrent, "max_concurrent", 1, 8);
   const owner = requireNonEmpty(leaseOwner, "lease_owner");
   const duration = positiveInteger(leaseMs, "lease_ms", 1, 604_800_000);
+  const claimedAt = requireTimestamp(now, "now");
   db.exec("BEGIN IMMEDIATE");
   try {
     const coordinator = getEngramCoordinatorSettings(db);
@@ -883,30 +1000,44 @@ export function claimNextEngram(
       !coordinator.enabled ||
       coordinator.operatorPaused ||
       coordinator.circuitDisabledAt !== null ||
-      (coordinator.cooldownUntil !== null && coordinator.cooldownUntil > now)
+      (coordinator.cooldownUntil !== null && coordinator.cooldownUntil > claimedAt)
     ) {
       db.exec("COMMIT");
       return null;
     }
+    // The caller's capacity decision may have gone stale while it awaited an
+    // external capacity check. The transaction always reapplies current DB
+    // settings, including the single-run probation boundary.
+    const durableCapacity = Math.min(
+      requestedCapacity,
+      coordinator.maxConcurrent,
+      coordinator.probationAfterAt !== null ? 1 : coordinator.maxConcurrent,
+    );
     const active = db
       .prepare(
         "SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')",
       )
       .get() as { count: number };
-    if (Number(active.count) >= capacity) {
+    if (Number(active.count) >= durableCapacity) {
       db.exec("COMMIT");
       return null;
     }
-    const row = db
+    const candidates = db
       .prepare(
-        `SELECT q.* FROM engram_queue AS q
+        `SELECT q.*, memory.last_started_at AS memory_last_started_at
+           FROM engram_queue AS q
           INNER JOIN engram_memory_settings AS memory ON memory.slug = q.slug
           WHERE q.status = 'queued' AND q.not_before_at <= ?
             AND memory.sleep_enabled = 1
-          ORDER BY q.priority DESC, q.queued_at, q.id
-          LIMIT 1`,
+          ORDER BY q.priority DESC, q.queued_at, q.id`,
       )
-      .get(now) as QueueRow | undefined;
+      .all(claimedAt) as Array<QueueRow & { memory_last_started_at: string | null }>;
+    const minimumStartIntervalMs = Math.max(60, coordinator.minStartIntervalMinutes) * MINUTE_MS;
+    const row = candidates.find((candidate) => {
+      if (candidate.memory_last_started_at === null) return true;
+      const lastStartedAt = Date.parse(candidate.memory_last_started_at);
+      return Number.isFinite(lastStartedAt) && lastStartedAt + minimumStartIntervalMs <= claimedAt;
+    });
     if (!row) {
       db.exec("COMMIT");
       return null;
@@ -923,7 +1054,7 @@ export function claimNextEngram(
                 AND engram_memory_settings.sleep_enabled = 1
             )`,
       )
-      .run(owner, now + duration, now, row.id);
+      .run(owner, claimedAt + duration, claimedAt, row.id);
     if (claimed.changes !== 1) {
       db.exec("COMMIT");
       return null;
@@ -952,6 +1083,7 @@ export function releaseEngramClaim(
       `UPDATE engram_queue
         SET status = 'queued', last_error = ?, not_before_at = ?,
             started_at = NULL, session_key = NULL, agent_run_id = NULL,
+            target_binding_json = NULL,
             pending_snapshot_json = '[]', lease_owner = NULL, lease_expires_at = NULL,
             updated_at = ?
       WHERE id = ? AND status = 'launching' AND lease_owner = ?`,
@@ -964,6 +1096,7 @@ export function prepareEngramLaunch(
   params: {
     queueId: string;
     sessionKey: string;
+    targetBinding: EngramTargetBinding;
     pendingSnapshot: string[];
     leaseOwner: string;
     leaseExpiresAt: number;
@@ -973,20 +1106,24 @@ export function prepareEngramLaunch(
   const now = Date.now();
   const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
   const sessionKey = requireNonEmpty(params.sessionKey, "session_key");
+  const targetBindingJson = serializeTargetBinding(params.targetBinding);
   const leaseExpiresAt = requireFutureLease(params.leaseExpiresAt, now);
   db.exec("BEGIN IMMEDIATE");
   try {
     const prepared = db
       .prepare(
         `UPDATE engram_queue
-          SET session_key = ?, pending_snapshot_json = ?, lease_expires_at = ?, updated_at = ?
+          SET session_key = ?, target_binding_json = ?, pending_snapshot_json = ?,
+              started_at = COALESCE(started_at, ?), lease_expires_at = ?, updated_at = ?
         WHERE id = ? AND status = 'launching' AND lease_owner = ?
           AND lease_expires_at IS NOT NULL AND lease_expires_at > ?
           AND (session_key IS NULL OR session_key = ?)`,
       )
       .run(
         sessionKey,
+        targetBindingJson,
         JSON.stringify(params.pendingSnapshot),
+        now,
         leaseExpiresAt,
         now,
         params.queueId,
@@ -999,6 +1136,14 @@ export function prepareEngramLaunch(
       | QueueRow
       | undefined;
     if (!row) throw new Error("engram_prepared_launch_disappeared");
+    const startedAt = row.started_at ?? now;
+    const startedIso = new Date(startedAt).toISOString();
+    const memoryUpdated = db
+      .prepare(
+        "UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?",
+      )
+      .run(startedIso, startedIso, row.slug);
+    if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
     db.exec("COMMIT");
     return queueFromRow(row);
   } catch (error) {
@@ -1050,12 +1195,14 @@ export function markEngramRunning(
     const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
       | QueueRow
       | undefined;
-    if (!queue?.session_key) throw new Error("engram_prepared_launch_missing");
+    if (!queue?.session_key || !queue.target_binding_json) {
+      throw new Error("engram_prepared_launch_missing");
+    }
     db.prepare(
       `INSERT INTO engram_runs
          (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
-          session_key, agent_run_id, pending_before)
-       VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`,
+          session_key, agent_run_id, target_binding_json, pending_before)
+       VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`,
     ).run(
       runId,
       queue.id,
@@ -1066,6 +1213,7 @@ export function markEngramRunning(
       startedAt,
       queue.session_key,
       agentRunId,
+      queue.target_binding_json,
       parseStringArray(queue.pending_snapshot_json).length,
     );
     const memoryUpdated = db
@@ -1256,9 +1404,9 @@ function cancelQueueRowInTransaction(
     runId = `engram-cancel:${queue.id}`;
     db.prepare(
       `INSERT INTO engram_runs
-           (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
-            finished_at, session_key, agent_run_id, pending_before, error)
-         VALUES (?, ?, ?, ?, ?, 'cancelled', ?, ?, ?, ?, ?, ?, ?)`,
+         (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
+          finished_at, session_key, agent_run_id, target_binding_json, pending_before, error)
+       VALUES (?, ?, ?, ?, ?, 'cancelled', ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       runId,
       queue.id,
@@ -1270,6 +1418,7 @@ function cancelQueueRowInTransaction(
       finishedAt,
       queue.session_key ?? `agent:engram:cancelled:${queue.slug}:${finishedAt}`,
       queue.agent_run_id,
+      queue.target_binding_json,
       parseStringArray(queue.pending_snapshot_json).length,
       error,
     );
@@ -1424,8 +1573,8 @@ function faultQueueRowInTransaction(
     db.prepare(
       `INSERT INTO engram_runs
          (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at,
-          finished_at, session_key, agent_run_id, pending_before, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          finished_at, session_key, agent_run_id, target_binding_json, pending_before, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       runId,
       queue.id,
@@ -1438,6 +1587,7 @@ function faultQueueRowInTransaction(
       now,
       queue.session_key ?? `agent:engram:failed:${queue.slug}:${now}`,
       queue.agent_run_id,
+      queue.target_binding_json,
       parseStringArray(queue.pending_snapshot_json).length,
       error,
     );
@@ -1584,6 +1734,7 @@ function recoverEngramRowsInTransaction(
           `UPDATE engram_queue
                 SET status = 'queued', not_before_at = ?, started_at = NULL,
                     session_key = NULL, agent_run_id = NULL, pending_snapshot_json = '[]',
+                    target_binding_json = NULL,
                     last_error = ?, lease_owner = NULL, lease_expires_at = NULL,
                     last_checkpoint_at = NULL, next_health_check_at = NULL,
                     health_check_deadline = NULL, updated_at = ?

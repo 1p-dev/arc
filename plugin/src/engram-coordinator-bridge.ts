@@ -1,6 +1,5 @@
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 import {
-  getEngramMemoryStates,
   type EngramMemoryCoordinatorState,
   type EngramMemorySettings,
   type EngramSleepTriggerResult,
@@ -14,20 +13,41 @@ import {
   type MemorySystemSettings,
 } from "./memory-systems.js";
 
-type EngramMutationRuntime = Pick<
+type EngramCoordinatorClient = Pick<
   PluginRuntime["engram"],
-  "triggerSleep" | "updateMemorySettings"
+  "getMemoryStates" | "triggerSleep" | "updateMemorySettings"
 >;
 
-let mutationRuntime: EngramMutationRuntime | null = null;
+let coordinatorClient: EngramCoordinatorClient | null = null;
 
-export function configureEngramMutationRuntime(runtime: EngramMutationRuntime): void {
-  mutationRuntime = runtime;
+/** Bind the exact-loader-authorised gateway compatibility client. */
+export function configureEngramCoordinatorClient(client: EngramCoordinatorClient): () => void {
+  coordinatorClient = client;
+  return () => {
+    if (coordinatorClient === client) coordinatorClient = null;
+  };
 }
 
-function requireMutationRuntime(): EngramMutationRuntime {
-  if (!mutationRuntime) throw new Error("engram_mutation_runtime_unavailable");
-  return mutationRuntime;
+/** Compatibility-only lifecycle for the established Memory Space RPC/tools. */
+export function createEngramCoordinatorClientService(api: {
+  runtime: { engram: EngramCoordinatorClient };
+}) {
+  let release: (() => void) | undefined;
+  return {
+    id: "memory-space-coordinator-client",
+    start() {
+      release = configureEngramCoordinatorClient(api.runtime.engram);
+    },
+    stop() {
+      release?.();
+      release = undefined;
+    },
+  };
+}
+
+function requireCoordinatorClient(): EngramCoordinatorClient {
+  if (!coordinatorClient) throw new Error("engram_coordinator_client_unavailable");
+  return coordinatorClient;
 }
 
 function requireMemorySystem(slug: string) {
@@ -52,7 +72,9 @@ async function readCoordinatorStates(
   for (let offset = 0; offset < normalized.length; offset += COORDINATOR_STATE_BATCH_SIZE) {
     batches.push(normalized.slice(offset, offset + COORDINATOR_STATE_BATCH_SIZE));
   }
-  const states = (await Promise.all(batches.map((batch) => getEngramMemoryStates(batch)))).flat();
+  const states = (
+    await Promise.all(batches.map((batch) => requireCoordinatorClient().getMemoryStates(batch)))
+  ).flat();
   return new Map(states.map((state) => [state.settings.slug, state]));
 }
 
@@ -115,7 +137,7 @@ export async function writeCoordinatedMemorySettings(
   };
   writeSettings(row.system_root, local);
 
-  const coordinated = await requireMutationRuntime().updateMemorySettings(slug, {
+  const coordinated = await requireCoordinatorClient().updateMemorySettings(slug, {
     sleepEnabled: requested.sleep.enabled,
     thresholdFiles: requested.sleep.threshold_files,
     thresholdMinutes: requested.sleep.threshold_minutes,
@@ -137,7 +159,7 @@ export async function triggerCoordinatedSleep(
   slug: string,
 ): Promise<EngramSleepTriggerResult> {
   requireMemorySystem(slug);
-  return await requireMutationRuntime().triggerSleep({ slug });
+  return await requireCoordinatorClient().triggerSleep({ slug });
 }
 
 export async function disableCoordinatedSleepForDeletion(
@@ -145,5 +167,5 @@ export async function disableCoordinatedSleepForDeletion(
 ): Promise<EngramMemorySettings> {
   const row = requireMemorySystem(slug);
   await readCoordinatorStates([row.slug]);
-  return await requireMutationRuntime().updateMemorySettings(slug, { sleepEnabled: false });
+  return await requireCoordinatorClient().updateMemorySettings(slug, { sleepEnabled: false });
 }

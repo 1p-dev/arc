@@ -301,6 +301,10 @@
       "types": "./dist/plugin-sdk/engram.d.ts",
       "default": "./dist/plugin-sdk/engram.js"
     },
+    "./plugin-sdk/memory-spaces": {
+      "types": "./dist/plugin-sdk/memory-spaces.d.ts",
+      "default": "./dist/plugin-sdk/memory-spaces.js"
+    },
     "./plugin-sdk/extension-shared": {
       "types": "./dist/plugin-sdk/extension-shared.d.ts",
       "default": "./dist/plugin-sdk/extension-shared.js"

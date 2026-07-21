@@ -150,6 +150,7 @@ export function resolvePluginTools(params: {
       existing.add(tool.name);
       setPluginToolMeta(tool, {
         pluginId: entry.pluginId,
+        pluginInstance: entry.pluginInstance,
         optional: entry.optional,
       });
       tools.push(tool);

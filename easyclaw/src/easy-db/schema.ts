@@ -6,7 +6,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 19;
+const EASY_DB_SCHEMA_VERSION = 20;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -271,6 +271,17 @@ function ensureChatHistoryColumns(db: DatabaseSync): void {
   ensureColumn("chat_history_offsets", offsetColumns, "toolResultIsError", "INTEGER");
 }
 
+function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
+  for (const table of ["engram_queue", "engram_runs"] as const) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "target_binding_json")) {
+      db.exec(
+        `ALTER TABLE ${table} ADD COLUMN target_binding_json TEXT CHECK (target_binding_json IS NULL OR json_valid(target_binding_json))`,
+      );
+    }
+  }
+}
+
 function repairSingleProjectLinks(db: DatabaseSync): void {
   const rows = db
     .prepare(
@@ -360,8 +371,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
       max_concurrent             INTEGER NOT NULL DEFAULT 2 CHECK (max_concurrent BETWEEN 1 AND 8),
       scan_interval_seconds      INTEGER NOT NULL DEFAULT 60 CHECK (scan_interval_seconds BETWEEN 10 AND 3600),
       min_start_interval_minutes INTEGER NOT NULL DEFAULT 60 CHECK (min_start_interval_minutes BETWEEN 60 AND 10080),
-      health_check_interval_minutes INTEGER NOT NULL DEFAULT 10 CHECK (health_check_interval_minutes BETWEEN 10 AND 1440),
-      health_reply_minutes       INTEGER NOT NULL DEFAULT 5 CHECK (health_reply_minutes BETWEEN 5 AND 60),
+      health_check_interval_minutes INTEGER NOT NULL DEFAULT 10 CHECK (health_check_interval_minutes = 10),
+      health_reply_minutes       INTEGER NOT NULL DEFAULT 5 CHECK (health_reply_minutes = 5),
       pause_on_resource_pressure INTEGER NOT NULL DEFAULT 1 CHECK (pause_on_resource_pressure IN (0, 1)),
       pause_on_low_capacity      INTEGER NOT NULL DEFAULT 1 CHECK (pause_on_low_capacity IN (0, 1)),
       capacity_reserve_percent   INTEGER NOT NULL DEFAULT 10 CHECK (capacity_reserve_percent BETWEEN 0 AND 100),
@@ -377,6 +388,13 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     INSERT OR IGNORE INTO engram_coordinator_settings (id, updated_at)
     VALUES (1, datetime('now'));
+
+    -- The watchdog is a non-configurable safety boundary: ask after ten
+    -- minutes and require the checkpoint within five more minutes.
+    UPDATE engram_coordinator_settings
+       SET health_check_interval_minutes = 10,
+           health_reply_minutes = 5
+     WHERE health_check_interval_minutes <> 10 OR health_reply_minutes <> 5;
 
     CREATE TABLE IF NOT EXISTS engram_memory_settings (
       slug              TEXT PRIMARY KEY CHECK (length(trim(slug)) > 0),
@@ -408,6 +426,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       started_at            INTEGER,
       session_key           TEXT,
       agent_run_id          TEXT,
+      target_binding_json   TEXT CHECK (target_binding_json IS NULL OR json_valid(target_binding_json)),
       pending_snapshot_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(pending_snapshot_json)),
       last_error            TEXT,
       attempts              INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
@@ -439,6 +458,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       finished_at           INTEGER,
       session_key           TEXT NOT NULL,
       agent_run_id          TEXT,
+      target_binding_json   TEXT CHECK (target_binding_json IS NULL OR json_valid(target_binding_json)),
       pending_before        INTEGER NOT NULL DEFAULT 0,
       pending_after         INTEGER,
       summary_json          TEXT CHECK (summary_json IS NULL OR json_valid(summary_json)),
@@ -753,6 +773,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
   ensureFoldSourceIdentityColumns(db);
+  ensureEngramTargetBindingColumns(db);
   reconcileFoldSourceIdentities(db);
 
   db.exec("BEGIN IMMEDIATE");

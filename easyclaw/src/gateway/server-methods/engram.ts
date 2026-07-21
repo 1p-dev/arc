@@ -29,8 +29,6 @@ type CoordinatorPatch = Partial<
     | "maxConcurrent"
     | "scanIntervalSeconds"
     | "minStartIntervalMinutes"
-    | "healthCheckIntervalMinutes"
-    | "healthReplyMinutes"
     | "pauseOnResourcePressure"
     | "pauseOnLowCapacity"
     | "capacityReservePercent"
@@ -42,6 +40,9 @@ function coordinatorPatch(value: unknown): CoordinatorPatch {
     throw new Error("patch_required");
   }
   const raw = value as Record<string, unknown>;
+  if (raw.healthCheckIntervalMinutes !== undefined || raw.healthReplyMinutes !== undefined) {
+    throw new Error("engram_health_watchdog_is_fixed");
+  }
   const patch: CoordinatorPatch = {};
   for (const key of [
     "enabled",
@@ -57,8 +58,6 @@ function coordinatorPatch(value: unknown): CoordinatorPatch {
     "maxConcurrent",
     "scanIntervalSeconds",
     "minStartIntervalMinutes",
-    "healthCheckIntervalMinutes",
-    "healthReplyMinutes",
     "capacityReservePercent",
   ] as const) {
     const number = optionalInteger(raw[key], key);

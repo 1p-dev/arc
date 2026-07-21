@@ -3,6 +3,7 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { registerContextEngineForOwner } from "../context-engine/registry.js";
 import { createPluginScopedEngramRuntime } from "../engram/adapter-registry.js";
+import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
 import type {
   GatewayRequestHandler,
   GatewayRequestHandlers,
@@ -15,6 +16,7 @@ import { registerPluginCommand, validatePluginCommandDefinition } from "./comman
 import { normalizePluginHttpPath } from "./http-path.js";
 import { findOverlappingPluginHttpRoute } from "./http-route-overlap.js";
 import { registerPluginInteractiveHandler } from "./interactive.js";
+import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { normalizeRegisteredProvider } from "./provider-validation.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
 import { withPluginRuntimePluginIdScope } from "./runtime/gateway-request-scope.js";
@@ -59,6 +61,7 @@ import type {
 
 export type PluginToolRegistration = {
   pluginId: string;
+  pluginInstance?: PluginInstanceIdentity;
   pluginName?: string;
   factory: OpenClawPluginToolFactory;
   names: string[];
@@ -273,6 +276,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
     registry.tools.push({
       pluginId: record.id,
+      pluginInstance: getPluginInstanceIdentity(record),
       pluginName: record.name,
       factory,
       names: normalized,
@@ -816,6 +820,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     record.hookCount += 1;
     registry.typedHooks.push({
       pluginId: record.id,
+      pluginInstance: getPluginInstanceIdentity(record),
       hookName,
       handler: effectiveHandler,
       priority: opts?.priority,
@@ -844,18 +849,24 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     debug: logger.debug,
   });
 
-  const pluginRuntimeById = new Map<string, PluginRuntime>();
+  const pluginRuntimeByInstance = new Map<PluginInstanceIdentity, PluginRuntime>();
 
-  const resolvePluginRuntime = (pluginId: string): PluginRuntime => {
-    const cached = pluginRuntimeById.get(pluginId);
+  const resolvePluginRuntime = (record: PluginRecord): PluginRuntime => {
+    const pluginInstance = getPluginInstanceIdentity(record);
+    const cached = pluginRuntimeByInstance.get(pluginInstance);
     if (cached) {
       return cached;
     }
-    const engram = createPluginScopedEngramRuntime(pluginId);
+    const pluginId = record.id;
+    const engram = createPluginScopedEngramRuntime(pluginInstance);
+    const memorySpaces = createPluginScopedMemorySpacesRuntime(pluginInstance);
     const runtime = new Proxy(registryParams.runtime, {
       get(target, prop, receiver) {
         if (prop === "engram") {
           return engram;
+        }
+        if (prop === "memorySpaces") {
+          return memorySpaces;
         }
         if (prop !== "subagent") {
           return Reflect.get(target, prop, receiver);
@@ -879,7 +890,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         } satisfies PluginRuntime["subagent"];
       },
     });
-    pluginRuntimeById.set(pluginId, runtime);
+    pluginRuntimeByInstance.set(pluginInstance, runtime);
     return runtime;
   };
 
@@ -903,7 +914,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       registrationMode,
       config: params.config,
       pluginConfig: params.pluginConfig,
-      runtime: resolvePluginRuntime(record.id),
+      runtime: resolvePluginRuntime(record),
       logger: normalizeLogger(registryParams.logger),
       registerTool:
         registrationMode === "full" ? (tool, opts) => registerTool(record, tool, opts) : () => {},

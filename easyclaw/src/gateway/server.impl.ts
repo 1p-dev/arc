@@ -43,6 +43,8 @@ import {
   initializeGatewayConnectionService,
 } from "../connections/runtime.js";
 import { startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
+import { formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
+import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
@@ -1798,8 +1800,25 @@ export async function startGatewayServer(
 
   if (!minimalTestGateway) {
     try {
+      const engramRuntime = createPluginRuntime({
+        allowGatewaySubagentBinding: true,
+        allowGatewaySessionInputBinding: true,
+      });
+      const engramRuntimeAdapter = createGatewayEngramRuntimeAdapter({
+        runtime: {
+          subagent: engramRuntime.subagent,
+          sessionInput: engramRuntime.sessionInput,
+        },
+      });
       await startEngramCoordinator({
         broadcast,
+        getRuntimeAdapter: () => engramRuntimeAdapter,
+        notifyOperator: (notice) => {
+          enqueueSystemEvent(formatEngramOperatorFaultNotice(notice), {
+            sessionKey: resolveMainSessionKey(cfgAtStart),
+            contextKey: `engram:${notice.kind}`,
+          });
+        },
         abortAllEngramSessions: (reason, sessionKeys) => {
           const abortOps = {
             chatAbortControllers,

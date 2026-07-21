@@ -59,6 +59,9 @@ export const pluginSdkDocMetadata = {
   engram: {
     category: "runtime",
   },
+  "memory-spaces": {
+    category: "runtime",
+  },
   "allow-from": {
     category: "utilities",
   },

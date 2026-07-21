@@ -1,5 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { evaluateEngramCapacity } from "./capacity.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  loadConfig: vi.fn(() => ({ marker: "config" })),
+  resolveRoute: vi.fn(() => ({ primary: { provider: "anthropic", model: "test-model" } })),
+  loadProviderUsageSummaryCached: vi.fn(async () => ({ updatedAt: 1, providers: [] })),
+}));
+
+import { evaluateEngramCapacity, getEngramCapacityDecision } from "./capacity.js";
+
+beforeEach(() => {
+  mocks.loadConfig.mockClear();
+  mocks.resolveRoute.mockClear();
+  mocks.loadProviderUsageSummaryCached.mockClear();
+});
 
 describe("Engram provider capacity", () => {
   it("pauses only when every metered account is inside the reserve", () => {
@@ -54,5 +67,21 @@ describe("Engram provider capacity", () => {
         },
       }),
     ).toEqual({ paused: false, provider: "anthropic", reason: null });
+  });
+
+  it("checks capacity against the same agent and scope used by Engram runs", async () => {
+    await expect(getEngramCapacityDecision(10, {
+      loadConfig: mocks.loadConfig as never,
+      resolveRoute: mocks.resolveRoute as never,
+      loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached as never,
+    })).resolves.toEqual({
+      paused: false,
+      provider: "anthropic",
+      reason: null,
+    });
+    expect(mocks.resolveRoute).toHaveBeenCalledWith({
+      cfg: { marker: "config" },
+      context: { agentId: "engram", scope: "sleep" },
+    });
   });
 });

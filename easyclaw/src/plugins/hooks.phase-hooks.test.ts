@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHookRunner } from "./hooks.js";
+import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry, type PluginRegistry } from "./registry.js";
 import type {
   PluginHookBeforeModelResolveResult,
@@ -16,9 +17,11 @@ function addTypedHook(
     | PluginHookBeforePromptBuildResult
     | Promise<PluginHookBeforeModelResolveResult | PluginHookBeforePromptBuildResult>,
   priority?: number,
+  pluginInstance?: PluginInstanceIdentity,
 ) {
   registry.typedHooks.push({
     pluginId,
+    pluginInstance,
     hookName,
     handler,
     priority,
@@ -26,8 +29,15 @@ function addTypedHook(
   } as PluginHookRegistration);
 }
 
-function addLoadedPlugin(registry: PluginRegistry, pluginId: string): void {
-  registry.plugins.push({ id: pluginId, status: "loaded" } as PluginRegistry["plugins"][number]);
+function addPlugin(
+  registry: PluginRegistry,
+  pluginId: string,
+  source: string,
+  status: "loaded" | "disabled" = "loaded",
+): PluginInstanceIdentity {
+  const record = { id: pluginId, source, status } as PluginRegistry["plugins"][number];
+  registry.plugins.push(record);
+  return getPluginInstanceIdentity(record);
 }
 
 describe("phase hooks merger", () => {
@@ -110,14 +120,24 @@ describe("phase hooks merger", () => {
   });
 
   it("targets prompt output by exact loaded plugin identity", async () => {
-    addLoadedPlugin(registry, "team-orchestration");
-    addLoadedPlugin(registry, "lookalike");
+    const trusted = addPlugin(
+      registry,
+      "team-orchestration",
+      "/configured/team-orchestration/index.ts",
+    );
+    const sameIdImpostor = addPlugin(
+      registry,
+      "team-orchestration",
+      "/bundled/team-orchestration/index.ts",
+      "disabled",
+    );
     addTypedHook(
       registry,
       "before_prompt_build",
-      "lookalike",
+      "team-orchestration",
       () => ({ systemPrompt: "impostor prompt" }),
       100,
+      sameIdImpostor,
     );
     addTypedHook(
       registry,
@@ -125,26 +145,41 @@ describe("phase hooks merger", () => {
       "team-orchestration",
       () => ({ systemPrompt: "trusted prompt" }),
       1,
+      trusted,
     );
 
     const result = await createHookRunner(registry).runBeforePromptBuildForPlugin(
-      "team-orchestration",
+      trusted,
       { prompt: "test", messages: [] },
       {},
     );
 
     expect(result?.systemPrompt).toBe("trusted prompt");
+    await expect(
+      createHookRunner(registry).runBeforePromptBuildForPlugin(
+        sameIdImpostor,
+        { prompt: "test", messages: [] },
+        {},
+      ),
+    ).resolves.toBeUndefined();
   });
 
   it("rejects a targeted prompt result when any trusted handler fails", async () => {
-    addLoadedPlugin(registry, "team-orchestration");
-    addTypedHook(registry, "before_prompt_build", "team-orchestration", () => {
-      throw new Error("prompt unavailable");
-    });
+    const trusted = addPlugin(registry, "team-orchestration", "/trusted/index.ts");
+    addTypedHook(
+      registry,
+      "before_prompt_build",
+      "team-orchestration",
+      () => {
+        throw new Error("prompt unavailable");
+      },
+      undefined,
+      trusted,
+    );
 
     await expect(
       createHookRunner(registry).runBeforePromptBuildForPlugin(
-        "team-orchestration",
+        trusted,
         { prompt: "test", messages: [] },
         {},
       ),

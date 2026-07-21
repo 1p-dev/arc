@@ -9,6 +9,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { createHookRunner, type HookRunner } from "./hooks.js";
 import type { PluginRegistry } from "./registry.js";
+import { getGatewayPluginToolRegistry } from "./runtime.js";
 import type { PluginHookGatewayContext, PluginHookGatewayStopEvent } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
@@ -16,13 +17,28 @@ const log = createSubsystemLogger("plugins");
 type HookRunnerGlobalState = {
   hookRunner: HookRunner | null;
   registry: PluginRegistry | null;
+  gatewayHookRunner: HookRunner | null;
+  gatewayHookRegistry: PluginRegistry | null;
 };
 
 const hookRunnerGlobalStateKey = Symbol.for("openclaw.plugins.hook-runner-global-state");
 const state = resolveGlobalSingleton<HookRunnerGlobalState>(hookRunnerGlobalStateKey, () => ({
   hookRunner: null,
   registry: null,
+  gatewayHookRunner: null,
+  gatewayHookRegistry: null,
 }));
+
+function createLoggedHookRunner(registry: PluginRegistry): HookRunner {
+  return createHookRunner(registry, {
+    logger: {
+      debug: (msg) => log.debug(msg),
+      warn: (msg) => log.warn(msg),
+      error: (msg) => log.error(msg),
+    },
+    catchErrors: true,
+  });
+}
 
 /**
  * Initialize the global hook runner with a plugin registry.
@@ -40,14 +56,7 @@ export function initializeGlobalHookRunner(registry: PluginRegistry): void {
   }
 
   state.registry = registry;
-  state.hookRunner = createHookRunner(registry, {
-    logger: {
-      debug: (msg) => log.debug(msg),
-      warn: (msg) => log.warn(msg),
-      error: (msg) => log.error(msg),
-    },
-    catchErrors: true,
-  });
+  state.hookRunner = createLoggedHookRunner(registry);
 
   const hookCount = registry.hooks.length;
   const typedHookCount = registry.typedHooks?.length ?? 0;
@@ -64,6 +73,17 @@ export function initializeGlobalHookRunner(registry: PluginRegistry): void {
  */
 export function getGlobalHookRunner(): HookRunner | null {
   return state.hookRunner;
+}
+
+/** Resolve security-sensitive Engram hooks from the frozen gateway registry. */
+export function getGatewayPluginHookRunner(): HookRunner | null {
+  const registry = getGatewayPluginToolRegistry();
+  if (!registry) return null;
+  if (state.gatewayHookRegistry !== registry || !state.gatewayHookRunner) {
+    state.gatewayHookRegistry = registry;
+    state.gatewayHookRunner = createLoggedHookRunner(registry);
+  }
+  return state.gatewayHookRunner;
 }
 
 /**
@@ -107,4 +127,6 @@ export async function runGlobalGatewayStopSafely(params: {
 export function resetGlobalHookRunner(): void {
   state.hookRunner = null;
   state.registry = null;
+  state.gatewayHookRunner = null;
+  state.gatewayHookRegistry = null;
 }

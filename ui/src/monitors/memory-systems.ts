@@ -206,9 +206,9 @@ export async function setMemorySystemSettings(
 }
 
 export async function triggerSleep(gw: GatewayClient, slug: string): Promise<unknown> {
-  const res = await gw.request("memory_systems.sleep_trigger", { slug });
-  if (!res.ok || !res.payload) throw new Error(res.error?.message ?? "memory_systems.sleep_trigger failed");
-  return (res.payload as { result?: unknown }).result;
+  const res = await gw.request("engram.trigger", { slug });
+  if (!res.ok || !res.payload) throw new Error(res.error?.message ?? "engram.trigger failed");
+  return res.payload;
 }
 
 export async function updateMemorySystemAccess(

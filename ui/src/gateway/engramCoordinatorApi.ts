@@ -137,8 +137,6 @@ export type EngramCoordinatorSettingsPatch = Partial<
     | "maxConcurrent"
     | "scanIntervalSeconds"
     | "minStartIntervalMinutes"
-    | "healthCheckIntervalMinutes"
-    | "healthReplyMinutes"
     | "pauseOnResourcePressure"
     | "pauseOnLowCapacity"
     | "capacityReservePercent"

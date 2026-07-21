@@ -1,0 +1,197 @@
+import {
+  getMemorySpaceProvider,
+  type MemorySpaceDescriptor,
+  type MemorySpacePendingInputs,
+  type MemorySpaceProvider,
+  type MemorySpaceSnapshot,
+} from "../memory-spaces/provider.js";
+import type { PluginRuntime } from "../plugins/runtime/types.js";
+import { buildEngramRunBrief } from "./run-brief.js";
+import {
+  assertEngramTargetBinding,
+  targetBindingFromMemorySpaceSnapshot,
+} from "./target-binding.js";
+import type {
+  EngramLegacyMemorySpace,
+  EngramPendingWork,
+  EngramRuntimeAdapter,
+} from "./types.js";
+
+const ENGRAM_LANE = "engram";
+
+type EngramRuntimeTransport = {
+  subagent: Pick<PluginRuntime["subagent"], "run" | "waitForRun">;
+  sessionInput: PluginRuntime["sessionInput"];
+};
+
+function toLegacyMemorySpace(space: MemorySpaceDescriptor): EngramLegacyMemorySpace {
+  const legacy = space.legacySleep;
+  return {
+    slug: space.slug,
+    title: space.title,
+    sleepEnabled: legacy?.enabled ?? true,
+    thresholdFiles: legacy?.thresholdFiles ?? 10,
+    thresholdMinutes: legacy?.thresholdMinutes ?? 60,
+    createdAt: space.createdAt,
+    lastSleepAt: legacy?.lastCompletedAt ?? null,
+    lastStartedAt: legacy?.lastStartedAt ?? null,
+    faultAt: legacy?.faultAt ?? null,
+    faultReason: legacy?.faultReason ?? null,
+  };
+}
+
+function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
+  return {
+    hasWork: pending.hasWork,
+    inboxFiles: pending.inboxFiles,
+    pendingKeys: [...pending.pendingKeys],
+    hasZoneWork: pending.organizeOnce.length > 0,
+  };
+}
+
+async function requireSnapshot(
+  provider: MemorySpaceProvider,
+  slug: string,
+): Promise<MemorySpaceSnapshot> {
+  const snapshot = await provider.getSnapshot({ slug });
+  if (!snapshot) throw new Error(`memory_space_not_found:${slug}`);
+  return snapshot;
+}
+
+function buildHealthCheckMessage(message: string): string {
+  return [
+    message.trim() || "Periodic health check for the active Engram run.",
+    "",
+    "Acknowledge this check through a tool:",
+    "- If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run.",
+    "- If work is blocked, call `memory_system_sleep_complete` with the exact top-level `error`, then stop.",
+    "A plain-text reply does not acknowledge this health check.",
+  ].join("\n");
+}
+
+function admittedSnapshot(
+  snapshot: MemorySpaceSnapshot,
+  admittedKeys: readonly string[],
+): MemorySpaceSnapshot {
+  const admitted = new Set(admittedKeys);
+  const inboxEntries = snapshot.pending.inboxEntries.filter((name) =>
+    admitted.has(`inbox:${name}`),
+  );
+  const organizeOnce = snapshot.pending.organizeOnce.flatMap((zone) => {
+    const newFiles = zone.newFiles.filter((name) => admitted.has(`zone:${zone.zone}:${name}`));
+    return newFiles.length > 0 ? [{ ...zone, newFiles }] : [];
+  });
+  const pendingKeys = snapshot.pending.pendingKeys.filter((key) => admitted.has(key));
+  return {
+    ...snapshot,
+    pending: {
+      ...snapshot.pending,
+      hasWork: pendingKeys.length > 0,
+      inboxFiles: inboxEntries.length,
+      inboxEntries,
+      organizeOnce,
+      pendingKeys,
+    },
+  };
+}
+
+function assertAllAdmittedPendingStillExist(
+  snapshot: MemorySpaceSnapshot,
+  admittedKeys: readonly string[],
+): void {
+  const current = new Set(snapshot.pending.pendingKeys);
+  const missing = admittedKeys.filter((key) => !current.has(key));
+  if (missing.length > 0) {
+    throw new Error(
+      `memory_space_pending_changed_before_launch:${snapshot.slug}:${missing.join(",")}`,
+    );
+  }
+}
+
+export function createGatewayEngramRuntimeAdapter(params: {
+  runtime: EngramRuntimeTransport;
+  getProvider?: () => MemorySpaceProvider;
+}): EngramRuntimeAdapter {
+  const provider = params.getProvider ?? getMemorySpaceProvider;
+  return {
+    async listMemorySpaces() {
+      return (await provider().listSpaces()).map(toLegacyMemorySpace);
+    },
+
+    async resolveTargetBinding(slug) {
+      return targetBindingFromMemorySpaceSnapshot(await requireSnapshot(provider(), slug));
+    },
+
+    async inspectPending(slug, targetBinding) {
+      if (!targetBinding) {
+        return toPendingWork(await provider().inspectPending({ slug }));
+      }
+      const snapshot = await requireSnapshot(provider(), slug);
+      assertEngramTargetBinding(snapshot, targetBinding);
+      return toPendingWork(snapshot.pending);
+    },
+
+    async launch(request) {
+      const memorySpaces = provider();
+      const snapshot = await requireSnapshot(memorySpaces, request.slug);
+      assertEngramTargetBinding(snapshot, request.targetBinding);
+      if (!snapshot.pending.hasWork) {
+        throw new Error(`memory_space_has_no_pending_work:${request.slug}`);
+      }
+      const binding = targetBindingFromMemorySpaceSnapshot(snapshot);
+      assertAllAdmittedPendingStillExist(snapshot, request.pending.pendingKeys);
+
+      const launchSnapshot = await requireSnapshot(memorySpaces, request.slug);
+      assertEngramTargetBinding(launchSnapshot, request.targetBinding);
+      assertAllAdmittedPendingStillExist(launchSnapshot, request.pending.pendingKeys);
+      const admittedLaunchSnapshot = admittedSnapshot(
+        launchSnapshot,
+        request.pending.pendingKeys,
+      );
+      if (!admittedLaunchSnapshot.pending.hasWork) {
+        throw new Error(`memory_space_has_no_admitted_pending_work:${request.slug}`);
+      }
+      const message = buildEngramRunBrief({
+        request,
+        snapshot: admittedLaunchSnapshot,
+        binding,
+      });
+      const { runId } = await params.runtime.subagent.run({
+        lane: ENGRAM_LANE,
+        sessionKey: request.sessionKey,
+        message,
+        deliver: false,
+        idempotencyKey: `engram:${request.sessionKey}`,
+        engramAdmission: request.admission,
+      });
+      return { agentRunId: runId };
+    },
+
+    async injectHealthCheck(request) {
+      const receipt = await params.runtime.sessionInput.deliver({
+        sessionKey: request.sessionKey,
+        idempotencyKey: request.idempotencyKey,
+        consumeOnClaim: true,
+        input: {
+          kind: "system",
+          type: "system-notice",
+          text: buildHealthCheckMessage(request.message),
+          severity: "info",
+          rollupKey: "engram-health-check",
+          modelContextLimit: 1,
+          data: { kind: "engram-health-check" },
+          suppressAssistantDisplay: true,
+        },
+        engramAdmission: request.admission,
+      });
+      if (receipt.status === "dropped") {
+        throw new Error(`engram_health_check_delivery_dropped:${request.sessionKey}`);
+      }
+      return { inputId: receipt.deliveryId };
+    },
+
+    async waitForRun(agentRunId, timeoutMs) {
+      return await params.runtime.subagent.waitForRun({ runId: agentRunId, timeoutMs });
+    },
+  };
+}

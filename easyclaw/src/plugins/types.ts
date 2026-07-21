@@ -2103,6 +2103,7 @@ export type PluginHookHandlerMap = {
 
 export type PluginHookRegistration<K extends PluginHookName = PluginHookName> = {
   pluginId: string;
+  pluginInstance?: import("./plugin-instance.js").PluginInstanceIdentity;
   hookName: K;
   handler: PluginHookHandlerMap[K];
   priority?: number;

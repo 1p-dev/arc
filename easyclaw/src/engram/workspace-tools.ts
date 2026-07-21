@@ -1,0 +1,360 @@
+import type { AnyAgentTool } from "../agents/tools/common.js";
+import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
+import {
+  requireActiveNativeEngramTarget,
+  type EngramToolCaller,
+  type NativeEngramTargetDependencies,
+} from "./active-target.js";
+import { engramToolResult } from "./control-tools.js";
+import {
+  assertEngramManifestWriteIsMonotonic,
+  assertEngramMutationAllowed,
+  type EngramMutationRequest,
+} from "./mutation-policy.js";
+
+type ToolParams = Record<string, unknown>;
+
+function requiredString(params: ToolParams, key: string, allowEmpty = false): string {
+  const value = params[key];
+  if (typeof value !== "string" || (!allowEmpty && !value.trim())) {
+    throw new Error(`${key}_required`);
+  }
+  return value;
+}
+
+function failure(cause: unknown) {
+  return engramToolResult({
+    error: "engram_target_unavailable",
+    message: cause instanceof Error ? cause.message : String(cause),
+  });
+}
+
+const pathProperty = {
+  type: "string",
+  description: "Path relative to the active Memory Space root.",
+};
+
+async function withActiveTarget<T>(
+  caller: EngramToolCaller,
+  dependencies: NativeEngramTargetDependencies | undefined,
+  action: (
+    active: Awaited<ReturnType<typeof requireActiveNativeEngramTarget>>,
+  ) => Promise<T>,
+): Promise<T> {
+  const active = await requireActiveNativeEngramTarget(caller, dependencies);
+  try {
+    return await action(active);
+  } finally {
+    await active.release();
+  }
+}
+
+function mutationBeforeCommit(params: {
+  active: Awaited<ReturnType<typeof requireActiveNativeEngramTarget>>;
+  request: EngramMutationRequest;
+  path: unknown;
+  content?: unknown;
+}): () => Promise<void> {
+  return async () => {
+    const snapshot = await params.active.assertActive();
+    assertEngramMutationAllowed(params.active.target, params.request);
+    if (params.request.kind === "write") {
+      assertEngramManifestWriteIsMonotonic(
+        params.active.target,
+        snapshot.workspace.canonicalRoot,
+        params.path,
+        params.content,
+      );
+    }
+  };
+}
+
+async function verifyReadStillActive(params: {
+  assertActive: () => Promise<MemorySpaceSnapshot>;
+}): Promise<void> {
+  await params.assertActive();
+}
+
+export function createEngramWorkspaceListFilesTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_list_files",
+    label: "List Memory Space Files",
+    description: "List a directory inside the active Memory Space.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        path: {
+          ...pathProperty,
+          description: "Directory relative to the active Memory Space root. Omit for the root.",
+        },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          await active.assertActive();
+          const value = await active.provider.files.list({
+            selector: { id: active.snapshot.id },
+            ...(typeof params.path === "string" && params.path.trim()
+              ? { path: params.path }
+              : {}),
+          });
+          await verifyReadStillActive(active);
+          return value;
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceSearchTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_search",
+    label: "Search Memory Space Files",
+    description: "Search file names and content inside the active Memory Space.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["query"],
+      properties: {
+        query: { type: "string", description: "Text to find." },
+        path: { ...pathProperty, description: "Optional subdirectory to search." },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const query = requiredString(params, "query");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          await active.assertActive();
+          const value = await active.provider.files.search({
+            selector: { id: active.snapshot.id },
+            query,
+            ...(typeof params.path === "string" && params.path.trim()
+              ? { path: params.path }
+              : {}),
+          });
+          await verifyReadStillActive(active);
+          return value;
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceReadFileTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_read_file",
+    label: "Read Memory Space File",
+    description: "Read one file inside the active Memory Space.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path"],
+      properties: { path: pathProperty },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          await active.assertActive();
+          const value = await active.provider.files.read({
+            selector: { id: active.snapshot.id },
+            path,
+          });
+          await verifyReadStillActive(active);
+          return value;
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceWriteFileTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_write_file",
+    label: "Write Memory Space File",
+    description: "Create or completely rewrite a text file inside the active Memory Space.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path", "content"],
+      properties: {
+        path: pathProperty,
+        content: { type: "string", description: "Complete UTF-8 text content." },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const content = requiredString(params, "content", true);
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "write", path } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.write({
+            selector: { id: active.snapshot.id },
+            path,
+            content,
+            overwrite: true,
+            beforeCommit: mutationBeforeCommit({ active, request, path, content }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceEditFileTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_edit_file",
+    label: "Edit Memory Space File",
+    description: "Edit an existing text file in the active Memory Space by exact replacement.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path", "old_string", "new_string"],
+      properties: {
+        path: pathProperty,
+        old_string: { type: "string", description: "Exact existing substring." },
+        new_string: { type: "string", description: "Replacement substring." },
+        replace_all: { type: "boolean", description: "Replace every occurrence." },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const oldString = requiredString(params, "old_string", true);
+        const newString = requiredString(params, "new_string", true);
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "edit", path } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.edit({
+            selector: { id: active.snapshot.id },
+            path,
+            oldString,
+            newString,
+            ...(typeof params.replace_all === "boolean"
+              ? { replaceAll: params.replace_all }
+              : {}),
+            beforeCommit: mutationBeforeCommit({ active, request, path }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceMoveFileTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_move_file",
+    label: "Move Memory Space File",
+    description: "Move or rename one file inside the active Memory Space without overwriting.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path", "destinationPath"],
+      properties: {
+        path: pathProperty,
+        destinationPath: { ...pathProperty, description: "New target-relative file path." },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const destinationPath = requiredString(params, "destinationPath");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "move", path, destinationPath } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.move({
+            selector: { id: active.snapshot.id },
+            path,
+            destinationPath,
+            beforeCommit: mutationBeforeCommit({ active, request, path }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceDeleteFileTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_delete_file",
+    label: "Delete Memory Space File",
+    description:
+      "Delete one regular file from the active Memory Space after preserving its useful content.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path"],
+      properties: { path: pathProperty },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "delete", path } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.delete({
+            selector: { id: active.snapshot.id },
+            path,
+            beforeCommit: mutationBeforeCommit({ active, request, path }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}

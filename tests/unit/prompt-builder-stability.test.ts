@@ -27,7 +27,6 @@ const promptState = vi.hoisted(() => ({
 const promptMocks = vi.hoisted(() => ({
   hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
-  readCanonicalBundledSkill: vi.fn(),
   resolveSkill: vi.fn(),
 }));
 
@@ -69,10 +68,6 @@ vi.mock("../../plugin/src/skills-visibility.js", () => ({
 
 vi.mock("../../plugin/src/skill-resolution.js", () => ({
   resolveSkillWithContext: promptMocks.resolveSkill,
-}));
-
-vi.mock("../../plugin/src/skills-sync.js", () => ({
-  readCanonicalBundledSkill: promptMocks.readCanonicalBundledSkill,
 }));
 
 vi.mock("../../plugin/src/tools-visibility.js", () => ({
@@ -198,7 +193,6 @@ vi.mock("../../plugin/src/file-cache.js", () => ({
 }));
 
 import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
-import { TOOLS_ENGRAM } from "../../plugin/src/agent-tool-groups.js";
 
 type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
 type PromptHandler = (
@@ -241,70 +235,12 @@ beforeEach(() => {
     triggerMounts: [],
   });
   promptMocks.hasDynamicSurface.mockReset().mockReturnValue(false);
-  promptMocks.readCanonicalBundledSkill
-    .mockReset()
-    .mockResolvedValue("# Engram\n\nSOLE BASE PROMPT");
   promptMocks.resolveSkill.mockReset().mockImplementation(async (name: string) => {
     if (name !== "heal-diskspace") return undefined;
     return {
       content: "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY",
       skillFile: "/skills/heal-diskspace/SKILL.md",
     };
-  });
-});
-
-describe("Engram prompt isolation", () => {
-  const context = {
-    agentId: "engram",
-    sessionKey: "agent:engram:sleep:travel:123456",
-    config: {
-      agents: {
-        list: [{ id: "engram", workspace: "/workspaces/engram" }],
-      },
-    },
-  };
-
-  it("returns only engram-base-prompt as the complete system prompt", async () => {
-    promptState.primaryMemorySection = "PRIMARY MEMORY MUST NOT APPEAR";
-    promptState.skillPreload = true;
-
-    const result = await installPromptHandler()(
-      { messages: [], extraSystemPrompt: "EXTRA MUST NOT APPEAR" },
-      context,
-    );
-
-    expect(result).toEqual({
-      systemPrompt: "# Engram\n\nSOLE BASE PROMPT",
-    });
-    expect(promptMocks.readCanonicalBundledSkill).toHaveBeenCalledWith("engram-base-prompt");
-  });
-
-  it("advertises only the fixed Engram wrapper surface", async () => {
-    const result = (await installPromptHandler()({ phase: "tools" }, context)) as unknown as {
-      tools: { allow: string[] };
-    };
-    expect(result.tools.allow).toEqual(TOOLS_ENGRAM);
-  });
-
-  it("exposes only completion when the canonical prompt is unavailable", async () => {
-    promptMocks.readCanonicalBundledSkill.mockResolvedValue(null);
-
-    const result = (await installPromptHandler()({ phase: "tools" }, context)) as unknown as {
-      tools: { allow: string[] };
-    };
-
-    expect(result.tools.allow).toEqual(["memory_system_sleep_complete"]);
-  });
-
-  it("fails closed with the coordinator-recognised top-level error contract", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    promptMocks.readCanonicalBundledSkill.mockResolvedValue(null);
-
-    await expect(installPromptHandler()({ messages: [] }, context)).rejects.toThrow(
-      "bundled skill is missing or empty",
-    );
-    expect(error).toHaveBeenCalled();
-    error.mockRestore();
   });
 });
 

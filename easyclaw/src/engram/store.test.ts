@@ -74,6 +74,21 @@ function prepare(
       queueId,
       leaseOwner: owner,
       sessionKey,
+      targetBinding: {
+        memoryId: `memory:${sessionKey}`,
+        bindingVersion: 1,
+        rootFingerprint: `root:${sessionKey}`,
+        workspaceId: `workspace:${sessionKey}`,
+        basePath: null,
+        foldSourceId: `fold:${sessionKey}`,
+        foldProjectSlug: sessionKey,
+        foldProjectId: `fold-project:${sessionKey}`,
+        foldEndpointUrl: null,
+        layout: "two-zone",
+        indexedRoot: "memory",
+        excludedRoots: ["memory/nested"],
+        zones: [{ path: "inbox", policy: "curated" }],
+      },
       pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
       leaseExpiresAt,
     },
@@ -116,6 +131,28 @@ afterEach(() => {
 });
 
 describe("Engram coordinator store", () => {
+  it("round-trips frozen nested Memory Space exclusions in durable bindings", () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const queued = enqueue(db, "legal-memory");
+    const claimed = claimNextEngram(1, "owner:binding", 60_000, BASE_TIME, db);
+    expect(claimed?.id).toBe(queued.id);
+    const prepared = prepare(
+      db,
+      queued.id,
+      "owner:binding",
+      "agent:engram:sleep:legal-memory:binding",
+      BASE_TIME + 60_000,
+    );
+
+    expect(prepared.targetBinding?.excludedRoots).toEqual(["memory/nested"]);
+    const persisted = db.prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?")
+      .get(queued.id) as { target_binding_json: string };
+    expect(JSON.parse(persisted.target_binding_json)).toMatchObject({
+      excludedRoots: ["memory/nested"],
+    });
+  });
+
   it("imports legacy state once and preserves scheduling and fault fields", () => {
     const db = createDb();
     const legacy = {
@@ -231,6 +268,64 @@ describe("Engram coordinator store", () => {
     );
   });
 
+  it("reapplies the current concurrency cap inside the durable claim transaction", () => {
+    const db = createDb();
+    seedSpaces(db, ["first", "second"]);
+    updateEngramCoordinatorSettings({ maxConcurrent: 1 }, db);
+    enqueue(db, "first", 2);
+    enqueue(db, "second", 1);
+
+    expect(claimNextEngram(8, "coordinator-a", 60_000, BASE_TIME, db)?.slug).toBe("first");
+    expect(claimNextEngram(8, "coordinator-b", 60_000, BASE_TIME, db)).toBeNull();
+  });
+
+  it("reapplies the current one-hour start floor inside the durable claim transaction", () => {
+    const db = createDb();
+    importLegacyEngramSettings(
+      [
+        {
+          slug: "paced",
+          sleepEnabled: true,
+          thresholdFiles: 1,
+          thresholdMinutes: 60,
+          lastStartedAt: new Date(BASE_TIME - 30 * 60_000).toISOString(),
+        },
+        {
+          slug: "ready",
+          sleepEnabled: true,
+          thresholdFiles: 1,
+          thresholdMinutes: 60,
+        },
+      ],
+      db,
+    );
+    enqueueEngram(
+      {
+        slug: "paced",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 100,
+        notBeforeAt: BASE_TIME,
+      },
+      db,
+    );
+    enqueueEngram(
+      {
+        slug: "ready",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 1,
+        notBeforeAt: BASE_TIME,
+      },
+      db,
+    );
+
+    expect(claimNextEngram(2, "coordinator-a", 60_000, BASE_TIME, db)?.slug).toBe("ready");
+    expect(
+      claimNextEngram(2, "coordinator-b", 60_000, BASE_TIME + 30 * 60_000, db)?.slug,
+    ).toBe("paced");
+  });
+
   it("syncs newly discovered Memory Spaces without overwriting DB-owned settings", () => {
     const db = createDb();
     importLegacyEngramSettings(
@@ -300,7 +395,7 @@ describe("Engram coordinator store", () => {
     });
   });
 
-  it("removes deleted or renamed inventory rows, preserves run history, and supports re-registration", () => {
+  it("tombstones missing inventory rows so re-registration preserves safety history", () => {
     const db = createDb();
     seedSpaces(db, ["old-space"]);
     const { queueId } = startRun(db, "old-space", "old-run");
@@ -319,12 +414,14 @@ describe("Engram coordinator store", () => {
       db,
     );
 
-    expect(getEngramMemorySettings("old-space", db)).toBeNull();
+    expect(getEngramMemorySettings("old-space", db)).not.toBeNull();
     expect(getEngramMemorySettings("renamed-space", db)?.title).toBe("Renamed");
     expect(getEngramRun("old-run", db)?.status).toBe("cancelled");
 
+    const queued = enqueue(db, "renamed-space");
     syncEngramMemoryInventory([], db);
-    expect(getEngramMemorySettings("renamed-space", db)).toBeNull();
+    expect(getEngramMemorySettings("renamed-space", db)).not.toBeNull();
+    expect(listEngramQueue({}, db).items.some((item) => item.id === queued.id)).toBe(false);
 
     syncEngramMemoryInventory(
       [
@@ -340,9 +437,10 @@ describe("Engram coordinator store", () => {
     );
     expect(getEngramMemorySettings("old-space", db)).toMatchObject({
       title: "Registered again",
-      sleepEnabled: false,
-      thresholdFiles: 8,
-      thresholdMinutes: 90,
+      sleepEnabled: true,
+      thresholdFiles: 10,
+      thresholdMinutes: 60,
+      lastStartedAt: new Date(BASE_TIME).toISOString(),
     });
     expect(getEngramRun("old-run", db)?.status).toBe("cancelled");
   });
@@ -392,9 +490,13 @@ describe("Engram coordinator store", () => {
     );
     expect(prepared).toMatchObject({
       sessionKey: "agent:engram:sleep:one:session",
+      startedAt: BASE_TIME,
       pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
       leaseExpiresAt: BASE_TIME + 2_000,
     });
+    expect(getEngramMemorySettings("one", db)?.lastStartedAt).toBe(
+      new Date(BASE_TIME).toISOString(),
+    );
     expect(getActiveEngramBySession(prepared.sessionKey!, db)?.status).toBe("launching");
 
     expect(() =>
@@ -433,6 +535,31 @@ describe("Engram coordinator store", () => {
       lastCheckpointAt: BASE_TIME,
       nextHealthCheckAt: BASE_TIME + 10 * 60_000,
       healthCheckDeadline: null,
+      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+    });
+  });
+
+  it("keeps the health watchdog fixed at ten minutes plus a five-minute reply window", () => {
+    const db = createDb();
+    seedSpaces(db, ["health-settings"]);
+    const { queueId } = startRun(db, "health-settings", "health-settings-run", "owner");
+    expect(listEngramQueue({}, db).items[0]).toMatchObject({
+      nextHealthCheckAt: BASE_TIME + 10 * 60_000,
+      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+    });
+
+    expect(() =>
+      updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 11 }, db),
+    ).toThrow("engram_health_check_interval_fixed");
+    expect(() => updateEngramCoordinatorSettings({ healthReplyMinutes: 6 }, db)).toThrow(
+      "engram_health_reply_window_fixed",
+    );
+
+    vi.setSystemTime(BASE_TIME + 10 * 60_000);
+    markEngramHealthCheckSent({ queueId, leaseOwner: "owner" }, db);
+    expect(listEngramQueue({}, db).items[0]).toMatchObject({
+      nextHealthCheckAt: null,
+      healthCheckDeadline: BASE_TIME + 15 * 60_000,
       leaseExpiresAt: BASE_TIME + 15 * 60_000,
     });
   });
@@ -498,10 +625,10 @@ describe("Engram coordinator store", () => {
       "min_start_interval_minutes_out_of_range",
     );
     expect(() => updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 9 }, db)).toThrow(
-      "health_check_interval_minutes_out_of_range",
+      "engram_health_check_interval_fixed",
     );
     expect(() => updateEngramCoordinatorSettings({ healthReplyMinutes: 4 }, db)).toThrow(
-      "health_reply_minutes_out_of_range",
+      "engram_health_reply_window_fixed",
     );
   });
 
@@ -555,7 +682,7 @@ describe("Engram coordinator store", () => {
       faultReason: "Provider failed",
     });
 
-    vi.setSystemTime(BASE_TIME + 5_000);
+    vi.setSystemTime(BASE_TIME + 60 * 60_000);
     startRun(db, "work", "partial-run");
     expect(
       finishEngramRun(
@@ -564,7 +691,7 @@ describe("Engram coordinator store", () => {
       ),
     ).toMatchObject({ status: "partial", pendingAfter: 1, summary: { moved: 2 } });
     expect(getEngramMemorySettings("work", db)?.lastSleepAt).toBe(
-      new Date(BASE_TIME + 5_000).toISOString(),
+      new Date(BASE_TIME + 60 * 60_000).toISOString(),
     );
     expect(getEngramMemorySettings("work", db)).toMatchObject({
       sleepEnabled: true,
@@ -854,6 +981,7 @@ describe("Engram coordinator store", () => {
   it("immediately recovers leases owned by a previous gateway process", () => {
     const db = createDb();
     seedSpaces(db, ["unprepared", "prepared", "running"]);
+    updateEngramCoordinatorSettings({ maxConcurrent: 3 }, db);
 
     enqueue(db, "unprepared");
     const unprepared = claimNextEngram(3, "old-owner", 1_000, BASE_TIME, db)!;

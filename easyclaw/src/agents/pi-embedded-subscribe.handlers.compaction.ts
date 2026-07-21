@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@mariozechner/pi-agent-core";
+import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import {
@@ -59,7 +60,10 @@ export function handleAutoCompactionStart(
   });
 
   // Run before_compaction plugin hook (fire-and-forget)
-  const hookRunner = getGlobalHookRunner();
+  const hookRunner = resolveGenericPluginHookRunner({
+    agentId: ctx.params.agentId,
+    load: () => ctx.hookRunner ?? getGlobalHookRunner(),
+  });
   if (hookRunner?.hasHooks("before_compaction")) {
     void hookRunner
       .runBeforeCompaction(
@@ -130,7 +134,10 @@ export function handleAutoCompactionEnd(
 
   // Run after_compaction plugin hook (fire-and-forget)
   if (!willRetry) {
-    const hookRunnerEnd = getGlobalHookRunner();
+    const hookRunnerEnd = resolveGenericPluginHookRunner({
+      agentId: ctx.params.agentId,
+      load: () => ctx.hookRunner ?? getGlobalHookRunner(),
+    });
     if (hookRunnerEnd?.hasHooks("after_compaction")) {
       void hookRunnerEnd
         .runAfterCompaction(

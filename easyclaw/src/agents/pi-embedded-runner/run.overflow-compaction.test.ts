@@ -244,6 +244,44 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     );
   });
 
+  it("bypasses every generic hook during Engram model resolution and overflow compaction", async () => {
+    mockedContextEngine.info.ownsCompaction = true;
+    mockedGlobalHookRunner.hasHooks.mockReturnValue(true);
+    mockedGlobalHookRunner.runBeforeModelResolve.mockResolvedValue({
+      providerOverride: "untrusted-provider",
+      modelOverride: "untrusted-model",
+    });
+    mockedGlobalHookRunner.runBeforeAgentStart.mockResolvedValue({
+      prependContext: "untrusted context",
+    });
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: makeOverflowError() }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce({
+      ok: true,
+      compacted: true,
+      result: {
+        summary: "engine-owned compaction",
+        tokensAfter: 50,
+      },
+    });
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:test-memory:run-1",
+    });
+
+    expect(mockedGlobalHookRunner.hasHooks).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runBeforeModelResolve).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runBeforeAgentStart).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runBeforeCompaction).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runAfterCompaction).not.toHaveBeenCalled();
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "anthropic", modelId: "test-model" }),
+    );
+  });
+
   it("runs maintenance after successful overflow-recovery compaction", async () => {
     mockedContextEngine.info.ownsCompaction = true;
     mockedRunEmbeddedAttempt

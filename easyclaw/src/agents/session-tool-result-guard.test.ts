@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 import { castAgentMessage } from "./test-helpers/agent-message-fixtures.js";
 
@@ -77,6 +77,40 @@ function getToolResultText(messages: AgentMessage[]): string {
 }
 
 describe("installSessionToolResultGuard", () => {
+  it("notifies only after preserving a real tool result in the transcript", () => {
+    const sm = SessionManager.inMemory();
+    const persisted = vi.fn(() => {
+      expectPersistedRoles(sm, ["assistant", "toolResult"]);
+      throw new Error("observer failed");
+    });
+    installSessionToolResultGuard(sm, { onToolResultPersisted: persisted });
+
+    appendAssistantToolCall(sm, { id: "complete-1", name: "memory_system_sleep_complete" });
+    expect(() =>
+      sm.appendMessage(
+        asAppendMessage({
+          role: "toolResult",
+          toolCallId: "complete-1",
+          toolName: "memory_system_sleep_complete",
+          content: [{ type: "text", text: '{"result":{"status":"faulted"}}' }],
+          isError: false,
+          timestamp: Date.now(),
+        }),
+      ),
+    ).not.toThrow();
+
+    expect(persisted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolCallId: "complete-1",
+        toolName: "memory_system_sleep_complete",
+        message: expect.objectContaining({ role: "toolResult" }),
+      }),
+    );
+    expect(getToolResultText(getPersistedMessages(sm))).toBe(
+      '{"result":{"status":"faulted"}}',
+    );
+  });
+
   it("inserts synthetic toolResult before non-tool message when pending", () => {
     const sm = SessionManager.inMemory();
     installSessionToolResultGuard(sm);

@@ -1,4 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  getTrustedEngramPluginInstance,
+  TRUSTED_ENGRAM_PLUGIN_ID,
+} from "../engram/trusted-plugin.js";
+import {
+  getTrustedMemorySpaceProviderPluginInstance,
+  TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
+} from "../memory-spaces/trusted-provider.js";
+import { getPluginInstanceIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry.js";
 import {
   getGatewayPluginToolRegistry,
@@ -27,6 +36,71 @@ describe("plugin runtime route registry", () => {
     setActivePluginRegistry(hookRegistry);
 
     expect(getGatewayPluginToolRegistry()).toBe(gatewayRegistry);
+  });
+
+  it("binds Engram trust to the exact loaded winner and clears it with the registry", () => {
+    const registry = createEmptyPluginRegistry();
+    const overridden = {
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/bundled/team-orchestration/index.ts",
+      status: "disabled" as const,
+    } as (typeof registry.plugins)[number];
+    const winner = {
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/configured/team-orchestration/index.ts",
+      status: "loaded" as const,
+    } as (typeof registry.plugins)[number];
+    registry.plugins.push(overridden, winner);
+
+    setActivePluginRegistry(registry);
+
+    expect(getTrustedEngramPluginInstance()).toBe(getPluginInstanceIdentity(winner));
+    expect(getTrustedEngramPluginInstance()).not.toBe(getPluginInstanceIdentity(overridden));
+
+    setActivePluginRegistry(createEmptyPluginRegistry());
+    expect(getTrustedEngramPluginInstance()).toBeUndefined();
+  });
+
+  it("keeps Engram bound to the pinned gateway instance across later registry activations", () => {
+    const gatewayRegistry = createEmptyPluginRegistry();
+    const schemaRegistry = createEmptyPluginRegistry();
+    const gatewayRecord = {
+      id: TRUSTED_ENGRAM_PLUGIN_ID,
+      source: "/configured/team-orchestration/index.ts",
+      status: "loaded" as const,
+    } as (typeof gatewayRegistry.plugins)[number];
+    const separatelyLoadedRecord = {
+      ...gatewayRecord,
+    } as (typeof schemaRegistry.plugins)[number];
+    gatewayRegistry.plugins.push(gatewayRecord);
+    schemaRegistry.plugins.push(separatelyLoadedRecord);
+
+    setActivePluginRegistry(gatewayRegistry);
+    pinGatewayPluginToolRegistry(gatewayRegistry);
+    setActivePluginRegistry(schemaRegistry);
+
+    expect(getTrustedEngramPluginInstance()).toBe(getPluginInstanceIdentity(gatewayRecord));
+    expect(getTrustedEngramPluginInstance()).not.toBe(
+      getPluginInstanceIdentity(separatelyLoadedRecord),
+    );
+  });
+
+  it("pins and resets the exact Memory Space provider plugin instance", () => {
+    const registry = createEmptyPluginRegistry();
+    const providerRecord = {
+      id: TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
+      source: "/configured/team-orchestration/index.ts",
+      status: "loaded" as const,
+    } as (typeof registry.plugins)[number];
+    registry.plugins.push(providerRecord);
+
+    setActivePluginRegistry(registry);
+    expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(
+      getPluginInstanceIdentity(providerRecord),
+    );
+
+    resetPluginRuntimeStateForTest();
+    expect(getTrustedMemorySpaceProviderPluginInstance()).toBeUndefined();
   });
 
   it("keeps the pinned route registry when the active plugin registry changes", () => {

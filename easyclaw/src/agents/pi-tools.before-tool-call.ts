@@ -14,6 +14,8 @@ export type HookContext = {
   sessionId?: string;
   runId?: string;
   loopDetection?: ToolLoopDetectionConfig;
+  /** Keep native loop protection but bypass general plugin parameter/block hooks. */
+  skipPluginHooks?: boolean;
 };
 
 type HookOutcome = { blocked: true; reason: string } | { blocked: false; params: unknown };
@@ -143,6 +145,10 @@ export async function runBeforeToolCallHook(args: {
     }
 
     recordToolCall(sessionState, toolName, params, args.toolCallId, args.ctx.loopDetection);
+  }
+
+  if (args.ctx?.skipPluginHooks) {
+    return { blocked: false, params };
   }
 
   const hookRunner = getGlobalHookRunner();

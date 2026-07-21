@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 195,
+            "line": 192,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -577,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 32,
+            "line": 29,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 71,
+            "line": 68,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 195,
+            "line": 192,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3862,120 +3862,12 @@
       "entrypoint": "engram",
       "exports": [
         {
-          "declaration": "export function getActiveEngramTarget(caller: EngramCallerContext): Promise<EngramActiveTarget | null>;",
-          "exportName": "getActiveEngramTarget",
+          "declaration": "export function createEngramStatusTool(): AnyAgentTool;",
+          "exportName": "createEngramStatusTool",
           "kind": "function",
-          "source": {
-            "line": 117,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export function getEngramCoordinatorStatus(input?: EngramCoordinatorStatusInput): Promise<EngramCoordinatorSnapshot>;",
-          "exportName": "getEngramCoordinatorStatus",
-          "kind": "function",
-          "source": {
-            "line": 111,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export function getEngramMemorySettings(slug: string): Promise<EngramMemorySettings | null>;",
-          "exportName": "getEngramMemorySettings",
-          "kind": "function",
-          "source": {
-            "line": 123,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export function getEngramMemoryStates(slugs: readonly string[]): Promise<EngramMemoryCoordinatorState[]>;",
-          "exportName": "getEngramMemoryStates",
-          "kind": "function",
-          "source": {
-            "line": 127,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramActiveTarget = EngramActiveTarget;",
-          "exportName": "EngramActiveTarget",
-          "kind": "type",
-          "source": {
-            "line": 30,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramAdapterUnavailableCode = EngramAdapterUnavailableCode;",
-          "exportName": "EngramAdapterUnavailableCode",
-          "kind": "type",
           "source": {
             "line": 7,
-            "path": "src/engram/adapter-registry.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramCallerContext = EngramCallerContext;",
-          "exportName": "EngramCallerContext",
-          "kind": "type",
-          "source": {
-            "line": 25,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramCoordinatorSnapshot = EngramCoordinatorSnapshot;",
-          "exportName": "EngramCoordinatorSnapshot",
-          "kind": "type",
-          "source": {
-            "line": 223,
-            "path": "src/engram/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramCoordinatorStatusInput = EngramCoordinatorStatusInput;",
-          "exportName": "EngramCoordinatorStatusInput",
-          "kind": "type",
-          "source": {
-            "line": 78,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramCoreBridge = EngramCoreBridge;",
-          "exportName": "EngramCoreBridge",
-          "kind": "type",
-          "source": {
-            "line": 85,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramFaultNotice = {    slug: string;    reason: string;    cooldownUntil: number | null;    consecutiveFailures: number;    globallyDisabled: boolean;};",
-          "exportName": "EngramFaultNotice",
-          "kind": "type",
-          "source": {
-            "line": 83,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramLaunchRequest = EngramLaunchRequest;",
-          "exportName": "EngramLaunchRequest",
-          "kind": "type",
-          "source": {
-            "line": 148,
-            "path": "src/engram/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramLegacyMemorySpace = EngramLegacyMemorySpace;",
-          "exportName": "EngramLegacyMemorySpace",
-          "kind": "type",
-          "source": {
-            "line": 54,
-            "path": "src/engram/types.ts"
+            "path": "src/engram/status-tool.ts"
           }
         },
         {
@@ -3983,7 +3875,7 @@
           "exportName": "EngramMemoryCoordinatorState",
           "kind": "type",
           "source": {
-            "line": 110,
+            "line": 201,
             "path": "src/engram/types.ts"
           }
         },
@@ -4001,62 +3893,17 @@
           "exportName": "EngramMemorySettingsPatch",
           "kind": "type",
           "source": {
-            "line": 74,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramPendingWork = EngramPendingWork;",
-          "exportName": "EngramPendingWork",
-          "kind": "type",
-          "source": {
-            "line": 67,
+            "line": 54,
             "path": "src/engram/types.ts"
           }
         },
         {
-          "declaration": "export type EngramRuntimeAdapter = EngramRuntimeAdapter;",
-          "exportName": "EngramRuntimeAdapter",
+          "declaration": "export type PluginRuntimeEngram = PluginRuntimeEngram;",
+          "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 158,
-            "path": "src/engram/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramSleepCheckpointInput = EngramSleepCheckpointInput;",
-          "exportName": "EngramSleepCheckpointInput",
-          "kind": "type",
-          "source": {
-            "line": 50,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramSleepCheckpointResult = EngramSleepCheckpointResult;",
-          "exportName": "EngramSleepCheckpointResult",
-          "kind": "type",
-          "source": {
-            "line": 55,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramSleepCompletionInput = EngramSleepCompletionInput;",
-          "exportName": "EngramSleepCompletionInput",
-          "kind": "type",
-          "source": {
-            "line": 35,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export type EngramSleepCompletionResult = EngramSleepCompletionResult;",
-          "exportName": "EngramSleepCompletionResult",
-          "kind": "type",
-          "source": {
-            "line": 42,
-            "path": "src/plugin-sdk/engram.ts"
+            "line": 180,
+            "path": "src/plugins/runtime/types.ts"
           }
         },
         {
@@ -4064,8 +3911,8 @@
           "exportName": "EngramSleepTriggerInput",
           "kind": "type",
           "source": {
-            "line": 62,
-            "path": "src/plugin-sdk/engram.ts"
+            "line": 152,
+            "path": "src/engram/types.ts"
           }
         },
         {
@@ -4073,17 +3920,8 @@
           "exportName": "EngramSleepTriggerResult",
           "kind": "type",
           "source": {
-            "line": 66,
-            "path": "src/plugin-sdk/engram.ts"
-          }
-        },
-        {
-          "declaration": "export class EngramAdapterUnavailableError",
-          "exportName": "EngramAdapterUnavailableError",
-          "kind": "class",
-          "source": {
-            "line": 11,
-            "path": "src/engram/adapter-registry.ts"
+            "line": 180,
+            "path": "src/engram/types.ts"
           }
         }
       ],
@@ -4091,6 +3929,197 @@
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/engram.ts"
+      }
+    },
+    {
+      "category": "runtime",
+      "entrypoint": "memory-spaces",
+      "exports": [
+        {
+          "declaration": "export type Awaitable = Awaitable<T>;",
+          "exportName": "Awaitable",
+          "kind": "type",
+          "source": {
+            "line": 8,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceBeforeCommit = MemorySpaceBeforeCommit;",
+          "exportName": "MemorySpaceBeforeCommit",
+          "kind": "type",
+          "source": {
+            "line": 152,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceContextSearchHit = MemorySpaceContextSearchHit;",
+          "exportName": "MemorySpaceContextSearchHit",
+          "kind": "type",
+          "source": {
+            "line": 104,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceContextSearchRequest = MemorySpaceContextSearchRequest;",
+          "exportName": "MemorySpaceContextSearchRequest",
+          "kind": "type",
+          "source": {
+            "line": 98,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceContextSearchResult = MemorySpaceContextSearchResult;",
+          "exportName": "MemorySpaceContextSearchResult",
+          "kind": "type",
+          "source": {
+            "line": 117,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceDescriptor = MemorySpaceDescriptor;",
+          "exportName": "MemorySpaceDescriptor",
+          "kind": "type",
+          "source": {
+            "line": 38,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceFileEntry = MemorySpaceFileEntry;",
+          "exportName": "MemorySpaceFileEntry",
+          "kind": "type",
+          "source": {
+            "line": 122,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceFileMutationResult = MemorySpaceFileMutationResult;",
+          "exportName": "MemorySpaceFileMutationResult",
+          "kind": "type",
+          "source": {
+            "line": 146,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceFileReadResult = MemorySpaceFileReadResult;",
+          "exportName": "MemorySpaceFileReadResult",
+          "kind": "type",
+          "source": {
+            "line": 137,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceFiles = MemorySpaceFiles;",
+          "exportName": "MemorySpaceFiles",
+          "kind": "type",
+          "source": {
+            "line": 154,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceFileSearchHit = MemorySpaceFileSearchHit;",
+          "exportName": "MemorySpaceFileSearchHit",
+          "kind": "type",
+          "source": {
+            "line": 131,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpacePendingInputs = MemorySpacePendingInputs;",
+          "exportName": "MemorySpacePendingInputs",
+          "kind": "type",
+          "source": {
+            "line": 20,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceProjectAssociation = MemorySpaceProjectAssociation;",
+          "exportName": "MemorySpaceProjectAssociation",
+          "kind": "type",
+          "source": {
+            "line": 33,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceProvider = MemorySpaceProvider;",
+          "exportName": "MemorySpaceProvider",
+          "kind": "type",
+          "source": {
+            "line": 202,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceSelector = MemorySpaceSelector;",
+          "exportName": "MemorySpaceSelector",
+          "kind": "type",
+          "source": {
+            "line": 10,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceSnapshot = MemorySpaceSnapshot;",
+          "exportName": "MemorySpaceSnapshot",
+          "kind": "type",
+          "source": {
+            "line": 69,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceSnapshotIdentity = MemorySpaceSnapshotIdentity;",
+          "exportName": "MemorySpaceSnapshotIdentity",
+          "kind": "type",
+          "source": {
+            "line": 63,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceZone = MemorySpaceZone;",
+          "exportName": "MemorySpaceZone",
+          "kind": "type",
+          "source": {
+            "line": 14,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpaceZonePolicy = MemorySpaceZonePolicy;",
+          "exportName": "MemorySpaceZonePolicy",
+          "kind": "type",
+          "source": {
+            "line": 12,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type PluginRuntimeMemorySpaces = PluginRuntimeMemorySpaces;",
+          "exportName": "PluginRuntimeMemorySpaces",
+          "kind": "type",
+          "source": {
+            "line": 213,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        }
+      ],
+      "importSpecifier": "openclaw/plugin-sdk/memory-spaces",
+      "source": {
+        "line": 1,
+        "path": "src/plugin-sdk/memory-spaces.ts"
       }
     },
     {
@@ -4972,7 +5001,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 195,
+            "line": 192,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5138,7 +5167,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 195,
+            "line": 192,
             "path": "src/plugins/runtime/types.ts"
           }
         },

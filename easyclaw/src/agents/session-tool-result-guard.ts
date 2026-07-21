@@ -130,6 +130,15 @@ export function installSessionToolResultGuard(
     beforeMessageWriteHook?: (
       event: PluginHookBeforeMessageWriteEvent,
     ) => PluginHookBeforeMessageWriteResult | undefined;
+    /**
+     * Runs only after a real tool result has been appended to the transcript.
+     * Callback failures never roll back or hide the persisted result.
+     */
+    onToolResultPersisted?: (event: {
+      message: AgentMessage;
+      toolCallId?: string;
+      toolName?: string;
+    }) => void;
   },
 ): {
   flushPendingToolResults: () => void;
@@ -247,6 +256,16 @@ export function installSessionToolResultGuard(
         return undefined;
       }
       const result = originalAppend(persisted as never);
+      try {
+        opts?.onToolResultPersisted?.({
+          message: persisted,
+          toolCallId: id ?? undefined,
+          toolName:
+            trimNonEmptyString((persisted as { toolName?: unknown }).toolName) ?? toolName,
+        });
+      } catch {
+        // Persistence already succeeded. Follow-up observers must not alter its result.
+      }
       for (const descriptor of teamChatExtraction.descriptors) {
         const adjacent = applyBeforeWriteHook(
           persistMessage(buildTeamChatTranscriptMessage(descriptor)),

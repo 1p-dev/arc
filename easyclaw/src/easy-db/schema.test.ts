@@ -18,7 +18,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "19",
+      value: "20",
     });
     db.close();
   });
@@ -75,8 +75,14 @@ describe("easy.db schema", () => {
         "last_checkpoint_at",
         "next_health_check_at",
         "health_check_deadline",
+        "target_binding_json",
       ]),
     );
+    expect(
+      (db.prepare("PRAGMA table_info(engram_runs)").all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    ).toContain("target_binding_json");
     expect(
       db
         .prepare(
@@ -596,7 +602,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "19",
+      value: "20",
     });
     db.close();
   });

@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import * as fsSync from "fs";
 import * as path from "path";
 import { homedir } from "os";
 import type { Workspace, WorkspaceRef } from "./types.js";
@@ -172,6 +173,131 @@ async function realpathOrNearestExistingAncestor(
   }
 }
 
+async function assertNoSymbolicLinkComponents(
+  root: string,
+  target: string,
+  allowMissing: boolean,
+): Promise<void> {
+  const relative = path.relative(root, target);
+  if (!relative) return;
+  let current = root;
+  for (const segment of relative.split(path.sep)) {
+    current = path.join(current, segment);
+    try {
+      if ((await fs.lstat(current)).isSymbolicLink()) {
+        throw new Error("invalid_workspace_path");
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === "invalid_workspace_path") throw error;
+      if (allowMissing && isMissingPathError(error)) return;
+      throw error;
+    }
+  }
+}
+
+function realpathOrNearestExistingAncestorSync(
+  target: string,
+  allowMissing: boolean,
+): string {
+  let candidate = target;
+  while (true) {
+    try {
+      return fsSync.realpathSync(candidate);
+    } catch (error) {
+      if (!allowMissing || !isMissingPathError(error)) throw error;
+
+      try {
+        const stat = fsSync.lstatSync(candidate);
+        if (stat.isSymbolicLink()) throw new Error("invalid_workspace_path");
+      } catch (lstatError) {
+        if (lstatError instanceof Error && lstatError.message === "invalid_workspace_path") {
+          throw lstatError;
+        }
+        if (!isMissingPathError(lstatError)) throw lstatError;
+      }
+
+      const parent = path.dirname(candidate);
+      if (parent === candidate) throw error;
+      candidate = parent;
+    }
+  }
+}
+
+function assertNoSymbolicLinkComponentsSync(
+  root: string,
+  target: string,
+  allowMissing: boolean,
+): void {
+  const relative = path.relative(root, target);
+  if (!relative) return;
+  let current = root;
+  for (const segment of relative.split(path.sep)) {
+    current = path.join(current, segment);
+    try {
+      if (fsSync.lstatSync(current).isSymbolicLink()) {
+        throw new Error("invalid_workspace_path");
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === "invalid_workspace_path") throw error;
+      if (allowMissing && isMissingPathError(error)) return;
+      throw error;
+    }
+  }
+}
+
+type WorkspacePhysicalRootIdentity = {
+  realPath: string;
+  device: number;
+  inode: number;
+};
+
+function workspacePhysicalRootIdentity(root: string): WorkspacePhysicalRootIdentity {
+  const realPath = fsSync.realpathSync(root);
+  const stat = fsSync.statSync(realPath);
+  return { realPath, device: stat.dev, inode: stat.ino };
+}
+
+function physicalPathsEqual(left: string, right: string): boolean {
+  return path.relative(left, right) === "" && path.relative(right, left) === "";
+}
+
+function assertWorkspacePathPhysicallyContainedSync(
+  ref: WorkspaceRef,
+  relativePath: string | undefined,
+  options: {
+    allowMissing?: boolean;
+    rejectSymlinks?: boolean;
+    expectedRoot?: WorkspacePhysicalRootIdentity;
+  } = {},
+): void {
+  const resolved = resolveWorkspacePath(ref, relativePath);
+  if (options.rejectSymlinks) {
+    assertNoSymbolicLinkComponentsSync(
+      resolved.root,
+      resolved.abs,
+      options.allowMissing === true,
+    );
+  }
+  const rootReal = fsSync.realpathSync(resolved.root);
+  if (options.expectedRoot) {
+    const rootStat = fsSync.statSync(rootReal);
+    if (
+      !physicalPathsEqual(options.expectedRoot.realPath, rootReal) ||
+      options.expectedRoot.device !== rootStat.dev ||
+      options.expectedRoot.inode !== rootStat.ino
+    ) {
+      throw new Error("invalid_workspace_path");
+    }
+  }
+  const targetReal = realpathOrNearestExistingAncestorSync(
+    resolved.abs,
+    options.allowMissing === true,
+  );
+  if (!physicalPathIsWithin(rootReal, targetReal)) {
+    throw new Error("invalid_workspace_path");
+  }
+}
+
 /**
  * Verify the physical target stays under the physical Workspace root. This
  * resolves file symlinks, directory symlinks and Windows junctions. For a
@@ -180,9 +306,16 @@ async function realpathOrNearestExistingAncestor(
 export async function assertWorkspacePathPhysicallyContained(
   ref: WorkspaceRef,
   relativePath?: string,
-  options: { allowMissing?: boolean } = {},
+  options: { allowMissing?: boolean; rejectSymlinks?: boolean } = {},
 ): Promise<void> {
   const resolved = resolveWorkspacePath(ref, relativePath);
+  if (options.rejectSymlinks) {
+    await assertNoSymbolicLinkComponents(
+      resolved.root,
+      resolved.abs,
+      options.allowMissing === true,
+    );
+  }
   const rootReal = await fs.realpath(resolved.root);
   const targetReal = await realpathOrNearestExistingAncestor(
     resolved.abs,
@@ -196,6 +329,8 @@ export async function assertWorkspacePathPhysicallyContained(
 export type WorkspaceTraversalOptions = {
   /** Clamp every traversed entry to the physical root, including symlinks. */
   enforcePhysicalContainment?: boolean;
+  /** Reject an entry before metadata, descent, or content is read. */
+  allowEntry?: (relativePath: string) => boolean | Promise<boolean>;
 };
 
 function isLikelyText(buffer: Buffer): boolean {
@@ -277,6 +412,7 @@ export async function listWorkspaceDirectory(
         continue;
       }
     }
+    if (options.allowEntry && !(await options.allowEntry(childRel))) continue;
 
     // Use fs.stat to follow symlinks and determine the resolved type
     let stat;
@@ -361,6 +497,7 @@ export async function searchWorkspace(
           continue;
         }
       }
+      if (options.allowEntry && !(await options.allowEntry(entryRel))) continue;
 
       if (dirent.isDirectory()) {
         stack.push(entryAbs);
@@ -402,8 +539,26 @@ export async function searchWorkspace(
 export async function readWorkspaceFileForDownload(
   ref: WorkspaceRef,
   relativePath: string,
+  options: { enforcePhysicalContainment?: boolean } = {},
 ): Promise<{ root: string; path: string; fileName: string; mimeType: string; size: number; contentBase64: string }> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+  if (options.enforcePhysicalContainment) {
+    const expectedRoot = workspacePhysicalRootIdentity(root);
+    const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+    const guardedStat = fsSync.statSync(safe.abs);
+    if (guardedStat.size > MAX_DOWNLOAD_FILE_SIZE) {
+      throw new Error("workspace_file_too_large");
+    }
+    const guardedRaw = fsSync.readFileSync(safe.abs);
+    return {
+      root: safe.root,
+      path: safe.relative,
+      fileName: path.basename(safe.abs),
+      mimeType: extensionMime(safe.abs),
+      size: guardedStat.size,
+      contentBase64: guardedRaw.toString("base64"),
+    };
+  }
   const stat = await fs.stat(abs);
   if (!stat.isFile()) {
     throw new Error("workspace_path_not_file");
@@ -424,21 +579,33 @@ export async function readWorkspaceFileForDownload(
   };
 }
 
-export async function writeWorkspaceFileFromBase64(
+export type WorkspaceMutationBeforeCommit = () => void | Promise<void>;
+
+type WorkspaceFileWriteResult = {
+  root: string;
+  path: string;
+  fileName: string;
+  size: number;
+  modifiedAt: string;
+};
+
+async function writeWorkspaceFileFromRaw(
   ref: WorkspaceRef,
   relativePath: string,
-  contentBase64: string,
-  overwrite = true,
-): Promise<{ root: string; path: string; fileName: string; size: number; modifiedAt: string }> {
+  raw: Buffer,
+  overwrite: boolean,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
 
-  const raw = Buffer.from(contentBase64, "base64");
   if (raw.length > MAX_UPLOAD_FILE_SIZE) {
     throw new Error("workspace_upload_too_large");
   }
 
   const parentDir = path.dirname(abs);
-  await fs.mkdir(parentDir, { recursive: true });
+  if (!beforeCommit) {
+    await fs.mkdir(parentDir, { recursive: true });
+  }
 
   if (!overwrite) {
     try {
@@ -448,6 +615,42 @@ export async function writeWorkspaceFileFromBase64(
       if (error instanceof Error && error.message === "workspace_file_exists") throw error;
       // File doesn't exist, continue.
     }
+  }
+
+  if (beforeCommit) {
+    const expectedRoot = workspacePhysicalRootIdentity(root);
+    await beforeCommit();
+    assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+      allowMissing: true,
+      rejectSymlinks: true,
+      expectedRoot,
+    });
+    fsSync.mkdirSync(parentDir, { recursive: true });
+    assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+      allowMissing: true,
+      rejectSymlinks: true,
+      expectedRoot,
+    });
+    try {
+      if (overwrite) {
+        fsSync.writeFileSync(abs, raw);
+      } else {
+        fsSync.writeFileSync(abs, raw, { flag: "wx" });
+      }
+    } catch (error) {
+      if (!overwrite && (error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new Error("workspace_file_exists");
+      }
+      throw error;
+    }
+    const stat = fsSync.statSync(abs);
+    return {
+      root,
+      path: relative,
+      fileName: path.basename(abs),
+      size: stat.size,
+      modifiedAt: stat.mtime.toISOString(),
+    };
   }
 
   await fs.writeFile(abs, raw);
@@ -461,39 +664,30 @@ export async function writeWorkspaceFileFromBase64(
   };
 }
 
+export async function writeWorkspaceFileFromBase64(
+  ref: WorkspaceRef,
+  relativePath: string,
+  contentBase64: string,
+  overwrite = true,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
+  return writeWorkspaceFileFromRaw(
+    ref,
+    relativePath,
+    Buffer.from(contentBase64, "base64"),
+    overwrite,
+    beforeCommit,
+  );
+}
+
 export async function writeWorkspaceFileFromBuffer(
   ref: WorkspaceRef,
   relativePath: string,
   raw: Buffer,
   overwrite = true,
-): Promise<{ root: string; path: string; fileName: string; size: number; modifiedAt: string }> {
-  const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
-
-  if (raw.length > MAX_UPLOAD_FILE_SIZE) {
-    throw new Error("workspace_upload_too_large");
-  }
-
-  const parentDir = path.dirname(abs);
-  await fs.mkdir(parentDir, { recursive: true });
-
-  if (!overwrite) {
-    try {
-      await fs.stat(abs);
-      throw new Error("workspace_file_exists");
-    } catch (error) {
-      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
-    }
-  }
-
-  await fs.writeFile(abs, raw);
-  const stat = await fs.stat(abs);
-  return {
-    root,
-    path: relative,
-    fileName: path.basename(abs),
-    size: stat.size,
-    modifiedAt: stat.mtime.toISOString(),
-  };
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
+  return writeWorkspaceFileFromRaw(ref, relativePath, raw, overwrite, beforeCommit);
 }
 
 export async function writeWorkspaceFileFromLocalPath(
@@ -560,13 +754,42 @@ async function resolveSafeExistingWorkspaceFile(
   return { ...resolved, rootReal };
 }
 
+function resolveSafeExistingWorkspaceFileSync(
+  ref: WorkspaceRef,
+  relativePath: string,
+  expectedRoot?: WorkspacePhysicalRootIdentity,
+): { root: string; rootReal: string; abs: string; relative: string } {
+  const resolved = resolveWorkspacePath(ref, relativePath);
+  assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  const rootReal = fsSync.realpathSync(resolved.root);
+  const stat = fsSync.lstatSync(resolved.abs);
+  if (stat.isSymbolicLink()) throw new Error("workspace_file_symlink_not_allowed");
+  if (!stat.isFile()) throw new Error("workspace_path_not_file");
+  const fileReal = fsSync.realpathSync(resolved.abs);
+  if (!resolvedPathIsWithin(rootReal, fileReal)) {
+    throw new Error("invalid_workspace_path");
+  }
+  return { ...resolved, rootReal };
+}
+
 /** Delete one regular file. Directory and symlink deletion are deliberately
  * excluded from the agent-facing file tool. */
 export async function deleteWorkspaceFile(
   ref: WorkspaceRef,
   relativePath: string,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<{ path: string }> {
   const source = await resolveSafeExistingWorkspaceFile(ref, relativePath);
+  if (beforeCommit) {
+    const expectedRoot = workspacePhysicalRootIdentity(source.root);
+    await beforeCommit();
+    const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+    fsSync.unlinkSync(commitSource.abs);
+    return { path: commitSource.relative };
+  }
   await fs.unlink(source.abs);
   return { path: source.relative };
 }
@@ -577,10 +800,44 @@ export async function moveWorkspaceFile(
   ref: WorkspaceRef,
   relativePath: string,
   destinationPath: string,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<{ from: string; path: string }> {
   const source = await resolveSafeExistingWorkspaceFile(ref, relativePath);
   const destination = resolveWorkspacePath(ref, destinationPath);
   if (!destination.relative) throw new Error("invalid_destination");
+  if (beforeCommit) {
+    try {
+      await fs.lstat(destination.abs);
+      throw new Error("workspace_file_exists");
+    } catch (error) {
+      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+      if (!isMissingPathError(error)) throw error;
+    }
+    const expectedRoot = workspacePhysicalRootIdentity(source.root);
+    await beforeCommit();
+    const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+    assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
+      allowMissing: true,
+      rejectSymlinks: true,
+      expectedRoot,
+    });
+    fsSync.mkdirSync(path.dirname(destination.abs), { recursive: true });
+    assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
+      allowMissing: true,
+      rejectSymlinks: true,
+      expectedRoot,
+    });
+    try {
+      fsSync.lstatSync(destination.abs);
+      throw new Error("workspace_file_exists");
+    } catch (error) {
+      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+      if (!isMissingPathError(error)) throw error;
+    }
+    fsSync.renameSync(commitSource.abs, destination.abs);
+    return { from: commitSource.relative, path: destination.relative };
+  }
+
   await fs.mkdir(path.dirname(destination.abs), { recursive: true });
   const parentReal = await fs.realpath(path.dirname(destination.abs));
   if (!resolvedPathIsWithin(source.rootReal, parentReal)) {

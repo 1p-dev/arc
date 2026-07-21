@@ -6,6 +6,7 @@
  */
 
 import { concatOptionalTextSegments } from "../shared/text/join-segments.js";
+import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import type { PluginRegistry } from "./registry.js";
 import type {
   PluginHookAfterCompactionEvent,
@@ -143,6 +144,16 @@ function getHooksForName<K extends PluginHookName>(
   return (registry.typedHooks as PluginHookRegistration<K>[])
     .filter((h) => h.hookName === hookName)
     .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+}
+
+function getHooksForNameAndPluginInstance<K extends PluginHookName>(
+  registry: PluginRegistry,
+  hookName: K,
+  pluginInstance: PluginInstanceIdentity,
+): PluginHookRegistration<K>[] {
+  return getHooksForName(registry, hookName).filter(
+    (hook) => hook.pluginInstance === pluginInstance,
+  );
 }
 
 function getHooksForNameAndPlugin<K extends PluginHookName>(
@@ -503,20 +514,21 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * security-sensitive caller can fail closed.
    */
   async function runBeforePromptBuildForPlugin(
-    pluginId: string,
+    pluginInstance: PluginInstanceIdentity,
     event: PluginHookBeforePromptBuildEvent,
     ctx: PluginHookAgentContext,
   ): Promise<PluginHookBeforePromptBuildResult | undefined> {
     const pluginLoaded = registry.plugins.some(
-      (plugin) => plugin.id === pluginId && plugin.status === "loaded",
+      (plugin) =>
+        plugin.status === "loaded" && getPluginInstanceIdentity(plugin) === pluginInstance,
     );
     if (!pluginLoaded) return undefined;
 
-    const hooks = getHooksForNameAndPlugin(registry, "before_prompt_build", pluginId);
+    const hooks = getHooksForNameAndPluginInstance(registry, "before_prompt_build", pluginInstance);
     if (hooks.length === 0) return undefined;
 
     logger?.debug?.(
-      `[hooks] running before_prompt_build for ${pluginId} (${hooks.length} handlers, targeted strict)`,
+      `[hooks] running before_prompt_build for ${pluginInstance.pluginId} from ${pluginInstance.source} (${hooks.length} handlers, targeted strict)`,
     );
 
     let result: PluginHookBeforePromptBuildResult | undefined;

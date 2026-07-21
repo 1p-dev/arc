@@ -1,0 +1,274 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
+import {
+  memorySystemPendingWork,
+  readSettings,
+  readSettingsForSleep,
+  zonePolicyForPath,
+} from "../../plugin/src/memory-systems.js";
+
+const roots: string[] = [];
+
+function createSystemRoot(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "memory-zone-pending-"));
+  roots.push(root);
+  fs.mkdirSync(path.join(root, "system"), { recursive: true });
+  fs.mkdirSync(path.join(root, "memory", "inbox"), { recursive: true });
+  fs.writeFileSync(path.join(root, "READ.md"), "# Read routes\n");
+  fs.writeFileSync(path.join(root, "WRITE.md"), "# Write routes\n");
+  return root;
+}
+
+function rowFor(systemRoot: string): MemorySystemRow {
+  return {
+    system_root: systemRoot,
+    is_legacy_engram: false,
+  } as MemorySystemRow;
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+describe("Memory Space nested organize-once zones", () => {
+  it("scans only the exact nested zone and reads its own manifest", () => {
+    const root = createSystemRoot();
+    const memoryRoot = path.join(root, "memory");
+    fs.mkdirSync(path.join(memoryRoot, "user", "travel"), { recursive: true });
+    fs.mkdirSync(path.join(memoryRoot, "user", "legal"), { recursive: true });
+    fs.writeFileSync(path.join(memoryRoot, "user", "travel", "filed.md"), "filed\n");
+    fs.writeFileSync(path.join(memoryRoot, "user", "travel", "fresh.md"), "fresh\n");
+    fs.writeFileSync(path.join(memoryRoot, "user", "legal", "contract.md"), "legal\n");
+    fs.writeFileSync(
+      path.join(memoryRoot, "user", ".organized.json"),
+      JSON.stringify(["user/travel/fresh.md"]),
+    );
+    fs.writeFileSync(
+      path.join(memoryRoot, "user", "travel", ".organized.json"),
+      JSON.stringify(["user/travel/filed.md"]),
+    );
+    fs.writeFileSync(
+      path.join(root, "system", "settings.json"),
+      JSON.stringify({
+        zones: [{ path: "user/travel", policy: "organize-once" }],
+      }),
+    );
+
+    const pending = memorySystemPendingWork(rowFor(root));
+    expect(pending.hasWork).toBe(true);
+    expect(pending.organizeOnce).toEqual([
+      {
+        zone: "user/travel",
+        newFiles: ["user/travel/fresh.md"],
+      },
+    ]);
+  });
+
+  it("drops traversal zones while retaining a valid nested sibling", () => {
+    const root = createSystemRoot();
+    fs.writeFileSync(
+      path.join(root, "system", "settings.json"),
+      JSON.stringify({
+        zones: [
+          { path: "../outside", policy: "organize-once" },
+          { path: "user/travel/", policy: "organize-once" },
+        ],
+      }),
+    );
+
+    expect(readSettings(root).zones).toEqual([{ path: "user/travel", policy: "organize-once" }]);
+    expect(() => readSettingsForSleep(root)).toThrow("engram_sleep_zones_invalid");
+  });
+
+  it("rejects malformed or ambiguous sleep zone maps but permits deterministic nesting", () => {
+    const root = createSystemRoot();
+    const settingsPath = path.join(root, "system", "settings.json");
+
+    fs.writeFileSync(settingsPath, "not json");
+    expect(() => readSettingsForSleep(root)).toThrow("engram_sleep_settings_invalid_json");
+
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        zones: [
+          { path: "user", policy: "organize-once" },
+          { path: "USER", policy: "curated" },
+        ],
+      }),
+    );
+    expect(() => readSettingsForSleep(root)).toThrow("engram_sleep_zones_ambiguous");
+
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        zones: [
+          { path: "archive", policy: "untouched" },
+          { path: "archive/reopened", policy: "curated" },
+        ],
+      }),
+    );
+    expect(() => readSettingsForSleep(root)).toThrow("engram_sleep_zones_ambiguous");
+
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        zones: [
+          { path: "user", policy: "organize-once" },
+          { path: "user/travel", policy: "curated" },
+          { path: "user/travel/external", policy: "untouched" },
+        ],
+      }),
+    );
+    expect(readSettingsForSleep(root).zones).toHaveLength(3);
+  });
+
+  it("treats missing optional folders as empty but rejects an invalid inbox", () => {
+    const root = createSystemRoot();
+    const inbox = path.join(root, "memory", "inbox");
+    fs.rmSync(inbox, { recursive: true });
+    expect(memorySystemPendingWork(rowFor(root))).toMatchObject({
+      hasWork: false,
+      inboxEntries: [],
+      organizeOnce: [],
+    });
+
+    fs.writeFileSync(inbox, "not a directory\n");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_inbox_unsafe");
+  });
+
+  it("rejects a symlinked inbox and a symlinked direct Markdown entry", () => {
+    const root = createSystemRoot();
+    const inbox = path.join(root, "memory", "inbox");
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-zone-outside-"));
+    roots.push(outside);
+    fs.rmSync(inbox, { recursive: true });
+    fs.symlinkSync(outside, inbox, "junction");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_inbox_unsafe");
+
+    fs.rmSync(inbox);
+    fs.mkdirSync(inbox);
+    const outsideNote = path.join(outside, "outside.md");
+    fs.writeFileSync(outsideNote, "outside\n");
+    fs.symlinkSync(outsideNote, path.join(inbox, "linked.md"), "file");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_pending_inbox_entry_unsafe:linked.md",
+    );
+  });
+
+  it("rejects unsafe organize-once roots and malformed manifests", () => {
+    const root = createSystemRoot();
+    const userZone = path.join(root, "memory", "user");
+    fs.writeFileSync(
+      path.join(root, "system", "settings.json"),
+      JSON.stringify({ zones: [{ path: "user", policy: "organize-once" }] }),
+    );
+    fs.writeFileSync(userZone, "not a directory\n");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_zone_unsafe:user");
+
+    fs.rmSync(userZone);
+    fs.mkdirSync(userZone);
+    fs.writeFileSync(path.join(userZone, "fresh.md"), "fresh\n");
+    fs.writeFileSync(path.join(userZone, ".organized.json"), "not json");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_pending_manifest_invalid:user",
+    );
+
+    fs.rmSync(userZone, { recursive: true });
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-zone-outside-"));
+    roots.push(outside);
+    fs.symlinkSync(outside, userZone, "junction");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_zone_unsafe:user");
+  });
+
+  it("validates both Memory Space contracts before reporting pending work", () => {
+    const root = createSystemRoot();
+    fs.rmSync(path.join(root, "WRITE.md"));
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_sleep_contract_missing:WRITE.md",
+    );
+
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-contract-outside-"));
+    roots.push(outside);
+    const outsideRead = path.join(outside, "READ.md");
+    fs.writeFileSync(outsideRead, "outside\n");
+    fs.rmSync(path.join(root, "READ.md"));
+    fs.symlinkSync(outsideRead, path.join(root, "READ.md"), "file");
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_sleep_contract_unsafe:READ.md",
+    );
+  });
+
+  it("uses the longest configured zone path and treats mounts as untouched", () => {
+    const settings = {
+      ...readSettings(createSystemRoot()),
+      zones: [
+        { path: "user", policy: "organize-once" as const },
+        { path: "user/travel", policy: "curated" as const },
+        {
+          path: "user/travel/external",
+          policy: "curated" as const,
+          mount: "drive:test",
+        },
+      ],
+    };
+
+    expect(zonePolicyForPath(settings, "user/file.md")).toBe("organize-once");
+    expect(zonePolicyForPath(settings, "user/travel/plan.md")).toBe("curated");
+    expect(zonePolicyForPath(settings, "/user/travel/external/file.md")).toBe("untouched");
+    expect(zonePolicyForPath(settings, "userland/file.md")).toBeNull();
+  });
+
+  it("assigns each pending file only to its deepest configured zone", () => {
+    const root = createSystemRoot();
+    const memoryRoot = path.join(root, "memory");
+    for (const directory of ["user", "user/travel", "user/legal", "user/projects"]) {
+      fs.mkdirSync(path.join(memoryRoot, ...directory.split("/")), { recursive: true });
+    }
+    fs.writeFileSync(path.join(memoryRoot, "user", "direct.md"), "parent\n");
+    fs.writeFileSync(path.join(memoryRoot, "user", "travel", "private.md"), "untouched\n");
+    fs.writeFileSync(path.join(memoryRoot, "user", "legal", "reference.md"), "sharded\n");
+    fs.writeFileSync(path.join(memoryRoot, "user", "projects", "fresh.md"), "nested\n");
+    fs.writeFileSync(
+      path.join(root, "system", "settings.json"),
+      JSON.stringify({
+        zones: [
+          { path: "user", policy: "organize-once" },
+          { path: "user/travel", policy: "curated", mount: "drive:test" },
+          { path: "user/legal", policy: "sharded" },
+          { path: "user/projects", policy: "organize-once" },
+        ],
+      }),
+    );
+
+    expect(memorySystemPendingWork(rowFor(root)).organizeOnce).toEqual([
+      { zone: "user", newFiles: ["user/direct.md"] },
+      { zone: "user/projects", newFiles: ["user/projects/fresh.md"] },
+    ]);
+  });
+
+  it("prunes frozen nested Memory Space roots before traversing organize-once work", () => {
+    const root = createSystemRoot();
+    const memoryRoot = path.join(root, "memory");
+    fs.mkdirSync(path.join(memoryRoot, "user", "nested", "deep"), { recursive: true });
+    fs.writeFileSync(path.join(memoryRoot, "user", "direct.md"), "parent\n");
+    fs.writeFileSync(
+      path.join(memoryRoot, "user", "nested", "deep", "private.md"),
+      "child\n",
+    );
+    fs.writeFileSync(
+      path.join(root, "system", "settings.json"),
+      JSON.stringify({ zones: [{ path: "user", policy: "organize-once" }] }),
+    );
+
+    expect(memorySystemPendingWork(rowFor(root), ["memory/user/nested"]).organizeOnce).toEqual([
+      { zone: "user", newFiles: ["user/direct.md"] },
+    ]);
+  });
+});

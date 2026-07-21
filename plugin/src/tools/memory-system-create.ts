@@ -32,6 +32,7 @@ import {
   applySettingsToRow,
   DEFAULT_SETTINGS,
   DEFAULT_ZONES,
+  MEMORY_SYSTEM_SLUG_RE,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
@@ -61,8 +62,6 @@ function log(event: string, fields: Record<string, unknown> = {}): void {
   for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
   console.log(parts.join(" "));
 }
-
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
  * Guarantee the README leads with `# <title>` (the display-title source of
@@ -202,8 +201,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!SLUG_RE.test(slug)) {
-          return err("invalid_slug", `slug must match ${SLUG_RE} (got "${slug}")`);
+        if (!MEMORY_SYSTEM_SLUG_RE.test(slug)) {
+          return err(
+            "invalid_slug",
+            `slug must match ${MEMORY_SYSTEM_SLUG_RE} (got "${slug}")`,
+          );
         }
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";

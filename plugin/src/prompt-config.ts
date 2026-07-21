@@ -15,7 +15,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
-import { TOOLS_ENGRAM } from "./agent-tool-groups.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -621,7 +620,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "save_memory",
     "oc_context_usage",
   ],
-  engram: [...TOOLS_ENGRAM],
+  engram: [],
   passthrough: [],
 };
 
@@ -688,7 +687,7 @@ export function getEffectiveToolsConfig(
   isSandbox: boolean = false,
 ): ToolsConfig {
   if (agentId === "engram") {
-    return { forceLoaded: [...TOOLS_ENGRAM], hinted: [] };
+    return { forceLoaded: [], hinted: [] };
   }
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
@@ -796,8 +795,8 @@ function migrateConfig(config: any): PromptConfig {
  * plugin's before_prompt_build hook full control over the system prompt and
  * keeps EasyClaw from emitting its built-in base prompt sections.
  *
- * Passthrough and Engram keep "none". Engram's hook replaces it with its sole
- * base-prompt skill; everything else is coerced to "custom".
+ * Passthrough and Engram keep "none". EasyClaw supplies Engram's complete
+ * gateway-owned base prompt; everything else is coerced to "custom".
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
   const mode = config.basePrompt?.mode;
@@ -858,8 +857,8 @@ function defaultPassthroughConfig(): PromptConfig {
 function defaultEngramConfig(): PromptConfig {
   return {
     version: 2,
-    // The prompt hook replaces suppression with the sole engram-base-prompt
-    // body. Using "none" also prevents EasyClaw's native base prompt.
+    // EasyClaw supplies Engram's complete native prompt. Keep the plugin's
+    // ordinary prompt builder and bootstrap content disabled for this role.
     basePrompt: { mode: "none" },
     bootstrap: {
       standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
@@ -870,7 +869,7 @@ function defaultEngramConfig(): PromptConfig {
       skillPreload: false,
     },
     skills: { forceLoaded: [], hinted: [] },
-    tools: { forceLoaded: [...TOOLS_ENGRAM], hinted: [] },
+    tools: { forceLoaded: [], hinted: [] },
   };
 }
 

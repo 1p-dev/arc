@@ -1,0 +1,345 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { NativeEngramActiveTarget } from "../../easyclaw/src/engram/active-target.js";
+import type { EngramTargetBinding } from "../../easyclaw/src/engram/types.js";
+
+import {
+  assertEngramManifestWriteIsMonotonic,
+  assertEngramMutationAllowed,
+  type EngramMutationRequest,
+} from "../../easyclaw/src/engram/mutation-policy.js";
+
+function target(
+  overrides: Partial<EngramTargetBinding> = {},
+  pendingSnapshot: string[] = ["zone:user:user/fresh.md"],
+): NativeEngramActiveTarget {
+  return {
+    slug: "test-memory",
+    sessionKey: "agent:engram:sleep:test-memory:1",
+    pendingSnapshot,
+    targetBinding: {
+      memoryId: "11111111-1111-4111-8111-111111111111",
+      bindingVersion: 1,
+      rootFingerprint: "fingerprint",
+      workspaceId: "workspace-1",
+      basePath: "memories/test-memory",
+      foldSourceId: "fold:test-memory",
+      foldProjectSlug: "test-memory",
+      foldProjectId: "fold-project-id",
+      foldEndpointUrl: "https://fold.invalid",
+      layout: "two-zone",
+      indexedRoot: "memory",
+      excludedRoots: [],
+      zones: [
+        { path: "inbox", policy: "curated" },
+        { path: "concepts", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "user", policy: "organize-once" },
+        { path: "user/legal", policy: "untouched" },
+        { path: "archive", policy: "untouched" },
+      ],
+      ...overrides,
+    },
+  };
+}
+
+function expectAllowed(active: NativeEngramActiveTarget, request: EngramMutationRequest): void {
+  expect(() => assertEngramMutationAllowed(active, request)).not.toThrow();
+}
+
+function expectDenied(active: NativeEngramActiveTarget, request: EngramMutationRequest): void {
+  expect(() => assertEngramMutationAllowed(active, request)).toThrow(
+    "engram_mutation_outside_sleep_policy",
+  );
+}
+
+describe("Engram mutation policy", () => {
+  it("permits normal curation and mechanical sharding", () => {
+    const active = target();
+
+    expectAllowed(active, { kind: "write", path: "memory/concepts/topic.md" });
+    expectAllowed(active, { kind: "edit", path: "memory/inbox/note.md" });
+    expectAllowed(active, { kind: "delete", path: "memory/concepts/stale.md" });
+    expectAllowed(active, {
+      kind: "move",
+      path: "memory/inbox/note.md",
+      destinationPath: "memory/concepts/note.md",
+    });
+    expectAllowed(active, { kind: "write", path: "memory/library/2026/source.md" });
+    expectAllowed(active, {
+      kind: "move",
+      path: "memory/library/source.md",
+      destinationPath: "memory/library/2026/source.md",
+    });
+  });
+
+  it("allows only write and edit for the root contracts", () => {
+    const active = target();
+
+    for (const path of ["READ.md", "WRITE.md"]) {
+      expectAllowed(active, { kind: "write", path });
+      expectAllowed(active, { kind: "edit", path });
+      expectDenied(active, { kind: "delete", path });
+      expectDenied(active, {
+        kind: "move",
+        path,
+        destinationPath: "memory/concepts/contract.md",
+      });
+      expectDenied(active, {
+        kind: "move",
+        path: "memory/concepts/topic.md",
+        destinationPath: path,
+      });
+    }
+  });
+
+  it("denies README, system, unknown, untouched and invalid paths", () => {
+    const active = target();
+
+    for (const path of [
+      "README.md",
+      "system/settings.json",
+      "memory/unknown/file.md",
+      "memory/archive/file.md",
+      "memory/user/legal/contract.md",
+    ]) {
+      expectDenied(active, { kind: "write", path });
+      expectDenied(active, { kind: "edit", path });
+      expectDenied(active, { kind: "delete", path });
+    }
+    expect(() =>
+      assertEngramMutationAllowed(active, { kind: "write", path: "../outside.md" }),
+    ).toThrow("engram_mutation_path_invalid");
+  });
+
+  it("keeps legacy memory.md as the only legacy indexed-root exception", () => {
+    const legacy = target({
+      layout: "legacy",
+      indexedRoot: ".",
+      zones: [{ path: "inbox", policy: "curated" }],
+    });
+
+    expectAllowed(legacy, { kind: "write", path: "memory.md" });
+    expectAllowed(legacy, { kind: "edit", path: "memory.md" });
+    expectDenied(legacy, { kind: "delete", path: "memory.md" });
+    expectDenied(legacy, {
+      kind: "move",
+      path: "memory.md",
+      destinationPath: "inbox/memory.md",
+    });
+    expectDenied(target(), { kind: "write", path: "memory/memory.md" });
+  });
+
+  it("lets organize-once move only fresh files within the same zone and update its manifest", () => {
+    const active = target();
+
+    expectAllowed(active, { kind: "write", path: "memory/user/.organized.json" });
+    expectDenied(active, { kind: "edit", path: "memory/user/.organized.json" });
+    expectDenied(active, { kind: "delete", path: "memory/user/.organized.json" });
+    expectAllowed(active, {
+      kind: "move",
+      path: "memory/user/fresh.md",
+      destinationPath: "memory/user/travel/fresh.md",
+    });
+
+    expectDenied(active, { kind: "write", path: "memory/user/fresh.md" });
+    expectDenied(active, { kind: "edit", path: "memory/user/fresh.md" });
+    expectDenied(active, { kind: "delete", path: "memory/user/fresh.md" });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/user/settled.md",
+      destinationPath: "memory/user/travel/settled.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/user/fresh.md",
+      destinationPath: "memory/concepts/fresh.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/concepts/topic.md",
+      destinationPath: "memory/user/topic.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/user/.organized.json",
+      destinationPath: "memory/user/manifest-backup.json",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/user/fresh.md",
+      destinationPath: "memory/user/.organized.json",
+    });
+  });
+
+  it("checks both move endpoints and honours the deepest nested zone", () => {
+    const active = target();
+
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/archive/source.md",
+      destinationPath: "memory/concepts/source.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/concepts/source.md",
+      destinationPath: "memory/archive/source.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/user/fresh.md",
+      destinationPath: "memory/user/legal/fresh.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/concepts/source.md",
+      destinationPath: "memory/unknown/source.md",
+    });
+  });
+
+  it("requires append-only final paths and safely migrates a non-array manifest", () => {
+    const root = mkdtempSync(join(tmpdir(), "engram-manifest-policy-"));
+    const manifest = join(root, "memory", "user", ".organized.json");
+    mkdirSync(join(root, "memory", "user"), { recursive: true });
+    writeFileSync(
+      manifest,
+      JSON.stringify([
+        "user/absent-history.md",
+        { original: "user/present.md", filed: "user/topic/present.md" },
+      ]),
+    );
+    writeFileSync(join(root, "memory", "user", "new.md"), "new\n");
+
+    try {
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/new.md"]),
+          root,
+          "memory/user/.organized.json",
+          "not json",
+        ),
+      ).toThrow("engram_manifest_json_invalid");
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/new.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([{ original: "user/present.md", filed: "user/topic/present.md" }]),
+        ),
+      ).toThrow("engram_manifest_history_removal");
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/new.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            "user/new.md",
+          ]),
+        ),
+      ).not.toThrow();
+
+      mkdirSync(join(root, "memory", "user", "topic"), { recursive: true });
+      writeFileSync(join(root, "memory", "user", "topic", "fresh.md"), "moved\n");
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/fresh.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            "user/topic/fresh.md",
+          ]),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/fresh.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            { original: "user/fresh.md", filed: "user/topic/fresh.md" },
+          ]),
+        ),
+      ).toThrow("engram_manifest_entry_invalid");
+
+      mkdirSync(join(root, "memory", "concepts"), { recursive: true });
+      writeFileSync(join(root, "memory", "concepts", "fresh.md"), "wrong zone\n");
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/fresh.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            "concepts/fresh.md",
+          ]),
+        ),
+      ).toThrow("engram_manifest_destination_outside_zone");
+
+      writeFileSync(join(root, "memory", "user", "fresh.md"), "not moved\n");
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/fresh.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            "user/topic/fresh.md",
+          ]),
+        ),
+      ).toThrow("engram_manifest_move_not_proven");
+
+      mkdirSync(join(root, "memory", "user", "legal"), { recursive: true });
+      writeFileSync(join(root, "memory", "user", "legal", "private.md"), "private\n");
+      symlinkSync(
+        join(root, "memory", "user", "legal", "private.md"),
+        join(root, "memory", "user", "linked.md"),
+        "file",
+      );
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/link-source.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([
+            "user/absent-history.md",
+            { original: "user/present.md", filed: "user/topic/present.md" },
+            "user/linked.md",
+          ]),
+        ),
+      ).toThrow("engram_manifest_destination_invalid");
+
+      const legacyValue = { files: ["user/legacy.md"], version: 1 };
+      writeFileSync(manifest, JSON.stringify(legacyValue));
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/new.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify([legacyValue, "user/new.md"]),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        assertEngramManifestWriteIsMonotonic(
+          target({}, ["zone:user:user/new.md"]),
+          root,
+          "memory/user/.organized.json",
+          JSON.stringify(["user/new.md"]),
+        ),
+      ).toThrow("engram_manifest_history_removal");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

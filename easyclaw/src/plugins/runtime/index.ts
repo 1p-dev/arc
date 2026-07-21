@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { resolveStateDir } from "../../config/paths.js";
 import { createPluginScopedEngramRuntime } from "../../engram/adapter-registry.js";
+import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import {
   listRuntimeImageGenerationProviders,
   generateImage,
@@ -290,6 +291,7 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
   const runtime = {
     version: resolveVersion(),
     engram: createPluginScopedEngramRuntime(undefined),
+    memorySpaces: createPluginScopedMemorySpacesRuntime(undefined),
     config: createRuntimeConfig(),
     agent: createRuntimeAgent(),
     subagent: createLateBindingSubagent(

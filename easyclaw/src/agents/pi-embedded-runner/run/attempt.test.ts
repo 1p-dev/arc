@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../../config/config.js";
-import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../../engram/runtime-policy.js";
-import { TRUSTED_ENGRAM_PLUGIN_ID } from "../../../engram/trusted-plugin.js";
+import { readEngramBasePrompt } from "../../../engram/base-prompt.js";
 import { appendBootstrapPromptWarning } from "../../bootstrap-budget.js";
 import { resolveOllamaBaseUrlForRun } from "../../ollama-stream.js";
 import { buildAgentSystemPrompt } from "../../system-prompt.js";
@@ -157,52 +156,10 @@ describe("resolvePromptBuildHookResult", () => {
 });
 
 describe("resolveEngramPromptBuildResult", () => {
-  function createHookRunner(
-    runBeforePromptBuildForPlugin: () => Promise<{ systemPrompt?: string } | undefined>,
-  ) {
-    return {
-      hasHooks: vi.fn(() => true),
-      runBeforePromptBuild: vi.fn(async () => ({ systemPrompt: "untrusted plugin prompt" })),
-      runBeforePromptBuildForPlugin: vi.fn(runBeforePromptBuildForPlugin),
-      runBeforeAgentStart: vi.fn(async () => undefined),
-    };
-  }
-
-  it("accepts only a positively supplied canonical system prompt", async () => {
-    const hookRunner = createHookRunner(async () => ({
-      systemPrompt: "  canonical Engram  ",
-    }));
-
-    await expect(
-      resolveEngramPromptBuildResult({ prompt: "sleep", hookCtx: {}, hookRunner }),
-    ).resolves.toEqual({
+  it("loads the gateway-owned prompt without consulting plugin hooks", async () => {
+    await expect(resolveEngramPromptBuildResult({})).resolves.toEqual({
       canonicalPromptAvailable: true,
-      systemPrompt: "canonical Engram",
-    });
-    expect(hookRunner.runBeforePromptBuildForPlugin).toHaveBeenCalledWith(
-      TRUSTED_ENGRAM_PLUGIN_ID,
-      { prompt: "sleep", messages: [], phase: "context" },
-      {},
-    );
-    expect(hookRunner.runBeforePromptBuild).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["missing hook", null],
-    ["empty hook result", createHookRunner(async () => ({ systemPrompt: "   " }))],
-    ["missing trusted hook result", createHookRunner(async () => undefined)],
-    [
-      "failed hook",
-      createHookRunner(async () => {
-        throw new Error("hook unavailable");
-      }),
-    ],
-  ])("uses the fixed completion-only prompt for %s", async (_label, hookRunner) => {
-    await expect(
-      resolveEngramPromptBuildResult({ prompt: "sleep", hookCtx: {}, hookRunner }),
-    ).resolves.toEqual({
-      canonicalPromptAvailable: false,
-      systemPrompt: ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT,
+      systemPrompt: readEngramBasePrompt(),
     });
   });
 });

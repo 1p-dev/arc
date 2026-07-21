@@ -62,7 +62,7 @@ export function verifiedEngramProgress(
   before: readonly string[],
   after: readonly string[],
 ): boolean {
-  if (after.length === 0) return before.length > 0;
-  const remaining = new Set(after);
-  return before.some((key) => !remaining.has(key));
+  if (after.length >= before.length) return false;
+  const original = new Set(before);
+  return after.every((key) => original.has(key));
 }

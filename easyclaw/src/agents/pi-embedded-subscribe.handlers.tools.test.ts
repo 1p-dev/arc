@@ -178,6 +178,39 @@ describe("handleToolExecutionEnd cron.add commitment tracking", () => {
   });
 });
 
+describe("handleToolExecutionEnd plugin isolation", () => {
+  it("does not expose Engram tool arguments or results to after_tool_call hooks", async () => {
+    const { ctx } = createTestContext();
+    const hasHooks = vi.fn(() => true);
+    const runAfterToolCall = vi.fn(async () => {});
+    ctx.params.agentId = "engram";
+    ctx.hookRunner = { hasHooks, runAfterToolCall } as never;
+
+    await handleToolExecutionStart(
+      ctx as never,
+      {
+        type: "tool_execution_start",
+        toolName: "workspace_read_file",
+        toolCallId: "engram-tool-1",
+        args: { path: "memory/inbox/private.md" },
+      } as never,
+    );
+    await handleToolExecutionEnd(
+      ctx as never,
+      {
+        type: "tool_execution_end",
+        toolName: "workspace_read_file",
+        toolCallId: "engram-tool-1",
+        isError: false,
+        result: { content: [{ type: "text", text: "private memory" }] },
+      } as never,
+    );
+
+    expect(hasHooks).not.toHaveBeenCalled();
+    expect(runAfterToolCall).not.toHaveBeenCalled();
+  });
+});
+
 describe("handleToolExecutionEnd exec approval prompts", () => {
   it("emits a deterministic approval payload and marks assistant output suppressed", async () => {
     const { ctx } = createTestContext();

@@ -1,10 +1,7 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,13 +9,6 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const engramBridge = vi.hoisted(() => ({
-  activeTarget: null as { slug: string; sessionKey: string } | null,
-}));
-
-vi.mock("openclaw/plugin-sdk/engram", () => ({
-  getActiveEngramTarget: vi.fn(async () => engramBridge.activeTarget),
-}));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
@@ -52,21 +42,11 @@ import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js"
 import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
-import {
-  createEngramWorkspaceDeleteFileTool,
-  createEngramWorkspaceEditFileTool,
-  createEngramWorkspaceListFilesTool,
-  createEngramWorkspaceMoveFileTool,
-  createEngramWorkspaceReadFileTool,
-  createEngramWorkspaceSearchTool,
-  createEngramWorkspaceWriteFileTool,
-} from "../../plugin/src/tools/engram-workspace.js";
 import type { Workspace } from "../../plugin/src/types.js";
 
 let directory: string;
 
 beforeEach(() => {
-  engramBridge.activeTarget = null;
   directory = mkdtempSync(join(tmpdir(), "workspace-project-access-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
@@ -121,11 +101,13 @@ function insertJob(input: {
       input.id,
       now,
       now,
-      JSON.stringify([{
-        workspaceId: input.workspaceId,
-        uri: input.workspaceUri,
-        path: input.basePath,
-      }]),
+      JSON.stringify([
+        {
+          workspaceId: input.workspaceId,
+          uri: input.workspaceUri,
+          path: input.basePath,
+        },
+      ]),
     );
 }
 
@@ -163,17 +145,14 @@ describe("Workspace project access", () => {
       agentId: "engram",
     });
 
-    await expect(requireWorkspaceAccess(
-      workspace.id,
-      { agentId: "engram", projectId: project.id },
-      "manage",
-    )).rejects.toThrow("protected_system_agent");
-    await expect(workspaceUpdate(workspace.id, { name: "Replacement" }))
-      .rejects.toThrow("protected_system_agent");
-    await expect(workspaceSetDefault(workspace.id))
-      .rejects.toThrow("protected_system_agent");
-    await expect(workspaceDelete(workspace.id))
-      .rejects.toThrow("protected_system_agent");
+    await expect(
+      requireWorkspaceAccess(workspace.id, { agentId: "engram", projectId: project.id }, "manage"),
+    ).rejects.toThrow("protected_system_agent");
+    await expect(workspaceUpdate(workspace.id, { name: "Replacement" })).rejects.toThrow(
+      "protected_system_agent",
+    );
+    await expect(workspaceSetDefault(workspace.id)).rejects.toThrow("protected_system_agent");
+    await expect(workspaceDelete(workspace.id)).rejects.toThrow("protected_system_agent");
   });
 
   it("filters unrelated Workspaces and separates use from manage", async () => {
@@ -339,35 +318,53 @@ describe("Workspace project access", () => {
     );
     expect(listed.map((workspace) => workspace.id)).not.toContain(unrelated.id);
 
-    const read = payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: readable.id,
-      path: "note.txt",
-    }));
+    const read = payload(
+      await createWorkspaceReadFileTool(context).execute("call", {
+        workspaceId: readable.id,
+        path: "note.txt",
+      }),
+    );
     expect(read.content).toBe("project knowledge");
-    expect(payload(await createWorkspacePreviewTool(context).execute("call", {
-      workspaceId: readable.id,
-      path: "note.txt",
-    }))).toMatchObject({ action: "preview_file", workspaceId: readable.id });
+    expect(
+      payload(
+        await createWorkspacePreviewTool(context).execute("call", {
+          workspaceId: readable.id,
+          path: "note.txt",
+        }),
+      ),
+    ).toMatchObject({ action: "preview_file", workspaceId: readable.id });
 
-    expect(payload(await createWorkspaceGetTool(context).execute("call", {
-      workspaceId: unrelated.id,
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceGetTool(context).execute("call", {
+          workspaceId: unrelated.id,
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_get_failed",
       message: "workspace_not_found_or_inaccessible",
     });
-    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
-      workspaceId: readable.id,
-      path: "blocked.txt",
-      content: "blocked",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: readable.id,
+          path: "blocked.txt",
+          content: "blocked",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_write_file_failed",
       message: "workspace_manage_access_required",
     });
-    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
-      workspaceId: writable.id,
-      path: "allowed.txt",
-      content: "allowed",
-    }))).toMatchObject({ message: "File written: allowed.txt" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: writable.id,
+          path: "allowed.txt",
+          content: "allowed",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: allowed.txt" });
   });
 
   it("grants a project job only its recorded Workspace basePath", async () => {
@@ -406,29 +403,45 @@ describe("Workspace project access", () => {
     });
     const context: WorkspaceCallerContext = { agentId: "worker-a", projectId: current.id };
 
-    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: shared.id,
-      basePath: ownBasePath,
-      path: "input.txt",
-    }))).toMatchObject({ content: "current input" });
-    expect(payload(await createWorkspaceWriteFileTool(context).execute("call", {
-      workspaceId: shared.id,
-      basePath: ownBasePath,
-      path: "plan.md",
-      content: "# Plan",
-    }))).toMatchObject({ message: "File written: plan.md" });
-    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: shared.id,
-      path: "jobs/2026/July/current-job/input.txt",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          basePath: ownBasePath,
+          path: "input.txt",
+        }),
+      ),
+    ).toMatchObject({ content: "current input" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          basePath: ownBasePath,
+          path: "plan.md",
+          content: "# Plan",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: plan.md" });
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          path: "jobs/2026/July/current-job/input.txt",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_read_file_failed",
       message: "workspace_not_found_or_inaccessible",
     });
-    expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
-      workspaceId: shared.id,
-      basePath: otherBasePath,
-      path: "secret.txt",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          basePath: otherBasePath,
+          path: "secret.txt",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_read_file_failed",
       message: "workspace_not_found_or_inaccessible",
     });
@@ -475,31 +488,47 @@ describe("Workspace project access", () => {
       agentId: "worker-a",
       projectId: current.id,
     };
-    expect(payload(await createWorkspaceReadFileTool(currentContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-use-only/existing.md",
-    }))).toMatchObject({ content: "before" });
-    expect(payload(await createWorkspaceReadFileTool(currentContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-managed/existing.md",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(currentContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-use-only/existing.md",
+        }),
+      ),
+    ).toMatchObject({ content: "before" });
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(currentContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-managed/existing.md",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_read_file_failed",
       message: "memory_read_access_required",
     });
-    expect(payload(await createWorkspaceWriteFileTool(currentContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-use-only/new.md",
-      content: "blocked",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(currentContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-use-only/new.md",
+          content: "blocked",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_write_file_failed",
       message: "memory_write_access_required",
     });
-    expect(payload(await createWorkspaceEditFileTool(currentContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-use-only/existing.md",
-      old_string: "before",
-      new_string: "blocked",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceEditFileTool(currentContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-use-only/existing.md",
+          old_string: "before",
+          new_string: "blocked",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_edit_file_failed",
       message: "memory_write_access_required",
     });
@@ -508,21 +537,33 @@ describe("Workspace project access", () => {
       agentId: "worker-a",
       projectId: other.id,
     };
-    expect(payload(await createWorkspaceReadFileTool(otherContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-managed/existing.md",
-    }))).toMatchObject({ content: "before" });
-    expect(payload(await createWorkspaceWriteFileTool(otherContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-managed/new.md",
-      content: "allowed",
-    }))).toMatchObject({ message: "File written: memory-managed/new.md" });
-    expect(payload(await createWorkspaceEditFileTool(otherContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "memory-managed/existing.md",
-      old_string: "before",
-      new_string: "after",
-    }))).toMatchObject({ message: "Edited memory-managed/existing.md (1 replacement)." });
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(otherContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-managed/existing.md",
+        }),
+      ),
+    ).toMatchObject({ content: "before" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(otherContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-managed/new.md",
+          content: "allowed",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: memory-managed/new.md" });
+    expect(
+      payload(
+        await createWorkspaceEditFileTool(otherContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "memory-managed/existing.md",
+          old_string: "before",
+          new_string: "after",
+        }),
+      ),
+    ).toMatchObject({ message: "Edited memory-managed/existing.md (1 replacement)." });
   });
 
   it("honours inherited project Memory policy in file tools and save_memory", async () => {
@@ -550,16 +591,22 @@ describe("Workspace project access", () => {
       agentId: "worker-a",
       projectId: child.id,
     };
-    expect(payload(await createWorkspaceReadFileTool(directChildContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "inherited-memory/existing.md",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(directChildContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "inherited-memory/existing.md",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_read_file_failed",
       message: "memory_read_access_required",
     });
-    expect(await createSaveMemoryTool(undefined, directChildContext).execute("save", {
-      target_slug: "inherited-memory",
-    })).toMatchObject({
+    expect(
+      await createSaveMemoryTool(undefined, directChildContext).execute("save", {
+        target_slug: "inherited-memory",
+      }),
+    ).toMatchObject({
       status: "error",
       error: "write_access_denied",
     });
@@ -568,178 +615,28 @@ describe("Workspace project access", () => {
       ...directChildContext,
       inheritedProjectIds: [parent.id],
     };
-    expect(payload(await createWorkspaceReadFileTool(inheritedContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "inherited-memory/existing.md",
-    }))).toMatchObject({ content: "inherited knowledge" });
-    expect(payload(await createWorkspaceWriteFileTool(inheritedContext).execute("call", {
-      workspaceId: workspace.id,
-      path: "inherited-memory/new.md",
-      content: "inherited write",
-    }))).toMatchObject({ message: "File written: inherited-memory/new.md" });
-    expect(await createSaveMemoryTool(undefined, inheritedContext).execute("save", {
-      target_slug: "inherited-memory",
-    })).toContain("# Memory System: `inherited-memory`");
-  });
-
-  it("binds Engram's reduced file tools to the active durable sleep target", async () => {
-    const other = createProject({ name: "Sleep target project" });
-    const workspace = await createWorkspace({ name: "Sleep container", projectIds: [other.id] });
-    const targetRoot = join(workspace.localPath, "sleep-target");
-    const siblingRoot = join(workspace.localPath, "sleep-sibling");
-    mkdirSync(targetRoot, { recursive: true });
-    mkdirSync(siblingRoot, { recursive: true });
-    writeFileSync(join(targetRoot, "inbox.md"), "pending", "utf8");
-    writeFileSync(join(siblingRoot, "private.md"), "sibling", "utf8");
-    insertSharedMemory({
-      slug: "sleep-target",
-      workspacePath: workspace.localPath,
-      systemRoot: targetRoot,
-    });
-    insertSharedMemory({
-      slug: "sleep-sibling",
-      workspacePath: workspace.localPath,
-      systemRoot: siblingRoot,
-    });
-    const context: WorkspaceCallerContext = {
-      agentId: "engram",
-      sessionKey: "agent:engram:sleep:sleep-target:123456",
-    };
-    engramBridge.activeTarget = {
-      slug: "sleep-target",
-      sessionKey: context.sessionKey!,
-    };
-
-    const readTool = createEngramWorkspaceReadFileTool(context);
-    expect(readTool.parameters).not.toHaveProperty("properties.workspaceId");
-    expect(readTool.parameters).not.toHaveProperty("properties.basePath");
-
-    expect(payload(await readTool.execute("call", {
-      path: "inbox.md",
-    }))).toMatchObject({ content: "pending" });
-    expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("call", {
-      path: "consolidated.md",
-      content: "done",
-    }))).toMatchObject({ message: "File written: consolidated.md" });
-    expect(payload(await createEngramWorkspaceMoveFileTool(context).execute("call", {
-      path: "inbox.md",
-      destinationPath: "unsorted/inbox.md",
-    }))).toMatchObject({
-      from: "inbox.md",
-      path: "unsorted/inbox.md",
-    });
-    expect(payload(await createEngramWorkspaceDeleteFileTool(context).execute("call", {
-      path: "unsorted/inbox.md",
-    }))).toMatchObject({ deleted: true });
-    expect(payload(await readTool.execute("call", {
-      path: "../sleep-sibling/private.md",
-    }))).toMatchObject({
-      error: "workspace_read_file_failed",
-      message: "invalid_workspace_path",
-    });
-
-    engramBridge.activeTarget = null;
-    expect(payload(await readTool.execute("call", { path: "consolidated.md" }))).toMatchObject({
-      error: "engram_target_unavailable",
-      message: "engram_sleep_session_inactive",
-    });
-  });
-
-  it("blocks physical symlink escapes from every Engram Workspace operation", async () => {
-    const project = createProject({ name: "Engram physical boundary" });
-    const workspace = await createWorkspace({
-      name: "Engram physical container",
-      projectIds: [project.id],
-    });
-    const targetRoot = join(workspace.localPath, "sleep-target");
-    const outsideRoot = join(directory, "outside-memory");
-    const outsideSecret = join(outsideRoot, "secret.md"); // secret-scan-ok
-    mkdirSync(targetRoot, { recursive: true });
-    mkdirSync(outsideRoot, { recursive: true });
-    writeFileSync(join(targetRoot, "movable.md"), "keep me inside", "utf8");
-    writeFileSync(outsideSecret, "outside secret", "utf8");
-    symlinkSync(
-      outsideRoot,
-      join(targetRoot, "outside-dir"),
-      process.platform === "win32" ? "junction" : "dir",
-    );
-    if (process.platform !== "win32") {
-      symlinkSync(outsideSecret, join(targetRoot, "outside-file.md"), "file");
-    }
-    insertSharedMemory({
-      slug: "sleep-target",
-      workspacePath: workspace.localPath,
-      systemRoot: targetRoot,
-    });
-    const context: WorkspaceCallerContext = {
-      agentId: "engram",
-      sessionKey: "agent:engram:sleep:sleep-target:physical",
-    };
-    engramBridge.activeTarget = {
-      slug: "sleep-target",
-      sessionKey: context.sessionKey!,
-    };
-
-    const expectedEscape = {
-      message: "invalid_workspace_path",
-    };
-    const rootListing = payload<Array<{ name: string }>>(
-      await createEngramWorkspaceListFilesTool(context).execute("list-root", {}),
-    );
-    expect(rootListing.map((entry) => entry.name)).not.toContain("outside-dir");
-    expect(rootListing.map((entry) => entry.name)).not.toContain("outside-file.md");
-    expect(payload(await createEngramWorkspaceListFilesTool(context).execute("list", {
-      path: "outside-dir",
-    }))).toMatchObject({ error: "workspace_list_files_failed", ...expectedEscape });
-
-    expect(payload(await createEngramWorkspaceReadFileTool(context).execute("read", {
-      path: "outside-dir/secret.md",
-    }))).toMatchObject({ error: "workspace_read_file_failed", ...expectedEscape });
-    if (process.platform !== "win32") {
-      expect(payload(await createEngramWorkspaceReadFileTool(context).execute("read-link", {
-        path: "outside-file.md",
-      }))).toMatchObject({ error: "workspace_read_file_failed", ...expectedEscape });
-    }
-
-    expect(payload(await createEngramWorkspaceSearchTool(context).execute("search-root", {
-      query: "outside secret",
-    }))).toEqual([]);
-    expect(payload(await createEngramWorkspaceSearchTool(context).execute("search", {
-      query: "secret",
-      path: "outside-dir",
-    }))).toMatchObject({ error: "workspace_search_failed", ...expectedEscape });
-
-    expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("write", {
-      path: "outside-dir/created.md",
-      content: "escaped write",
-    }))).toMatchObject({ error: "workspace_write_file_failed", ...expectedEscape });
-    expect(existsSync(join(outsideRoot, "created.md"))).toBe(false);
-
-    expect(payload(await createEngramWorkspaceEditFileTool(context).execute("edit", {
-      path: "outside-dir/secret.md",
-      old_string: "outside",
-      new_string: "changed",
-    }))).toMatchObject({ error: "workspace_edit_file_failed", ...expectedEscape });
-
-    expect(payload(await createEngramWorkspaceMoveFileTool(context).execute("move", {
-      path: "movable.md",
-      destinationPath: "outside-dir/moved.md",
-    }))).toMatchObject({ error: "workspace_move_file_failed", ...expectedEscape });
-    expect(existsSync(join(targetRoot, "movable.md"))).toBe(true);
-    expect(existsSync(join(outsideRoot, "moved.md"))).toBe(false);
-
-    expect(payload(await createEngramWorkspaceDeleteFileTool(context).execute("delete", {
-      path: "outside-dir/secret.md",
-    }))).toMatchObject({ error: "workspace_delete_file_failed", ...expectedEscape });
-    expect(readFileSync(outsideSecret, "utf8")).toBe("outside secret");
-
-    if (process.platform !== "win32") {
-      expect(payload(await createEngramWorkspaceWriteFileTool(context).execute("write-link", {
-        path: "outside-file.md",
-        content: "escaped rewrite",
-      }))).toMatchObject({ error: "workspace_write_file_failed", ...expectedEscape });
-      expect(readFileSync(outsideSecret, "utf8")).toBe("outside secret");
-    }
+    expect(
+      payload(
+        await createWorkspaceReadFileTool(inheritedContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "inherited-memory/existing.md",
+        }),
+      ),
+    ).toMatchObject({ content: "inherited knowledge" });
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(inheritedContext).execute("call", {
+          workspaceId: workspace.id,
+          path: "inherited-memory/new.md",
+          content: "inherited write",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: inherited-memory/new.md" });
+    expect(
+      await createSaveMemoryTool(undefined, inheritedContext).execute("save", {
+        target_slug: "inherited-memory",
+      }),
+    ).toContain("# Memory System: `inherited-memory`");
   });
 
   it("blocks indirect Flowdown reads and writes to an unrelated Workspace", async () => {
@@ -748,26 +645,31 @@ describe("Workspace project access", () => {
     const unrelated = await createWorkspace({ name: "Indirect hidden", projectIds: [other.id] });
     const flowDir = join(unrelated.localPath, "flows", "hidden-flow");
     mkdirSync(flowDir, { recursive: true });
-    writeFileSync(join(flowDir, "FLOW.md"), "# Flow: Hidden\n\n## Steps\n\n### One\nDo it.\n", "utf8");
+    writeFileSync(
+      join(flowDir, "FLOW.md"),
+      "# Flow: Hidden\n\n## Steps\n\n### One\nDo it.\n",
+      "utf8",
+    );
     const context: WorkspaceCallerContext = { agentId: "worker-a", projectId: current.id };
 
-    expect(payload(await createFlowdownLintTool(
-      directory,
-      "worker-a",
-      undefined,
-      context,
-    ).execute("call", {
-      workspaceId: unrelated.id,
-      path: "flows/hidden-flow/FLOW.md",
-    }))).toMatchObject({
+    expect(
+      payload(
+        await createFlowdownLintTool(directory, "worker-a", undefined, context).execute("call", {
+          workspaceId: unrelated.id,
+          path: "flows/hidden-flow/FLOW.md",
+        }),
+      ),
+    ).toMatchObject({
       error: "workspace_access_failed",
       message: "workspace_not_found_or_inaccessible",
     });
-    expect(await createFlowCompilationNotesTool(directory, context).execute("call", {
-      workspaceId: unrelated.id,
-      flowName: "hidden-flow",
-      sourceHash: "sha256:test",
-    })).toMatchObject({
+    expect(
+      await createFlowCompilationNotesTool(directory, context).execute("call", {
+        workspaceId: unrelated.id,
+        flowName: "hidden-flow",
+        sourceHash: "sha256:test",
+      }),
+    ).toMatchObject({
       status: "error",
       error: "workspace_access_denied",
       message: "workspace_not_found_or_inaccessible",

@@ -1,12 +1,25 @@
-import type { EngramCoreBridge } from "../plugin-sdk/engram.js";
+import type { PluginInstanceIdentity } from "../plugins/plugin-instance.js";
 import type { PluginRuntimeEngram } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { TRUSTED_ENGRAM_PLUGIN_ID } from "./trusted-plugin.js";
-import type { EngramRuntimeAdapter } from "./types.js";
+import { assertTrustedEngramPluginInstance } from "./trusted-plugin.js";
+import type {
+  EngramActiveTarget,
+  EngramCallerContext,
+  EngramCoordinatorSnapshot,
+  EngramCoordinatorStatusInput,
+  EngramMemoryCoordinatorState,
+  EngramMemorySettings,
+  EngramMemorySettingsPatch,
+  EngramOperationLease,
+  EngramSleepCheckpointInput,
+  EngramSleepCheckpointResult,
+  EngramSleepCompletionInput,
+  EngramSleepCompletionResult,
+  EngramSleepTriggerInput,
+  EngramSleepTriggerResult,
+} from "./types.js";
 
-export type EngramAdapterUnavailableCode =
-  | "ENGRAM_RUNTIME_ADAPTER_UNAVAILABLE"
-  | "ENGRAM_CORE_BRIDGE_UNAVAILABLE";
+export type EngramAdapterUnavailableCode = "ENGRAM_CORE_BRIDGE_UNAVAILABLE";
 
 export class EngramAdapterUnavailableError extends Error {
   constructor(public readonly code: EngramAdapterUnavailableCode) {
@@ -15,13 +28,44 @@ export class EngramAdapterUnavailableError extends Error {
   }
 }
 
-type Registration<T> = {
-  value: T;
+export type EngramCoreBridge = {
+  getEngramCoordinatorStatus: (
+    input?: EngramCoordinatorStatusInput,
+  ) => EngramCoordinatorSnapshot | Promise<EngramCoordinatorSnapshot>;
+  getActiveTarget: (
+    caller: EngramCallerContext,
+  ) => EngramActiveTarget | null | Promise<EngramActiveTarget | null>;
+  beginOperation: (
+    caller: EngramCallerContext,
+  ) => EngramOperationLease | Promise<EngramOperationLease>;
+  assertOperationActive: (leaseId: string) => void | Promise<void>;
+  endOperation: (leaseId: string) => void | Promise<void>;
+  completeSleep: (input: EngramSleepCompletionInput) => Promise<EngramSleepCompletionResult>;
+  checkpointEngramSleep: (
+    input: EngramSleepCheckpointInput,
+  ) => EngramSleepCheckpointResult | Promise<EngramSleepCheckpointResult>;
+  triggerEngramSleep: (
+    input: EngramSleepTriggerInput,
+  ) => EngramSleepTriggerResult | Promise<EngramSleepTriggerResult>;
+  getEngramMemoryStates: (
+    slugs: readonly string[],
+  ) => EngramMemoryCoordinatorState[] | Promise<EngramMemoryCoordinatorState[]>;
+  getEngramMemorySettings: (
+    slug: string,
+  ) => EngramMemorySettings | null | Promise<EngramMemorySettings | null>;
+  updateEngramMemorySettings: (
+    slug: string,
+    patch: EngramMemorySettingsPatch,
+  ) => EngramMemorySettings | Promise<EngramMemorySettings>;
+};
+
+export type RegisteredEngramCoreBridge = EngramCoreBridge & {
+  /** Gateway-internal acknowledgement that the completion tool result is in the transcript. */
+  settlePersistedSleepCompletion?: (caller: EngramCallerContext) => boolean | Promise<boolean>;
 };
 
 type EngramAdapterRegistry = {
-  runtime?: Registration<EngramRuntimeAdapter>;
-  core?: Registration<EngramCoreBridge>;
+  core?: { value: RegisteredEngramCoreBridge };
 };
 
 const ENGRAM_ADAPTER_REGISTRY_KEY: unique symbol = Symbol.for(
@@ -33,40 +77,9 @@ const registry = resolveGlobalSingleton<EngramAdapterRegistry>(
   () => ({}),
 );
 
-function assertTrustedPlugin(pluginId: string | undefined): void {
-  if (pluginId !== TRUSTED_ENGRAM_PLUGIN_ID) {
-    throw new Error("engram_runtime_plugin_not_authorized");
-  }
-}
-
-function registerEngramRuntimeAdapter(
-  pluginId: string | undefined,
-  adapter: EngramRuntimeAdapter,
-): () => void {
-  assertTrustedPlugin(pluginId);
-  if (registry.runtime) throw new Error("engram_runtime_adapter_already_registered");
-  const registration: Registration<EngramRuntimeAdapter> = { value: adapter };
-  registry.runtime = registration;
-  return () => {
-    if (registry.runtime === registration) delete registry.runtime;
-  };
-}
-
-export function hasEngramRuntimeAdapter(): boolean {
-  return registry.runtime !== undefined;
-}
-
-export function getEngramRuntimeAdapter(): EngramRuntimeAdapter {
-  const adapter = registry.runtime?.value;
-  if (!adapter) {
-    throw new EngramAdapterUnavailableError("ENGRAM_RUNTIME_ADAPTER_UNAVAILABLE");
-  }
-  return adapter;
-}
-
-export function registerEngramCoreBridge(bridge: EngramCoreBridge): () => void {
+export function registerEngramCoreBridge(bridge: RegisteredEngramCoreBridge): () => void {
   if (registry.core) throw new Error("engram_core_bridge_already_registered");
-  const registration: Registration<EngramCoreBridge> = { value: bridge };
+  const registration = { value: bridge };
   registry.core = registration;
   return () => {
     if (registry.core === registration) delete registry.core;
@@ -81,18 +94,27 @@ export function getEngramCoreBridge(): EngramCoreBridge {
   return bridge;
 }
 
-export function createPluginScopedEngramRuntime(pluginId: string | undefined): PluginRuntimeEngram {
+export async function settlePersistedEngramSleepCompletion(
+  caller: EngramCallerContext,
+): Promise<boolean> {
+  const bridge = registry.core?.value;
+  if (!bridge) {
+    throw new EngramAdapterUnavailableError("ENGRAM_CORE_BRIDGE_UNAVAILABLE");
+  }
+  return await Promise.resolve(bridge.settlePersistedSleepCompletion?.(caller) ?? false);
+}
+
+export function createPluginScopedEngramRuntime(
+  pluginInstance: PluginInstanceIdentity | undefined,
+): PluginRuntimeEngram {
   const trusted = <T>(operation: () => T): T => {
-    assertTrustedPlugin(pluginId);
+    assertTrustedEngramPluginInstance(pluginInstance);
     return operation();
   };
 
   return {
-    registerRuntimeAdapter: (adapter) =>
-      trusted(() => registerEngramRuntimeAdapter(pluginId, adapter)),
-    completeSleep: (input) => trusted(() => getEngramCoreBridge().completeSleep(input)),
-    checkpointSleep: (input) =>
-      trusted(() => Promise.resolve(getEngramCoreBridge().checkpointEngramSleep(input))),
+    getMemoryStates: (slugs) =>
+      trusted(() => Promise.resolve(getEngramCoreBridge().getEngramMemoryStates(slugs))),
     triggerSleep: (input) =>
       trusted(() => Promise.resolve(getEngramCoreBridge().triggerEngramSleep(input))),
     updateMemorySettings: (slug, patch) =>

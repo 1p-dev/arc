@@ -2,9 +2,12 @@ import { codingTools, readTool } from "@mariozechner/pi-coding-agent";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
+import { createNativeEngramTools } from "../engram/tools.js";
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runtime-policy.js";
 import { logWarn } from "../logger.js";
+import { inheritPluginToolMeta } from "../plugins/tool-provenance.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { isSubagentSessionKey } from "../routing/session-key.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
@@ -277,6 +280,14 @@ export function createOpenClawCodingTools(options?: {
   /** Callback invoked when sessions_yield tool is called. */
   onYield?: (message: string) => Promise<void> | void;
 }): AnyAgentTool[] {
+  if (isEngramAgentId(options?.agentId)) {
+    return createNativeEngramTools({
+      agentId: options?.agentId,
+      sessionKey: options?.sessionKey,
+      onYield: options?.onYield,
+    });
+  }
+
   const execToolName = "exec";
   const sandbox = options?.sandbox?.enabled ? options.sandbox : undefined;
   const {
@@ -622,23 +633,32 @@ export function createOpenClawCodingTools(options?: {
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.
   // Provider-specific cleaning: Gemini needs constraint keywords stripped, but Anthropic expects them.
   const normalized = subagentFiltered.map((tool) =>
-    normalizeToolParameters(tool, {
-      modelProvider: options?.modelProvider,
-      modelId: options?.modelId,
-      modelCompat: options?.modelCompat,
-    }),
+    inheritPluginToolMeta(
+      tool,
+      normalizeToolParameters(tool, {
+        modelProvider: options?.modelProvider,
+        modelId: options?.modelId,
+        modelCompat: options?.modelCompat,
+      }),
+    ),
   );
   const withHooks = normalized.map((tool) =>
-    wrapToolWithBeforeToolCallHook(tool, {
-      agentId,
-      sessionKey: options?.sessionKey,
-      sessionId: options?.sessionId,
-      runId: options?.runId,
-      loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
-    }),
+    inheritPluginToolMeta(
+      tool,
+      wrapToolWithBeforeToolCallHook(tool, {
+        agentId,
+        sessionKey: options?.sessionKey,
+        sessionId: options?.sessionId,
+        runId: options?.runId,
+        loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
+        skipPluginHooks: isEngramAgentId(agentId),
+      }),
+    ),
   );
   const withAbort = options?.abortSignal
-    ? withHooks.map((tool) => wrapToolWithAbortSignal(tool, options.abortSignal))
+    ? withHooks.map((tool) =>
+        inheritPluginToolMeta(tool, wrapToolWithAbortSignal(tool, options.abortSignal)),
+      )
     : withHooks;
 
   // NOTE: Keep canonical (lowercase) tool names here.

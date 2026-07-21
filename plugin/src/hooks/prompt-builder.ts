@@ -68,11 +68,8 @@ import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
-import { TOOLS_ENGRAM } from "../agent-tool-groups.js";
-import { readCanonicalBundledSkill } from "../skills-sync.js";
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
-export const ENGRAM_BASE_PROMPT_SKILL = "engram-base-prompt";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [
   "## Low-disk safeguard (mandatory)",
   "Stop ordinary work now and follow the force-loaded `heal-diskspace` skill.",
@@ -183,14 +180,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // filter here; the prompt context is built on the "context" phase below.
     // See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
-      if (agentId === "engram") {
-        const basePrompt = await readCanonicalBundledSkill(ENGRAM_BASE_PROMPT_SKILL);
-        return {
-          tools: {
-            allow: basePrompt ? [...TOOLS_ENGRAM] : ["memory_system_sleep_complete"],
-          },
-        };
-      }
       try {
         const agentEntry = (ctx.config?.agents?.list ?? []).find(
           (a: any) => a.id === agentId || (a.default && agentId === "main"),
@@ -294,25 +283,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const isDefaultAgent =
       agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
-
-    // Engram uses passthrough-style prompt replacement. Its one base-prompt
-    // skill is the complete system prompt: no native base, bootstrap files,
-    // paths, memory, surfaces, hints, jobs, updates or other skills follow it.
-    if (agentId === "engram") {
-      try {
-        const basePrompt = await readCanonicalBundledSkill(ENGRAM_BASE_PROMPT_SKILL);
-        if (!basePrompt) throw new Error("bundled skill is missing or empty");
-        return { systemPrompt: basePrompt };
-      } catch (err) {
-        console.error(
-          `[engram-prompt] failed to resolve ${ENGRAM_BASE_PROMPT_SKILL}: ${(err as Error).message}`,
-        );
-        // Let the gateway's Engram boundary enter its fixed completion-only
-        // mode. Returning any replacement prompt here would be indistinguishable
-        // from the canonical prompt and could accidentally retain mutation tools.
-        throw err;
-      }
-    }
 
     const sandboxed = isAgentSandboxed(agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));

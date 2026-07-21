@@ -64,7 +64,6 @@ describe("Engram coordinator RPC", () => {
     const result = await invoke("engram.coordinator.settings.update", {
       patch: {
         maxConcurrent: 2,
-        healthCheckIntervalMinutes: 10,
         consecutiveFailures: 0,
         cooldownUntil: null,
       },
@@ -73,8 +72,19 @@ describe("Engram coordinator RPC", () => {
     expect(result.ok).toBe(true);
     expect(mocks.coordinator.updateSettings).toHaveBeenCalledWith({
       maxConcurrent: 2,
-      healthCheckIntervalMinutes: 10,
     });
+  });
+
+  it("rejects attempts to alter the fixed health watchdog", async () => {
+    const result = await invoke("engram.coordinator.settings.update", {
+      patch: { healthCheckIntervalMinutes: 10 },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: "engram_health_watchdog_is_fixed" },
+    });
+    expect(mocks.coordinator.updateSettings).not.toHaveBeenCalled();
   });
 
   it("keeps cooldown clear and circuit re-enable as separate operator actions", async () => {

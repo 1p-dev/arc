@@ -1,7 +1,4 @@
-import type { AnyAgentTool } from "../agents/tools/common.js";
-import { getPluginToolMeta } from "../plugins/tool-provenance.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { TRUSTED_ENGRAM_PLUGIN_ID } from "./trusted-plugin.js";
 
 /**
  * Gateway-owned security ceiling for the reserved Engram agent. This is
@@ -24,11 +21,36 @@ export const ENGRAM_NATIVE_TOOL_NAMES = [
 export const ENGRAM_COMPLETION_TOOL_NAME = "memory_system_sleep_complete";
 export const ENGRAM_BASE_PROMPT_UNAVAILABLE_ERROR = "engram_base_prompt_unavailable";
 export const ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR = "engram_embedded_runtime_required";
+export const ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR = "engram_tool_surface_unavailable";
 export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
   "Engram cannot start because its canonical base prompt was not supplied. Do not read or modify files. Call memory_system_sleep_complete now with the top-level error field set exactly to engram_base_prompt_unavailable.";
 
 export function isEngramAgentId(agentId: string | undefined): boolean {
   return agentId === ENGRAM_AGENT_ID;
+}
+
+/**
+ * Resolve the general plugin hook runner without exposing Engram runs to
+ * observational or mutating hooks. The canonical prompt is gateway-owned and
+ * never passes through the plugin hook runner.
+ */
+export function resolveGenericPluginHookRunner<T>(params: {
+  agentId: string | undefined;
+  load: () => T;
+}): T | undefined {
+  return isEngramAgentId(params.agentId) ? undefined : params.load();
+}
+
+/** Load configured runtime plugins only for ordinary agents. Engram's provider
+ * is registered at gateway boot, so loading plugins inside a memory run would
+ * add side effects without supplying any permitted runtime surface. */
+export function ensureRuntimePluginsLoadedForAgent(params: {
+  agentId: string | undefined;
+  load: () => void;
+}): boolean {
+  if (isEngramAgentId(params.agentId)) return false;
+  params.load();
+  return true;
 }
 
 export function assertEngramEmbeddedRuntime(params: {
@@ -45,19 +67,31 @@ export function clampEngramTools<T extends { name: string }>(params: {
   canonicalPromptAvailable: boolean;
 }): T[] {
   if (!isEngramAgentId(params.agentId)) return [...params.tools];
-  const allowedNames = params.canonicalPromptAvailable
+  const allowedNames: readonly string[] = params.canonicalPromptAvailable
     ? ENGRAM_NATIVE_TOOL_NAMES
     : [ENGRAM_COMPLETION_TOOL_NAME];
-  const available = new Map(
-    params.tools.flatMap((tool) =>
-      getPluginToolMeta(tool as unknown as AnyAgentTool)?.pluginId === TRUSTED_ENGRAM_PLUGIN_ID
-        ? [[tool.name, tool] as const]
-        : [],
-    ),
-  );
-  return allowedNames.flatMap((name) => {
+  const available = new Map<string, T>();
+  const duplicates = new Set<string>();
+  for (const tool of params.tools) {
+    if (!allowedNames.some((name) => name === tool.name)) continue;
+    if (available.has(tool.name)) duplicates.add(tool.name);
+    else available.set(tool.name, tool);
+  }
+  if (duplicates.size > 0) {
+    throw new Error(
+      `${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:duplicate:${[...duplicates].join(",")}`,
+    );
+  }
+  const missing = allowedNames.filter((name) => !available.has(name));
+  if (missing.length > 0) {
+    throw new Error(`${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:${missing.join(",")}`);
+  }
+  return allowedNames.map((name) => {
     const tool = available.get(name);
-    return tool ? [tool] : [];
+    if (!tool) {
+      throw new Error(`${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:${name}`);
+    }
+    return tool;
   });
 }
 

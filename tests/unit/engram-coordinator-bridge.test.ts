@@ -8,9 +8,7 @@ const mocks = vi.hoisted(() => ({
   writeSettings: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/engram", () => ({
-  getEngramMemoryStates: mocks.getStates,
-}));
+vi.mock("openclaw/plugin-sdk/engram", () => ({}));
 
 vi.mock("../../plugin/src/memory-systems.js", () => ({
   applySettingsToRow: mocks.applySettings,
@@ -28,7 +26,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
 }));
 
 import {
-  configureEngramMutationRuntime,
+  configureEngramCoordinatorClient,
   disableCoordinatedSleepForDeletion,
   readCoordinatedMemoryState,
   readCoordinatedMemorySettings,
@@ -39,7 +37,8 @@ import {
 describe("Engram coordinator bridge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    configureEngramMutationRuntime({
+    configureEngramCoordinatorClient({
+      getMemoryStates: mocks.getStates,
       triggerSleep: mocks.trigger,
       updateMemorySettings: mocks.updateSettings,
     });

@@ -44,8 +44,6 @@ type SettingsDraft = Pick<
   | "maxConcurrent"
   | "scanIntervalSeconds"
   | "minStartIntervalMinutes"
-  | "healthCheckIntervalMinutes"
-  | "healthReplyMinutes"
   | "pauseOnResourcePressure"
   | "pauseOnLowCapacity"
   | "capacityReservePercent"
@@ -58,8 +56,6 @@ function draftFrom(settings: EngramCoordinatorSettings): SettingsDraft {
     maxConcurrent: settings.maxConcurrent,
     scanIntervalSeconds: settings.scanIntervalSeconds,
     minStartIntervalMinutes: settings.minStartIntervalMinutes,
-    healthCheckIntervalMinutes: settings.healthCheckIntervalMinutes,
-    healthReplyMinutes: settings.healthReplyMinutes,
     pauseOnResourcePressure: settings.pauseOnResourcePressure,
     pauseOnLowCapacity: settings.pauseOnLowCapacity,
     capacityReservePercent: settings.capacityReservePercent,
@@ -72,8 +68,6 @@ function sameDraft(left: SettingsDraft, right: SettingsDraft): boolean {
     left.maxConcurrent === right.maxConcurrent &&
     left.scanIntervalSeconds === right.scanIntervalSeconds &&
     left.minStartIntervalMinutes === right.minStartIntervalMinutes &&
-    left.healthCheckIntervalMinutes === right.healthCheckIntervalMinutes &&
-    left.healthReplyMinutes === right.healthReplyMinutes &&
     left.pauseOnResourcePressure === right.pauseOnResourcePressure &&
     left.pauseOnLowCapacity === right.pauseOnLowCapacity &&
     left.capacityReservePercent === right.capacityReservePercent;
@@ -181,8 +175,6 @@ function CoordinatorSettingsForm({
   const valid = Number.isInteger(draft.maxConcurrent) && draft.maxConcurrent >= 1 && draft.maxConcurrent <= 8 &&
     Number.isInteger(draft.scanIntervalSeconds) && draft.scanIntervalSeconds >= 10 && draft.scanIntervalSeconds <= 3600 &&
     Number.isInteger(draft.minStartIntervalMinutes) && draft.minStartIntervalMinutes >= 60 && draft.minStartIntervalMinutes <= 10080 &&
-    Number.isInteger(draft.healthCheckIntervalMinutes) && draft.healthCheckIntervalMinutes >= 10 && draft.healthCheckIntervalMinutes <= 1440 &&
-    Number.isInteger(draft.healthReplyMinutes) && draft.healthReplyMinutes >= 5 && draft.healthReplyMinutes <= 60 &&
     Number.isInteger(draft.capacityReservePercent) && draft.capacityReservePercent >= 0 && draft.capacityReservePercent <= 100;
   const patch = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -274,26 +266,15 @@ function CoordinatorSettingsForm({
             suffix="minutes"
             onChange={(value) => patch("minStartIntervalMinutes", value)}
           />
-          <NumberSetting
-            id="engram-health-interval"
-            label="Health check interval"
-            description="The gateway asks every active Engram run for structured proof that it is still healthy."
-            value={draft.healthCheckIntervalMinutes}
-            min={10}
-            max={1440}
-            suffix="minutes"
-            onChange={(value) => patch("healthCheckIntervalMinutes", value)}
-          />
-          <NumberSetting
-            id="engram-health-reply"
-            label="Health reply window"
-            description="How long Engram has to answer each gateway health check with its checkpoint tool."
-            value={draft.healthReplyMinutes}
-            min={5}
-            max={60}
-            suffix="minutes"
-            onChange={(value) => patch("healthReplyMinutes", value)}
-          />
+          <div className="flex items-start justify-between gap-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">Health watchdog</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Fixed safety boundary: ask after 10 minutes, then stop and fault the run if no checkpoint arrives within 5 minutes.
+              </p>
+            </div>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">10 + 5 min</span>
+          </div>
           <ToggleSetting
             id="engram-resource-pause"
             label="Pause under resource pressure"

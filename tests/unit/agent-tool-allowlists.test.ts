@@ -25,12 +25,12 @@ import {
   TOOLS_ANY_ACTIVE,
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
-  TOOLS_ENGRAM,
   TOOLS_SESSIONS,
   TOOLS_TIER_MANAGEMENT,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
+import { ENGRAM_NATIVE_TOOL_NAMES } from "../../easyclaw/src/engram/runtime-policy.js";
 import { resolveTools } from "../../plugin/src/agent-groups";
 import { getToolset } from "../../plugin/src/toolsets";
 
@@ -81,14 +81,15 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
-  it("pins Engram to its exact wrapper surface", () => {
+  it("leaves Engram's exact tool surface to the native gateway", () => {
     const resolved = resolveTools("engram");
+    const allow = resolved.allow ?? [];
     expect(resolved.profile).toBeUndefined();
-    expect(resolved.allow).toEqual([...TOOLS_ENGRAM].sort());
-    expect(resolved.allow).toContain("memory_system_sleep_checkpoint");
+    expect(allow).toEqual([]);
     expect(resolved.alsoAllow ?? []).toEqual([]);
-    for (const forbidden of ["exec", "read", "write", "skills_load", "tools_load", "save_memory", "memory_system_get"]) {
-      expect(resolved.allow).not.toContain(forbidden);
+    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(10);
+    for (const nativeName of ENGRAM_NATIVE_TOOL_NAMES) {
+      expect(allow).not.toContain(nativeName);
     }
   });
 
@@ -98,7 +99,7 @@ describe("agent tool allowlists", () => {
       expect(MAIN_EXTRA_TOOLS).toContain("engram_status");
       expect(COORDINATOR_TOOLS).toContain("engram_status");
       expect(WORKER_TOOLS).toContain("engram_status");
-      expect(TOOLS_ENGRAM).not.toContain("engram_status");
+      expect(ENGRAM_NATIVE_TOOL_NAMES).not.toContain("engram_status");
       expect(SUPPORT_TOOLS).not.toContain("engram_status");
       expect(SANDBOX_BUILTINS).not.toContain("engram_status");
       expect(MAIN_EXTRA_TOOLS).not.toContain("memory_system_sleep_complete");

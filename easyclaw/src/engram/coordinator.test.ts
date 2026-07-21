@@ -5,6 +5,7 @@ import { requireNodeSqlite } from "../memory/sqlite.js";
 import { EngramCoordinator } from "./coordinator.js";
 import {
   claimNextEngram,
+  countActiveEngrams,
   enqueueEngram,
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
@@ -16,7 +17,7 @@ import {
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
 } from "./store.js";
-import type { EngramRuntimeAdapter } from "./types.js";
+import type { EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
 vi.mock("../easy-db/database.js", () => ({
   getEasyDb: () => {
@@ -83,6 +84,24 @@ function seedSpaces(db: DatabaseSync, slugs: readonly string[]): void {
   );
 }
 
+function targetBinding(slug: string): EngramTargetBinding {
+  return {
+    memoryId: `memory:${slug}`,
+    bindingVersion: 1,
+    rootFingerprint: `root:${slug}`,
+    workspaceId: `workspace:${slug}`,
+    basePath: null,
+    foldSourceId: `fold:${slug}`,
+    foldProjectSlug: slug,
+    foldProjectId: `fold-project:${slug}`,
+    foldEndpointUrl: null,
+    layout: "two-zone",
+    indexedRoot: "memory",
+    excludedRoots: [],
+    zones: [{ path: "inbox", policy: "curated" }],
+  };
+}
+
 function createAdapter(
   inspectPending: EngramRuntimeAdapter["inspectPending"],
   injectHealthCheck: EngramRuntimeAdapter["injectHealthCheck"] = vi
@@ -99,11 +118,11 @@ function createAdapter(
         thresholdFiles: 1,
         thresholdMinutes: 60,
       })),
+    resolveTargetBinding: (slug) => targetBinding(slug),
     inspectPending,
     launch: vi.fn().mockResolvedValue({ agentRunId: "agent-run:1" }),
     injectHealthCheck,
     waitForRun: () => new Promise(() => {}),
-    notifyFault: vi.fn(),
   };
 }
 
@@ -129,6 +148,7 @@ function startStoredRun(params: {
       queueId: claimed.id,
       sessionKey: `agent:engram:sleep:${params.slug}:${claimed.id}`,
       pendingSnapshot: params.snapshot ?? [`inbox:${params.slug}.md`],
+      targetBinding: targetBinding(params.slug),
       leaseOwner: params.coordinator.ownerId,
       leaseExpiresAt: Date.now() + 5 * 60_000,
     },
@@ -157,17 +177,111 @@ afterEach(() => {
 });
 
 describe("Engram coordinator safety loop", () => {
-  it("accepts completion only after independently verified progress", async () => {
+  it("does not admit Engram tools while a launch is only prepared", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: ["inbox:legal-memory.md"],
+          hasZoneWork: false,
+        })),
+    });
+    const queued = enqueueEngram(
+      {
+        slug: "legal-memory",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 1,
+      },
+      db,
+    );
+    const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, Date.now(), db);
+    if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
+    const sessionKey = `agent:engram:sleep:legal-memory:${claimed.id}`;
+    prepareEngramLaunch(
+      {
+        queueId: claimed.id,
+        sessionKey,
+        pendingSnapshot: ["inbox:legal-memory.md"],
+        targetBinding: targetBinding("legal-memory"),
+        leaseOwner: coordinator.ownerId,
+        leaseExpiresAt: Date.now() + 5 * 60_000,
+      },
+      db,
+    );
+    const caller = { agentId: "engram", sessionKey };
+
+    expect(coordinator.getActiveTarget(caller)).toBeNull();
+    expect(() => coordinator.beginOperation(caller)).toThrow("engram_active_target_not_found");
+  });
+
+  it("revokes target, tools, checkpoint and completion immediately when the health lease expires", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: false,
+          inboxFiles: 0,
+          pendingKeys: [],
+          hasZoneWork: false,
+        })),
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+    const admittedBeforeExpiry = coordinator.beginOperation(caller);
+
+    vi.setSystemTime(BASE_TIME + 15 * 60_000 + 1);
+
+    expect(coordinator.getActiveTarget(caller)).toBeNull();
+    expect(() => coordinator.beginOperation(caller)).toThrow("engram_active_target_not_found");
+    await expect(coordinator.assertOperationActive(admittedBeforeExpiry.id)).rejects.toThrow(
+      "engram_operation_lease_revoked",
+    );
+    await expect(coordinator.checkpointSleep({ caller })).rejects.toThrow(
+      "engram_active_target_not_found",
+    );
+    await expect(coordinator.completeSleep({ caller })).resolves.toMatchObject({
+      status: "rejected",
+      message: expect.stringContaining("No active coordinator-owned Engram target"),
+    });
+    coordinator.endOperation(admittedBeforeExpiry.id);
+  });
+
+  it("keeps an accepted completion active until its gateway command settles", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
     const adapter = createAdapter(() => ({
       hasWork: false,
       inboxFiles: 0,
       pendingKeys: [],
       hasZoneWork: false,
     }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    const kick = vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
 
     const result = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: run.sessionKey },
@@ -180,20 +294,43 @@ describe("Engram coordinator safety loop", () => {
       pendingBefore: 1,
       pendingAfter: 0,
     });
+    expect(getEngramRun(run.id, db)).toMatchObject({ status: "running", pendingAfter: null });
+    expect(countActiveEngrams(db)).toBe(1);
+    expect(listEngramQueue({}, db).total).toBe(1);
+    expect(kick).not.toHaveBeenCalled();
+    await expect(
+      coordinator.settlePersistedSleepCompletion({
+        agentId: "engram",
+        sessionKey: run.sessionKey,
+      }),
+    ).resolves.toBe(false);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
     expect(getEngramRun(run.id, db)).toMatchObject({ status: "completed", pendingAfter: 0 });
+    expect(countActiveEngrams(db)).toBe(0);
     expect(listEngramQueue({}, db).total).toBe(0);
+    expect(kick).toHaveBeenCalledTimes(1);
+    internal.started = false;
   });
 
-  it("aborts all active Engrams but records one failure and cancels siblings", async () => {
+  it("defers an accepted fault until settlement, then cancels sibling Engrams", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const abortAll = vi.fn();
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
     const adapter = createAdapter((slug) => ({
       hasWork: true,
       inboxFiles: 1,
       pendingKeys: [`inbox:${slug}.md`],
       hasZoneWork: false,
     }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
@@ -201,12 +338,33 @@ describe("Engram coordinator safety loop", () => {
     });
     const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
     const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
+    if (!first.sessionKey || !first.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(first.id, first.sessionKey, first.agentRunId, adapter);
 
     const result = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: first.sessionKey },
     });
 
     expect(result.status).toBe("faulted");
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(getEngramRun(first.id, db)?.status).toBe("running");
+    expect(getEngramRun(sibling.id, db)?.status).toBe("running");
+    expect(countActiveEngrams(db)).toBe(2);
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(first.id, db)?.status).toBe("failed");
     expect(getEngramRun(sibling.id, db)?.status).toBe("cancelled");
@@ -223,6 +381,490 @@ describe("Engram coordinator safety loop", () => {
       sleepEnabled: true,
       faultReason: null,
     });
+    internal.started = false;
+  });
+
+  it("applies an accepted fault once its completion result is persisted", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const abortAll = vi.fn();
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
+    const adapter = createAdapter((slug) => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: [`inbox:${slug}.md`],
+      hasZoneWork: false,
+    }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+    });
+    const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
+    const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
+    if (!first.sessionKey || !first.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(first.id, first.sessionKey, first.agentRunId, adapter);
+    const caller = { agentId: "engram", sessionKey: first.sessionKey };
+
+    await expect(
+      coordinator.completeSleep({ caller, error: "The memory contract is unsafe." }),
+    ).resolves.toMatchObject({ status: "faulted" });
+    expect(getEngramRun(first.id, db)?.status).toBe("running");
+    expect(getEngramRun(sibling.id, db)?.status).toBe("running");
+
+    await expect(coordinator.settlePersistedSleepCompletion(caller)).resolves.toBe(true);
+
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(first.id, db)?.status).toBe("failed");
+    expect(getEngramRun(sibling.id, db)?.status).toBe("cancelled");
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      lastFailureReason: "The memory contract is unsafe.",
+    });
+
+    await expect(coordinator.settlePersistedSleepCompletion(caller)).resolves.toBe(false);
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+    internal.started = false;
+  });
+
+  it("blocks new dispatch as soon as a faulted completion is accepted", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "queued-memory"]);
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
+    const adapter = createAdapter((slug) => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: [`inbox:${slug}.md`],
+      hasZoneWork: false,
+    }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const active = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
+    enqueueEngram(
+      {
+        slug: "queued-memory",
+        triggerKind: "automatic",
+        reason: "files",
+        priority: 1,
+      },
+      db,
+    );
+    if (!active.sessionKey || !active.agentRunId) throw new Error("test run was not launched");
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+      dispatchAvailable(): Promise<void>;
+    };
+    internal.started = true;
+    internal.watchRun(active.id, active.sessionKey, active.agentRunId, adapter);
+
+    await expect(
+      coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: active.sessionKey },
+        error: "The memory contract could not be applied safely.",
+      }),
+    ).resolves.toMatchObject({ status: "faulted" });
+    await internal.dispatchAvailable();
+
+    expect(adapter.launch).not.toHaveBeenCalled();
+    expect(listEngramQueue({}, db).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slug: "legal-memory", status: "running" }),
+        expect.objectContaining({ slug: "queued-memory", status: "queued" }),
+      ]),
+    );
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
+    internal.started = false;
+  });
+
+  it("rejects duplicate and unrelated completion calls without freeing the slot", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const inspection = deferred<{
+      hasWork: boolean;
+      inboxFiles: number;
+      pendingKeys: string[];
+      hasZoneWork: boolean;
+    }>();
+    const inspectPending = vi.fn(() => inspection.promise);
+    const adapter = createAdapter(inspectPending);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+
+    const accepted = coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      summary: { moved: 1 },
+    });
+    await flushMicrotasks();
+
+    await expect(
+      coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: run.sessionKey },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      message: expect.stringContaining("already accepted"),
+    });
+    await expect(
+      coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: "agent:engram:sleep:other" },
+      }),
+    ).resolves.toMatchObject({ status: "rejected" });
+
+    inspection.resolve({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    });
+    await expect(accepted).resolves.toMatchObject({ status: "completed" });
+    expect(inspectPending).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+    expect(countActiveEngrams(db)).toBe(1);
+  });
+
+  it("waits for an in-flight operation before verifying completion and closes admission", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const inspectPending = vi.fn(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+    const lease = coordinator.beginOperation(caller);
+
+    const completion = coordinator.completeSleep({ caller, summary: { moved: 1 } });
+    await flushMicrotasks();
+
+    expect(inspectPending).not.toHaveBeenCalled();
+    expect(() => coordinator.beginOperation(caller)).toThrow("engram_completion_in_progress");
+
+    coordinator.endOperation(lease.id);
+    await expect(completion).resolves.toMatchObject({ status: "completed", pendingAfter: 0 });
+
+    expect(inspectPending).toHaveBeenCalledWith("legal-memory", targetBinding("legal-memory"));
+    expect(() => coordinator.beginOperation(caller)).toThrow("engram_completion_in_progress");
+    coordinator.endOperation(lease.id);
+  });
+
+  it("does not verify a same-batch completion until its parallel mutation settles", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const releaseMutation = deferred<void>();
+    const order: string[] = [];
+    let pendingKeys = ["inbox:legal-memory.md"];
+    const adapter = createAdapter(
+      vi.fn(() => {
+        order.push("inspect");
+        return {
+          hasWork: pendingKeys.length > 0,
+          inboxFiles: pendingKeys.length,
+          pendingKeys,
+          hasZoneWork: false,
+        };
+      }),
+    );
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+
+    const mutation = (async () => {
+      const lease = coordinator.beginOperation(caller);
+      await releaseMutation.promise;
+      pendingKeys = [];
+      order.push("mutation");
+      coordinator.endOperation(lease.id);
+    })();
+    const completion = coordinator.completeSleep({ caller });
+    await flushMicrotasks();
+
+    expect(order).toEqual([]);
+    releaseMutation.resolve();
+    await expect(Promise.all([mutation, completion])).resolves.toEqual([
+      undefined,
+      expect.objectContaining({ status: "completed", pendingAfter: 0 }),
+    ]);
+    expect(order).toEqual(["mutation", "inspect"]);
+  });
+
+  it("revokes an admitted operation without forgetting its lease before release", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: ["inbox:legal-memory.md"],
+          hasZoneWork: false,
+        })),
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const lease = coordinator.beginOperation({ agentId: "engram", sessionKey: run.sessionKey });
+    const internal = coordinator as unknown as { operationLeases: Map<string, unknown> };
+
+    await expect(coordinator.assertOperationActive(lease.id)).resolves.toBeUndefined();
+    coordinator.updateSettings({ enabled: false });
+
+    await expect(coordinator.assertOperationActive(lease.id)).rejects.toThrow(
+      "engram_operation_lease_revoked",
+    );
+    expect(internal.operationLeases.has(lease.id)).toBe(true);
+    coordinator.endOperation(lease.id);
+    expect(internal.operationLeases.has(lease.id)).toBe(false);
+  });
+
+  it("revokes an admitted operation when its target binding changes before mutation", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const original = targetBinding("legal-memory");
+    const moved = {
+      ...original,
+      excludedRoots: ["memory/new-nested-space"],
+    };
+    const bindingCheck = deferred<EngramTargetBinding>();
+    const adapter = createAdapter(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:legal-memory.md"],
+      hasZoneWork: false,
+    }));
+    adapter.resolveTargetBinding = vi.fn(() => bindingCheck.promise);
+    const abortAll = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const lease = coordinator.beginOperation({ agentId: "engram", sessionKey: run.sessionKey });
+
+    const assertion = coordinator.assertOperationActive(lease.id);
+    bindingCheck.resolve(moved);
+
+    await expect(assertion).rejects.toThrow("engram_operation_lease_revoked");
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("changed before a workspace mutation"),
+    });
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+    coordinator.endOperation(lease.id);
+  });
+
+  it("faults completion when the bound Memory Space moves and inspects only the original target", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const original = targetBinding("legal-memory");
+    const moved: EngramTargetBinding = {
+      ...original,
+      bindingVersion: original.bindingVersion + 1,
+      rootFingerprint: "root:legal-memory:moved",
+    };
+    let current = original;
+    const inspectPending = vi.fn((_slug: string, binding?: EngramTargetBinding) => {
+      if (JSON.stringify(binding) !== JSON.stringify(current)) {
+        throw new Error("engram_target_binding_changed");
+      }
+      return {
+        hasWork: false,
+        inboxFiles: 0,
+        pendingKeys: [],
+        hasZoneWork: false,
+      };
+    });
+    const settlement = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const adapter = createAdapter(inspectPending);
+    adapter.resolveTargetBinding = () => current;
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+    current = moved;
+
+    await expect(
+      coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: run.sessionKey },
+      }),
+    ).resolves.toMatchObject({
+      status: "faulted",
+      message: expect.stringContaining("engram_target_binding_changed"),
+    });
+    expect(inspectPending).toHaveBeenCalledWith("legal-memory", original);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("engram_target_binding_changed"),
+    });
+    internal.started = false;
+  });
+
+  it("rechecks the target binding after accepted completion before recording success", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const original = targetBinding("legal-memory");
+    const moved: EngramTargetBinding = {
+      ...original,
+      bindingVersion: 2,
+      rootFingerprint: "root:legal-memory:moved-after-completion",
+    };
+    let current = original;
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    adapter.resolveTargetBinding = vi.fn(() => current);
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+
+    await expect(
+      coordinator.completeSleep({ caller: { agentId: "engram", sessionKey: run.sessionKey } }),
+    ).resolves.toMatchObject({ status: "completed" });
+    current = moved;
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("changed before the completed run settled"),
+    });
+    internal.started = false;
+  });
+
+  it("faults an accepted completion when its gateway command does not settle cleanly", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const abortAll = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+
+    await expect(
+      coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: run.sessionKey },
+      }),
+    ).resolves.toMatchObject({ status: "completed" });
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+
+    settlement.resolve({ status: "error", error: "gateway command disappeared" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("gateway command disappeared"),
+    });
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
+    internal.started = false;
   });
 
   it("keeps circuit re-enable at cap one until a verified probation run succeeds", async () => {
@@ -372,6 +1014,85 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
   });
 
+  it("fails closed once when the runtime adapter disappears before a health check", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = createAdapter(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:legal-memory.md"],
+      hasZoneWork: false,
+    }));
+    let runtimeAvailable = true;
+    const abortAll = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => {
+        if (!runtimeAvailable) throw new Error("runtime adapter unavailable");
+        return adapter;
+      },
+      abortAllEngramSessions: abortAll,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+
+    runtimeAvailable = false;
+    vi.setSystemTime(BASE_TIME + 10 * 60_000);
+    const superviseHealth = (
+      coordinator as unknown as { superviseHealth(now: number): Promise<void> }
+    ).superviseHealth.bind(coordinator);
+    await superviseHealth(Date.now());
+    await superviseHealth(Date.now());
+
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("runtime adapter unavailable"),
+    });
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+  });
+
+  it("recovers an expired running lease as one failure episode", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = createAdapter(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:legal-memory.md"],
+      hasZoneWork: false,
+    }));
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    db.prepare(
+      `UPDATE engram_queue
+          SET lease_expires_at = ?, next_health_check_at = ?, health_check_deadline = NULL
+        WHERE id = ?`,
+    ).run(BASE_TIME + 1_000, BASE_TIME + 10 * 60_000, run.id);
+    vi.setSystemTime(BASE_TIME + 2_000);
+    const internal = coordinator as unknown as {
+      started: boolean;
+      healthTick(): Promise<void>;
+    };
+    internal.started = true;
+
+    await internal.healthTick();
+    await internal.healthTick();
+
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "timed_out",
+      error: "Engram run missed its health-check deadline",
+    });
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+    internal.started = false;
+  });
+
   it("fails closed and records one episode when the health supervisor throws", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
@@ -382,10 +1103,12 @@ describe("Engram coordinator safety loop", () => {
       hasZoneWork: false,
     }));
     const abortAll = vi.fn();
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
       abortAllEngramSessions: abortAll,
+      notifyOperator,
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
     const healthTick = vi.fn().mockRejectedValue(new Error("supervisor exploded"));
@@ -406,7 +1129,7 @@ describe("Engram coordinator safety loop", () => {
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(run.id, db)?.status).toBe("failed");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
-    expect(adapter.notifyFault).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
     await expect(internal.resolveDispatchState()).resolves.toMatchObject({
       pause: { paused: true, code: "runtime_unavailable" },
     });
@@ -535,6 +1258,182 @@ describe("Engram coordinator safety loop", () => {
     await flushMicrotasks();
   });
 
+  it("bounds a hung asynchronous inventory scan and waits an hour before retrying", async () => {
+    const db = createDb();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const listMemorySpaces = vi.fn(() => new Promise<never>(() => {}));
+    adapter.listMemorySpaces = listMemorySpaces;
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+      getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
+    });
+    const internal = coordinator as unknown as {
+      started: boolean;
+      tick(): Promise<void>;
+      resolveDispatchState(): Promise<{ pause: { paused: boolean; code: string | null } }>;
+    };
+
+    internal.started = true;
+    const scan = internal.tick();
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await scan;
+
+    await expect(internal.resolveDispatchState()).resolves.toMatchObject({
+      pause: { paused: true, code: "runtime_unavailable" },
+    });
+    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledWith({
+      kind: "coordinator_fault",
+      reason: expect.stringContaining("inventory scan failed"),
+      retryAt: BASE_TIME + 30_000 + 60 * 60_000,
+    });
+
+    vi.setSystemTime(BASE_TIME + 30_000 + 59 * 60_000);
+    await internal.tick();
+    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
+
+    const firstRetryAt = BASE_TIME + 30_000 + 60 * 60_000;
+    vi.setSystemTime(firstRetryAt);
+    const repeatedScan = internal.tick();
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await repeatedScan;
+    expect(listMemorySpaces).toHaveBeenCalledTimes(2);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+
+    adapter.listMemorySpaces = () => [];
+    vi.setSystemTime(firstRetryAt + 30_000 + 60 * 60_000);
+    await internal.tick();
+    await expect(internal.resolveDispatchState()).resolves.toMatchObject({
+      pause: { paused: false, code: null },
+    });
+    internal.started = false;
+  });
+
+  it("durably disables and reports one Memory Space whose pending scan times out", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const inspectPending = vi.fn(() => new Promise<never>(() => {}));
+    const adapter = createAdapter(inspectPending, undefined, ["legal-memory"]);
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const abortAll = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+
+    const scan = internal.scanAndQueue(BASE_TIME);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await scan;
+
+    expect(abortAll).toHaveBeenCalledWith(
+      expect.stringContaining("pending-work scan failed"),
+      new Set([run.sessionKey]),
+    );
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "cancelled",
+      error: expect.stringContaining("pending-work scan failed"),
+    });
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultAt: new Date(BASE_TIME + 15_000).toISOString(),
+      faultReason: expect.stringContaining("timed out"),
+    });
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+
+    await internal.scanAndQueue(Date.now());
+    expect(inspectPending).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables only the target Memory Space when a manual pending scan fails", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const adapter = createAdapter(() => {
+      throw new Error("memory root is unavailable");
+    });
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+    });
+
+    await expect(coordinator.trigger("legal-memory")).rejects.toThrow(
+      "pending-work scan failed during manual trigger",
+    );
+
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultReason: expect.stringContaining("memory root is unavailable"),
+    });
+    expect(getEngramMemorySettings("travel-memory", db)?.sleepEnabled).toBe(true);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+  });
+
+  it("treats a pre-launch target fault as scoped rather than a global failure", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const adapter = createAdapter(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:legal-memory.md"],
+      hasZoneWork: false,
+    }));
+    adapter.resolveTargetBinding = vi.fn(() => {
+      throw new Error("target binding is invalid");
+    });
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+    });
+    const queued = enqueueEngram(
+      { slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 },
+      db,
+    );
+    const claimed = claimNextEngram(
+      1,
+      coordinator.ownerId,
+      5 * 60_000,
+      BASE_TIME,
+      db,
+    );
+    if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
+    const internal = coordinator as unknown as {
+      launchClaim(item: typeof claimed): Promise<void>;
+    };
+
+    await internal.launchClaim(claimed);
+
+    expect(adapter.launch).not.toHaveBeenCalled();
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultReason: expect.stringContaining("target preflight failed before launch"),
+    });
+    expect(getEngramMemorySettings("travel-memory", db)?.sleepEnabled).toBe(true);
+    expect(getEngramRun(`engram-cancel:${claimed.id}`, db)?.status).toBe("cancelled");
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+  });
+
   it("drains only the disabled Memory Space without recording a failure", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
@@ -573,7 +1472,7 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
   });
 
-  it("removes an unregistered Memory Space after cancelling its active run", async () => {
+  it("faults an active Memory Space that disappears and preserves its safety history", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const abortAll = vi.fn();
@@ -604,13 +1503,18 @@ describe("Engram coordinator safety loop", () => {
     );
 
     expect(abortAll).toHaveBeenCalledWith(
-      "The target Memory Space is no longer registered; its Engram run was cancelled.",
-      new Set([run.sessionKey]),
+      "The target Memory Space disappeared from the registry during its active Engram run.",
     );
-    expect(getEngramRun(run.id, db)?.status).toBe("cancelled");
-    expect(getEngramMemorySettings("legal-memory", db)).toBeNull();
+    expect(getEngramRun(run.id, db)?.status).toBe("failed");
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      lastStartedAt: new Date(BASE_TIME).toISOString(),
+      faultReason: "The target Memory Space disappeared from the registry during its active Engram run.",
+    });
     expect(getEngramMemorySettings("travel-memory", db)).not.toBeNull();
-    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
   });
 
   it("discovers exact fresh Memory Space state without pruning existing inventory", async () => {
@@ -650,6 +1554,61 @@ describe("Engram coordinator safety loop", () => {
     expect(listMemorySpaces).toHaveBeenCalledTimes(1);
   });
 
+  it("pins one target binding through launch and faults if it changes after session start", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const original = targetBinding("legal-memory");
+    const moved: EngramTargetBinding = {
+      ...original,
+      bindingVersion: original.bindingVersion + 1,
+      rootFingerprint: "root:legal-memory:moved",
+    };
+    const inspectPending = vi.fn(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:legal-memory.md"],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending, undefined, ["legal-memory"]);
+    adapter.resolveTargetBinding = vi.fn().mockReturnValueOnce(original).mockReturnValue(moved);
+    const launchCalled = deferred<void>();
+    adapter.launch = vi.fn(async () => {
+      launchCalled.resolve();
+      return { agentRunId: "agent-run:1" };
+    });
+    const abortCalled = deferred<void>();
+    const abortAll = vi.fn(() => abortCalled.resolve());
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+    });
+
+    await coordinator.start();
+    await launchCalled.promise;
+    await abortCalled.promise;
+    await flushMicrotasks();
+
+    expect(inspectPending).toHaveBeenCalledWith("legal-memory", original);
+    expect(adapter.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "legal-memory", targetBinding: original }),
+    );
+    const launchRequest = vi.mocked(adapter.launch).mock.calls[0]![0];
+    const queueId = launchRequest.sessionKey.split(":").at(-1)!;
+    expect(abortAll).toHaveBeenCalledWith(
+      "The target Memory Space binding changed while its Engram run was launching.",
+    );
+    expect(getEngramRun(`engram-launch:${queueId}`, db)).toMatchObject({
+      status: "failed",
+      error: "The target Memory Space binding changed while its Engram run was launching.",
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: expect.any(Number),
+    });
+    await coordinator.stop();
+  });
+
   it("aborts and settles a launch that resolves after operator disable without a failure", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
@@ -664,7 +1623,11 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
-    adapter.launch = vi.fn(() => launch.promise);
+    const launchStarted = deferred<void>();
+    adapter.launch = vi.fn(() => {
+      launchStarted.resolve();
+      return launch.promise;
+    });
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
       db,
@@ -673,7 +1636,7 @@ describe("Engram coordinator safety loop", () => {
     });
 
     await coordinator.start();
-    await flushMicrotasks();
+    await launchStarted.promise;
     expect(adapter.launch).toHaveBeenCalledTimes(1);
     const launching = listEngramQueue({}, db).items[0]!;
     expect(launching.status).toBe("launching");
@@ -706,7 +1669,11 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
-    adapter.launch = vi.fn(() => launch.promise);
+    const launchStarted = deferred<void>();
+    adapter.launch = vi.fn(() => {
+      launchStarted.resolve();
+      return launch.promise;
+    });
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
       db,
@@ -715,7 +1682,7 @@ describe("Engram coordinator safety loop", () => {
     });
 
     await coordinator.start();
-    await flushMicrotasks();
+    await launchStarted.promise;
     const launching = listEngramQueue({}, db).items[0]!;
     expect(launching.sessionKey).not.toBeNull();
 
@@ -732,7 +1699,7 @@ describe("Engram coordinator safety loop", () => {
     await coordinator.stop();
   });
 
-  it("aborts and settles a launch that resolves after coordinator stop without a failure", async () => {
+  it("records a cautious failure when a launch resolves after coordinator stop", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const launch = deferred<{ agentRunId: string }>();
@@ -746,7 +1713,11 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
-    adapter.launch = vi.fn(() => launch.promise);
+    const launchStarted = deferred<void>();
+    adapter.launch = vi.fn(() => {
+      launchStarted.resolve();
+      return launch.promise;
+    });
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
       db,
@@ -755,11 +1726,15 @@ describe("Engram coordinator safety loop", () => {
     });
 
     await coordinator.start();
-    await flushMicrotasks();
+    await launchStarted.promise;
     expect(adapter.launch).toHaveBeenCalledTimes(1);
     const launching = listEngramQueue({}, db).items[0]!;
 
     await coordinator.stop();
+    expect(coordinator.getActiveTarget({
+      agentId: "engram",
+      sessionKey: launching.sessionKey ?? "",
+    })).toBeNull();
     launch.resolve({ agentRunId: "agent-run:late-stop" });
     await flushMicrotasks();
 
@@ -767,8 +1742,11 @@ describe("Engram coordinator safety loop", () => {
     expect(listEngramQueue({}, db).items).not.toContainEqual(
       expect.objectContaining({ id: launching.id }),
     );
-    expect(getEngramRun(`engram-cancel:${launching.id}`, db)?.status).toBe("cancelled");
-    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
+    expect(getEngramRun(`engram-launch:${launching.id}`, db)?.status).toBe("failed");
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
   });
 
   it("treats prepared launch recovery as one cautious failure episode", async () => {
@@ -787,6 +1765,7 @@ describe("Engram coordinator safety loop", () => {
           queueId: claimed.id,
           sessionKey: `agent:engram:sleep:${slug}:${claimed.id}`,
           pendingSnapshot: [`inbox:${slug}.md`],
+          targetBinding: targetBinding(slug),
           leaseOwner: "previous-owner",
           leaseExpiresAt: BASE_TIME + 60_000,
         },

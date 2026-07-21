@@ -1,3 +1,12 @@
+import {
+  TRUSTED_ENGRAM_PLUGIN_ID,
+  setTrustedEngramPluginInstance,
+} from "../engram/trusted-plugin.js";
+import {
+  TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
+  setTrustedMemorySpaceProviderPluginInstance,
+} from "../memory-spaces/trusted-provider.js";
+import { getPluginInstanceIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
 import type { PluginRegistry } from "./registry.js";
 
@@ -29,7 +38,28 @@ const state: RegistryState = (() => {
   return globalState[REGISTRY_STATE];
 })();
 
+function resolveTrustedEngramPluginInstance(registry: PluginRegistry | null) {
+  const trustedRecord = registry?.plugins?.find(
+    (plugin) => plugin.id === TRUSTED_ENGRAM_PLUGIN_ID && plugin.status === "loaded",
+  );
+  return trustedRecord ? getPluginInstanceIdentity(trustedRecord) : undefined;
+}
+
+function resolveTrustedMemorySpaceProviderPluginInstance(registry: PluginRegistry | null) {
+  const trustedRecord = registry?.plugins?.find(
+    (plugin) =>
+      plugin.id === TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID && plugin.status === "loaded",
+  );
+  return trustedRecord ? getPluginInstanceIdentity(trustedRecord) : undefined;
+}
+
 export function setActivePluginRegistry(registry: PluginRegistry, cacheKey?: string) {
+  if (!state.gatewayToolRegistry) {
+    setTrustedEngramPluginInstance(resolveTrustedEngramPluginInstance(registry));
+    setTrustedMemorySpaceProviderPluginInstance(
+      resolveTrustedMemorySpaceProviderPluginInstance(registry),
+    );
+  }
   state.registry = registry;
   if (!state.httpRouteRegistryPinned) {
     state.httpRouteRegistry = registry;
@@ -44,6 +74,10 @@ export function getActivePluginRegistry(): PluginRegistry | null {
 
 export function pinGatewayPluginToolRegistry(registry: PluginRegistry): void {
   state.gatewayToolRegistry = registry;
+  setTrustedEngramPluginInstance(resolveTrustedEngramPluginInstance(registry));
+  setTrustedMemorySpaceProviderPluginInstance(
+    resolveTrustedMemorySpaceProviderPluginInstance(registry),
+  );
 }
 
 export function releasePinnedGatewayPluginToolRegistry(registry?: PluginRegistry): void {
@@ -51,6 +85,10 @@ export function releasePinnedGatewayPluginToolRegistry(registry?: PluginRegistry
     return;
   }
   state.gatewayToolRegistry = null;
+  setTrustedEngramPluginInstance(resolveTrustedEngramPluginInstance(state.registry));
+  setTrustedMemorySpaceProviderPluginInstance(
+    resolveTrustedMemorySpaceProviderPluginInstance(state.registry),
+  );
 }
 
 export function getGatewayPluginToolRegistry(): PluginRegistry | null {
@@ -124,4 +162,6 @@ export function resetPluginRuntimeStateForTest(): void {
   state.gatewayToolRegistry = null;
   state.key = null;
   state.version += 1;
+  setTrustedEngramPluginInstance(undefined);
+  setTrustedMemorySpaceProviderPluginInstance(undefined);
 }

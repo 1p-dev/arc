@@ -118,6 +118,25 @@ function expectSourceContains(subpath: string, snippet: string) {
 }
 
 describe("plugin-sdk subpath exports", () => {
+  it("keeps the Memory Space provider subpath type-only and free of registry access", () => {
+    expectSourceContract("memory-spaces", {
+      mentions: [
+        "MemorySpaceDescriptor",
+        "MemorySpacePendingInputs",
+        "MemorySpaceProvider",
+        "MemorySpaceSelector",
+        "MemorySpaceSnapshot",
+        "PluginRuntimeMemorySpaces",
+      ],
+      omits: [
+        "createPluginScopedMemorySpacesRuntime",
+        "getMemorySpaceProvider",
+        "hasMemorySpaceProvider",
+        "registerMemorySpaceProvider",
+      ],
+    });
+  });
+
   it("keeps the curated public list free of internal implementation subpaths", () => {
     for (const deniedSubpath of [
       "acpx",

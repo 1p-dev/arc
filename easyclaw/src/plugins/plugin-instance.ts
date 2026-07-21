@@ -1,0 +1,39 @@
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+declare const pluginInstanceIdentityBrand: unique symbol;
+
+/** Opaque capability issued by the gateway for one resolved plugin record. */
+export type PluginInstanceIdentity = Readonly<{
+  pluginId: string;
+  source: string;
+  [pluginInstanceIdentityBrand]: true;
+}>;
+
+type PluginRecordIdentitySource = object & {
+  id: string;
+  source: string;
+};
+
+const PLUGIN_INSTANCE_IDENTITIES_KEY: unique symbol = Symbol.for(
+  "openclaw.pluginInstanceIdentities",
+) as unknown as typeof PLUGIN_INSTANCE_IDENTITIES_KEY;
+
+const identities = resolveGlobalSingleton<WeakMap<object, PluginInstanceIdentity>>(
+  PLUGIN_INSTANCE_IDENTITIES_KEY,
+  () => new WeakMap(),
+);
+
+/** Return the stable, process-local capability for this exact resolved record. */
+export function getPluginInstanceIdentity(
+  record: PluginRecordIdentitySource,
+): PluginInstanceIdentity {
+  const existing = identities.get(record);
+  if (existing) return existing;
+
+  const identity = Object.freeze({
+    pluginId: record.id,
+    source: record.source,
+  }) as PluginInstanceIdentity;
+  identities.set(record, identity);
+  return identity;
+}
