@@ -40,6 +40,7 @@ function memorySnapshot(): MemorySpaceSnapshot {
     contracts: {
       read: "# Legal memory routes\n- `memory/cases/`",
       write: "# Legal filing rules\nFile case notes under `memory/cases/`.",
+      notes: "# Engram notes\nReview the case taxonomy after three more filings.",
       writeSkill: {
         name: "memory-style-legal",
         body: "Merge legal facts into the relevant case record.",
@@ -101,10 +102,11 @@ function runtimeHarness() {
   };
 }
 
-function launchRequest(
-  snapshot: MemorySpaceSnapshot,
-  admission: object = {},
-): EngramLaunchRequest {
+function ownerRoleLoader() {
+  return vi.fn(async () => "# Legal agent\nProtect the operator's legal memory.\n");
+}
+
+function launchRequest(snapshot: MemorySpaceSnapshot, admission: object = {}): EngramLaunchRequest {
   return {
     slug: snapshot.slug,
     sessionKey: "agent:engram:sleep:legal-memory:queue-1",
@@ -168,9 +170,11 @@ describe("gateway Engram runtime adapter", () => {
     const transport = runtimeHarness();
     const admission = { queue: "opaque-authority" };
     const request = launchRequest(snapshot, admission);
+    const loadOwnerRole = ownerRoleLoader();
     const adapter = createGatewayEngramRuntimeAdapter({
       runtime: transport.runtime,
       getProvider: () => harness.provider,
+      loadOwnerRole,
     });
 
     await expect(adapter.launch(request)).resolves.toEqual({ agentRunId: "agent-run-1" });
@@ -184,27 +188,112 @@ describe("gateway Engram runtime adapter", () => {
         lane: "engram",
         sessionKey: request.sessionKey,
         deliver: false,
+        message: "Process the inbox.",
         idempotencyKey: `engram:${request.sessionKey}`,
         engramAdmission: admission,
+        inputSystemEntry: expect.objectContaining({
+          type: "engram-session-context",
+          idempotencyKey: `engram:context:${request.sessionKey}`,
+        }),
       }),
     );
 
-    const message = transport.run.mock.calls[0]![0].message;
-    expect(message).toContain('Run one sleep pass on Memory Space "legal-memory".');
-    expect(message).toContain('- Kind: `agent`');
-    expect(message).toContain('- Owner agent: "legal-agent"');
-    expect(message).toContain('owner projects [{"id":"project-legal","name":"Legal project"}]');
-    expect(message).toContain('## Inbox (1)');
-    expect(message).toContain('"memory/inbox/admitted.md"');
-    expect(message).toContain('"memory/drop/admitted.txt"');
-    expect(message).not.toContain("new-arrival.md");
-    expect(message).not.toContain("new-arrival.txt");
-    expect(message).toContain('## Canonical write protocol (`memory-style-legal`)');
-    expect(message).toContain("Merge legal facts into the relevant case record.");
-    expect(message).toContain("## WRITE.md (Memory Space overrides)");
-    expect(message).toContain("# Legal filing rules");
-    expect(message).toContain("## READ.md");
-    expect(message).toContain("# Legal memory routes");
+    expect(loadOwnerRole).toHaveBeenCalledOnce();
+    expect(loadOwnerRole).toHaveBeenCalledWith("legal-agent");
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextData = contextEntry.data as {
+      memorySlug: string;
+      files: Array<{
+        name: string;
+        content: string;
+      }>;
+      inboxItems: Array<{ name: string }>;
+      organizeOnceItems: Array<{ name: string }>;
+    };
+    expect(contextData.memorySlug).toBe("legal-memory");
+    expect(contextData.files.map((file) => file.name)).toEqual([
+      "ROLE.md",
+      "READ.md",
+      "WRITE.md",
+      "NOTES.md",
+    ]);
+    expect(contextData.files.map((file) => file.content)).toEqual([
+      "# Legal agent\nProtect the operator's legal memory.\n",
+      snapshot.contracts.read,
+      snapshot.contracts.write,
+      snapshot.contracts.notes,
+    ]);
+    expect(contextData.inboxItems).toEqual([{ name: "admitted.md" }]);
+    expect(contextData.organizeOnceItems).toEqual([{ name: "admitted.txt" }]);
+    expect(contextEntry.text).not.toContain("## Target identity");
+    expect(contextEntry.text).not.toContain("## Zone policies");
+    expect(contextEntry.text).toContain("## Admitted inbox items (1)");
+    expect(contextEntry.text).toContain("`memory/inbox/admitted.md`");
+    expect(contextEntry.text).toContain("`memory/drop/admitted.txt`");
+    expect(contextEntry.text).not.toContain("new-arrival.md");
+    expect(contextEntry.text).not.toContain("new-arrival.txt");
+    expect(contextEntry.text).toContain('## Canonical write protocol ("memory-style-legal")');
+    expect(contextEntry.text).toContain("Merge legal facts into the relevant case record.");
+    expect(contextEntry.text).toContain("# Legal filing rules");
+    expect(contextEntry.text).toContain("# Legal memory routes");
+  });
+
+  it("omits owner role loading for a shared Memory Space", async () => {
+    const snapshot = {
+      ...memorySnapshot(),
+      kind: "shared",
+      ownerAgentId: null,
+      contracts: { ...memorySnapshot().contracts, notes: null },
+    } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const loadOwnerRole = ownerRoleLoader();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole,
+    });
+
+    await expect(adapter.launch(launchRequest(snapshot))).resolves.toEqual({
+      agentRunId: "agent-run-1",
+    });
+
+    expect(loadOwnerRole).not.toHaveBeenCalled();
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    expect((contextEntry.data as { files: Array<{ name: string }> }).files).toEqual([
+      expect.objectContaining({ name: "READ.md" }),
+      expect.objectContaining({ name: "WRITE.md" }),
+    ]);
+  });
+
+  it("fails closed when an agent-owned Memory Space has no owner or ROLE.md", async () => {
+    const withoutOwner = { ...memorySnapshot(), ownerAgentId: null } satisfies MemorySpaceSnapshot;
+    const withoutOwnerHarness = providerHarness(withoutOwner);
+    const withoutOwnerTransport = runtimeHarness();
+    const withoutOwnerAdapter = createGatewayEngramRuntimeAdapter({
+      runtime: withoutOwnerTransport.runtime,
+      getProvider: () => withoutOwnerHarness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+    });
+
+    await expect(withoutOwnerAdapter.launch(launchRequest(withoutOwner))).rejects.toThrow(
+      "engram_owner_agent_missing:legal-memory",
+    );
+    expect(withoutOwnerTransport.run).not.toHaveBeenCalled();
+
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: vi.fn(async () => null),
+    });
+
+    await expect(adapter.launch(launchRequest(snapshot))).rejects.toThrow(
+      "engram_owner_role_missing",
+    );
+    expect(transport.run).not.toHaveBeenCalled();
   });
 
   it("rejects a target whose identity or binding changes before launch", async () => {

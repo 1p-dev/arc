@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
 import {
   memorySystemPendingWork,
+  readOptionalMemorySystemSleepNotes,
   readSettings,
   readSettingsForSleep,
   zonePolicyForPath,
@@ -202,6 +203,23 @@ describe("Memory Space nested organize-once zones", () => {
     fs.symlinkSync(outsideRead, path.join(root, "READ.md"), "file");
     expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
       "engram_sleep_contract_unsafe:READ.md",
+    );
+  });
+
+  it("reads optional Engram notes safely", () => {
+    const root = createSystemRoot();
+    expect(readOptionalMemorySystemSleepNotes(root)).toBeNull();
+
+    fs.writeFileSync(path.join(root, "NOTES.md"), "# Engram notes\n");
+    expect(readOptionalMemorySystemSleepNotes(root)).toBe("# Engram notes\n");
+
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-notes-outside-"));
+    roots.push(outside);
+    fs.rmSync(path.join(root, "NOTES.md"));
+    fs.writeFileSync(path.join(outside, "NOTES.md"), "outside\n");
+    fs.symlinkSync(path.join(outside, "NOTES.md"), path.join(root, "NOTES.md"), "file");
+    expect(() => readOptionalMemorySystemSleepNotes(root)).toThrow(
+      "engram_sleep_contract_unsafe:NOTES.md",
     );
   });
 

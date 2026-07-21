@@ -29,6 +29,23 @@ export function isEngramAgentId(agentId: string | undefined): boolean {
   return agentId === ENGRAM_AGENT_ID;
 }
 
+/** Only a coordinator-admitted Engram turn may retain tools while using the
+ * typed system-entry turn path. Every other internal system turn stays
+ * tool-disabled unless it is the existing gateway-restart recovery case. */
+export function isAdmittedEngramSessionContextTurn(params: {
+  agentId: string | undefined;
+  lane: string | undefined;
+  inputType: string | undefined;
+  admission: object | undefined;
+}): boolean {
+  return (
+    isEngramAgentId(params.agentId) &&
+    params.lane?.trim() === "engram" &&
+    params.inputType === "engram-session-context" &&
+    params.admission !== undefined
+  );
+}
+
 /**
  * Resolve the general plugin hook runner without exposing Engram runs to
  * observational or mutating hooks. The canonical prompt is gateway-owned and

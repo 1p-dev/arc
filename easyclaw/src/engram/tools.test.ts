@@ -68,7 +68,7 @@ function snapshot(id = "memory-id", slug = "active-memory"): MemorySpaceSnapshot
       { path: "concepts", policy: "curated", mount: null },
       { path: "archive", policy: "untouched", mount: null },
     ],
-    contracts: { read: "read", write: "write", writeSkill: null },
+    contracts: { read: "read", write: "write", notes: null, writeSkill: null },
     fold: {
       sourceId: `fold:${slug}`,
       projectSlug: slug,

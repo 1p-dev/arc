@@ -6,16 +6,16 @@ import {
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
-import { buildEngramRunBrief } from "./run-brief.js";
+import {
+  buildEngramSessionContextEntry,
+  loadEngramOwnerRole,
+  type EngramOwnerRoleLoader,
+} from "./run-context.js";
 import {
   assertEngramTargetBinding,
   targetBindingFromMemorySpaceSnapshot,
 } from "./target-binding.js";
-import type {
-  EngramLegacyMemorySpace,
-  EngramPendingWork,
-  EngramRuntimeAdapter,
-} from "./types.js";
+import type { EngramLegacyMemorySpace, EngramPendingWork, EngramRuntimeAdapter } from "./types.js";
 
 const ENGRAM_LANE = "engram";
 
@@ -111,8 +111,10 @@ function assertAllAdmittedPendingStillExist(
 export function createGatewayEngramRuntimeAdapter(params: {
   runtime: EngramRuntimeTransport;
   getProvider?: () => MemorySpaceProvider;
+  loadOwnerRole?: EngramOwnerRoleLoader;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
+  const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   return {
     async listMemorySpaces() {
       return (await provider().listSpaces()).map(toLegacyMemorySpace);
@@ -144,25 +146,32 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const launchSnapshot = await requireSnapshot(memorySpaces, request.slug);
       assertEngramTargetBinding(launchSnapshot, request.targetBinding);
       assertAllAdmittedPendingStillExist(launchSnapshot, request.pending.pendingKeys);
-      const admittedLaunchSnapshot = admittedSnapshot(
-        launchSnapshot,
-        request.pending.pendingKeys,
-      );
+      const admittedLaunchSnapshot = admittedSnapshot(launchSnapshot, request.pending.pendingKeys);
       if (!admittedLaunchSnapshot.pending.hasWork) {
         throw new Error(`memory_space_has_no_admitted_pending_work:${request.slug}`);
       }
-      const message = buildEngramRunBrief({
-        request,
+      let role: string | null = null;
+      if (admittedLaunchSnapshot.kind === "agent") {
+        const ownerAgentId = admittedLaunchSnapshot.ownerAgentId;
+        if (!ownerAgentId) throw new Error(`engram_owner_agent_missing:${request.slug}`);
+        role = await ownerRole(ownerAgentId);
+      }
+      const contextEntry = buildEngramSessionContextEntry({
         snapshot: admittedLaunchSnapshot,
         binding,
+        ownerRole: role,
+        idempotencyKey: `engram:context:${request.sessionKey}`,
       });
       const { runId } = await params.runtime.subagent.run({
         lane: ENGRAM_LANE,
         sessionKey: request.sessionKey,
-        message,
+        // The RPC schema requires a non-empty message. inputSystemEntry is the
+        // sole persisted/model-visible turn and never prompts with this value.
+        message: "Process the inbox.",
         deliver: false,
         idempotencyKey: `engram:${request.sessionKey}`,
         engramAdmission: request.admission,
+        inputSystemEntry: contextEntry,
       });
       return { agentRunId: runId };
     },

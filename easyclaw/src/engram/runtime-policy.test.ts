@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assertEngramEmbeddedRuntime,
   clampEngramTools,
+  isAdmittedEngramSessionContextTurn,
   ensureRuntimePluginsLoadedForAgent,
   ENGRAM_COMPLETION_TOOL_NAME,
   ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR,
@@ -14,6 +15,35 @@ import {
 type TestTool = { name: string; source: "native" | "bundle" };
 
 describe("Engram runtime policy", () => {
+  it("retains tools only for the typed context of a coordinator-admitted Engram run", () => {
+    const admission = {};
+
+    expect(
+      isAdmittedEngramSessionContextTurn({
+        agentId: "engram",
+        lane: "engram",
+        inputType: "engram-session-context",
+        admission,
+      }),
+    ).toBe(true);
+    for (const change of [
+      { agentId: "main" },
+      { lane: "main" },
+      { inputType: "system-notice" },
+      { admission: undefined },
+    ]) {
+      expect(
+        isAdmittedEngramSessionContextTurn({
+          agentId: "engram",
+          lane: "engram",
+          inputType: "engram-session-context",
+          admission,
+          ...change,
+        }),
+      ).toBe(false);
+    }
+  });
+
   const tools: TestTool[] = [
     ...ENGRAM_NATIVE_TOOL_NAMES.map((name) => ({ name, source: "native" as const })),
     { name: "exec", source: "native" },
@@ -83,10 +113,7 @@ describe("Engram runtime policy", () => {
   it("does not load runtime plugins at any Engram run or compaction boundary", () => {
     for (const surface of ["run", "direct compaction", "queued compaction"]) {
       const load = vi.fn();
-      expect(
-        ensureRuntimePluginsLoadedForAgent({ agentId: "engram", load }),
-        surface,
-      ).toBe(false);
+      expect(ensureRuntimePluginsLoadedForAgent({ agentId: "engram", load }), surface).toBe(false);
       expect(load, surface).not.toHaveBeenCalled();
     }
 

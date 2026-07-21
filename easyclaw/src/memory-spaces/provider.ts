@@ -81,6 +81,8 @@ export type MemorySpaceSnapshot = MemorySpaceDescriptor & {
   contracts: {
     read: string;
     write: string;
+    /** Engram-owned working notes at the Memory Space root, when present. */
+    notes: string | null;
     writeSkill: {
       name: string;
       body: string;

@@ -19,6 +19,7 @@ import {
   memorySystemPendingWork,
   pendingWorkSnapshot,
   readMemorySystemSleepContract,
+  readOptionalMemorySystemSleepNotes,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
   resolveZones,
@@ -244,6 +245,7 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
     contracts: {
       read: readMemorySystemSleepContract(row.system_root, "READ.md"),
       write: readMemorySystemSleepContract(row.system_root, "WRITE.md"),
+      notes: readOptionalMemorySystemSleepNotes(row.system_root),
       writeSkill: await writeSkill(row, settings.memory_write_skill),
     },
     fold: {

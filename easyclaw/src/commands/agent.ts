@@ -13,7 +13,11 @@ import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../ac
 import { toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
-import { assertEngramEmbeddedRuntime, isEngramAgentId } from "../engram/runtime-policy.js";
+import {
+  assertEngramEmbeddedRuntime,
+  isAdmittedEngramSessionContextTurn,
+  isEngramAgentId,
+} from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("commands/agent");
@@ -656,9 +660,19 @@ function runAgentAttempt(params: {
       : undefined;
   // Voice priming and other typed internal turns are deliberately LLM-only.
   // Restart recovery is a real continuation and needs the session's normal
-  // tools so it can inspect and finish interrupted work.
+  // tools so it can inspect and finish interrupted work. A coordinator-
+  // admitted Engram context is the sole turn input for a real sleep run and
+  // retains only the Engram agent's separately clamped native tool surface.
+  const admittedEngramContextTurn = isAdmittedEngramSessionContextTurn({
+    agentId: params.sessionAgentId,
+    lane: params.opts.lane,
+    inputType: params.opts.inputSystemEntry?.type,
+    admission: params.opts.engramAdmission,
+  });
   const disableTools =
-    params.opts.inputSystemEntry && params.opts.inputSystemEntry.type !== "gateway-restart"
+    params.opts.inputSystemEntry &&
+    params.opts.inputSystemEntry.type !== "gateway-restart" &&
+    !admittedEngramContextTurn
       ? true
       : undefined;
   return runEmbeddedPiAgent({

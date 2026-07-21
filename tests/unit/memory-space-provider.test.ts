@@ -70,6 +70,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
     "zone:user:user/visa.pdf",
   ]),
   readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
+  readOptionalMemorySystemSleepNotes: vi.fn(() => "# Engram notes"),
   readSettingsForSleep: vi.fn(() => {
     if (mocks.settingsError) throw mocks.settingsError;
     return {
@@ -179,6 +180,7 @@ describe("Memory Space provider", () => {
       contracts: {
         read: "# READ.md",
         write: "# WRITE.md",
+        notes: "# Engram notes",
         writeSkill: {
           name: "memory-style-agent-history",
           body: "File durable travel facts by subject.",

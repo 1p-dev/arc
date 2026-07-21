@@ -1329,6 +1329,25 @@ export function readMemorySystemSleepContract(
   }
 }
 
+/** Read Engram's optional per-space working notes with the same containment
+ * and symlink checks as the required Memory Space contracts. */
+export function readOptionalMemorySystemSleepNotes(systemRoot: string): string | null {
+  const fileName = "NOTES.md";
+  const physicalPath = resolveSafeExistingPath(
+    systemRoot,
+    join(systemRoot, fileName),
+    "file",
+    `engram_sleep_contract_unsafe:${fileName}`,
+    `engram_sleep_contract_unreadable:${fileName}`,
+  );
+  if (!physicalPath) return null;
+  try {
+    return readFileSync(physicalPath, "utf8");
+  } catch {
+    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
+  }
+}
+
 /** Canonical (new) inbox path. Use for WRITES. */
 export function inboxWritePath(systemRoot: string): string {
   return join(systemRoot, "memory", "inbox");
