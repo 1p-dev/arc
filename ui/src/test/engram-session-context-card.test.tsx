@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const assistantUi = vi.hoisted(() => ({
@@ -65,7 +65,16 @@ describe("Engram session context card", () => {
           content: readBody,
         },
       ],
-      inboxItems: [{ name: "customer-note.md" }],
+      inboxItems: [
+        {
+          name: "/memories/research/inbox/customer-note.md",
+          sizeBytes: 1536,
+        },
+        { name: "negative-size.md", sizeBytes: -1 },
+        { name: "non-finite-size.md", sizeBytes: Number.POSITIVE_INFINITY },
+        { name: "not-a-number-size.md", sizeBytes: Number.NaN },
+        { name: "string-size.md", sizeBytes: "2048" },
+      ],
       organizeOnceItems: [{ name: "archive-review.md" }],
     });
 
@@ -94,7 +103,18 @@ describe("Engram session context card", () => {
     expect(screen.getByText("Check the index")).toBeInTheDocument();
     expect(screen.getByText("Follow links")).toBeInTheDocument();
     expect(screen.getByText("Inbox items")).toBeInTheDocument();
-    expect(screen.getByText("customer-note.md")).toBeInTheDocument();
+    expect(
+      within(screen.getByText("customer-note.md").closest("li")!).getByText("1.5 KB"),
+    ).toBeInTheDocument();
+    for (const name of [
+      "negative-size.md",
+      "non-finite-size.md",
+      "not-a-number-size.md",
+      "string-size.md",
+    ]) {
+      expect(screen.getByText(name).closest("li")).toHaveTextContent(name);
+      expect(screen.getByText(name).closest("li")).not.toHaveTextContent(/\d+(?:\.\d+)? [KMGT]?B/);
+    }
     expect(screen.getByText("Organise once")).toBeInTheDocument();
     expect(screen.getByText("archive-review.md")).toBeInTheDocument();
     expect(screen.queryByText(/\/agents\/main\/ROLE\.md/)).not.toBeInTheDocument();

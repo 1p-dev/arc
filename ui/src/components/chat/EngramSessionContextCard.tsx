@@ -5,10 +5,16 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { formatBytes } from "@/lib/bytes";
 
 type EngramContextFile = {
   name: string;
   content: string;
+};
+
+type EngramContextItem = {
+  name: string;
+  sizeBytes?: number;
 };
 
 function safeFileName(value: unknown): string | undefined {
@@ -32,26 +38,38 @@ function readContextFiles(data?: Record<string, unknown>): EngramContextFile[] {
   });
 }
 
-function readItemNames(data: Record<string, unknown> | undefined, key: string): string[] {
+function readItems(
+  data: Record<string, unknown> | undefined,
+  key: string,
+): EngramContextItem[] {
   const values = data?.[key];
   if (!Array.isArray(values)) return [];
-  return values.flatMap((value): string[] => {
+  return values.flatMap((value): EngramContextItem[] => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    const name = safeFileName((value as Record<string, unknown>).name);
-    return name ? [name] : [];
+    const item = value as Record<string, unknown>;
+    const name = safeFileName(item.name);
+    if (!name) return [];
+    const sizeBytes = item.sizeBytes;
+    return [
+      typeof sizeBytes === "number" && Number.isFinite(sizeBytes) && sizeBytes >= 0
+        ? { name, sizeBytes }
+        : { name },
+    ];
   });
 }
 
 function ItemGroup({
   icon: Icon,
   title,
-  names,
+  items,
+  showSizes = false,
 }: {
   icon: typeof Inbox;
   title: string;
-  names: string[];
+  items: EngramContextItem[];
+  showSizes?: boolean;
 }) {
-  if (names.length === 0) return null;
+  if (items.length === 0) return null;
   return (
     <section className="space-y-2 px-3 py-3">
       <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -59,12 +77,17 @@ function ItemGroup({
         {title}
       </div>
       <ul className="flex flex-wrap gap-1.5" aria-label={title}>
-        {names.map((name, index) => (
+        {items.map((item, index) => (
           <li
-            key={`${name}:${index}`}
+            key={`${item.name}:${index}`}
             className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground"
           >
-            {name}
+            {item.name}
+            {showSizes && item.sizeBytes !== undefined && (
+              <span className="ml-1.5 text-muted-foreground/70">
+                {formatBytes(item.sizeBytes)}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -79,8 +102,8 @@ export function EngramSessionContextCard({
   data?: Record<string, unknown>;
 }) {
   const files = readContextFiles(data);
-  const inboxItems = readItemNames(data, "inboxItems");
-  const organizeOnceItems = readItemNames(data, "organizeOnceItems");
+  const inboxItems = readItems(data, "inboxItems");
+  const organizeOnceItems = readItems(data, "organizeOnceItems");
   const hasDetails = files.length + inboxItems.length + organizeOnceItems.length > 0;
   const fileSummary = files.length > 0 ? files.map((file) => file.name).join(", ") : "None";
 
@@ -118,11 +141,11 @@ export function EngramSessionContextCard({
                 <MarkdownText text={file.content} />
               </section>
             ))}
-            <ItemGroup icon={Inbox} title="Inbox items" names={inboxItems} />
+            <ItemGroup icon={Inbox} title="Inbox items" items={inboxItems} showSizes />
             <ItemGroup
               icon={ListTodo}
               title="Organise once"
-              names={organizeOnceItems}
+              items={organizeOnceItems}
             />
           </CollapsibleContent>
         )}
