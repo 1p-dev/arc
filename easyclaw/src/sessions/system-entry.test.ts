@@ -14,6 +14,7 @@ describe("systemForwardingPolicy", () => {
     expect(systemForwardingPolicy("run-incomplete").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("resource-pressure").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("mode-change").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("engram-session-context").forwardToModel).toBe(true);
   });
 });
 
@@ -52,6 +53,19 @@ describe("normalizeSystemEntryMeta", () => {
       rollupKey: "anthropic:rate-limit",
       modelContextLimit: 2,
       data: { httpStatus: 429 },
+    });
+  });
+
+  it("accepts the typed Engram session context entry", () => {
+    expect(
+      normalizeSystemEntryMeta({
+        type: "engram-session-context",
+        data: { memorySlug: "research", files: [{ name: "READ.md" }] },
+      }),
+    ).toMatchObject({
+      type: "engram-session-context",
+      severity: "info",
+      forwardToModel: true,
     });
   });
 

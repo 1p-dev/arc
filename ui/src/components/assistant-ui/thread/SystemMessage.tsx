@@ -3,14 +3,15 @@
 // as a divider; mid-conversation model switches (`kind:"model_change"`) and
 // effort switches (`kind:"thinking_level_change"`), drawn as wavy dividers;
 // and explicitly supported system entries (`kind:"system"` -- errors, limits,
-// modes, notices), drawn by SystemNoticeCard. Model-only and unknown system entries
-// render nothing.
+// modes, notices), drawn by SystemNoticeCard, plus Engram session context in its
+// dedicated card. Model-only and unknown system entries render nothing.
 
 import { memo, useContext, useState } from "react";
 import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
+import { EngramSessionContextCard } from "@/components/chat/EngramSessionContextCard";
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
@@ -88,6 +89,9 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       : typeof content === "string"
         ? content
         : "";
+    if (system.type === "engram-session-context") {
+      return <EngramSessionContextCard text={raw} data={system.data} />;
+    }
     // [e:INSTRUCTIONS] ... [/e:INSTRUCTIONS] blocks are model-facing only
     // (e.g. the call-started entry's skills_load directive) -- strip them
     // from the rendered card. The model still receives the full text via the
