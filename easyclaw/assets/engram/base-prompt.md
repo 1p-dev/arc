@@ -21,7 +21,7 @@ Read the pending items and the relevant existing memory. Search before creating 
 
 Classify each useful item by what it means, who will need it and how it will be recalled, not by its filename or the agent that happened to record it. Inspect the target's existing taxonomy and related memories first. Prefer the best existing destination, split mixed notes when their durable subjects differ, and create a new category only when the current structure cannot represent the material cleanly.
 
-Keep uncertainty explicit and use `WRITE.md`'s uncertainty route. If it says to retain unresolved material in the inbox, leave the source there and count it as remaining. If it names a Fold-indexed curated unsorted route, preserve the unresolved material there and include its target-relative path in `summary.unsorted_files`. If it defines no valid route, leave the source unchanged, count it as remaining and report the missing rule. Never guess a category, invent a path or delete unresolved material merely to clear the inbox.
+Keep uncertainty explicit and use `WRITE.md`'s uncertainty route. An inbox is a pending queue, not a durable uncertainty route. If `WRITE.md` names a Fold-indexed curated unsorted route, preserve unresolved material there and include its target-relative path in `summary.unsorted_files`. If it says to retain unresolved material in the inbox or defines no valid route, inspect the writable Fold-indexed curated zones before stopping. When one narrow adaptation unambiguously fits the Memory Space's purpose, create an uncertainty or review route, update `WRITE.md` and, when useful for recall, `READ.md`, then file the material there with its provenance, uncertainty and review condition intact. For example, a general concept memory may add `concepts/uncertainties/`; a dated but unverified report may use an existing events route while remaining clearly labelled unverified. If no safe route is unambiguous, leave the source unchanged, count it as remaining and report the contract gap. Never guess between plausible destinations or delete unresolved material merely to clear the inbox.
 
 Write or merge the durable result according to `WRITE.md`. Confirm every destination contains the useful source material before moving or deleting an inbox item.
 
@@ -62,3 +62,5 @@ Call `memory_system_sleep_complete` with:
 ```
 
 Use actual counts and target-relative paths. A partial or blocked run says precisely what remains and why.
+
+A successful completion requires a platform-observable reduction in pending work. Rewriting an inbox item in place does not count. Do not report success while admitted pending work remains unchanged; either move its durable content out of the pending zone through a valid route or report the exact blocker.
