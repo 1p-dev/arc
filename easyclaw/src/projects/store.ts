@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
-import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
 import { emitProjectsChanged } from "./events.js";
 import { assertProjectSkillRootEmpty } from "./skills-store.js";
 import {
@@ -95,13 +95,18 @@ const systemAgentState = globalThis as typeof globalThis & {
 const systemAgentIds = (systemAgentState.__easyProjectSystemAgentIds ??= new Set<string>());
 const DEFAULT_ONLY_SYSTEM_AGENT_IDS = new Set([ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]);
 
+function isEngramSessionKey(sessionKey: string): boolean {
+  return parseAgentSessionKey(sessionKey)?.agentId === ENGRAM_AGENT_ID;
+}
+
 function isSingleProjectEntityType(entityType: ProjectEntityType): boolean {
   return SINGLE_PROJECT_ENTITY_TYPES.has(entityType);
 }
 
 function isDerivedAgent(entityType: ProjectEntityType, entityId: string): boolean {
   return (
-    entityType === "agent" && (DEFAULT_ONLY_SYSTEM_AGENT_IDS.has(entityId) || systemAgentIds.has(entityId))
+    entityType === "agent" &&
+    (DEFAULT_ONLY_SYSTEM_AGENT_IDS.has(entityId) || systemAgentIds.has(entityId))
   );
 }
 
@@ -1176,6 +1181,9 @@ export function setSessionProjectIds(sessionKeyValues: string[], projectIdValue:
   ];
   if (sessionKeys.length === 0) throw new Error("session_keys_required");
   const projectId = resolveProjectIdByIdOrName(projectIdValue);
+  if (projectId !== DEFAULT_PROJECT_ID && sessionKeys.some(isEngramSessionKey)) {
+    throw new Error("engram_session_project_immutable");
+  }
   const db = getEasyDb();
   const upsert = db.prepare(
     `INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)
@@ -1230,6 +1238,7 @@ export function deleteSessionProjectIds(sessionKeyValues: string[]): number {
 export function getSessionProjectId(sessionKeyValue: string): string {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return DEFAULT_PROJECT_ID;
+  if (isEngramSessionKey(sessionKey)) return DEFAULT_PROJECT_ID;
   const row = getEasyDb()
     .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
     .get(sessionKey) as { project_id: string } | undefined;
@@ -1267,7 +1276,9 @@ export function getSessionProjectIds(sessionKeyValues: string[]): Map<string, st
           WHERE session_key IN (${placeholders})`,
       )
       .all(...batch) as Array<{ session_key: string; project_id: string }>;
-    for (const row of rows) result.set(row.session_key, row.project_id);
+    for (const row of rows) {
+      if (!isEngramSessionKey(row.session_key)) result.set(row.session_key, row.project_id);
+    }
   }
   return result;
 }

@@ -11,6 +11,12 @@ import { createAvatarSetTool } from "../../plugin/src/tools/avatar-set.js";
 import { setAgentVoiceConfig } from "../../plugin/src/voice-config.js";
 
 describe("reserved Engram agent configuration", () => {
+  it("publishes a clear Memory Space maintenance description", () => {
+    expect(getAgentProfile("engram")?.description).toBe(
+      "Maintains Memory Spaces by organising pending notes into durable, searchable memory during scheduled sleep cycles.",
+    );
+  });
+
   it("repairs a legacy entry to the minimal canonical shape", () => {
     const tools = resolveTools("engram");
     const entry: Record<string, unknown> = {

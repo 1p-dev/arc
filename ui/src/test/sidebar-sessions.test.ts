@@ -21,10 +21,12 @@ describe("sidebar session visibility", () => {
     expect(isSidebarSessionKeyVisible("agent:main:aa:chat-1")).toBe(true);
   });
 
-  it("keeps Engram sleep runs out of ordinary chat lists", () => {
-    expect(SIDEBAR_HIDDEN_AGENTS).toContain("engram");
-    expect(isSidebarSessionVisible("agent:engram:sleep:run-1", "engram")).toBe(false);
-    expect(isSidebarSessionVisible("agent:engram:sleep:run-2", null)).toBe(false);
+  it("shows Engram sleep runs while keeping passthrough sessions hidden", () => {
+    expect(SIDEBAR_HIDDEN_AGENTS).not.toContain("engram");
+    expect(SIDEBAR_HIDDEN_AGENTS).toContain("passthrough");
+    expect(isSidebarSessionVisible("agent:engram:sleep:run-1", "engram")).toBe(true);
+    expect(isSidebarSessionVisible("agent:engram:sleep:run-2", null)).toBe(true);
+    expect(isSidebarSessionVisible("agent:passthrough:aa:title-1", "passthrough")).toBe(false);
     expect(isSidebarSessionVisible("agent:main:aa:chat-1", "main")).toBe(true);
   });
 

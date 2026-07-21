@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   agentDetailAccess,
+  canBrowseAgentSessions,
   canChatWithAgent,
   filterChatCapableAgents,
+  filterSessionBrowsableAgents,
+  isEngramSession,
 } from "@/lib/agent-detail-policy";
 
 describe("Engram agent detail policy", () => {
@@ -34,5 +37,15 @@ describe("Engram agent detail policy", () => {
     expect(canChatWithAgent(null)).toBe(false);
     expect(filterChatCapableAgents([{ id: "main" }, { id: "engram" }, { id: "travel" }]))
       .toEqual([{ id: "main" }, { id: "travel" }]);
+  });
+
+  it("allows existing Engram transcripts to be browsed", () => {
+    expect(canBrowseAgentSessions("engram")).toBe(true);
+    expect(filterSessionBrowsableAgents([{ id: "main" }, { id: "engram" }]))
+      .toEqual([{ id: "main" }, { id: "engram" }]);
+    expect(isEngramSession("agent:engram:sleep:run-1")).toBe(true);
+    expect(isEngramSession("agent:engram:sleep:run-1", "main")).toBe(true);
+    expect(isEngramSession("agent:main:aa:chat-1", "engram")).toBe(true);
+    expect(isEngramSession("agent:main:aa:chat-1", "main")).toBe(false);
   });
 });

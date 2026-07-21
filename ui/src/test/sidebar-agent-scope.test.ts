@@ -26,10 +26,10 @@ describe("stored sidebar agent selection", () => {
     expect(readSidebarAgentSelection("project-b")).toBe("main");
   });
 
-  it("repairs a reserved Engram selection to main", () => {
+  it("preserves an Engram transcript selection", () => {
     writeSidebarAgentSelection("project-a", "engram");
-    expect(readSidebarAgentSelection("project-a")).toBe("main");
-    expect(normaliseSidebarAgentSelection("engram")).toBe("main");
+    expect(readSidebarAgentSelection("project-a")).toBe("engram");
+    expect(normaliseSidebarAgentSelection("engram")).toBe("engram");
   });
 
   it("preserves an intentional all-agent selection", () => {
@@ -85,18 +85,18 @@ describe("resolveSidebarAgentScope", () => {
     });
   });
 
-  it("repairs Engram to the default chat agent", () => {
+  it("resolves Engram as a read-only transcript scope", () => {
     expect(resolveSidebarAgentScope(projectAgents, "engram", true)).toEqual({
-      agentId: "main",
+      agentId: "engram",
       ready: true,
     });
   });
 });
 
 describe("sidebarAgentIdForPath", () => {
-  it("does not let the Engram detail route replace the chat scope", () => {
-    expect(sidebarAgentIdForPath("/agents/engram", "main")).toBe("main");
-    expect(sidebarAgentIdForPath("/agents/engram/advanced", "travel")).toBe("travel");
+  it("uses the Engram detail route as its transcript scope", () => {
+    expect(sidebarAgentIdForPath("/agents/engram", "main")).toBe("engram");
+    expect(sidebarAgentIdForPath("/agents/engram/advanced", "travel")).toBe("engram");
   });
 
   it("decodes the route agent id", () => {
@@ -106,7 +106,7 @@ describe("sidebarAgentIdForPath", () => {
   it("uses a new-chat agent route as the immediate selection", () => {
     expect(sidebarAgentIdForPath("/chat/travel", "main")).toBe("travel");
     expect(sidebarAgentIdForPath("/chat/engram", "main")).toBe("main");
-    expect(sidebarAgentIdForPath("/chat", "engram")).toBe("main");
+    expect(sidebarAgentIdForPath("/chat", "engram")).toBe("engram");
   });
 
   it("does not continuously override the selector on an existing chat", () => {
@@ -114,9 +114,9 @@ describe("sidebarAgentIdForPath", () => {
       .toBe("travel");
   });
 
-  it("keeps the shared selection away from an agent detail route", () => {
+  it("keeps the stored selection on routes without an agent", () => {
     expect(sidebarAgentIdForPath("/dashboard", "main")).toBe("main");
-    expect(sidebarAgentIdForPath("/agents", "engram")).toBe("main");
+    expect(sidebarAgentIdForPath("/agents", "engram")).toBe("engram");
   });
 
   it("falls back safely when a route segment cannot be decoded", () => {
@@ -130,14 +130,14 @@ describe("initialSidebarAgentIdForPath", () => {
       .toBe("main");
   });
 
-  it("does not seed the shared selector from an Engram session", () => {
+  it("seeds the shared selector from an Engram session", () => {
     expect(initialSidebarAgentIdForPath("/chat/agent/engram/sleep/run-id", "travel"))
-      .toBe("travel");
+      .toBe("engram");
   });
 
   it("keeps the stored selector on routes without an agent", () => {
     expect(initialSidebarAgentIdForPath("/dashboard", "travel")).toBe("travel");
-    expect(initialSidebarAgentIdForPath("/dashboard", "engram")).toBe("main");
+    expect(initialSidebarAgentIdForPath("/dashboard", "engram")).toBe("engram");
   });
 });
 

@@ -18,8 +18,62 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "20",
+      value: "21",
     });
+    db.close();
+  });
+
+  it("repairs and enforces Default Project for reserved Engram sessions", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    const engramKey = "agent:ENGRAM:sleep:legal-memory:run-1";
+
+    migrateEasyDb(db);
+    db.prepare(
+      `INSERT INTO projects (id, name, created_at, updated_at)
+       VALUES ('other-project', 'Other', '2026-01-01', '2026-01-01')`,
+    ).run();
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)",
+        )
+        .run(engramKey, "other-project", "2026-01-01"),
+    ).toThrow("engram_session_project_immutable");
+
+    db.prepare(
+      "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)",
+    ).run(engramKey, DEFAULT_PROJECT_ID, "2026-01-01");
+    db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt) VALUES (?, ?, ?)").run(
+      engramKey,
+      "2026-01-01",
+      "2026-01-01",
+    );
+    expect(() =>
+      db
+        .prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?")
+        .run("other-project", engramKey),
+    ).toThrow("engram_session_project_immutable");
+
+    db.exec(`
+      DROP TRIGGER trg_session_projects_engram_default_insert;
+      DROP TRIGGER trg_session_projects_engram_default_update;
+    `);
+    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run(
+      "other-project",
+      engramKey,
+    );
+    expect(
+      db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey),
+    ).toEqual({ projectId: "other-project" });
+
+    migrateEasyDb(db);
+    expect(
+      db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey),
+    ).toEqual({ project_id: DEFAULT_PROJECT_ID });
+    expect(
+      db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey),
+    ).toEqual({ projectId: DEFAULT_PROJECT_ID });
     db.close();
   });
 
@@ -602,7 +656,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "20",
+      value: "21",
     });
     db.close();
   });

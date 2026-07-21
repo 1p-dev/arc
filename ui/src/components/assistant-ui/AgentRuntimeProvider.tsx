@@ -163,6 +163,8 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   sendMessage: async () => {},
 });
 
+const ignoreChatMutation = () => {};
+
 export function useChatComposer() {
   return useContext(ChatComposerContext);
 }
@@ -238,6 +240,7 @@ export function useChatUploadProgress(): ChatUploadProgressState {
 export function AgentRuntimeProvider({
   agentName,
   sessionKey,
+  readOnly = false,
   composerDraftId,
   initialMessages,
   autoSendMessage,
@@ -254,6 +257,8 @@ export function AgentRuntimeProvider({
   agentName: string;
   /** Explicit session key to continue. If omitted, a new key is generated. */
   sessionKey?: string;
+  /** Keep the transcript observable without allowing sends or session controls. */
+  readOnly?: boolean;
   /** Stable logical identity for composer drafts when the runtime session key is temporary. */
   composerDraftId?: string;
   /** Pre-loaded messages (from session preview) to seed the thread. */
@@ -351,11 +356,11 @@ export function AgentRuntimeProvider({
 
   // Wire the live session key so picker selections can sessions.patch directly.
   useEffect(() => {
-    chatSessionKeyRef.current = effectiveKey ?? null;
+    chatSessionKeyRef.current = readOnly ? null : effectiveKey ?? null;
     return () => {
       chatSessionKeyRef.current = null;
     };
-  }, [effectiveKey, chatSessionKeyRef]);
+  }, [effectiveKey, readOnly, chatSessionKeyRef]);
 
   // useChatSync fires this only after its authoritative post-run transcript
   // snapshot has been applied. Continue Listening uses the revision to avoid
@@ -403,12 +408,28 @@ export function AgentRuntimeProvider({
     applyQueuedSessionSettings,
   });
 
+  const submitMessage = useCallback<ChatComposerCtx["sendMessage"]>(async (
+    text,
+    extraSystemPrompt,
+    attachments,
+    displayText,
+    options,
+  ) => {
+    if (readOnly) return;
+    await sendMessage(text, extraSystemPrompt, attachments, displayText, options);
+  }, [readOnly, sendMessage]);
+
+  const submitQueuedMessage = useCallback(async (id: string) => {
+    if (readOnly) return;
+    await sendNowFromQueue(id);
+  }, [readOnly, sendNowFromQueue]);
+
   useEffect(() => {
-    chatSessionSettingsQueueRef.current = enqueueSessionSettingsChange;
+    chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
     return () => {
       chatSessionSettingsQueueRef.current = null;
     };
-  }, [chatSessionSettingsQueueRef, enqueueSessionSettingsChange]);
+  }, [chatSessionSettingsQueueRef, enqueueSessionSettingsChange, readOnly]);
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
   // and sleep mid-run, which suspends the tab and cut off long responses.
@@ -427,36 +448,38 @@ export function AgentRuntimeProvider({
   const messagesLenRef = useRef(messages.length);
   messagesLenRef.current = messages.length;
   const runAutoSend = useCallback(() => {
-    if (!autoSendMessage) return;
+    if (readOnly || !autoSendMessage) return;
     if (typeof autoSendMessage === "string") {
-      void sendMessage(autoSendMessage);
+      void submitMessage(autoSendMessage);
       return;
     }
-    void sendMessage(
+    void submitMessage(
       autoSendMessage.text,
       autoSendMessage.extraSystemPrompt,
       undefined,
       autoSendMessage.displayText,
       { suppressPreview: autoSendMessage.suppressPreview },
     );
-  }, [autoSendMessage, sendMessage]);
+  }, [autoSendMessage, readOnly, submitMessage]);
 
   // Normal callers: fire once, 150ms after mount. Deps deliberately EXCLUDE
   // isLoadingHistory/messages -- a history-load flip mid-window must not cancel
   // the armed timer (the cleanup would clear it and the re-run would early-out
   // on the latched consumed-ref, silently dropping the send).
   useEffect(() => {
+    if (readOnly) return;
     if (!autoSendMessage || autoSendConsumedRef.current) return;
     if (typeof autoSendMessage === "object" && autoSendMessage.onlyWhenEmpty) return; // handled below
     autoSendConsumedRef.current = true;
     const timer = setTimeout(runAutoSend, 150);
     return () => clearTimeout(timer);
-  }, [autoSendMessage, runAutoSend]);
+  }, [autoSendMessage, readOnly, runAutoSend]);
 
   // onlyWhenEmpty (onboarding kickoff): wait for history to resolve, then fire
   // only if the session is empty. Re-runs when isLoadingHistory flips; reads the
   // message count via a ref so a later count change can't cancel the armed timer.
   useEffect(() => {
+    if (readOnly) return;
     if (!autoSendMessage || autoSendConsumedRef.current) return;
     if (!(typeof autoSendMessage === "object" && autoSendMessage.onlyWhenEmpty)) return;
     if (isLoadingHistory) return;
@@ -467,15 +490,19 @@ export function AgentRuntimeProvider({
     autoSendConsumedRef.current = true;
     const timer = setTimeout(runAutoSend, 150);
     return () => clearTimeout(timer);
-  }, [autoSendMessage, runAutoSend, isLoadingHistory]);
+  }, [autoSendMessage, readOnly, runAutoSend, isLoadingHistory]);
 
   // Wire system-card actions that submit /reset or continue through this chat.
   useEffect(() => {
+    if (readOnly) {
+      chatModelSendRef.current = null;
+      return;
+    }
     chatModelSendRef.current = (text: string, displayText?: string) => {
-      void sendMessage(text, undefined, undefined, displayText);
+      void submitMessage(text, undefined, undefined, displayText);
     };
     return () => { chatModelSendRef.current = null; };
-  }, [sendMessage, chatModelSendRef]);
+  }, [submitMessage, chatModelSendRef, readOnly]);
 
   // Sync the session-level model override from the server into the picker.
   // First observation for a session keeps the old no-clobber rule (don't
@@ -525,11 +552,15 @@ export function AgentRuntimeProvider({
   // Wire voice setup send function (sends with extraSystemPrompt + displayText).
   const voiceSendRef = useRef<VoiceSendFn | null>(null);
   useEffect(() => {
+    if (readOnly) {
+      voiceSendRef.current = null;
+      return;
+    }
     voiceSendRef.current = (text: string, extraSystemPrompt: string, displayText: string) => {
-      void sendMessage(text, extraSystemPrompt, undefined, displayText);
+      void submitMessage(text, extraSystemPrompt, undefined, displayText);
     };
     return () => { voiceSendRef.current = null; };
-  }, [sendMessage]);
+  }, [submitMessage, readOnly]);
 
   // -------------------------------------------------------------------------
   // Message windowing -- only feed the last N messages into the runtime so
@@ -696,9 +727,10 @@ export function AgentRuntimeProvider({
   // isRunning going false) so a natural run-end never trips the guard.
   const [stopNonce, setStopNonce] = useState(0);
   const handleStopRun = useCallback(() => {
+    if (readOnly) return;
     setStopNonce((n) => n + 1);
     return cancelRun();
-  }, [cancelRun]);
+  }, [cancelRun, readOnly]);
 
   const runtime: ReturnType<typeof useExternalStoreRuntime> = useExternalStoreRuntime({
     // Cast: our ThreadMessageLike carries a custom audio part shape that we
@@ -709,6 +741,7 @@ export function AgentRuntimeProvider({
     adapters: RUNTIME_ADAPTERS,
     onCancel: handleStopRun,
     onNew: async (message) => {
+      if (readOnly) return;
       if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
         const text = message.content
           .filter((part): part is { type: "text"; text: string } => part.type === "text")
@@ -853,7 +886,7 @@ export function AgentRuntimeProvider({
               messagePreview: messageText.slice(0, 80),
             };
           } catch { /* ignore */ }
-          await sendMessage(
+          await submitMessage(
             messageText,
             extraSystemPrompt,
             attachments.length > 0 ? attachments : undefined,
@@ -861,7 +894,7 @@ export function AgentRuntimeProvider({
             firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
           );
         } else {
-          await sendMessage(
+          await submitMessage(
             appendAttachmentManifest(rawText, attachmentRefs),
             undefined,
             attachments.length > 0 ? attachments : undefined,
@@ -884,6 +917,7 @@ export function AgentRuntimeProvider({
 
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
+    if (readOnly) return;
     if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
       return;
     }
@@ -943,7 +977,7 @@ export function AgentRuntimeProvider({
         url,
         origin: "voice-recorder",
       };
-      await sendMessage(
+      await submitMessage(
         appendAttachmentManifest("", [voiceRef]),
         undefined,
         [attachment],
@@ -963,19 +997,21 @@ export function AgentRuntimeProvider({
     agentName,
     effectiveKey,
     gateway,
-    sendMessage,
+    submitMessage,
     setChatActive,
     sessionKey,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
     chatStartedRef,
     stampNewChatProject,
+    readOnly,
   ]);
 
   // Streaming audio chunks append in order without interrupting the agent. The
   // final chunk goes through the durable session-input queue so the recording
   // starts exactly one turn, even across a gateway restart.
   const handleSendAudioChunk = useCallback(async (blob: Blob, meta: { seq: number; isFinal: boolean }) => {
+    if (readOnly) return;
     if (!chatActiveFiredRef.current) {
       chatActiveFiredRef.current = true;
       setChatActive(true);
@@ -1018,7 +1054,7 @@ export function AgentRuntimeProvider({
     const next = audioChunkSendChainRef.current.then(appendChunk, appendChunk);
     audioChunkSendChainRef.current = next.catch(() => {});
     return next;
-  }, [agentName, effectiveKey, gateway, setChatActive, chatStartedRef, stampNewChatProject]);
+  }, [agentName, effectiveKey, gateway, setChatActive, chatStartedRef, stampNewChatProject, readOnly]);
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,
@@ -1027,18 +1063,18 @@ export function AgentRuntimeProvider({
     queuedMessages,
     queuedCount,
     isQueuePaused,
-    removeQueuedMessage,
-    updateQueuedMessage,
-    moveQueuedMessage,
-    clearQueuedMessages,
+    removeQueuedMessage: readOnly ? ignoreChatMutation : removeQueuedMessage,
+    updateQueuedMessage: readOnly ? ignoreChatMutation : updateQueuedMessage,
+    moveQueuedMessage: readOnly ? ignoreChatMutation : moveQueuedMessage,
+    clearQueuedMessages: readOnly ? ignoreChatMutation : clearQueuedMessages,
     editingQueuedId,
-    startEditingQueued,
-    stopEditingQueued,
-    sendNowFromQueue,
-    pauseQueue,
-    resumeQueue,
+    startEditingQueued: readOnly ? ignoreChatMutation : startEditingQueued,
+    stopEditingQueued: readOnly ? ignoreChatMutation : stopEditingQueued,
+    sendNowFromQueue: submitQueuedMessage,
+    pauseQueue: readOnly ? ignoreChatMutation : pauseQueue,
+    resumeQueue: readOnly ? ignoreChatMutation : resumeQueue,
     stopNonce,
-    sendMessage,
+    sendMessage: submitMessage,
   }), [
     effectiveKey,
     draftId,
@@ -1053,11 +1089,12 @@ export function AgentRuntimeProvider({
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
-    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
     stopNonce,
-    sendMessage,
+    submitMessage,
+    submitQueuedMessage,
+    readOnly,
   ]);
 
   const chatHistoryState = useMemo<ChatHistoryState>(() => ({

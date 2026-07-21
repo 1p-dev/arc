@@ -13,7 +13,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, filterChatCapableAgents } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, filterChatCapableAgents, isEngramSession } from "@/lib/agent-detail-policy";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -1075,6 +1075,12 @@ export default function Dashboard() {
       : activeSession?.agentId ?? selectedAgentId ?? intendedAgentIdRef.current ?? "main");
     const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
     if (idx >= 0) return idx;
+    // A read-only transcript scope such as Engram belongs to the shared
+    // sidebar selector but can never become the blank chat's send target.
+    if (!canChatWithAgent(targetId)) {
+      const mainIndex = agents.findIndex((agent) => agent.id === "main");
+      if (mainIndex >= 0) return mainIndex;
+    }
     return Math.min(selectedIndex, agents.length - 1);
   })();
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
@@ -1245,12 +1251,13 @@ export default function Dashboard() {
     () => (isWelcomeSessionKey(sessionKeyFromPath) ? WELCOME_KICKOFF : undefined),
     [sessionKeyFromPath],
   );
+  const readOnlyEngramSession = isEngramSession(renderSessionKey ?? "");
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
     const agentId = selected?.id;
-    if (!agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
+    if (readOnlyEngramSession || !agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
     let cancelled = false;
     api.getWorkspaceList().then((workspaces) => {
       if (cancelled) return;
@@ -1258,7 +1265,7 @@ export default function Dashboard() {
       setAgentWorkspaceId(ws?.id);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [selected?.id, gwStatus, api]);
+  }, [selected?.id, gwStatus, api, readOnlyEngramSession]);
 
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
@@ -1313,9 +1320,10 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={renderSessionKey}
+          readOnly={readOnlyEngramSession}
           composerDraftId={composerDraftId}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
-          namedWorkspaceId={agentWorkspaceId}
+          namedWorkspaceId={readOnlyEngramSession ? undefined : agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           forgeGallery={isForgeSession}
           flowEditTarget={flowEditTarget}

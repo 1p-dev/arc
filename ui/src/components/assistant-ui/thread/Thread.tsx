@@ -110,6 +110,12 @@ const emptySessionHint = (
   </div>
 );
 
+const readOnlyEmptySessionHint = (
+  <div className="flex h-full items-center justify-center">
+    <p className="text-sm text-muted-foreground">This sleep session has no messages.</p>
+  </div>
+);
+
 /** Stable empty default so the HiddenSystemNoticesContext provider value
  *  doesn't churn when no notices are hidden (the common case). */
 const NO_HIDDEN_NOTICES: readonly string[] = [];
@@ -125,6 +131,8 @@ interface ThreadProps {
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
   topLeft?: ReactNode;
+  /** Show an existing transcript without exposing any action that changes it. */
+  readOnly?: boolean;
   /** Rendered in-flow directly above the composer (the agent-card slider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
@@ -459,6 +467,7 @@ const Thread = ({
   compact,
   squeezed,
   topLeft,
+  readOnly = false,
   aboveComposer,
   onArtifactOpen,
   onWorkspaceOpen,
@@ -515,8 +524,16 @@ const Thread = ({
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
   const callbacks = useMemo<MessageCallbacks>(
-    () => ({ onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage }),
-    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage],
+    () => ({
+      onArtifactOpen,
+      onWorkspaceOpen,
+      onPreviewUrlOpen,
+      onForkAtMessage: readOnly ? undefined : onForkAtMessage,
+      onDeleteMessage: readOnly ? undefined : onDeleteMessage,
+      onRewindToMessage: readOnly ? undefined : onRewindToMessage,
+      onReplayMessage: readOnly ? undefined : onReplayMessage,
+    }),
+    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -963,7 +980,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Easy loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {voiceMode ? null : !centered && voiceSessionKey ? (
+          {!readOnly && voiceMode ? null : readOnly ? (
+            emptyStatePending ? null : readOnlyEmptySessionHint
+          ) : !centered && voiceSessionKey ? (
             emptyStatePending ? null : emptySessionHint
           ) : (
             welcomeMessage ?? emptySessionHint
@@ -1022,7 +1041,7 @@ const Thread = ({
           onJumpToReplyStart={scrollToLatestReplyStart}
           onScrollGesture={forwardNavigationScroll}
         />
-        {aboveComposer != null && (
+        {!readOnly && aboveComposer != null && (
           // Match the composer's width + position exactly (same flat/compact/
           // centred-max-width logic as composer.tsx) so the agent bar lines up
           // with the chat input.
@@ -1044,15 +1063,21 @@ const Thread = ({
             hero. NOT `centered`: that's forced off on mobile (Index passes
             centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
             layout, which would hide the row exactly where we want it. */}
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+        {readOnly ? (
+          <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
+            This Engram sleep session is read-only.
+          </div>
+        ) : (
+          <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+        )}
       </div>
-      {centered && centerFooter}
+      {!readOnly && centered && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below. On phones
           the page shell already reserves the bottom-tab bar and safe area,
           so only a small local gap is needed here. Adding the tab height a
           second time leaves the whole speech surface floating too high. */}
-      {voiceMode && (
+      {!readOnly && voiceMode && (
         <div
           className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
           style={{

@@ -27,7 +27,12 @@ import {
   resolveSidebarAgentScope,
   sidebarAgentIdForPath,
 } from "@/lib/sidebar-agent-scope";
-import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
+import {
+  canChatWithAgent,
+  filterChatCapableAgents,
+  filterSessionBrowsableAgents,
+  isEngramSession,
+} from "@/lib/agent-detail-policy";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -333,9 +338,9 @@ function useSidebarSessions(
         const pinnedRows = (pinnedRes.ok && pinnedRes.payload
           ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
-        // Drop reserved runtime sessions. Passthrough handles title generation;
-        // Engram sleep runs have their own History page and must not expose
-        // ordinary chat actions here.
+        // Drop internal runtime sessions. Passthrough handles title generation;
+        // Engram sleep runs are inspectable here, with mutation actions removed
+        // when each row is rendered.
         //
         // Ordinary spawned subagents stay inline in their parent chat. Pair
         // threads and registry-backed job workers are durable agent-owned chats,
@@ -463,7 +468,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const chatAgents = useMemo(() => filterChatCapableAgents(agents), [agents]);
+  const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
   // Highlight the open chat's row from the URL so selection moves in the same
   // render as navigation. activeSession is only a fallback for legacy paths;
@@ -477,10 +482,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const routeAgentId = sidebarAgentIdForPath(location.pathname, null);
   const requestedAgentId = routeAgentId ?? selectedAgentId;
-  const agentScope = resolveSidebarAgentScope(chatAgents, requestedAgentId, agentsReady);
+  const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
-    agentsReady ? chatAgents : [],
+    agentsReady ? sidebarAgents : [],
     projectSelectedAgentId,
     projectsEnabled ? selectedProjectId : undefined,
     unreadOnly,
@@ -489,7 +494,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
-  const filterAgent = useMemo(() => chatAgents.find((a) => a.id === projectSelectedAgentId), [chatAgents, projectSelectedAgentId]);
+  const filterAgent = useMemo(
+    () => sidebarAgents.find((agent) => agent.id === projectSelectedAgentId),
+    [sidebarAgents, projectSelectedAgentId],
+  );
   const filterAgentName = projectSelectedAgentId
     ? filterAgent?.name || filterAgent?.identity?.name || projectSelectedAgentId
     : null;
@@ -501,8 +509,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // not clear the persisted selection while their agent is being resolved.
   useEffect(() => {
     if (routeAgentId || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
-    setSelectedAgentId(chatAgents.some((agent) => agent.id === "main") ? "main" : null);
-  }, [agentsReady, chatAgents, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
+    setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
+  }, [agentsReady, sidebarAgents, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -514,15 +522,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const scopeLabel = !agentsReady ? "Loading agents..." : projectSelectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
-    () => agentsReady ? rankAgentsByUsage(chatAgents, usage, ["main", "general", "passthrough"]) : [],
-    [agentsReady, chatAgents, usage],
+    () => agentsReady ? rankAgentsByUsage(sidebarAgents, usage, ["main", "general", "passthrough"]) : [],
+    [agentsReady, sidebarAgents, usage],
   );
   const pickAgent = useCallback((id: string | null) => {
     // A pick is a nav interaction too: collapse any open menu section above.
     onPickerActivity?.();
     setSelectedAgentId(id);
     setPickingAgent(false);
-    // On a blank chat the pick also swaps WHO the composer writes to:
+    // On a blank chat, picking a chat-capable agent also swaps who the composer
+    // writes to. Read-only agents such as Engram only scope the transcript list.
     // deep-link the agent and let Index's /chat/<agent-id> effect select it
     // (main canonicalises back to bare /chat there). Agent-detail pages mirror
     // the same selection into their route. With a session open, or on any
@@ -531,7 +540,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     const agentPagePath = agentPagePathForSelection(location.pathname, id);
     if (agentPagePath) {
       navigate(agentPagePath, { replace: true });
-    } else if (id && isNewChatPath(location.pathname)) {
+    } else if (canChatWithAgent(id) && isNewChatPath(location.pathname)) {
       navigate(newChatPathForSelection(id), { replace: true });
     }
   }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);
@@ -907,7 +916,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   </div>
                 );
               }
-              const actions = sessionRowActions(true, (a) => onMenuAction(a, s.key, true, title));
+              const actions = isEngramSession(s.key, s.agentId)
+                ? []
+                : sessionRowActions(true, (a) => onMenuAction(a, s.key, true, title));
               return (
                 <RowActionsContextMenu
                   key={s.key}
@@ -1001,7 +1012,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     </div>
                   );
                 }
-                const actions = sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title));
+                const actions = isEngramSession(s.key, s.agentId)
+                  ? []
+                  : sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title));
                 return (
                   <RowActionsContextMenu
                     key={s.key}

@@ -3,10 +3,11 @@ import {
   DEFAULT_PROJECT_AGENT_IDS,
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
+  ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 20;
+const EASY_DB_SCHEMA_VERSION = 21;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -480,6 +481,22 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
 
+    CREATE TRIGGER IF NOT EXISTS trg_session_projects_engram_default_insert
+    BEFORE INSERT ON session_projects
+    WHEN lower(trim(NEW.session_key)) LIKE 'agent:${ENGRAM_AGENT_ID}:%'
+      AND NEW.project_id <> '${DEFAULT_PROJECT_ID}'
+    BEGIN
+      SELECT RAISE(ABORT, 'engram_session_project_immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_session_projects_engram_default_update
+    BEFORE UPDATE OF session_key, project_id ON session_projects
+    WHEN lower(trim(NEW.session_key)) LIKE 'agent:${ENGRAM_AGENT_ID}:%'
+      AND NEW.project_id <> '${DEFAULT_PROJECT_ID}'
+    BEGIN
+      SELECT RAISE(ABORT, 'engram_session_project_immutable');
+    END;
+
     -- Gateway-owned chat catalogue. Transcript files and sessions.db remain the
     -- runtime authorities; this table owns list, title, unread and usage metadata.
     -- Project membership deliberately stays in session_projects.
@@ -803,6 +820,11 @@ export function migrateEasyDb(db: DatabaseSync): void {
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?)`,
   ).run(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, now, now);
+  db.prepare(
+    `UPDATE session_projects
+        SET project_id = ?, updated_at = ?
+      WHERE lower(trim(session_key)) LIKE ? AND project_id <> ?`,
+  ).run(DEFAULT_PROJECT_ID, now, `agent:${ENGRAM_AGENT_ID}:%`, DEFAULT_PROJECT_ID);
   db.prepare("UPDATE projects SET name = ?, updated_at = ? WHERE id = ? AND name <> ?").run(
     DEFAULT_PROJECT_NAME,
     now,

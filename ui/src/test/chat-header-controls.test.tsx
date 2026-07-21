@@ -71,14 +71,20 @@ function LocationProbe() {
   return <output aria-label="Location">{location.pathname}</output>;
 }
 
-function renderControls({ withLocation = false }: { withLocation?: boolean } = {}) {
+function renderControls({
+  withLocation = false,
+  readOnly = false,
+}: {
+  withLocation?: boolean;
+  readOnly?: boolean;
+} = {}) {
   return render(
     <MemoryRouter
       initialEntries={["/chat/agent/researcher/thread-1"]}
       future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <NowContext.Provider value={NOW}>
-        <ChatHeaderControls sessionKey={SESSION_KEY} />
+        <ChatHeaderControls sessionKey={SESSION_KEY} readOnly={readOnly} />
         {withLocation && <LocationProbe />}
       </NowContext.Provider>
     </MemoryRouter>,
@@ -161,6 +167,20 @@ afterEach(() => {
 });
 
 describe("ChatHeaderControls", () => {
+  it("keeps read-only transcripts informational", async () => {
+    renderControls({ readOnly: true });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).getAllByRole("button")).toHaveLength(1);
+    expect(within(controls).getByRole("button", { name: "Chat information" })).toBeInTheDocument();
+    expect(within(controls).queryByRole("button", { name: "Chat actions" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+    expect(await screen.findByRole("heading", { name: "Roadmap review" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename chat" })).not.toBeInTheDocument();
+  });
+
   it("renders the two floating controls and shows the chat information", async () => {
     state.group.members = [
       {

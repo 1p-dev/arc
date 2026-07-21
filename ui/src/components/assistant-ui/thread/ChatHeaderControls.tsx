@@ -68,6 +68,7 @@ interface SessionMeta {
 
 interface ChatHeaderControlsProps {
   sessionKey: string;
+  readOnly?: boolean;
 }
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -78,7 +79,7 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 /** Floating chat information and action controls. The parent Thread positions
  * this at the top-left without reserving any space in the transcript. */
-export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
+export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderControlsProps) {
   const navigate = useNavigate();
   const gw = useGateway();
   const now = useContext(NowContext);
@@ -271,16 +272,18 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
             <h2 className="min-w-0 flex-1 break-words pt-1 text-sm font-semibold leading-snug text-foreground">
               {title}
             </h2>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-              onClick={() => startRename(infoTriggerRef.current)}
-              aria-label="Rename chat"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
+            {!readOnly && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={() => startRename(infoTriggerRef.current)}
+                aria-label="Rename chat"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-4 py-3 text-xs">
             <dt className="text-muted-foreground">Agent</dt>
@@ -317,14 +320,15 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
         </PopoverContent>
       </Popover>
 
-      <DropdownMenu
-        modal={false}
-        open={actionsOpen}
-        onOpenChange={(open) => {
-          setActionsOpen(open);
-          if (open) setInfoOpen(false);
-        }}
-      >
+      {!readOnly && (
+        <DropdownMenu
+          modal={false}
+          open={actionsOpen}
+          onOpenChange={(open) => {
+            setActionsOpen(open);
+            if (open) setInfoOpen(false);
+          }}
+        >
         <DropdownMenuTrigger asChild>
           <Button
             ref={actionsTriggerRef}
@@ -393,9 +397,11 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
             </>
           )}
         </DropdownMenuContent>
-      </DropdownMenu>
+        </DropdownMenu>
+      )}
 
-      <Dialog open={renameOpen} onOpenChange={(open) => !renameBusy && setRenameOpen(open)}>
+      {!readOnly && (
+        <Dialog open={renameOpen} onOpenChange={(open) => !renameBusy && setRenameOpen(open)}>
         <DialogContent
           className="w-[min(26rem,calc(100vw-2rem))]"
           onCloseAutoFocus={(event) => {
@@ -430,7 +436,8 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+        </Dialog>
+      )}
     </div>
   );
 }

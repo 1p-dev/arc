@@ -1,6 +1,4 @@
-import { ENGRAM_AGENT_ID } from "@/lib/agent-detail-policy";
-
-export const SIDEBAR_HIDDEN_AGENTS = ["passthrough", ENGRAM_AGENT_ID];
+export const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
 
 export const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [":subagent:", ":flowdown:", ":cron:"];
 

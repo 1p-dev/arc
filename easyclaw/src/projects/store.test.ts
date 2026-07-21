@@ -36,6 +36,7 @@ import {
   getProject,
   getProjectLink,
   getSessionProjectId,
+  getSessionProjectIds,
   inheritSessionProjectId,
   linkEntity,
   listLinksForProject,
@@ -529,6 +530,39 @@ describe("easy.db Projects store", () => {
 
     unsubscribe();
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["session_set"]);
+  });
+
+  it("keeps reserved Engram sessions in Default Project", () => {
+    const project = createProject({ name: "Other" });
+    const engramKey = "agent:ENGRAM:sleep:legal-memory:run-1";
+    const ordinaryKey = "agent:main:aa:ordinary";
+
+    expect(() => setSessionProjectId(engramKey, project.id)).toThrow(
+      "engram_session_project_immutable",
+    );
+    expect(() => setSessionProjectIds([ordinaryKey, engramKey], project.id)).toThrow(
+      "engram_session_project_immutable",
+    );
+    expect(getSessionProjectId(ordinaryKey)).toBe(DEFAULT_PROJECT_ID);
+
+    expect(setSessionProjectIds([engramKey], DEFAULT_PROJECT_ID)).toBe(1);
+    expect(getSessionProjectId(engramKey)).toBe(DEFAULT_PROJECT_ID);
+    expect(getSessionProjectIds([engramKey]).get(engramKey)).toBe(DEFAULT_PROJECT_ID);
+
+    const db = getEasyDb();
+    db.exec(`
+      DROP TRIGGER trg_session_projects_engram_default_insert;
+      DROP TRIGGER trg_session_projects_engram_default_update;
+    `);
+    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run(
+      project.id,
+      engramKey,
+    );
+    expect(
+      db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey),
+    ).toEqual({ project_id: project.id });
+    expect(getSessionProjectId(engramKey)).toBe(DEFAULT_PROJECT_ID);
+    expect(getSessionProjectIds([engramKey]).get(engramKey)).toBe(DEFAULT_PROJECT_ID);
   });
 
   it("copies the authoritative Project to a new child session", () => {

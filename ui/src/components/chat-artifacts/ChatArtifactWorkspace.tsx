@@ -81,6 +81,8 @@ export interface WorkspaceTarget {
 interface ChatArtifactWorkspaceProps {
   agentName: string;
   sessionKey?: string;
+  /** Keep an existing transcript observable without allowing chat mutations. */
+  readOnly?: boolean;
   composerDraftId?: string;
   initialMessages?: SessionMessage[];
   autoSendMessage?: string | AutoSendMessageConfig;
@@ -320,6 +322,7 @@ function buildInitialHydration(
 function ChatArtifactWorkspaceView({
   agentName,
   sessionKey,
+  readOnly,
   composerDraftId,
   hydration,
   autoSendMessage,
@@ -356,6 +359,7 @@ function ChatArtifactWorkspaceView({
 }: {
   agentName: string;
   sessionKey?: string;
+  readOnly?: boolean;
   composerDraftId?: string;
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
@@ -409,7 +413,7 @@ function ChatArtifactWorkspaceView({
   // persisted session kind restored from `session_index`.
   const forgeOpenedRef = useRef(false);
   useEffect(() => {
-    if (!forgeGallery || forgeOpenedRef.current) return;
+    if (readOnly || !forgeGallery || forgeOpenedRef.current) return;
     forgeOpenedRef.current = true;
     // Activate server-side forge session for skill injection
     if (gw && sessionKey) {
@@ -427,7 +431,7 @@ function ChatArtifactWorkspaceView({
     // recent chat should show the conversation, not punt them back into
     // the agent template gallery.
     if (isMobile && isForgeBootstrap) setMobileTab("canvas");
-  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey, isForgeBootstrap]);
+  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey, isForgeBootstrap, readOnly]);
 
   // Complement to the open effect above. The open path latches via
   // forgeOpenedRef and NEVER closes the gallery on its own. When the operator
@@ -453,7 +457,7 @@ function ChatArtifactWorkspaceView({
   // skill and a directive with the flow file path in its system prompt.
   const flowEditOpenedRef = useRef(false);
   useEffect(() => {
-    if (!flowEditTarget || flowEditOpenedRef.current) return;
+    if (readOnly || !flowEditTarget || flowEditOpenedRef.current) return;
     flowEditOpenedRef.current = true;
     if (gw && sessionKey) {
       gw.request("flowEditor.session.activate", {
@@ -472,7 +476,7 @@ function ChatArtifactWorkspaceView({
       if (isMobile) setMobileTab("canvas");
     }, 60);
     return () => clearTimeout(t);
-  }, [flowEditTarget, openFlowdown, isMobile, gw, sessionKey]);
+  }, [flowEditTarget, openFlowdown, isMobile, gw, sessionKey, readOnly]);
 
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
@@ -491,7 +495,7 @@ function ChatArtifactWorkspaceView({
   previewTargetRef.current = previewTarget;
 
   useEffect(() => {
-    if (!sessionKey) return;
+    if (readOnly || !sessionKey) return;
     let cancelled = false;
     api.getSessionIndexEntry(sessionKey).then((entry) => {
       if (cancelled) return;
@@ -551,7 +555,7 @@ function ChatArtifactWorkspaceView({
       });
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [sessionKey, api]);
+  }, [sessionKey, api, readOnly]);
 
   // Persist the wide preview the operator currently has open onto the session
   // (plugin-owned session_index, O(1) write) so a later load can offer to
@@ -567,7 +571,7 @@ function ChatArtifactWorkspaceView({
     prevPreviewShownRef.current = false;
   }, [sessionKey]);
   useEffect(() => {
-    if (!gw || !sessionKey) return;
+    if (readOnly || !gw || !sessionKey) return;
     const active = state.mode === "active" ? state.tool : null;
     // Capture whichever wide-panel visualiser is showing so a later load can
     // offer to re-open it: hosted-URL (url-preview), workspace-file (preview),
@@ -596,7 +600,7 @@ function ChatArtifactWorkspaceView({
       previewPersistRef.current = null;
       gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
     }
-  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget, forgeSelectedTemplateId]);
+  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget, forgeSelectedTemplateId, readOnly]);
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
@@ -636,12 +640,12 @@ function ChatArtifactWorkspaceView({
   const externalOnRunCompleteRef = useRef(onRunComplete);
   externalOnRunCompleteRef.current = onRunComplete;
   const handleRunComplete = useCallback((info: RunCompleteInfo) => {
-    autoTitleRunComplete(info);
+    if (!readOnly) autoTitleRunComplete(info);
     externalOnRunCompleteRef.current?.(info);
-  }, [autoTitleRunComplete]);
+  }, [autoTitleRunComplete, readOnly]);
 
   useEffect(() => {
-    if (!forgeGallery || !sessionKey || forgeBootstrapRequestedRef.current) return;
+    if (readOnly || !forgeGallery || !sessionKey || forgeBootstrapRequestedRef.current) return;
     if ((hydration.messages?.length ?? 0) > 0) return;
     let cancelled = false;
 
@@ -682,12 +686,12 @@ function ChatArtifactWorkspaceView({
     return () => {
       cancelled = true;
     };
-  }, [forgeGallery, sessionKey, hydration.messages, gw, api]);
+  }, [forgeGallery, sessionKey, hydration.messages, gw, api, readOnly]);
 
 
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
-    if (!sessionKey || !transcriptSeqs.length) return;
+    if (readOnly || !sessionKey || !transcriptSeqs.length) return;
     const maxSeq = Math.max(...transcriptSeqs);
     void forkSession(sessionKey, maxSeq).then((result) => {
       void continueSession(result.sessionKey);
@@ -696,11 +700,11 @@ function ChatArtifactWorkspaceView({
     }).catch((err) => {
       toast.error(`Fork failed: ${err instanceof Error ? err.message : String(err)}`);
     });
-  }, [sessionKey, forkSession, continueSession, navigate]);
+  }, [sessionKey, forkSession, continueSession, navigate, readOnly]);
 
   // Delete handler -- removes transcript entries by their seq number(s) then reloads.
   const handleDeleteMessage = useCallback((transcriptSeqs: number[]) => {
-    if (!sessionKey || !transcriptSeqs.length) return;
+    if (readOnly || !sessionKey || !transcriptSeqs.length) return;
     void gw.request("chat.deleteMessage", { sessionKey, transcriptSeqs }).then((res) => {
       if (res.ok) {
         toast.success("Message deleted");
@@ -711,7 +715,7 @@ function ChatArtifactWorkspaceView({
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession]);
+  }, [sessionKey, gw, continueSession, readOnly]);
 
   // Rewind handler -- truncate transcript keeping entries up to the highest seq.
   // The "Rewind to here" menu is hidden on user messages (see
@@ -719,7 +723,7 @@ function ChatArtifactWorkspaceView({
   // heuristics that wipe the file or strand the message on a dead branch on
   // the next reply. Edit/Try-Again cover the user-message redo case.
   const handleRewindToMessage = useCallback((transcriptSeqs: number[]) => {
-    if (!sessionKey || !transcriptSeqs.length) return;
+    if (readOnly || !sessionKey || !transcriptSeqs.length) return;
     const maxSeq = Math.max(...transcriptSeqs);
     void gw.request("chat.rewind", { sessionKey, transcriptSeq: maxSeq }).then((res) => {
       if (res.ok) {
@@ -731,13 +735,13 @@ function ChatArtifactWorkspaceView({
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession]);
+  }, [sessionKey, gw, continueSession, readOnly]);
 
   // Replay handler -- rewind to before the message, then resend it.
   // Stores the message text in sessionStorage so it survives the remount
   // after continueSession reloads the chat.
   const handleReplayMessage = useCallback((transcriptSeqs: number[], messageText: string) => {
-    if (!sessionKey || !transcriptSeqs.length) return;
+    if (readOnly || !sessionKey || !transcriptSeqs.length) return;
     // Rewind to just before this message (remove it and everything after)
     const minSeq = Math.min(...transcriptSeqs);
     void gw.request("chat.rewind", { sessionKey, transcriptSeq: minSeq - 1 }).then((res) => {
@@ -749,7 +753,7 @@ function ChatArtifactWorkspaceView({
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession]);
+  }, [sessionKey, gw, continueSession, readOnly]);
 
   const nextWorkspaceRequestKey = useCallback(() => {
     workspaceRequestKeyRef.current += 1;
@@ -1523,6 +1527,7 @@ function ChatArtifactWorkspaceView({
     <AgentRuntimeProvider
       agentName={agentName}
       sessionKey={sessionKey}
+      readOnly={readOnly}
       composerDraftId={composerDraftId}
       initialMessages={hydration.messages}
       autoSendMessage={forgeAutoSend ?? autoSendMessage}
@@ -1593,8 +1598,9 @@ function ChatArtifactWorkspaceView({
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
                   <Thread
                     compact
-                    aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                    topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
+                    readOnly={readOnly}
+                    aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
+                    topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1633,8 +1639,9 @@ function ChatArtifactWorkspaceView({
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       squeezed={isWidePreview}
-                      aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                      topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
+                      readOnly={readOnly}
+                      aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
+                      topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}
@@ -1735,6 +1742,7 @@ function ChatArtifactWorkspaceView({
 export default function ChatArtifactWorkspace({
   agentName,
   sessionKey,
+  readOnly = false,
   composerDraftId,
   initialMessages,
   autoSendMessage,
@@ -1773,7 +1781,7 @@ export default function ChatArtifactWorkspace({
     setVoiceSessionKey(undefined);
     externalOnVoiceEndRef.current?.();
   });
-  const voiceMode = externalVoiceMode ?? globalVoice.voiceMode;
+  const voiceMode = !readOnly && (externalVoiceMode ?? globalVoice.voiceMode);
   const onVoiceCall = externalOnVoiceCall ?? globalVoice.onVoiceCall;
   const onVoiceEnd = useCallback(() => {
     globalVoice.onVoiceEnd();
@@ -1791,10 +1799,11 @@ export default function ChatArtifactWorkspace({
   }, [onVoiceSessionCreated]);
 
   // Use voice session key when active, otherwise the prop session key.
-  const effectiveSessionKey = voiceSessionKey ?? sessionKey;
+  const effectiveSessionKey = readOnly ? sessionKey : voiceSessionKey ?? sessionKey;
 
   // Check for a pending replay message (stored before remount by the replay handler).
   const [replayAutoSend] = useState<string | undefined>(() => {
+    if (readOnly) return undefined;
     const pending = sessionStorage.getItem("aa:replayMessage");
     if (!pending) return undefined;
     sessionStorage.removeItem("aa:replayMessage");
@@ -1804,7 +1813,7 @@ export default function ChatArtifactWorkspace({
     if (sessionKey === ONBOARDING_SESSION_KEY) return undefined;
     return pending;
   });
-  const effectiveAutoSend = replayAutoSend ?? autoSendMessage;
+  const effectiveAutoSend = readOnly ? undefined : replayAutoSend ?? autoSendMessage;
 
   const hydration = useMemo(
     () => buildInitialHydration(initialMessages),
@@ -1849,6 +1858,7 @@ export default function ChatArtifactWorkspace({
       <ChatArtifactWorkspaceView
         agentName={agentName}
         sessionKey={effectiveSessionKey}
+        readOnly={readOnly}
         composerDraftId={composerDraftId}
         hydration={hydration}
         autoSendMessage={effectiveAutoSend}

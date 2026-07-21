@@ -1,13 +1,16 @@
-import { canChatWithAgent } from "@/lib/agent-detail-policy";
+import {
+  canBrowseAgentSessions,
+  canChatWithAgent,
+} from "@/lib/agent-detail-policy";
 
 const SIDEBAR_AGENT_SELECTIONS_KEY = "aa:sidebarAgentSelections";
 
-/** Keep reserved runtime agents out of shared chat-selection state. */
+/** Keep invalid values out while allowing read-only transcript scopes. */
 export function normaliseSidebarAgentSelection(
   agentId: string | null | undefined,
 ): string | null {
   if (agentId == null) return null;
-  return canChatWithAgent(agentId) ? agentId : "main";
+  return canBrowseAgentSessions(agentId) ? agentId : "main";
 }
 
 export function readSidebarAgentSelection(projectId: string): string | null {
@@ -80,6 +83,9 @@ export function sidebarAgentIdForPath(
 
   try {
     const routeAgentId = decodeURIComponent(encodedAgentId);
+    if (agentPageMatch) {
+      return canBrowseAgentSessions(routeAgentId) ? routeAgentId : fallbackAgentId;
+    }
     return canChatWithAgent(routeAgentId) ? routeAgentId : fallbackAgentId;
   } catch {
     return fallbackAgentId;
@@ -99,7 +105,7 @@ export function initialSidebarAgentIdForPath(
   if (!sessionMatch) return sidebarAgentIdForPath(pathname, storedAgentId);
   try {
     const sessionAgentId = decodeURIComponent(sessionMatch[1]);
-    return canChatWithAgent(sessionAgentId)
+    return canBrowseAgentSessions(sessionAgentId)
       ? sessionAgentId
       : normaliseSidebarAgentSelection(storedAgentId);
   } catch {
@@ -117,6 +123,6 @@ export function agentPagePathForSelection(pathname: string, agentId: string | nu
 
 /** Canonical new-chat URL for the shared agent selector. */
 export function newChatPathForSelection(agentId: string): string {
-  const safeAgentId = normaliseSidebarAgentSelection(agentId) ?? "main";
+  const safeAgentId = canChatWithAgent(agentId) ? agentId : "main";
   return safeAgentId === "main" ? "/chat" : `/chat/${encodeURIComponent(safeAgentId)}`;
 }

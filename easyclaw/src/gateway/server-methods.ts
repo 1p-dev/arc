@@ -1,3 +1,4 @@
+import { loadConfig } from "../config/config.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import {
@@ -35,6 +36,7 @@ import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
+import { rejectReservedEngramGatewayMutation } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
@@ -182,6 +184,17 @@ export async function handleGatewayRequest(
     );
     return;
   }
+  const requestParams = (req.params ?? {}) as Record<string, unknown>;
+  if (
+    rejectReservedEngramGatewayMutation({
+      method: req.method,
+      requestParams,
+      loadConfig,
+      respond,
+    })
+  ) {
+    return;
+  }
   let requestAccepted = false;
   let deferredInitialFailure: Promise<void> | undefined;
   const createDurableChatFailureResponse = (
@@ -196,7 +209,6 @@ export async function handleGatewayRequest(
     ) {
       return undefined;
     }
-    const requestParams = (req.params ?? {}) as Record<string, unknown>;
     const sessionKey = requestParams.sessionKey;
     const message = requestParams.message;
     const idempotencyKey = requestParams.idempotencyKey;
@@ -268,7 +280,7 @@ export async function handleGatewayRequest(
   const invokeHandler = () =>
     handler({
       req,
-      params: (req.params ?? {}) as Record<string, unknown>,
+      params: requestParams,
       client,
       isWebchatConnect,
       respond: respondWithDurableChatFailure,

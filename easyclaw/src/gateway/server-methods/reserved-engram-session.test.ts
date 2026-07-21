@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GatewayRequestContext, GatewayRequestHandler, RespondFn } from "./types.js";
+import { handleGatewayRequest } from "../server-methods.js";
+import type {
+  GatewayRequestContext,
+  GatewayRequestHandler,
+  GatewayRequestHandlers,
+  RespondFn,
+} from "./types.js";
 
 const mocks = vi.hoisted(() => ({
   config: {
@@ -37,6 +43,22 @@ async function invoke(handler: GatewayRequestHandler, params: Record<string, unk
     isWebchatConnect: () => false,
   });
   return respond;
+}
+
+async function invokePluginMethod(method: string, params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const handler = vi.fn<GatewayRequestHandler>(({ respond: pluginRespond }) => {
+    pluginRespond(true, { ok: true }, undefined);
+  });
+  await handleGatewayRequest({
+    req: { id: "reserved-engram-plugin-method-test", method, params } as never,
+    respond: respond as unknown as RespondFn,
+    context: {} as GatewayRequestContext,
+    client: null,
+    isWebchatConnect: () => false,
+    extraHandlers: { [method]: handler } as GatewayRequestHandlers,
+  });
+  return { handler, respond };
 }
 
 function expectReadOnlyRejection(respond: ReturnType<typeof vi.fn>) {
@@ -85,5 +107,38 @@ describe("reserved Engram session mutation policy", () => {
     ["sessions.compact", sessionsHandlers["sessions.compact"], { key: ENGRAM_KEY }],
   ] as const)("blocks %s with the shared read-only error", async (_name, handler, params) => {
     expectReadOnlyRejection(await invoke(handler, params));
+  });
+
+  it.each([
+    ["chat.appendMessage", { sessionKey: ENGRAM_KEY }],
+    ["chat.deleteMessage", { sessionKey: ENGRAM_KEY }],
+    ["chat.fork", { sourceSessionKey: ENGRAM_KEY }],
+    ["chat.mode", { sessionKey: ENGRAM_KEY, action: "set" }],
+    ["chat.rewind", { sessionKey: ENGRAM_KEY }],
+    ["session_index.assignInitial", { sessionKey: ENGRAM_KEY }],
+    ["session_index.delete", { sessionKey: ENGRAM_KEY }],
+    ["session_index.pin", { sessionKey: ENGRAM_KEY }],
+    ["session_index.purge", { sessionKey: ENGRAM_KEY }],
+    ["session_index.restore", { sessionKey: ENGRAM_KEY }],
+    ["session_index.setProject", { sessionKey: ENGRAM_KEY }],
+    ["session_index.setTitle", { sessionKey: ENGRAM_KEY }],
+    ["session_index.unpin", { sessionKey: ENGRAM_KEY }],
+    ["trash.cleanupAbsent", { type: "chat", key: ENGRAM_KEY }],
+    ["trash.move", { type: "chat", key: ENGRAM_KEY }],
+    ["trash.purge", { type: "chat", key: ENGRAM_KEY }],
+    ["trash.restore", { type: "chat", key: ENGRAM_KEY }],
+  ] as const)("blocks plugin mutation %s before dispatch", async (method, params) => {
+    const result = await invokePluginMethod(method, params);
+    expectReadOnlyRejection(result.respond);
+    expect(result.handler).not.toHaveBeenCalled();
+  });
+
+  it("allows read-only plugin methods for an Engram session", async () => {
+    const result = await invokePluginMethod("chat.mode", {
+      sessionKey: ENGRAM_KEY,
+      action: "get",
+    });
+    expect(result.handler).toHaveBeenCalledTimes(1);
+    expect(result.respond).toHaveBeenCalledWith(true, { ok: true }, undefined, undefined);
   });
 });

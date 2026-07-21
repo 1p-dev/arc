@@ -9,6 +9,23 @@ export function filterChatCapableAgents<T extends { id: string }>(agents: readon
   return agents.filter((agent) => canChatWithAgent(agent.id));
 }
 
+/** Reserved agents may expose existing transcripts without accepting new chats. */
+export function canBrowseAgentSessions(agentId: string | null | undefined): agentId is string {
+  return Boolean(agentId);
+}
+
+export function filterSessionBrowsableAgents<T extends { id: string }>(agents: readonly T[]): T[] {
+  return agents.filter((agent) => canBrowseAgentSessions(agent.id));
+}
+
+export function isEngramSession(
+  sessionKey: string,
+  agentId?: string | null,
+): boolean {
+  const keyAgentId = /^agent:([^:]+):/.exec(sessionKey)?.[1];
+  return agentId === ENGRAM_AGENT_ID || keyAgentId === ENGRAM_AGENT_ID;
+}
+
 export type AgentDetailAccess = {
   reserved: boolean;
   editableIdentity: boolean;
