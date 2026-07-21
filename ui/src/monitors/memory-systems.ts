@@ -55,6 +55,10 @@ export interface MemorySystemRow {
   /** First-class global scope, supplied in list snapshots when supported. */
   global_access?: GlobalMemoryAccess | null;
   last_sleep_at: string | null;
+  last_sleep_started_at?: string | null;
+  sleep_run_id?: string | null;
+  sleep_fault_at?: string | null;
+  sleep_fault_reason?: string | null;
 }
 
 export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";

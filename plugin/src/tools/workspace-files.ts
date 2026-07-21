@@ -8,7 +8,9 @@ import {
 } from "./workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import {
+  deleteWorkspaceFile,
   listWorkspaceDirectory,
+  moveWorkspaceFile,
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
@@ -18,7 +20,9 @@ import {
   PanelCommandInput,
   PreviewUrlInput,
   WorkspaceEditFileInput,
+  WorkspaceDeleteFileInput,
   WorkspaceListFilesInput,
+  WorkspaceMoveFileInput,
   WorkspacePreviewInput,
   WorkspaceReadFileInput,
   WorkspaceSearchInput,
@@ -109,6 +113,18 @@ function createKeyedAsyncLock() {
 // Shared by workspace_edit_file and workspace_write_file: a write and an edit
 // racing on the same file must wait for each other, not just two edits.
 const workspaceFileLock = createKeyedAsyncLock();
+
+async function withWorkspaceFileLocks<T>(
+  keys: string[],
+  fn: () => Promise<T>,
+): Promise<T> {
+  const unique = [...new Set(keys)].sort();
+  const lockAt = (index: number): Promise<T> =>
+    index >= unique.length
+      ? fn()
+      : workspaceFileLock(unique[index]!, () => lockAt(index + 1));
+  return lockAt(0);
+}
 
 // Canonical lock key for a workspace file. resolveAccessibleRef has already folded the
 // basePath into ref.uri and the access guard resolves slug/UUID aliases to one
@@ -676,6 +692,113 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           return err("workspace_edit_file_failed", (error as Error).message);
         }
       });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_move_file — move or rename one file in the guarded subtree
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_move_file",
+    label: "Move Workspace File",
+    description:
+      "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused.",
+    parameters: WorkspaceMoveFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath, destinationPath } = params as {
+        workspaceId: string;
+        basePath?: string;
+        path: string;
+        destinationPath: string;
+      };
+      try {
+        const source = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          relPath,
+        );
+        const destination = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          destinationPath,
+        );
+        if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
+          throw new Error("workspace_move_must_stay_in_guarded_subtree");
+        }
+        const result = await withWorkspaceFileLocks(
+          [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
+          () => moveWorkspaceFile(source.ref, relPath, destinationPath),
+        );
+        const from = source.basePath ? `${source.basePath}/${result.from}` : result.from;
+        const movedTo = source.basePath ? `${source.basePath}/${result.path}` : result.path;
+        emitWorkspaceFilesUpdated(source.workspaceId, {
+          action: "move",
+          from,
+          path: movedTo,
+        });
+        return ok({
+          from: result.from,
+          path: result.path,
+          workspaceLink: `[${path.basename(result.path)}](workspace://${source.workspaceId}/${movedTo})`,
+          message: `File moved: ${result.from} -> ${result.path}`,
+        });
+      } catch (error) {
+        return err("workspace_move_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_delete_file — delete one file in the guarded subtree
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_delete_file",
+    label: "Delete Workspace File",
+    description:
+      "Delete one regular file from a guarded Workspace subtree. Directories and symlinks are refused. Use only after the file's useful content has been preserved elsewhere.",
+    parameters: WorkspaceDeleteFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath } = params as {
+        workspaceId: string;
+        basePath?: string;
+        path: string;
+      };
+      try {
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          relPath,
+        );
+        const result = await workspaceFileLock(lockKeyFor(resolved.ref, relPath), () =>
+          deleteWorkspaceFile(resolved.ref, relPath),
+        );
+        const deletedPath = resolved.basePath
+          ? `${resolved.basePath}/${result.path}`
+          : result.path;
+        emitWorkspaceFilesUpdated(resolved.workspaceId, {
+          action: "delete",
+          path: deletedPath,
+        });
+        return ok({
+          deleted: true,
+          path: result.path,
+          message: `File deleted: ${result.path}`,
+        });
+      } catch (error) {
+        return err("workspace_delete_file_failed", (error as Error).message);
+      }
     },
   };
 }

@@ -29,14 +29,13 @@ import {
   parseAccessJson,
   readSettings,
   registerMemorySystem,
-  releaseSleep,
   scanForMemorySystems,
   updateAccessJson,
   writeSettings,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { clearCurrentSleep, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
+import { completeSleepFor, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
 import {
@@ -80,7 +79,7 @@ export function createMemorySystemListTool() {
           slug: r.slug,
           audience: r.audience,
           purpose: r.purpose,
-          inbox_files: countInboxFiles(r.system_root),
+          inbox_files: countInboxFiles(r),
           categories: r.categories,
           sleep_enabled: r.sleep_enabled,
           sleep_running: sleeping?.slug === r.slug,
@@ -126,7 +125,7 @@ export function createMemorySystemGetTool() {
         const detail = getMemorySystemDetail(slug);
         if (!detail) return err("not_found", `memory system not found: ${slug}`);
         const settings = readSettings(detail.system_root);
-        const inbox_files = countInboxFiles(detail.system_root);
+        const inbox_files = countInboxFiles(detail);
         return ok({ system: detail, settings, inbox_files });
       } catch (e: any) {
         return err("get_failed", e?.message ?? String(e));
@@ -168,7 +167,7 @@ export function createMemorySystemSettingsSetTool() {
     name: "memory_system_settings_set",
     label: "Set Memory System Settings",
     description:
-      "Update settings for a memory system. Writes settings.json on disk AND syncs sleep values into the registry row so the scheduler picks them up immediately. Accepts partial updates — fields you omit stay at their current values. Threshold meaning: sleep triggers when inbox file count >= threshold_files OR minutes since last sleep >= threshold_minutes, whichever fires first. The `memory_write_skill` field names a `memory-style-*` skill (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook') that carries the canonical writer protocol — save_memory loads it when surfacing the filing guide. Pass an empty string or null to clear it (fall back to WRITE.md only).",
+      "Update settings for a memory system. Writes settings.json on disk AND syncs sleep values into the registry row so the scheduler picks them up immediately. Accepts partial updates; omitted fields keep their current values. File or time pressure can make a system eligible, but automatic runs never start more than once per hour. The `memory_write_skill` field names a `memory-style-*` skill (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook') that carries the canonical writer protocol. Pass an empty string or null to clear it (fall back to WRITE.md only).",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -180,7 +179,7 @@ export function createMemorySystemSettingsSetTool() {
         },
         threshold_minutes: {
           type: "integer",
-          description: "Minutes since last sleep that also trigger one (>= 1). Lower = more frequent periodic sweeps; higher = less.",
+          description: "Minutes since last sleep that make work eligible (>= 1). The separate one-hour start floor still applies.",
         },
         enabled: {
           type: "boolean",
@@ -427,7 +426,7 @@ export function createMemorySystemSleepCandidatesTool() {
     name: "memory_system_sleep_candidates",
     label: "List Sleep Candidates",
     description:
-      "List which memory systems are currently eligible for a sleep pass — i.e. their inbox file count has crossed threshold_files OR their minutes_since_last_sleep has crossed threshold_minutes (whichever comes first). Diagnostic — useful when the operator asks 'what's about to be swept?' or 'why hasn't engram slept recently?'. Returns the ranked candidate list as the scheduler sees it.",
+      "List Memory Spaces currently eligible for an automatic sleep pass after thresholds, the one-hour start floor, active runs and persistent faults are applied. Useful when the operator asks what is due or why Engram has not slept recently.",
     parameters: { type: "object", properties: {} },
     async execute() {
       try {
@@ -502,7 +501,10 @@ export function createMemorySystemDeleteTool() {
   };
 }
 
-export function createMemorySystemSleepCompleteTool() {
+export function createMemorySystemSleepCompleteTool(
+  sessionKey?: string,
+  logger: { info: (m: string) => void; warn: (m: string) => void } = console,
+) {
   return {
     name: "memory_system_sleep_complete",
     label: "Complete Memory System Sleep",
@@ -526,11 +528,10 @@ export function createMemorySystemSleepCompleteTool() {
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
         const summary = (params.summary && typeof params.summary === "object" ? params.summary : undefined) as Record<string, unknown> | undefined;
-        releaseSleep(slug, summary);
-        clearCurrentSleep(slug);
-        log("sleep_complete", { slug, summary: summary ?? null });
-        emitMemorySystemsUpdated(slug, { action: "sleep_finished", summary });
-        return ok({ message: `Sleep marked complete for "${slug}"; last_sleep_at bumped, concurrency gate released.` });
+        const result = await completeSleepFor(slug, summary, sessionKey, logger);
+        log("sleep_complete", { slug, summary: summary ?? null, result });
+        if (result.status === "rejected") return err("completion_rejected", result.message);
+        return ok({ result, message: result.message });
       } catch (e: any) {
         return err("complete_failed", e?.message ?? String(e));
       }
@@ -557,7 +558,7 @@ export function createMemorySystemSleepTriggerTool(api?: OpenClawPluginApi | nul
         if (!slug) return err("invalid_slug", "slug required");
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
-        const inbox_files = countInboxFiles(row.system_root);
+        const inbox_files = countInboxFiles(row);
         log("sleep_trigger", { slug, inbox_files });
         const logger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
         // Thread the plugin api through so runSleepFor can spawn the engram

@@ -19,9 +19,11 @@ import {
 import {
   createWorkspaceGetTool,
   createWorkspaceEditFileTool,
+  createWorkspaceDeleteFileTool,
   createWorkspaceListTool,
   createWorkspacePreviewTool,
   createWorkspaceReadFileTool,
+  createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
 } from "../../plugin/src/tools/workspace-files.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
@@ -561,12 +563,31 @@ describe("Workspace project access", () => {
       path: "sleep-target/consolidated.md",
       content: "done",
     }))).toMatchObject({ message: "File written: sleep-target/consolidated.md" });
+    expect(payload(await createWorkspaceMoveFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-target/inbox.md",
+      destinationPath: "sleep-target/unsorted/inbox.md",
+    }))).toMatchObject({
+      from: "sleep-target/inbox.md",
+      path: "sleep-target/unsorted/inbox.md",
+    });
+    expect(payload(await createWorkspaceDeleteFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-target/unsorted/inbox.md",
+    }))).toMatchObject({ deleted: true });
     expect(payload(await createWorkspaceReadFileTool(context).execute("call", {
       workspaceId: workspace.id,
       path: "sleep-sibling/private.md",
     }))).toMatchObject({
       error: "workspace_read_file_failed",
       message: "memory_read_access_required",
+    });
+    expect(payload(await createWorkspaceDeleteFileTool(context).execute("call", {
+      workspaceId: workspace.id,
+      path: "sleep-sibling/private.md",
+    }))).toMatchObject({
+      error: "workspace_delete_file_failed",
+      message: "memory_write_access_required",
     });
   });
 

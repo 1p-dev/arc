@@ -12,7 +12,6 @@ import {
   parseAccessJson,
   readSettings,
   registerMemorySystem,
-  releaseSleep,
   resolveTrashedMemorySystemPath,
   scanForMemorySystems,
   setMemorySystemTitle,
@@ -21,7 +20,7 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { clearCurrentSleep, isAnyoneSleeping, runSleepFor, tickOnce } from "../memory-systems-sleep.js";
+import { completeSleepFor, isAnyoneSleeping, runSleepFor, tickOnce } from "../memory-systems-sleep.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import {
   getGlobalMemoryAccess,
@@ -78,7 +77,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       if (!detail) { respond(false, { error: `memory system not found: ${slug}` }); return; }
       // Enrich with the on-disk inbox file count + settings + current
       // sleep flag (UI shows the "Sleeping…" indicator from this).
-      const inbox_count = countInboxFiles(detail.system_root);
+      const inbox_count = countInboxFiles(detail);
       const settings = readSettings(detail.system_root);
       const sleeping = isAnyoneSleeping();
       const sleep_running = sleeping?.slug === detail.slug;
@@ -141,14 +140,16 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
 
   // --- Sleep: completion callback (called by the engram agent when done) ---
   api.registerGatewayMethod("memory_systems.sleep_complete", async ({ params, respond }: any) => {
-    const p = (params ?? {}) as { slug?: string; summary?: Record<string, unknown> };
+    const p = (params ?? {}) as { slug?: string; session_key?: string; summary?: Record<string, unknown> };
     if (!p.slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      releaseSleep(p.slug, p.summary);     // bump last_sleep_at + write sleep-log.md
-      clearCurrentSleep(p.slug);           // release the in-memory concurrency gate
-      api.logger.info(`[memory-systems] sleep_complete slug=${p.slug} summary=${p.summary ? JSON.stringify(p.summary) : "(none)"}`);
-      emitMemorySystemsUpdated(p.slug, { action: "sleep_finished", summary: p.summary });
-      respond(true, { ok: true });
+      const result = await completeSleepFor(p.slug, p.summary, p.session_key, api.logger);
+      api.logger.info(`[memory-systems] sleep_complete slug=${p.slug} result=${result.status} summary=${p.summary ? JSON.stringify(p.summary) : "(none)"}`);
+      if (result.status === "rejected") {
+        respond(false, { error: "completion_rejected", message: result.message });
+        return;
+      }
+      respond(true, { ok: true, result });
     } catch (err: any) {
       api.logger.warn(`[memory-systems] sleep_complete.failed slug=${p.slug}: ${err?.message ?? err}`);
       respond(false, { message: err?.message ?? "Failed to mark sleep complete" });
@@ -163,7 +164,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         // Force a sleep on this specific system, regardless of thresholds.
         const row = getMemorySystem(slug);
         if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-        const inbox_files = countInboxFiles(row.system_root);
+        const inbox_files = countInboxFiles(row);
         const result = await runSleepFor(slug, { slug, reason: "files", inbox_files, minutes_since_last_sleep: null }, logger, api);
         respond(true, { ok: true, result });
         return;

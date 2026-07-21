@@ -31,6 +31,7 @@ import {
 } from "../../plugin/src/projects.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {
+  buildEngramMemoryCallerPolicy,
   buildProjectContextSearchScope,
   createContextSearchTool,
   handleSearch,
@@ -256,5 +257,55 @@ describe("context_search project source policy", () => {
     );
 
     expect(resolution.allowedSourceIds).toContain("fold:private-b");
+  });
+
+  it("defaults Engram to its target and permits explicit search across Memory Spaces", async () => {
+    const { projectA } = seedMemorySource();
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(`INSERT INTO memory_systems (
+        slug, workspace_path, system_root, audience, purpose, categories, access_json,
+        fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
+      ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
+      .run(
+        "target-a",
+        join(directory, "target-a", "workspace"),
+        join(directory, "target-a", "memory"),
+        JSON.stringify({
+          audience: "internal",
+          owners: [],
+          agents: { "*": { r: false, w: false, s: false } },
+        }),
+        "target-a",
+        "fold-target-a",
+        now,
+        now,
+      );
+    setProjectMemoryAccess({ projectId: projectA, memoryId: "target-a", linkPolicy: "use" });
+    upsertSource({
+      id: "fold:target-a",
+      type: "fold",
+      name: "Target A marker",
+      config: { slug: "target-a", projectId: "fold-target-a" },
+    });
+
+    const policy = buildEngramMemoryCallerPolicy("target-a");
+    expect(policy).toMatchObject({
+      targetSourceId: "fold:target-a",
+      allowedSourceIds: expect.arrayContaining(["fold:target-a", "fold:private-b"]),
+    });
+
+    const sessionKey = "agent:engram:sleep:target-a:123456";
+    setSessionProjectId(sessionKey, projectA);
+    const tool = createContextSearchTool("engram", undefined, sessionKey);
+    const output = await tool.execute("call", {
+      query: "cross-memory legal precedent",
+      sources: ["fold:private-b"],
+      providers: noProviders,
+    });
+
+    expect(output).toContain("0 results");
+    expect(output).not.toContain("explicit sources are unavailable");
+    expect(output).not.toContain("outside the current project");
   });
 });

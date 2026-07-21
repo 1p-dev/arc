@@ -2,6 +2,7 @@ import { AgentRow } from "./AgentRow";
 import { DashboardStatusRow } from "./DashboardStatusRow";
 import { RecentChatsList } from "./RecentChatsList";
 import { RecentJobsList } from "./RecentJobsList";
+import { MemorySleepFaults } from "./MemorySleepFaults";
 import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
 
 /**
@@ -28,6 +29,7 @@ export function DashboardHome() {
   return (
     <div className="w-full space-y-6 px-3 pb-8 sm:px-6">
       <DashboardStatusRow feed={automations} />
+      <MemorySleepFaults />
       <AgentRow />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <RecentChatsList limit={6} />

@@ -446,6 +446,64 @@ export async function deleteWorkspacePath(
   await fs.rm(abs, { recursive: true, force: false });
 }
 
+function resolvedPathIsWithin(root: string, target: string): boolean {
+  return target === root || target.startsWith(`${root}${path.sep}`);
+}
+
+async function resolveSafeExistingWorkspaceFile(
+  ref: WorkspaceRef,
+  relativePath: string,
+): Promise<{ root: string; rootReal: string; abs: string; relative: string }> {
+  const resolved = resolveWorkspacePath(ref, relativePath);
+  const rootReal = await fs.realpath(resolved.root);
+  const stat = await fs.lstat(resolved.abs);
+  if (stat.isSymbolicLink()) throw new Error("workspace_file_symlink_not_allowed");
+  if (!stat.isFile()) throw new Error("workspace_path_not_file");
+  const fileReal = await fs.realpath(resolved.abs);
+  if (!resolvedPathIsWithin(rootReal, fileReal)) {
+    throw new Error("invalid_workspace_path");
+  }
+  return { ...resolved, rootReal };
+}
+
+/** Delete one regular file. Directory and symlink deletion are deliberately
+ * excluded from the agent-facing file tool. */
+export async function deleteWorkspaceFile(
+  ref: WorkspaceRef,
+  relativePath: string,
+): Promise<{ path: string }> {
+  const source = await resolveSafeExistingWorkspaceFile(ref, relativePath);
+  await fs.unlink(source.abs);
+  return { path: source.relative };
+}
+
+/** Move or rename one regular file to an exact path in the same guarded
+ * Workspace subtree. Existing destinations and symlink escapes fail closed. */
+export async function moveWorkspaceFile(
+  ref: WorkspaceRef,
+  relativePath: string,
+  destinationPath: string,
+): Promise<{ from: string; path: string }> {
+  const source = await resolveSafeExistingWorkspaceFile(ref, relativePath);
+  const destination = resolveWorkspacePath(ref, destinationPath);
+  if (!destination.relative) throw new Error("invalid_destination");
+  await fs.mkdir(path.dirname(destination.abs), { recursive: true });
+  const parentReal = await fs.realpath(path.dirname(destination.abs));
+  if (!resolvedPathIsWithin(source.rootReal, parentReal)) {
+    throw new Error("invalid_destination");
+  }
+  try {
+    await fs.lstat(destination.abs);
+    throw new Error("workspace_file_exists");
+  } catch (error) {
+    if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") throw error;
+  }
+  await fs.rename(source.abs, destination.abs);
+  return { from: source.relative, path: destination.relative };
+}
+
 export async function renameWorkspacePath(
   ref: WorkspaceRef,
   relativePath: string,

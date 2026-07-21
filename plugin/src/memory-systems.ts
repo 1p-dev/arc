@@ -88,6 +88,15 @@ export interface MemorySystemRow {
   threshold_minutes: number;
   sleep_enabled: boolean;
   last_sleep_at: string | null;
+  /** Last attempted sleep start. This gates automatic runs even when launch fails. */
+  last_sleep_started_at: string | null;
+  /** Session key of the durable in-flight sleep run. */
+  sleep_run_id: string | null;
+  /** Pending-work keys captured before the in-flight run started. */
+  sleep_pending_snapshot: string[];
+  /** Persistent automatic-sleep circuit breaker. */
+  sleep_fault_at: string | null;
+  sleep_fault_reason: string | null;
   /** Canonical ownership classification cached from system/settings.json. */
   space_kind: "agent" | "shared";
   /** Owning agent for an agent-primary Memory Space; null for shared spaces. */
@@ -437,6 +446,11 @@ function rowFromDb(row: any): MemorySystemRow {
     threshold_minutes: typeof row.threshold_minutes === "number" ? row.threshold_minutes : 60,
     sleep_enabled: row.sleep_enabled === undefined ? true : !!row.sleep_enabled,
     last_sleep_at: row.last_sleep_at ?? null,
+    last_sleep_started_at: row.last_sleep_started_at ?? null,
+    sleep_run_id: row.sleep_run_id ?? null,
+    sleep_pending_snapshot: safeJson(row.sleep_pending_snapshot, []) as string[],
+    sleep_fault_at: row.sleep_fault_at ?? null,
+    sleep_fault_reason: row.sleep_fault_reason ?? null,
     space_kind: spaceKind,
     owner_agent_id: spaceKind === "agent" ? ownerAgentId : null,
   };
@@ -968,6 +982,19 @@ export function inboxPath(systemRoot: string): string {
   return candidates[0];
 }
 
+/** Resolve the inbox from the registered layout rather than whichever stray
+ * directory happens to exist first. Modern Memory Spaces always use
+ * memory/inbox. Legacy Engram wrappers prefer engram/inbox, while the oldest
+ * legacy shape uses inbox directly under the registered root. */
+export function memorySystemInboxPath(
+  row: Pick<MemorySystemRow, "system_root" | "is_legacy_engram">,
+): string {
+  if (!row.is_legacy_engram) return join(row.system_root, "memory", "inbox");
+  const wrapped = join(row.system_root, "engram", "inbox");
+  if (existsSync(wrapped)) return wrapped;
+  return join(row.system_root, "inbox");
+}
+
 /** Canonical (new) inbox path. Use for WRITES. */
 export function inboxWritePath(systemRoot: string): string {
   return join(systemRoot, "memory", "inbox");
@@ -984,8 +1011,10 @@ export function foldIndexedRoot(systemRoot: string): string {
   return dirname(inboxPath(systemRoot));
 }
 
-export function countInboxFiles(systemRoot: string): number {
-  const p = inboxPath(systemRoot);
+export function countInboxFiles(
+  memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">,
+): number {
+  const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
   if (!isDir(p)) return 0;
   try {
     return readdirSync(p).filter((f) => !f.startsWith(".") && f.endsWith(".md")).length;
@@ -1056,6 +1085,8 @@ export interface ZonePendingWork {
 
 export interface PendingWork {
   inboxFiles: number;
+  /** Direct Markdown entries in the resolved inbox, sorted by filename. */
+  inboxEntries: string[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];
   /** True when the engram agent has anything to do — the pre-spawn guard, so
@@ -1073,8 +1104,19 @@ export interface PendingWork {
  * the agent when there's genuinely nothing to do.
  */
 export function memorySystemPendingWork(row: MemorySystemRow): PendingWork {
-  const inboxFiles = countInboxFiles(row.system_root);
-  const memRoot = dirname(inboxPath(row.system_root));
+  const inbox = memorySystemInboxPath(row);
+  let inboxEntries: string[] = [];
+  try {
+    if (isDir(inbox)) {
+      inboxEntries = readdirSync(inbox)
+        .filter((name) => !name.startsWith(".") && name.endsWith(".md"))
+        .sort();
+    }
+  } catch {
+    inboxEntries = [];
+  }
+  const inboxFiles = inboxEntries.length;
+  const memRoot = dirname(inbox);
   const settings = readSettings(row.system_root);
   const organizeOnce: ZonePendingWork[] = [];
   for (const z of resolveZones(settings)) {
@@ -1086,7 +1128,67 @@ export function memorySystemPendingWork(row: MemorySystemRow): PendingWork {
     const newFiles = present.filter((f) => !manifest.has(f));
     if (newFiles.length > 0) organizeOnce.push({ zone: z.path, newFiles });
   }
-  return { inboxFiles, organizeOnce, hasWork: inboxFiles > 0 || organizeOnce.length > 0 };
+  return { inboxFiles, inboxEntries, organizeOnce, hasWork: inboxFiles > 0 || organizeOnce.length > 0 };
+}
+
+/** Stable keys used to prove whether a sleep pass actually consumed work. */
+export function pendingWorkSnapshot(pending: PendingWork): string[] {
+  return [
+    ...pending.inboxEntries.map((name) => `inbox:${name}`),
+    ...pending.organizeOnce.flatMap((zone) =>
+      zone.newFiles.map((name) => `zone:${zone.zone}:${name}`),
+    ),
+  ].sort();
+}
+
+/** No automatic Memory Space sleep may start more often than this, whatever
+ * file/time threshold caused it to become eligible. */
+export const MIN_AUTOMATIC_SLEEP_INTERVAL_MINUTES = 60;
+
+export function markSleepStarted(slug: string, runId: string, snapshot: string[]): void {
+  const now = new Date().toISOString();
+  const changed = getDb().prepare(
+    `UPDATE memory_systems
+        SET last_sleep_started_at = ?, sleep_run_id = ?, sleep_pending_snapshot = ?
+      WHERE slug = ?`,
+  ).run(...sqlParams(now, runId, JSON.stringify(snapshot), slug)).changes;
+  if (changed === 0) throw new Error(`memory system not found: ${slug}`);
+}
+
+export function clearSleepRun(slug: string, runId?: string): boolean {
+  const db = getDb();
+  const result = runId
+    ? db.prepare(
+        `UPDATE memory_systems
+            SET sleep_run_id = NULL, sleep_pending_snapshot = NULL
+          WHERE slug = ? AND sleep_run_id = ?`,
+      ).run(...sqlParams(slug, runId))
+    : db.prepare(
+        `UPDATE memory_systems
+            SET sleep_run_id = NULL, sleep_pending_snapshot = NULL
+          WHERE slug = ?`,
+      ).run(...sqlParams(slug));
+  return result.changes > 0;
+}
+
+export function tripSleepCircuit(slug: string, reason: string): MemorySystemRow {
+  const now = new Date().toISOString();
+  const changed = getDb().prepare(
+    `UPDATE memory_systems
+        SET sleep_fault_at = ?, sleep_fault_reason = ?,
+            sleep_run_id = NULL, sleep_pending_snapshot = NULL
+      WHERE slug = ?`,
+  ).run(...sqlParams(now, reason.slice(0, 1000), slug)).changes;
+  if (changed === 0) throw new Error(`memory system not found: ${slug}`);
+  return getMemorySystem(slug)!;
+}
+
+export function clearSleepCircuit(slug: string): void {
+  getDb().prepare(
+    `UPDATE memory_systems
+        SET sleep_fault_at = NULL, sleep_fault_reason = NULL
+      WHERE slug = ?`,
+  ).run(...sqlParams(slug));
 }
 
 /** Bump last_sleep_at + (optionally) append a summary to system/sleep-log.md.
@@ -1096,7 +1198,12 @@ export function memorySystemPendingWork(row: MemorySystemRow): PendingWork {
 export function releaseSleep(slug: string, summary?: Record<string, unknown>): void {
   const db = getDb();
   const now = new Date().toISOString();
-  db.prepare(`UPDATE memory_systems SET last_sleep_at = ? WHERE slug = ?`)
+  db.prepare(
+    `UPDATE memory_systems
+        SET last_sleep_at = ?, sleep_run_id = NULL, sleep_pending_snapshot = NULL,
+            sleep_fault_at = NULL, sleep_fault_reason = NULL
+      WHERE slug = ?`,
+  )
     .run(...sqlParams(now, slug));
   if (summary) {
     try {
@@ -1117,22 +1224,40 @@ export interface SleepCandidate {
   reason: "files" | "minutes" | "zone";
   inbox_files: number;
   minutes_since_last_sleep: number | null;
+  minutes_since_last_start?: number | null;
 }
 
 /** Find systems that should sleep next. A run fires on inbox file-pressure,
  *  inbox time-pressure, OR a fresh organize-once zone drop (immediate — zone
  *  drops don't touch the inbox count, so they'd never run otherwise). */
-export function findSleepCandidates(): SleepCandidate[] {
-  const rows = listMemorySystems().filter((r) => r.sleep_enabled);
-  const now = Date.now();
+export function findSleepCandidates(now = Date.now()): SleepCandidate[] {
+  const rows = listMemorySystems().filter(
+    (row) => row.sleep_enabled && !row.sleep_fault_at && !row.sleep_run_id,
+  );
   const out: SleepCandidate[] = [];
   for (const row of rows) {
     const pending = memorySystemPendingWork(row);
     const files = pending.inboxFiles;
     const sinceLastMs = row.last_sleep_at ? now - new Date(row.last_sleep_at).getTime() : null;
     const sinceLastMin = sinceLastMs === null ? null : Math.floor(sinceLastMs / 60000);
+    // A new low-volume Memory Space has no completion timestamp yet. Use its
+    // creation time for eligibility so one inbox note does not wait forever
+    // merely because it never reached the file-count threshold.
+    const timeAnchor = row.last_sleep_at ?? row.created_at;
+    const sinceTimeAnchorMin = Math.floor((now - new Date(timeAnchor).getTime()) / 60000);
+    const sinceStartMs = row.last_sleep_started_at
+      ? now - new Date(row.last_sleep_started_at).getTime()
+      : null;
+    const sinceStartMin = sinceStartMs === null ? null : Math.floor(sinceStartMs / 60000);
+    if (
+      sinceStartMin !== null &&
+      Number.isFinite(sinceStartMin) &&
+      sinceStartMin < MIN_AUTOMATIC_SLEEP_INTERVAL_MINUTES
+    ) {
+      continue;
+    }
     const filesFires = files >= row.threshold_files && files > 0;
-    const minutesFires = sinceLastMin !== null && sinceLastMin >= row.threshold_minutes && files > 0;
+    const minutesFires = Number.isFinite(sinceTimeAnchorMin) && sinceTimeAnchorMin >= row.threshold_minutes && files > 0;
     const zoneFires = pending.organizeOnce.length > 0;
     if (filesFires || minutesFires || zoneFires) {
       out.push({
@@ -1140,6 +1265,7 @@ export function findSleepCandidates(): SleepCandidate[] {
         reason: filesFires ? "files" : minutesFires ? "minutes" : "zone",
         inbox_files: files,
         minutes_since_last_sleep: sinceLastMin,
+        minutes_since_last_start: sinceStartMin,
       });
     }
   }

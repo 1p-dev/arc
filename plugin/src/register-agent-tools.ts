@@ -150,6 +150,8 @@ import {
   createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
   createWorkspaceEditFileTool,
+  createWorkspaceMoveFileTool,
+  createWorkspaceDeleteFileTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
@@ -421,6 +423,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWorkspaceReadFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceWriteFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceEditFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceMoveFileTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createWorkspaceDeleteFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceSearchTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceShowTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspacePreviewTool(workspaceCallerContext(ctx)));
@@ -520,7 +524,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // api threaded through so the tool can spawn the engram sleep agent (#123);
   // without it runSleepFor always bails with "no api context for spawn".
   api.registerTool(() => createMemorySystemSleepTriggerTool(api));
-  api.registerTool(() => createMemorySystemSleepCompleteTool());
+  api.registerTool((ctx: any) => createMemorySystemSleepCompleteTool(ctx.sessionKey, api.logger));
   api.registerTool(() => createMemorySystemSleepCandidatesTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

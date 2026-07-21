@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
+import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -1446,6 +1446,8 @@ function MemoryDetailContent({
             sleepRunning={sleepRunning}
             sleepSessionKey={sleepSessionKey}
             lastSleepAt={detail.last_sleep_at}
+            sleepFaultAt={detail.sleep_fault_at ?? null}
+            sleepFaultReason={detail.sleep_fault_reason ?? null}
           />
         </TabsContent>
         {projectsEnabled ? (
@@ -1470,6 +1472,8 @@ function SleepEditor({
   sleepRunning,
   sleepSessionKey,
   lastSleepAt,
+  sleepFaultAt,
+  sleepFaultReason,
 }: {
   slug: string;
   settings: MemorySystemSettings | null;
@@ -1477,10 +1481,12 @@ function SleepEditor({
   sleepRunning: boolean;
   sleepSessionKey: string | null;
   lastSleepAt: string | null;
+  sleepFaultAt: string | null;
+  sleepFaultReason: string | null;
 }) {
   const gw = useContext(GatewayContext);
   const [thresholdFiles, setThresholdFiles] = useState(settings?.sleep.threshold_files ?? 10);
-  const [thresholdMinutes, setThresholdMinutes] = useState(settings?.sleep.threshold_minutes ?? 60);
+  const [thresholdMinutes, setThresholdMinutes] = useState(Math.max(60, settings?.sleep.threshold_minutes ?? 60));
   const [enabled, setEnabled] = useState(settings?.sleep.enabled ?? true);
   const [styleSkill, setStyleSkill] = useState(settings?.memory_write_skill ?? "");
   const [saving, setSaving] = useState(false);
@@ -1493,7 +1499,7 @@ function SleepEditor({
   useEffect(() => {
     if (!settings) return;
     setThresholdFiles(settings.sleep.threshold_files);
-    setThresholdMinutes(settings.sleep.threshold_minutes);
+    setThresholdMinutes(Math.max(60, settings.sleep.threshold_minutes));
     setEnabled(settings.sleep.enabled);
     setStyleSkill(settings.memory_write_skill ?? "");
   }, [settings]);
@@ -1501,7 +1507,7 @@ function SleepEditor({
   const isDirty =
     settings != null &&
     (thresholdFiles !== settings.sleep.threshold_files ||
-      thresholdMinutes !== settings.sleep.threshold_minutes ||
+      thresholdMinutes !== Math.max(60, settings.sleep.threshold_minutes) ||
       enabled !== settings.sleep.enabled ||
       (styleSkill.trim() || null) !== settings.memory_write_skill);
 
@@ -1567,6 +1573,17 @@ function SleepEditor({
         </div>
       )}
 
+      {sleepFaultAt ? (
+        <div className="mb-5 flex items-start gap-3 rounded-md border border-amber-400/50 border-l-4 border-l-amber-400 bg-amber-500/10 px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="min-w-0">
+            <div className="font-medium text-foreground">Automatic sleep needs attention</div>
+            <p className="mt-1 text-xs text-muted-foreground">{sleepFaultReason ?? "The last run could not safely finish."}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Fix the problem, then use ‘Sleep now’. Scheduling resumes only after that run makes progress.</p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-3 gap-4 mb-5 text-sm">
         <div>
           <div className="text-xs text-muted-foreground mb-1">Pending in inbox</div>
@@ -1578,7 +1595,7 @@ function SleepEditor({
         </div>
         <div>
           <div className="text-xs text-muted-foreground mb-1">Status</div>
-          <div className="text-lg font-semibold">{sleepRunning ? "running" : enabled ? "scheduled" : "disabled"}</div>
+          <div className="text-lg font-semibold">{sleepRunning ? "running" : sleepFaultAt ? "needs attention" : enabled ? "scheduled" : "disabled"}</div>
         </div>
       </div>
 
@@ -1615,7 +1632,7 @@ function SleepEditor({
               <Input
                 id={`threshold-files-${slug}`}
                 type="number"
-                min={1}
+                min={60}
                 value={thresholdFiles}
                 onChange={(e) => setThresholdFiles(Math.max(1, parseInt(e.target.value, 10) || 1))}
                 disabled={!enabled}
@@ -1632,7 +1649,7 @@ function SleepEditor({
                 type="number"
                 min={1}
                 value={thresholdMinutes}
-                onChange={(e) => setThresholdMinutes(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => setThresholdMinutes(Math.max(60, parseInt(e.target.value, 10) || 60))}
                 disabled={!enabled}
                 className="w-24"
               />
@@ -1642,7 +1659,7 @@ function SleepEditor({
         </div>
 
         <p className="text-xs text-muted-foreground mb-5">
-          Whichever fires first triggers a sleep pass. One sleep runs at a time across the whole instance.
+          Whichever fires first makes this memory eligible. Automatic runs remain at least one hour apart, and only one runs at a time across the instance.
         </p>
 
         <div className="flex items-center justify-between pt-4 border-t">

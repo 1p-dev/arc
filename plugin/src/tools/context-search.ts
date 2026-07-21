@@ -26,7 +26,10 @@ import {
   setProjectSources,
   syncSources,
   type ContextSource,
+  resolveMemorySystemFoldSourceId,
 } from "../context-sources.js";
+import { listMemorySystems } from "../memory-systems.js";
+import { engramSleepTargetSlug } from "../engram-sleep-session.js";
 import {
   querySearchIndex,
   type SearchQueryResult,
@@ -292,10 +295,12 @@ export function buildContextSearchResourceScope(
         global: true,
       }));
     }
-    const ownershipById = projectWorkspaceOwnershipById();
-    workspaceConnectionList = workspaceConnectionList.filter(
-      (connection) => ownershipById.get(connection.entityId)?.standalone === true,
-    );
+    if (workspaceConnectionList.length > 0) {
+      const ownershipById = projectWorkspaceOwnershipById();
+      workspaceConnectionList = workspaceConnectionList.filter(
+        (connection) => ownershipById.get(connection.entityId)?.standalone === true,
+      );
+    }
     for (const connection of workspaceConnectionList) {
       const relation = relationFor(connection.projectIds);
       if (relation) workspaceRelations.set(connection.entityId, relation);
@@ -445,7 +450,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across Fold, local indexed content, skills, tools, Flowdown and Forge templates. Dynamic sources follow the current project, explicit global connections, legacy direct Memory grants, and the caller's canonical primary Memory and Workspace. Project-only sources fail closed when the chat has no project.",
+      "Unified search across Fold, local indexed content, skills, tools, Flowdown and Forge templates. Dynamic sources follow the current project, explicit global connections, legacy direct Memory grants, and the caller's canonical primary Memory and Workspace. Engram sleep sessions default to their target Memory Space and may explicitly search any registered Fold-backed Memory Space.",
     parameters: {
       type: "object",
       properties: {
@@ -468,7 +473,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to sources already available in the current project; it never widens project or Memory Space access. Max 8 -- more fails fast.",
+            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to available sources. Engram may choose any registered Memory Space source; ordinary agents remain within project and Memory access. Max 8 -- more fails fast.",
         },
         limit: {
           type: "number",
@@ -590,11 +595,16 @@ export function createContextSearchTool(
           return handleSources(agentId, projectId);
         }
 
+        const sleepTarget = engramSleepTargetSlug({ agentId, sessionKey });
+        const callerPolicy = sleepTarget
+          ? buildEngramMemoryCallerPolicy(sleepTarget)
+          : { kind: "agent" as const };
         return handleSearch(
           agentId,
           p,
           workspaceDir,
           projectId,
+          callerPolicy,
         );
       } catch (error) {
         return formatError((error as Error).message);
@@ -892,7 +902,33 @@ function formatProjectSourcesSummary(
 
 export type ContextSearchCallerPolicy =
   | { kind: "agent" }
-  | { kind: "operator_memory"; sourceId: string };
+  | { kind: "operator_memory"; sourceId: string }
+  | {
+      kind: "engram_memory";
+      targetSourceId: string | null;
+      allowedSourceIds: readonly string[];
+    };
+
+/** Engram is the system-wide Memory maintenance agent. It can recall from
+ * every Fold-backed Memory Space, while its sleep-session target remains the
+ * default and its file mutation entitlement remains target-only. */
+export function buildEngramMemoryCallerPolicy(
+  targetSlug: string,
+): Extract<ContextSearchCallerPolicy, { kind: "engram_memory" }> {
+  const sources = listSources();
+  const sourceByMemory = listMemorySystems().map((memory) => ({
+    slug: memory.slug,
+    sourceId: resolveMemorySystemFoldSourceId(memory, sources),
+  }));
+  return {
+    kind: "engram_memory",
+    targetSourceId:
+      sourceByMemory.find((entry) => entry.slug === targetSlug)?.sourceId ?? null,
+    allowedSourceIds: sourceByMemory
+      .map((entry) => entry.sourceId)
+      .filter((sourceId): sourceId is string => sourceId !== null),
+  };
+}
 
 /** One structured hit from a search -- the same facts the text output carries,
  *  without consumers having to parse `path:12-40` strings back apart. Used by
@@ -975,7 +1011,18 @@ export async function handleSearchWithHits(
   // output stays roughly comparable to single-query mode. User-supplied
   // provider caps always win.
   const hasQuery2 = !!params.query2;
-  const providerDefaults = hasQuery2
+  const providerDefaults = callerPolicy.kind === "engram_memory"
+    ? {
+        fts5: 0,
+        skills: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        fold: hasQuery2 ? 3 : DEFAULT_FOLD_LIMIT,
+        forge_templates: 0,
+        agents: 0,
+      }
+    : hasQuery2
     ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
@@ -1021,6 +1068,27 @@ export async function handleSearchWithHits(
       return { text: formatError(`unknown source: ${callerPolicy.sourceId}`), hits: [] };
     }
     dynamicSourceIds = [callerPolicy.sourceId];
+  } else if (callerPolicy.kind === "engram_memory") {
+    const requested = params.sources ?? (
+      callerPolicy.targetSourceId ? [callerPolicy.targetSourceId] : []
+    );
+    if (requested.length === 0) {
+      return {
+        text: formatError("the target Memory Space has no Fold source attached"),
+        hits: [],
+      };
+    }
+    const allowed = new Set(callerPolicy.allowedSourceIds);
+    const unavailable = requested.filter((sourceId) => !allowed.has(sourceId));
+    if (unavailable.length > 0) {
+      return {
+        text: formatError(
+          `Engram may search only registered Memory Space sources; unavailable: ${unavailable.join(", ")}`,
+        ),
+        hits: [],
+      };
+    }
+    dynamicSourceIds = [...new Set(requested)];
   } else {
     const resolution = resolveContextSearchSources(
       agentId,

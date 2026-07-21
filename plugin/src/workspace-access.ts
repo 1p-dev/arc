@@ -23,6 +23,9 @@ import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
 } from "./project-workspace-scope.js";
+import { engramSleepTargetSlug } from "./engram-sleep-session.js";
+
+export { engramSleepTargetSlug } from "./engram-sleep-session.js";
 
 export type WorkspaceAccessRequirement = "use" | "manage";
 
@@ -63,19 +66,6 @@ function inheritedProjectIds(context: WorkspaceCallerContext): string[] {
       .map((projectId) => projectId.trim())
       .filter(Boolean),
   )];
-}
-
-function engramSleepTargetSlug(context: WorkspaceCallerContext): string | null {
-  if (clean(context.agentId) !== "engram") return null;
-  const sessionKey = clean(context.sessionKey);
-  const prefix = "agent:engram:sleep:";
-  if (!sessionKey?.startsWith(prefix)) return null;
-  const targetAndTimestamp = sessionKey.slice(prefix.length);
-  const separator = targetAndTimestamp.lastIndexOf(":");
-  if (separator <= 0 || !/^\d+$/.test(targetAndTimestamp.slice(separator + 1))) {
-    return null;
-  }
-  return targetAndTimestamp.slice(0, separator).trim() || null;
 }
 
 function normaliseBasePath(value: string | undefined): string | undefined {
