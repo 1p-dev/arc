@@ -21,28 +21,14 @@ function safeFileName(value: unknown): string | undefined {
   return parts.at(-1) || undefined;
 }
 
-function readContextFiles(text: string, data?: Record<string, unknown>): EngramContextFile[] {
+function readContextFiles(data?: Record<string, unknown>): EngramContextFile[] {
   if (!Array.isArray(data?.files)) return [];
   return data.files.flatMap((value): EngramContextFile[] => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
     const file = value as Record<string, unknown>;
     const name = safeFileName(file.name);
-    const start = file.contentStart;
-    const length = file.contentLength;
-    if (
-      !name ||
-      typeof start !== "number" ||
-      !Number.isSafeInteger(start) ||
-      start < 0 ||
-      typeof length !== "number" ||
-      !Number.isSafeInteger(length) ||
-      length < 0 ||
-      start > text.length ||
-      length > text.length - start
-    ) {
-      return [];
-    }
-    return [{ name, content: text.slice(start, start + length) }];
+    if (!name || typeof file.content !== "string") return [];
+    return [{ name, content: file.content }];
   });
 }
 
@@ -88,13 +74,11 @@ function ItemGroup({
 
 /** A path-free operator view of the files and admitted work in an Engram turn. */
 export function EngramSessionContextCard({
-  text,
   data,
 }: {
-  text: string;
   data?: Record<string, unknown>;
 }) {
-  const files = readContextFiles(text, data);
+  const files = readContextFiles(data);
   const inboxItems = readItemNames(data, "inboxItems");
   const organizeOnceItems = readItemNames(data, "organizeOnceItems");
   const hasDetails = files.length + inboxItems.length + organizeOnceItems.length > 0;

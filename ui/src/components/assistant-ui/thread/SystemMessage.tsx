@@ -71,6 +71,9 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         return null;
       }
     }
+    if (system.type === "engram-session-context") {
+      return <EngramSessionContextCard data={system.data} />;
+    }
     const raw = Array.isArray(content)
       ? content
           .filter(
@@ -89,9 +92,6 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       : typeof content === "string"
         ? content
         : "";
-    if (system.type === "engram-session-context") {
-      return <EngramSessionContextCard text={raw} data={system.data} />;
-    }
     // [e:INSTRUCTIONS] ... [/e:INSTRUCTIONS] blocks are model-facing only
     // (e.g. the call-started entry's skills_load directive) -- strip them
     // from the rendered card. The model still receives the full text via the
