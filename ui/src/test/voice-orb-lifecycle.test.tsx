@@ -691,6 +691,86 @@ describe("VoiceOrb call finalisation", () => {
     ]);
   });
 
+  it("stops a reconnect storm within one shared recovery window", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    state.prepareVoiceSession
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-storm",
+        callId: "call-storm",
+        instanceId: "attempt-storm",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      })
+      .mockResolvedValueOnce({
+        sessionId: "",
+        sessionKey: "agent:main:aa:voice-storm",
+        callId: "call-storm",
+        instanceId: "attempt-storm",
+        voiceBotUrl: "https://voice.example",
+        session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+      });
+    state.startPreparedVoiceBotSession
+      .mockResolvedValueOnce({
+        sessionId: "voice-session-storm-1",
+        sessionKey: "agent:main:aa:voice-storm",
+        callId: "call-storm",
+        instanceId: "attempt-storm",
+        wsUrl: "/ws/voice-session-storm-1",
+      })
+      .mockResolvedValueOnce({
+        sessionId: "voice-session-storm-2",
+        sessionKey: "agent:main:aa:voice-storm",
+        callId: "call-storm",
+        instanceId: "attempt-storm",
+        wsUrl: "/ws/voice-session-storm-2",
+      });
+
+    renderOrb(vi.fn(), "agent:main:aa:voice-storm");
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => state.callbacks?.onDisconnected?.());
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(2));
+
+    now.mockReturnValue(11_001);
+    act(() => state.callbacks?.onDisconnected?.());
+
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalled());
+    expect(state.prepareVoiceSession).toHaveBeenCalledTimes(2);
+    expect(state.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends the call after three reconnect attempts even inside the time window", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-max-attempts",
+      callId: "call-max-attempts",
+      instanceId: "attempt-max-attempts",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockImplementation(async () => ({
+      sessionId: `voice-session-${state.startPreparedVoiceBotSession.mock.calls.length}`,
+      sessionKey: "agent:main:aa:voice-max-attempts",
+      callId: "call-max-attempts",
+      instanceId: "attempt-max-attempts",
+      wsUrl: `/ws/voice-session-${state.startPreparedVoiceBotSession.mock.calls.length}`,
+    }));
+
+    renderOrb(vi.fn(), "agent:main:aa:voice-max-attempts");
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    for (let expectedConnections = 2; expectedConnections <= 4; expectedConnections += 1) {
+      act(() => state.callbacks?.onDisconnected?.());
+      await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(expectedConnections));
+    }
+
+    act(() => state.callbacks?.onDisconnected?.());
+    await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalled());
+    expect(state.prepareVoiceSession).toHaveBeenCalledTimes(4);
+    expect(state.connect).toHaveBeenCalledTimes(4);
+  });
+
   it("does not adopt or end a newer gateway instance during reconnect", async () => {
     state.prepareVoiceSession
       .mockResolvedValueOnce({

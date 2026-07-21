@@ -35,6 +35,7 @@ interface WordEntry {
 type DisconnectMode = "user-speaking" | "bot-speaking" | "idle";
 
 const RECONNECT_WINDOW_MS = 10_000;
+const RECONNECT_MAX_ATTEMPTS = 3;
 const RECONNECT_BASE_DELAY_MS = 180;
 const RECONNECT_MAX_DELAY_MS = 1_500;
 const RECONNECT_SOUND_PATH = "/audio/reconnect-loop.mp3";
@@ -482,6 +483,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const intentionalDisconnectRef = useRef(false);
   const reconnectingRef = useRef(false);
   const reconnectAbortRef = useRef(false);
+  const reconnectWindowStartedAtRef = useRef<number | null>(null);
+  const reconnectAttemptCountRef = useRef(0);
+  const reconnectStableTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const reconnectAudioRef = useRef<HTMLAudioElement | null>(null);
   const reconnectTriggerRef = useRef<(reason: string) => void>(() => {});
   const userSpeakingRef = useRef(false);
@@ -761,11 +765,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const client = new WebSocketVoiceClient({
       onConnected: () => {
         if (!isCurrentClient()) return;
+        clearTimeout(reconnectStableTimerRef.current);
+        reconnectStableTimerRef.current = setTimeout(() => {
+          reconnectWindowStartedAtRef.current = null;
+          reconnectAttemptCountRef.current = 0;
+        }, RECONNECT_WINDOW_MS);
         setPhase("connected");
         setError(null);
       },
       onDisconnected: () => {
         if (!isCurrentClient()) return;
+        clearTimeout(reconnectStableTimerRef.current);
         if (intentionalDisconnectRef.current) {
           return;
         }
@@ -1093,7 +1103,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const mode = disconnectMode();
     const activeCall = callRef.current;
     const activeVoiceBotUrl = voiceBotUrlRef.current;
-    const deadline = Date.now() + RECONNECT_WINDOW_MS;
+    reconnectWindowStartedAtRef.current ??= Date.now();
+    const deadline = reconnectWindowStartedAtRef.current + RECONNECT_WINDOW_MS;
 
     setPhase("connecting");
     setError(null);
@@ -1114,9 +1125,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     while (
       callGenerationRef.current === generation &&
       !reconnectAbortRef.current &&
+      reconnectAttemptCountRef.current < RECONNECT_MAX_ATTEMPTS &&
       Date.now() < deadline
     ) {
       attempt += 1;
+      reconnectAttemptCountRef.current += 1;
       try {
         await establishVoiceConnection(generation, true);
         assertVoiceGeneration(callGenerationRef.current, generation);
@@ -1136,7 +1149,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                 ? "while the assistant was speaking"
                 : "between turns"
           }).`,
-          { reason, mode, attempt },
+          { reason, mode, attempt: reconnectAttemptCountRef.current },
         );
         sendModeSpecificReconnectActions(mode);
         return;
@@ -1169,9 +1182,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     }
 
     if (callGenerationRef.current !== generation) return;
-    reconnectingRef.current = false;
+    // Keep the reconnect guard raised while disconnecting. disconnect() fires
+    // onDisconnected synchronously in some transports; lowering the guard
+    // first starts a fresh recovery cycle from the teardown itself.
+    reconnectAbortRef.current = true;
     stopReconnectSound();
-    if (reconnectAbortRef.current || intentionalDisconnectRef.current) return;
+    if (intentionalDisconnectRef.current) {
+      reconnectingRef.current = false;
+      return;
+    }
 
     await disconnectClientOnly();
     await endCallResources(activeCall, activeVoiceBotUrl);
@@ -1180,7 +1199,14 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setResponseActivity(false);
     setWaiting(false);
     setPhase("idle");
-    setError(lastError ? `Could not reconnect: ${lastError}` : "Could not reconnect within 10 seconds");
+    setError(
+      reconnectAttemptCountRef.current >= RECONNECT_MAX_ATTEMPTS
+        ? `Voice call stopped after ${RECONNECT_MAX_ATTEMPTS} reconnect attempts.`
+        : lastError
+          ? `Could not reconnect: ${lastError}`
+          : "Could not reconnect within 10 seconds",
+    );
+    reconnectingRef.current = false;
   }, [
     disconnectClientOnly,
     disconnectMode,
@@ -1206,6 +1232,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     intentionalDisconnectRef.current = true;
     reconnectAbortRef.current = true;
     reconnectingRef.current = false;
+    reconnectWindowStartedAtRef.current = null;
+    reconnectAttemptCountRef.current = 0;
+    clearTimeout(reconnectStableTimerRef.current);
     stopReconnectSound();
     setPhase("disconnecting");
 
@@ -1284,6 +1313,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     intentionalDisconnectRef.current = false;
     reconnectAbortRef.current = false;
     reconnectingRef.current = false;
+    reconnectWindowStartedAtRef.current = null;
+    reconnectAttemptCountRef.current = 0;
+    clearTimeout(reconnectStableTimerRef.current);
     stopReconnectSound();
     setResponseActivity(false);
     setPhase("connecting");
@@ -1447,6 +1479,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       intentionalDisconnectRef.current = true;
       reconnectAbortRef.current = true;
       reconnectingRef.current = false;
+      reconnectWindowStartedAtRef.current = null;
+      reconnectAttemptCountRef.current = 0;
+      clearTimeout(reconnectStableTimerRef.current);
       setResponseActivity(false);
       stopReconnectSound();
       const client = clientRef.current;
