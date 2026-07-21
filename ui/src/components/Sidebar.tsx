@@ -21,7 +21,12 @@ import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { useSidebarRailState } from "@/hooks/useSidebarRailState";
 import { useChatTrashCount } from "@/hooks/useChatTrashCount";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { resolveSidebarAgentId } from "@/lib/sidebar-agent-scope";
+import {
+  agentPagePathForSelection,
+  newChatPathForSelection,
+  resolveSidebarAgentScope,
+  sidebarAgentIdForPath,
+} from "@/lib/sidebar-agent-scope";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -214,11 +219,17 @@ function useSidebarSessions(
   filterAgentId: string | null | undefined,
   projectId: string | undefined,
   unreadOnly: boolean,
+  scopeReady: boolean,
 ) {
   const gw = useContext(GatewayContext);
-  const allScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
-  const scopeKey = unreadOnly ? `${filterAgentId ?? ""}::${projectId ?? ""}::unread` : allScopeKey;
-  const initialSeed = sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly);
+  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
+  const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
+  const scopeKey = !scopeReady
+    ? "__pending__"
+    : unreadOnly
+      ? `${filterAgentId ?? ""}::${projectId ?? ""}::unread`
+      : allScopeKey;
+  const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
   const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
   const [pinned, setPinned] = useState<SidebarSession[]>(() => initialSeed?.pinned ?? []);
   const [loading, setLoading] = useState(true);
@@ -231,7 +242,7 @@ function useSidebarSessions(
   const [seededScope, setSeededScope] = useState(scopeKey);
   if (seededScope !== scopeKey) {
     setSeededScope(scopeKey);
-    const cached = sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly);
+    const cached = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
     setSessions(cached?.sessions ?? []);
     setPinned(cached?.pinned ?? []);
     setHasMore(cached?.hasMore ?? false);
@@ -243,6 +254,9 @@ function useSidebarSessions(
   // collapsing it back to the first page.
   const [recentLimit, setRecentLimit] = useState(SIDEBAR_PAGE);
   const fetchRef = useRef(0);
+  const activeScopeKeyRef = useRef(scopeKey);
+  activeScopeKeyRef.current = scopeKey;
+  const latestDoFetchRef = useRef<() => void>(() => {});
   // Collapse coincident triggers (mount + a session_index.updated event + the
   // poll arriving together) into a single round-trip — this is what produced
   // the duplicate recent+pinned bursts. pendingRef queues at most one trailing
@@ -253,6 +267,9 @@ function useSidebarSessions(
   const hasAgents = agents.length > 0;
 
   const doFetch = useCallback(() => {
+    if (!scopeReady) {
+      setSessions([]); setPinned([]); setHasMore(false); setLoading(true); return;
+    }
     if (!hasAgents || gw.status !== "connected") {
       setSessions([]); setPinned([]); setLoading(false); return;
     }
@@ -309,7 +326,7 @@ function useSidebarSessions(
       }),
     ]).then(
       ([recentRes, pinnedRes]) => {
-        if (fetchRef.current !== id) return;
+        if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
         const recentRows = (recentRes.ok && recentRes.payload
           ? ((recentRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
@@ -341,7 +358,7 @@ function useSidebarSessions(
         setLoading(false);
       },
       () => {
-        if (fetchRef.current !== id) return;
+        if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
         everLoadedRef.current = true;
         setSessions([]);
         setPinned([]);
@@ -350,9 +367,12 @@ function useSidebarSessions(
     ).finally(() => {
       inFlightRef.current = false;
       // Run the single queued trailing refresh, if one was coalesced.
-      if (pendingRef.current) { pendingRef.current = false; doFetch(); }
+      // Use the latest callback rather than this request's closure: the agent
+      // scope may have changed while the request was in flight.
+      if (pendingRef.current) { pendingRef.current = false; latestDoFetchRef.current(); }
     });
-  }, [gw, hasAgents, filterAgentId, projectId, unreadOnly, scopeKey, recentLimit]);
+  }, [gw, hasAgents, filterAgentId, projectId, unreadOnly, scopeKey, recentLimit, scopeReady]);
+  latestDoFetchRef.current = doFetch;
 
   // Grow the recent window by one page (the recentLimit change re-runs doFetch).
   const loadMore = useCallback(() => {
@@ -458,12 +478,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     : undefined;
 
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectSelectedAgentId = resolveSidebarAgentId(agents, selectedAgentId, agentsReady);
+  const routeAgentId = sidebarAgentIdForPath(location.pathname, null);
+  const requestedAgentId = routeAgentId ?? selectedAgentId;
+  const agentScope = resolveSidebarAgentScope(agents, requestedAgentId, agentsReady);
+  const projectSelectedAgentId = agentScope.agentId;
   const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
     agentsReady ? agents : [],
     projectSelectedAgentId,
     projectsEnabled ? selectedProjectId : undefined,
     unreadOnly,
+    agentScope.ready,
   );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
@@ -476,10 +500,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // A project switch can leave the previous project's agent in the shared
   // session scope. Render from the validated selection immediately, then
   // clean the stale value after the authoritative membership lookup settles.
+  // Agent-detail and new-chat routes are separate immediate intent and must
+  // not clear the persisted selection while their agent is being resolved.
   useEffect(() => {
-    if (!agentsReady || !selectedAgentId || projectSelectedAgentId) return;
-    setSelectedAgentId(null);
-  }, [agentsReady, projectSelectedAgentId, selectedAgentId, setSelectedAgentId]);
+    if (routeAgentId || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
+    setSelectedAgentId(agents.some((agent) => agent.id === "main") ? "main" : null);
+  }, [agents, agentsReady, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -501,11 +527,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setPickingAgent(false);
     // On a blank chat the pick also swaps WHO the composer writes to:
     // deep-link the agent and let Index's /chat/<agent-id> effect select it
-    // (main canonicalises back to bare /chat there). With a session open, or
-    // off the chat surface, the pick only scopes this list -- it must never
-    // tear down an open thread. "All agents" (null) is a list filter only.
-    if (id && isNewChatPath(location.pathname)) {
-      navigate(`/chat/${id}`, { replace: true });
+    // (main canonicalises back to bare /chat there). Agent-detail pages mirror
+    // the same selection into their route. With a session open, or on any
+    // ordinary page, the pick only scopes this list and never tears down the
+    // current content. "All agents" (null) is otherwise a list filter only.
+    const agentPagePath = agentPagePathForSelection(location.pathname, id);
+    if (agentPagePath) {
+      navigate(agentPagePath, { replace: true });
+    } else if (id && isNewChatPath(location.pathname)) {
+      navigate(newChatPathForSelection(id), { replace: true });
     }
   }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);
 
@@ -1263,7 +1293,8 @@ export default function Sidebar() {
   const allNavAgents = useMemo(() => navAgentsData?.agents ?? [], [navAgentsData?.agents]);
   const { agents: navAgents, ready: projectNavAgentsReady } = useProjectScopedAgentsState(allNavAgents);
   const navAgentsReady = !navAgentsLoading && projectNavAgentsReady;
-  const projectSelectedAgentId = resolveSidebarAgentId(navAgents, selectedAgentId, navAgentsReady);
+  const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  const projectSelectedAgentId = resolveSidebarAgentScope(navAgents, requestedAgentId, navAgentsReady).agentId;
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
   const scopedAgent = scopedAgentId ? navAgents.find((a) => a.id === scopedAgentId) : undefined;
   const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;

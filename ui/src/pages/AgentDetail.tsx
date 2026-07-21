@@ -124,8 +124,9 @@ export default function AgentDetail() {
     : canManageAgentProjects(agentId, agent.tags ?? []);
   // Viewing an agent scopes the sidebar to it — recent chats, pinned, and the
   // New-chat target all follow, same as picking it in the sidebar's scope
-  // switcher. Wait for the agent to resolve so a mistyped URL never scopes the
-  // sidebar to a non-existent id.
+  // switcher. The Sidebar reads this route as immediate intent while the lazy
+  // page loads; this authoritative update persists it only after the agent
+  // resolves, so a mistyped URL never becomes shared state.
   useEffect(() => {
     if (agent?.id) setSelectedAgentId(agent.id);
   }, [agent?.id, setSelectedAgentId]);

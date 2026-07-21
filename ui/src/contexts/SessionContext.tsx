@@ -8,6 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { GatewayContext } from "@/gateway/store";
+import { useProject } from "@/contexts/ProjectContext";
+import {
+  initialSidebarAgentIdForPath,
+  readSidebarAgentSelection,
+  writeSidebarAgentSelection,
+} from "@/lib/sidebar-agent-scope";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -90,12 +96,10 @@ interface SessionContextValue {
   /** Update the display title for the active chat session. */
   setChatTitle: (title: string | null) => void;
   /**
-   * The agent the operator is currently composing for / viewing. Set by
-   * Index.tsx from the agent selector (or the active session) and by
-   * AgentDetail when an agent page is opened, read by the Sidebar so its
-   * pinned + recent lists and the New-chat target scope to that agent.
-   * Null means "no scope" (show every agent's chats). The scope persists
-   * across navigation until another surface (or the sidebar picker) sets it.
+   * The shared sidebar agent selection. Agent pages and the new-chat surface
+   * synchronise their URL and pickers with it; other pages retain it as their
+   * sidebar scope. Null means "no scope" (show every agent's chats). The
+   * selection is stored independently for each project across reloads.
    */
   selectedAgentId: string | null;
   /** Set the chat-surface agent scope (null = no scope). */
@@ -117,6 +121,15 @@ function generateSessionKey(agentId: string): string {
   return `agent:${agentId}:aa:${crypto.randomUUID()}`;
 }
 
+function initialSidebarAgentSelection(projectId: string): string | null {
+  const storedAgentId = readSidebarAgentSelection(projectId);
+  try {
+    return initialSidebarAgentIdForPath(window.location.pathname, storedAgentId);
+  } catch {
+    return storedAgentId;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
@@ -125,18 +138,31 @@ const SessionContextInner = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
+  const { selectedProjectId } = useProject();
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [loading, setLoading] = useState(false);
   const [chatNonce, setChatNonce] = useState(0);
   const [chatActive, setChatActive] = useState(false);
   const [chatTitle, setChatTitle] = useState<string | null>(null);
-  // Default to "main" so the global Sidebar's first scoped fetch already matches
-  // the agent a fresh chat composes for. Starting at null made the Sidebar fetch
-  // the all-agents view on first load and then snap to main once the chat page
-  // published its selection -- the "wrong set of chats" flash. main is the
-  // canonical default agent (resetChat returns here too); any surface that wants
-  // a different scope sets it explicitly.
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>("main");
+  // The sidebar selector is the shared agent authority. Keep one selection per
+  // project so routes without an agent can restore it synchronously on reload.
+  const [agentSelection, setAgentSelection] = useState(() => ({
+    projectId: selectedProjectId,
+    agentId: initialSidebarAgentSelection(selectedProjectId),
+  }));
+  if (agentSelection.projectId !== selectedProjectId) {
+    setAgentSelection({
+      projectId: selectedProjectId,
+      agentId: initialSidebarAgentSelection(selectedProjectId),
+    });
+  }
+  const selectedAgentId = agentSelection.projectId === selectedProjectId
+    ? agentSelection.agentId
+    : initialSidebarAgentSelection(selectedProjectId);
+  const setSelectedAgentId = useCallback((agentId: string | null) => {
+    writeSidebarAgentSelection(selectedProjectId, agentId);
+    setAgentSelection({ projectId: selectedProjectId, agentId });
+  }, [selectedProjectId]);
   const fetchRef = useRef(0);
 
   // useChatSync is the single authoritative loader for the thread: it fetches
@@ -185,7 +211,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // `onClick={resetChat}` from smuggling an event object in as the id.
     setSelectedAgentId(typeof agentId === "string" ? agentId : "main");
     setChatNonce((n) => n + 1);
-  }, [clearSession]);
+  }, [clearSession, setSelectedAgentId]);
 
   const forkSession = useCallback(
     async (sourceSessionKey: string, transcriptSeq?: number): Promise<ForkResult> => {

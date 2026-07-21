@@ -1,5 +1,35 @@
-import { describe, expect, it } from "vitest";
-import { resolveSidebarAgentId } from "@/lib/sidebar-agent-scope";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  agentPagePathForSelection,
+  initialSidebarAgentIdForPath,
+  newChatPathForSelection,
+  readSidebarAgentSelection,
+  resolveSidebarAgentId,
+  resolveSidebarAgentScope,
+  sidebarAgentIdForPath,
+  writeSidebarAgentSelection,
+} from "@/lib/sidebar-agent-scope";
+
+describe("stored sidebar agent selection", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("defaults a project to main", () => {
+    expect(readSidebarAgentSelection("project-a")).toBe("main");
+  });
+
+  it("keeps independent selections per project", () => {
+    writeSidebarAgentSelection("project-a", "engram");
+    writeSidebarAgentSelection("project-b", "main");
+
+    expect(readSidebarAgentSelection("project-a")).toBe("engram");
+    expect(readSidebarAgentSelection("project-b")).toBe("main");
+  });
+
+  it("preserves an intentional all-agent selection", () => {
+    writeSidebarAgentSelection("project-a", null);
+    expect(readSidebarAgentSelection("project-a")).toBeNull();
+  });
+});
 
 describe("resolveSidebarAgentId", () => {
   const projectAgents = [{ id: "main" }, { id: "project-worker" }];
@@ -14,5 +44,103 @@ describe("resolveSidebarAgentId", () => {
 
   it("does not expose the fail-open agent list before membership is ready", () => {
     expect(resolveSidebarAgentId(projectAgents, "project-worker", false)).toBeNull();
+  });
+});
+
+describe("resolveSidebarAgentScope", () => {
+  const projectAgents = [{ id: "main" }, { id: "engram" }];
+
+  it("stays unresolved until project-scoped agents are ready", () => {
+    expect(resolveSidebarAgentScope(projectAgents, "engram", false)).toEqual({
+      agentId: null,
+      ready: false,
+    });
+  });
+
+  it("stays unresolved for an unknown selected agent", () => {
+    expect(resolveSidebarAgentScope(projectAgents, "other", true)).toEqual({
+      agentId: null,
+      ready: false,
+    });
+  });
+
+  it("distinguishes an intentional all-agent scope", () => {
+    expect(resolveSidebarAgentScope(projectAgents, null, true)).toEqual({
+      agentId: null,
+      ready: true,
+    });
+  });
+
+  it("resolves a known agent", () => {
+    expect(resolveSidebarAgentScope(projectAgents, "engram", true)).toEqual({
+      agentId: "engram",
+      ready: true,
+    });
+  });
+});
+
+describe("sidebarAgentIdForPath", () => {
+  it("prefers an agent detail route over the default session scope", () => {
+    expect(sidebarAgentIdForPath("/agents/engram", "main")).toBe("engram");
+    expect(sidebarAgentIdForPath("/agents/engram/advanced/memory", "main")).toBe("engram");
+  });
+
+  it("decodes the route agent id", () => {
+    expect(sidebarAgentIdForPath("/agents/fold%20worker", "main")).toBe("fold worker");
+  });
+
+  it("uses a new-chat agent route as the immediate selection", () => {
+    expect(sidebarAgentIdForPath("/chat/engram", "main")).toBe("engram");
+    expect(sidebarAgentIdForPath("/chat", "engram")).toBe("engram");
+  });
+
+  it("does not continuously override the selector on an existing chat", () => {
+    expect(sidebarAgentIdForPath("/chat/agent/main/aa/session-id", "engram"))
+      .toBe("engram");
+  });
+
+  it("keeps the shared selection away from an agent detail route", () => {
+    expect(sidebarAgentIdForPath("/dashboard", "main")).toBe("main");
+    expect(sidebarAgentIdForPath("/agents", "engram")).toBe("engram");
+  });
+
+  it("falls back safely when a route segment cannot be decoded", () => {
+    expect(sidebarAgentIdForPath("/agents/%E0%A4%A", "main")).toBe("main");
+  });
+});
+
+describe("initialSidebarAgentIdForPath", () => {
+  it("seeds from an existing chat only during initialisation", () => {
+    expect(initialSidebarAgentIdForPath("/chat/agent/main/aa/session-id", "engram"))
+      .toBe("main");
+  });
+
+  it("keeps the stored selector on routes without an agent", () => {
+    expect(initialSidebarAgentIdForPath("/dashboard", "engram")).toBe("engram");
+  });
+});
+
+describe("agentPagePathForSelection", () => {
+  it("keeps the current agent-page subtab when the selector changes", () => {
+    expect(agentPagePathForSelection("/agents/engram/advanced/memory", "main"))
+      .toBe("/agents/main/advanced/memory");
+  });
+
+  it("returns to the agent gallery for the all-agent selection", () => {
+    expect(agentPagePathForSelection("/agents/engram", null)).toBe("/agents");
+  });
+
+  it("does not rewrite unrelated routes", () => {
+    expect(agentPagePathForSelection("/dashboard", "engram")).toBeNull();
+  });
+});
+
+describe("newChatPathForSelection", () => {
+  it("uses the canonical bare route for main", () => {
+    expect(newChatPathForSelection("main")).toBe("/chat");
+  });
+
+  it("encodes named agents", () => {
+    expect(newChatPathForSelection("fold worker")).toBe("/chat/fold%20worker");
   });
 });

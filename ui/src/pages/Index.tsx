@@ -22,6 +22,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
+import { newChatPathForSelection } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -824,7 +825,7 @@ export default function Dashboard() {
   const flowEditName = searchParams.get("flowName");
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
-  const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, setSelectedAgentId } = useSession();
+  const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
   const { usage, ready: agentUsageReady } = useAgentUsage();
@@ -985,24 +986,17 @@ export default function Dashboard() {
     if (newChatAgentId === "main") navigate("/chat", { replace: true });
   }, [newChatAgentId, agents, navigate]);
 
-  // A blank chat composes for MAIN. selectedIndex starts at 0 -- whatever
-  // agent the gateway happened to list first (often the coordinator) -- so
-  // without this a fresh "/" load, or a "New chat" from any surface, starts
-  // on the wrong agent. (Setting the context's selectedAgentId in resetChat
-  // is not enough: this page's own index drives the composer and an effect
-  // republishes it over the context value.) Runs once per chatNonce: on the
-  // first agents load and again after every resetChat. Deep links
-  // (/chat/<key>, /chat/<agent-id>) and restored sessions keep their own
-  // agent; a manual pick is never overridden (the nonce is already consumed).
-  const defaultedNonceRef = useRef<number | null>(null);
+  // A blank chat composes for the shared sidebar selection (main when no
+  // project-specific selection has been made). Keep the positional picker in
+  // sync with that authority; explicit chat/session routes retain their agent.
   useEffect(() => {
-    if (agents.length === 0 || defaultedNonceRef.current === chatNonce) return;
-    defaultedNonceRef.current = chatNonce;
+    if (agents.length === 0) return;
     if (sessionKeyFromPath || newChatAgentId || activeSession?.agentId) return;
-    intendedAgentIdRef.current = "main";
-    const idx = agents.findIndex((a) => a.id === "main");
-    if (idx >= 0) setSelectedIndex(idx);
-  }, [agents, chatNonce, sessionKeyFromPath, newChatAgentId, activeSession?.agentId]);
+    const defaultAgentId = selectedAgentId ?? "main";
+    intendedAgentIdRef.current = defaultAgentId;
+    const idx = agents.findIndex((a) => a.id === defaultAgentId);
+    if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
+  }, [agents, sessionKeyFromPath, newChatAgentId, activeSession?.agentId, selectedAgentId, selectedIndex]);
 
 
   // Helper: reset chat and clear session from URL
@@ -1047,11 +1041,9 @@ export default function Dashboard() {
   // remounting onto main. That double-mount created a throwaway coordinator
   // session and flashed "How can coordinator help" before snapping to main.
   //
-  // Once an explicit pick is recorded (`intendedAgentIdRef`), `selectedIndex`
-  // is authoritative. Before that, derive the intended agent from the URL /
-  // active session, defaulting to main — matching what the default-to-main /
-  // deep-link effects below would have set, just a render earlier so the
-  // runtime key is correct from the first paint.
+  // Existing sessions derive from their session route. A new-chat URL is the
+  // explicit route intent; otherwise the shared sidebar selector is the
+  // authority. The ref and positional index are alignment fallbacks only.
   const safeIndex = (() => {
     if (agents.length === 0) return -1;
     // Resolve the agent BY ID, never by the positional `selectedIndex`. The
@@ -1059,23 +1051,18 @@ export default function Dashboard() {
     // stale positional index briefly points at the WRONG agent for one render
     // -- the live "coordinator flash": main -> coordinator -> main as the list
     // reorders under us, flipping the runtime key and remounting the chat
-    // subtree. Prefer the recorded intended agent; before any pick, derive the
-    // default (URL / active session / main). Positional index is only a last
-    // resort when the id can't be found in the current list.
+    // subtree. Derive by explicit route / active session / shared selection;
+    // the positional index is only a last resort when the id can't be found.
     // A new-chat URL is the FRESHEST intent and must beat the ref: the
     // sidebar's agent picker (and "New chat" with a scoped agent) navigates
     // /chat/<agent-id> while the ref only catches up in the post-paint
     // effect. Preferring the stale ref painted one full frame of the OLD
     // agent's welcome before the remount -- the agent-switch flash. Every
-    // writer of the ref also drives the URL, so URL-first can't fight a
-    // fresher pick; the ref stays authoritative on bare / and /chat.
+    // new-chat picker also updates the shared selector and URL in one action.
     // (newChatAgentId is null on session paths, so the order is safe.)
-    const targetId =
-      newChatAgentId ??
-      intendedAgentIdRef.current ??
-      (sessionKeyFromPath
-        ? parseAgentIdFromKey(sessionKeyFromPath)
-        : activeSession?.agentId ?? "main");
+    const targetId = newChatAgentId ?? (sessionKeyFromPath
+      ? parseAgentIdFromKey(sessionKeyFromPath)
+      : activeSession?.agentId ?? selectedAgentId ?? intendedAgentIdRef.current ?? "main");
     const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
     if (idx >= 0) return idx;
     return Math.min(selectedIndex, agents.length - 1);
@@ -1091,7 +1078,7 @@ export default function Dashboard() {
   // Only publish once the positional `selectedIndex` has settled onto the agent
   // we actually intend to compose for. On a fresh load `selectedIndex` is 0 --
   // whatever agent the gateway listed first (often the coordinator) -- before
-  // the default-to-main / deep-link / realign effects move it onto "main". The
+  // the shared-selection / deep-link / realign effects move it into place. The
   // old unconditional publish broadcast that transient first, so the Sidebar
   // fetched the coordinator's chats and then snapped to main's: the "wrong set
   // of chats" flash on first load. `intendedAgentIdRef` is the source of truth
@@ -1275,19 +1262,17 @@ export default function Dashboard() {
   });
 
   const handleAgentSelect = (index: number) => {
-    intendedAgentIdRef.current = agents[index]?.id ?? null;
+    const nextAgentId = agents[index]?.id ?? "main";
+    intendedAgentIdRef.current = nextAgentId;
     setSelectedIndex(index);
     setStartedSessionKey(null);
     setFrozenRuntimeKey(null);
-    // resetChat() bumps chatNonce, which would let the default-to-main
-    // effect override this explicit pick -- pre-consume the next nonce.
-    defaultedNonceRef.current = chatNonce + 1;
-    resetChat();
+    resetChat(nextAgentId);
     // Preserve flow-edit context: switching agent rewires the session
     // key to the new agent but keeps the flow params + deterministic
     // slug so each (agent, flow) pair gets its own resumable session.
     if (flowEditTarget) {
-      const nextAgent = agents[index]?.id ?? "main";
+      const nextAgent = nextAgentId;
       const slug = `${flowEditTarget.workspaceId}::${flowEditTarget.path}`
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
@@ -1305,8 +1290,7 @@ export default function Dashboard() {
     // Deep-link the chosen agent so the URL reflects who you're composing for
     // (shareable / refresh-stable). main is the default, so it gets the bare
     // /chat rather than the redundant /chat/main.
-    const nextAgentId = agents[index]?.id;
-    navigate(nextAgentId && nextAgentId !== "main" ? `/chat/${nextAgentId}` : "/chat", { replace: true });
+    navigate(newChatPathForSelection(nextAgentId), { replace: true });
   };
 
   return (
