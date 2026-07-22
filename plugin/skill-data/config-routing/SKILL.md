@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router -- which models serve which work. Routing rules, model chains (primary + fallbacks), per-agent / per-surface / per-task routes, per-chat routes, model roles and capability warnings. NOT a config section: routing lives in the gateway's routing store and is changed with the `routing` tool or `routing.*` gateway RPCs (no config write, no restart). Read before changing what model an agent, surface, or job uses, setting up routing, auditing old model references, choosing between connected providers, or tuning Fold passthrough."
+description: "The Model Router -- which models serve which work, at what effort, and in what fallback order. Routing rules, model chains, per-agent / per-surface / per-task routes, per-chat routes, model roles, capability warnings, and global/per-model effort defaults. Routing lives in the gateway's routing store and is changed with the `routing` tool; effort defaults use the `models` tool. Read before designing or changing route plans, setting up routing, auditing old model references, choosing between connected providers, tuning model effort, or tuning Fold passthrough."
 parent: config-safety
 metadata:
   openclaw:
@@ -200,12 +200,28 @@ This is a hard quality floor, including when the operator asks to minimise token
 
 Non-recommended, small-tier, limited, or specialist-only models belong only on deliberate bounded lanes that do not drive autonomous work, such as chat titles or Fold passthrough. Never put one in an autonomous chain as a cheap fallback. If no connected model clears the driver quality floor, do not write the route; tell the operator what suitable provider or model is missing.
 
+## Effort is part of the route plan
+
+Model quality and effort are separate controls. Higher effort cannot make a weak or non-agentic model eligible as a driver, while too little effort can make a capable model miss constraints, retry work, and consume more total tokens and time. Choose a driver that clears the quality floor first, then choose enough supported effort for the work.
+
+Route rules contain model chains only. Effort defaults are separate instance settings and follow this precedence: explicit chat/session override, per-model default, global default, agent-specific default, then catalogue default. Use `models` action `list` to read each candidate's supported `effort.levels`, catalogue default, and resolved `configuredEffort`; use action `effort_defaults` to distinguish the raw global and per-model settings. Never infer support from another model in the same family.
+
+Apply these effort lanes when designing or auditing routes:
+
+- Coordinators, complex planning, and reasoning-heavy autonomous work need a high-end supported level (`high`, `xhigh`, `max`, or a capable model's `adaptive` mode). Use the highest supported level when errors fan out across workers or correctness dominates. Never put these lanes on `off`, `minimal`, or `low` to satisfy a low-token request.
+- Routine autonomous tool work should normally retain a suitable catalogue or configured default, with `medium` as the minimum when the model supports graded reasoning, or `adaptive` where the model provides it. Raise fixed effort for ambiguity, long tool loops, broad coding changes, or costly mistakes.
+- Bounded tool-less utilities such as chat titles may deliberately use low effort. Keep that decision confined to a model used for that bounded lane.
+
+A per-model default applies everywhere that model runs, not only to one route. If one model serves both a cheap utility and a coordinator, keep the shared default safe for the coordinator and use a different suitable model for the utility. An explicit chat override is appropriate only for that chat; it is not a route-wide setting. When the requested route needs a different effort but changing the model default would affect other lanes, state the limitation and blast radius before writing.
+
+Treat an effort change as a separate write. Use `models` action `set_effort_default` with a model ref for a per-model default, or without one for the global default; pass `thinkingLevel: "default"` to clear it. Do not silently change instance effort when the operator asked only for a route change. For a routing setup or optimisation request, include the intended effort and its scope beside every proposed driver, then apply approved route and effort writes through their respective tools. After writing, simulate the route and read back `models` action `list` plus `effort_defaults`; route simulation proves the chain, not its effective effort.
+
 ## Set up or repair routing from live truth
 
 When the operator asks to set up, review, optimise, or repair routing, ALWAYS take one complete live inventory before proposing or making a write:
 
 1. Use `routing` with `action: "get"` to read the current default chain, provider order, lists, agent lanes, and every rule. Existing defaults are part of the operator's intent, not disposable setup debris.
-2. Use `models` with an unfiltered `action: "list"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, and capability grades. Do not inspect only the current provider or the model family named in the request.
+2. Use `models` with an unfiltered `action: "list"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
 3. Use `providers_info` to identify the accounts and plans behind the connected providers. When the `providers` tool is available, use `action: "list"` as well and account for active provider/account issues. `connected: true` means a credential exists; it does not by itself prove a provider is healthy.
 4. Reconcile every `provider/model-id` in the routing table against the live catalogue. A reference absent from the catalogue is stale and must be replaced or removed. Also flag an older family member that remains pinned while its provider now has a newer `recommended` model; preserve it only when the route is deliberately specialised or the operator chooses it.
 
@@ -347,8 +363,8 @@ Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
 never by name recognition, prefer `subscription: true` rows (see the billing
 rule above), then `simulate` to prove the result. Worked translations:
 
-- **"Use fewer tokens for the coordinator"** -- do not downgrade it. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable recommended native-agentic model. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
-- **"Use as few tokens as possible"** -- keep every autonomous driver on a `recommended: true`, `agentic: "native"` model. Among those eligible models, prefer the lowest suitable `tokenUsage`; use cheaper non-drivers only for bounded tool-less lanes such as `surface=fold` or `scope=auto-title`. A weak driver is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
+- **"Use fewer tokens for the coordinator"** -- do not downgrade its model or effort. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable recommended native-agentic model at a high-end supported effort. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
+- **"Use as few tokens as possible"** -- keep every autonomous driver on a `recommended: true`, `agentic: "native"` model with effort suited to the work. Among those eligible models, prefer the lowest suitable `tokenUsage`; use lower effort or cheaper non-drivers only for bounded tool-less lanes such as `surface=fold` or `scope=auto-title`. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
 - **"I want speed when appropriate"** -- keep autonomous routes on recommended native-agentic models and use narrow tool-less rules where a cheap model is genuinely safe. `tokenUsage` is not a latency grade, and a whole channel is not necessarily simple work.
 - **"Don't burn my subscription on background work"** -- coordinators, jobs, flows, coding workers, and reasoning workers still need recommended native-agentic drivers. Prefer a lower-usage model only when it clears that same floor; change to a per-token provider only after explicit billing approval. Never buy apparent savings with a weaker driver.
 - **"Best model for coding work"** -- the coding lane is the `scope=coding` predicate: coding workers (coordinator and inline) declare it, so one rule covers them all. Use a recommended model that is both `coding: "native"` and `agentic: "native"`; otherwise use a recommended native-agentic generalist. A pure coding specialist that is `agentic: "limited"` may write good code but must not drive the worker loop, including as a fallback. Note the platform ALREADY routes `scope=coding`/`scope=reasoning` runs to that capability's agentic models with no rule -- write a rule here only to pin a SPECIFIC chain. The Settings UI offers this as the "Coding" (and "Research") scenario.
