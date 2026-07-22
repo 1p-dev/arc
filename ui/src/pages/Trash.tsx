@@ -74,6 +74,11 @@ type SelectionTarget = {
 
 const PAGE_SIZE = 30;
 const PRELOAD_MARGIN_PX = 500;
+const RESPONSIVE_ACTION_FOOTER_CLASS = "sm:flex-wrap sm:gap-2 sm:space-x-0";
+const SECONDARY_DESTRUCTIVE_ACTION_CLASS =
+  "max-w-full whitespace-normal border-destructive/40 text-center text-destructive hover:bg-destructive/10 hover:text-destructive";
+const PRIMARY_DESTRUCTIVE_ACTION_CLASS =
+  "max-w-full whitespace-normal bg-destructive text-center text-destructive-foreground hover:bg-destructive/90";
 
 const TRASH_ASSIST_DEF = defineAssist({
   id: "trash",
@@ -852,20 +857,20 @@ export default function Trash() {
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
               onClick={() => void purge(true)}
             >
               Force delete broken chat
             </Button>
             <AlertDialogAction
               onClick={() => void purge()}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={PRIMARY_DESTRUCTIVE_ACTION_CLASS}
             >
               Delete permanently
             </AlertDialogAction>
@@ -890,14 +895,14 @@ export default function Trash() {
               ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             {bulkTarget?.action === "purge" ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
                 onClick={() => void runBulkAction(true)}
               >
                 Force delete broken chats
@@ -906,7 +911,7 @@ export default function Trash() {
             <AlertDialogAction
               onClick={() => void runBulkAction()}
               className={bulkTarget?.action === "purge"
-                ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                ? PRIMARY_DESTRUCTIVE_ACTION_CLASS
                 : undefined}
             >
               {bulkTarget?.action === "purge" ? "Delete all permanently" : "Restore all"}
@@ -937,14 +942,14 @@ export default function Trash() {
               ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             {selectionTarget?.action === "purge" ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
                 onClick={() => void runSelectionAction(true)}
               >
                 Force delete broken chats
@@ -953,7 +958,7 @@ export default function Trash() {
             <AlertDialogAction
               onClick={() => void runSelectionAction()}
               className={selectionTarget?.action === "purge"
-                ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                ? PRIMARY_DESTRUCTIVE_ACTION_CLASS
                 : undefined}
             >
               {selectionTarget?.action === "purge" ? "Delete selection permanently" : "Restore selection"}

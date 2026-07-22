@@ -522,7 +522,12 @@ describe("Trash page", () => {
       fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${target.title}` }));
     }
     fireEvent.click(screen.getByRole("button", { name: "Delete selection (3)" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+    const forceDeleteButton = screen.getByRole("button", { name: "Force delete broken chats" });
+    const deleteButton = screen.getByRole("button", { name: "Delete selection permanently" });
+    expect(forceDeleteButton).toHaveClass("max-w-full", "whitespace-normal");
+    expect(deleteButton).toHaveClass("max-w-full", "whitespace-normal");
+    expect(deleteButton.parentElement).toHaveClass("sm:flex-wrap", "sm:space-x-0");
+    fireEvent.click(deleteButton);
 
     const progress = await screen.findByRole("progressbar", { name: "Deleting chats" });
     expect(screen.getByRole("dialog", { name: "Deleting chats" })).toBeInTheDocument();
