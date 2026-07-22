@@ -2734,7 +2734,10 @@ const COOLDOWN_POLL_INTERVAL_MS = 30_000;
  * advisory events. The first load is adopted silently so existing cooldowns
  * don't toast.
  */
-export function useProviderCooldowns(): ActiveProviderCooldowns {
+export function useProviderCooldownState(): {
+  data: ActiveProviderCooldowns;
+  refetch: () => void;
+} {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [map, setMap] = useState<ActiveProviderCooldowns>({});
@@ -2785,7 +2788,12 @@ export function useProviderCooldowns(): ActiveProviderCooldowns {
   // the usage chips use.
   useEffect(() => subscribeProviderUsageRefresh(doFetch), [doFetch]);
 
-  return map;
+  return { data: map, refetch: doFetch };
+}
+
+/** Backwards-compatible data-only view for existing settings consumers. */
+export function useProviderCooldowns(): ActiveProviderCooldowns {
+  return useProviderCooldownState().data;
 }
 
 // ---------------------------------------------------------------------------
@@ -2833,8 +2841,9 @@ export function useProviderHealth(): {
   useEffect(() => doFetch(), [doFetch]);
   useVisiblePolling(doFetch, status === "connected", PROVIDER_HEALTH_POLL_INTERVAL_MS);
   useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
+  const refetch = useCallback(() => doFetch(true), [doFetch]);
 
-  return { data, loading, refetch: () => doFetch(true) };
+  return { data, loading, refetch };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { GatewayClient } from "@/gateway/client";
-import type { ProviderAccountsMap, ProviderUsageSnapshot } from "@/gateway/jobsApi";
+import type {
+  ProviderAccountIssue,
+  ProviderAccountsMap,
+  ProviderUsageSnapshot,
+} from "@/gateway/jobsApi";
 import {
   clearAccountCooldown,
   indexAccountCooldowns,
@@ -14,6 +18,7 @@ import {
   formatRemaining,
   headerChipAlertStateKey,
   headerChipHasAlert,
+  resolveHeaderProviderAlert,
 } from "./Layout";
 import {
   firstDegradedProviderTabValue,
@@ -276,6 +281,131 @@ describe("consolidated header status", () => {
         null,
       ),
     ).toBe("issue:auth:Claude credentials rejected");
+  });
+
+  it("treats a rate-limit issue and cooldown as one cooldown action", () => {
+    const chip = buildHeaderChips({
+      providers: [
+        claudeSnap({
+          profileId: "anthropic:default",
+          error: "HTTP 429",
+          issue: {
+            reason: "rate_limit",
+            severity: "warning",
+            title: "Claude usage limit reached",
+            message: "This account is paused while its provider limit recovers.",
+            action: "wait",
+            actionLabel: "Wait for reset",
+            attention: true,
+          },
+        }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    })[0];
+    const cooldown = {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      until: 10_000,
+      reason: "rate-limit",
+    };
+
+    expect(resolveHeaderProviderAlert(chip, cooldown)).toEqual({
+      kind: "cooldown",
+      cooldown,
+    });
+    expect(headerChipAlertStateKey(chip, cooldown)).toBe("cooldown:rate-limit:10000");
+  });
+
+  it("uses current router health instead of a stale usage authentication error", () => {
+    const chip = buildHeaderChips({
+      providers: [
+        claudeSnap({
+          profileId: "anthropic:default",
+          error: "Signed out",
+          issue: {
+            reason: "auth",
+            severity: "error",
+            title: "Claude credentials rejected",
+            message: "Reconnect this Claude account.",
+            action: "reconnect",
+            actionLabel: "Reconnect Claude",
+            attention: true,
+          },
+        }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    })[0];
+    const cooldown = {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      until: 20_000,
+      reason: "weekly-limit",
+    };
+    const healthIssue: ProviderAccountIssue = {
+      reason: "rate_limit",
+      severity: "warning",
+      title: "Claude usage limit reached",
+      message: "This account is paused while its provider limit recovers.",
+      action: "wait",
+      actionLabel: "Wait for reset",
+      attention: true,
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      credentialType: "oauth",
+      source: "usage_cooldown",
+      until: 20_000,
+    };
+
+    expect(resolveHeaderProviderAlert(chip, cooldown, healthIssue)).toEqual({
+      kind: "cooldown",
+      cooldown,
+    });
+    expect(headerChipAlertStateKey(chip, cooldown, healthIssue)).toBe(
+      "cooldown:weekly-limit:20000",
+    );
+  });
+
+  it("keeps an active authentication failure distinct from a cooldown", () => {
+    const chip = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    })[0];
+    const cooldown = {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      until: 20_000,
+      reason: "weekly-limit",
+    };
+    const authIssue: ProviderAccountIssue = {
+      reason: "auth",
+      severity: "error",
+      title: "Claude credentials rejected",
+      message: "Reconnect this Claude account.",
+      action: "reconnect",
+      actionLabel: "Reconnect Claude",
+      attention: true,
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      credentialType: "oauth",
+      source: "disabled",
+      until: 20_000,
+    };
+
+    expect(resolveHeaderProviderAlert(chip, cooldown, authIssue)).toEqual({
+      kind: "issue",
+      issue: authIssue,
+    });
   });
 
   it("mutes only the matching provider state and clears the mute when that state changes", () => {

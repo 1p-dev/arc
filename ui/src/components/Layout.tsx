@@ -2,8 +2,8 @@ import { Search, ArrowLeft, SlidersHorizontal, Check, X, Bot, ChevronLeft, Chevr
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
-import type { ProviderAccountCooldown } from "@/gateway/providerUsage";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldownState, useProviderHealth, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
+import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
@@ -643,28 +643,74 @@ function ProviderAlertMuteControl({
   );
 }
 
+export type ResolvedHeaderProviderAlert =
+  | { kind: "issue"; issue: NonNullable<ProviderUsageSnapshot["issue"]> }
+  | { kind: "error"; error: string }
+  | { kind: "cooldown"; cooldown: ProviderAccountCooldown }
+  | { kind: "usage" };
+
+/** Resolve one account's overlapping status feeds into one operator action.
+ * A rate-limit issue and its matching usage cooldown are the same incident, so
+ * the cooldown panel owns that state. Credential and other actionable failures
+ * remain distinct and take precedence over a simultaneous cooldown. */
+export function resolveHeaderProviderAlert(
+  chip: HeaderChip,
+  cooled: ProviderAccountCooldown | null,
+  healthIssue: ProviderAccountIssue | null = null,
+): ResolvedHeaderProviderAlert | null {
+  const usageIssue = chip.provider?.issue ?? null;
+  // Router-owned health is the current local account state. The external usage
+  // snapshot is slower and may still describe the credential before a repair.
+  const issue = healthIssue ?? usageIssue;
+
+  if (issue && !(cooled && issue.reason === "rate_limit")) {
+    return { kind: "issue", issue };
+  }
+
+  const providerError = chip.provider?.error?.trim();
+  if (providerError && !issue) {
+    return { kind: "error", error: providerError };
+  }
+
+  if (cooled) {
+    return { kind: "cooldown", cooldown: cooled };
+  }
+
+  if (issue) {
+    return { kind: "issue", issue };
+  }
+
+  if (chip.max >= 85) {
+    return { kind: "usage" };
+  }
+
+  return null;
+}
+
 /** A stable alert signature. Usage percentage ticks stay in the same red state;
- * recovery, a new error, or a new cooldown produces a different state. */
+ * recovery or a newly resolved operator action produces a different state. */
 export function headerChipAlertStateKey(
   chip: HeaderChip,
   cooled: ProviderAccountCooldown | null,
+  healthIssue: ProviderAccountIssue | null = null,
 ): string | null {
-  const states: string[] = [];
-  const error = chip.provider?.error?.trim();
-  const issue = chip.provider?.issue;
-  if (issue) states.push(`issue:${issue.reason}:${issue.title}`);
-  else if (error) states.push(`error:${error}`);
-  if (cooled) states.push(`cooldown:${cooled.reason}:${cooled.until}`);
-  if (chip.max >= 85) states.push("usage:red");
-  return states.length > 0 ? states.join("|") : null;
+  const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
+  if (!alert) return null;
+  if (alert.kind === "issue") return `issue:${alert.issue.reason}:${alert.issue.title}`;
+  if (alert.kind === "error") return `error:${alert.error}`;
+  if (alert.kind === "cooldown") {
+    return `cooldown:${alert.cooldown.reason}:${alert.cooldown.until}`;
+  }
+  return "usage:red";
 }
 
 /** A provider alert is an error, active account cooldown, or usage at 85%+. */
 export function headerChipHasAlert(
   chip: HeaderChip,
   cooled: ProviderAccountCooldown | null,
+  healthIssue: ProviderAccountIssue | null = null,
 ): boolean {
-  return headerChipAlertStateKey(chip, cooled) !== null;
+  return headerChipAlertStateKey(chip, cooled, healthIssue) !== null;
 }
 
 function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage: SessionTokenUsage | null }) {
@@ -726,23 +772,29 @@ function providerStatusId(chip: HeaderChip): string | undefined {
 function ProviderStatusTab({
   chip,
   cooled,
+  healthIssue,
   alertStateKey,
   nowTick,
   onClose,
   onOpenDetails,
+  onStatusRefresh,
 }: {
   chip: HeaderChip;
   cooled: ProviderAccountCooldown | null;
+  healthIssue: ProviderAccountIssue | null;
   alertStateKey: string | null;
   nowTick: number;
   onClose: () => void;
   onOpenDetails: () => void;
+  onStatusRefresh: () => void;
 }) {
   const gw = useGateway();
-  const providerError = chip.provider?.error?.trim() || null;
-  const providerIssue = chip.provider?.issue;
+  const resolvedAlert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
+  const providerError = resolvedAlert?.kind === "error" ? resolvedAlert.error : null;
+  const providerIssue = resolvedAlert?.kind === "issue" ? resolvedAlert.issue : null;
+  const resolvedCooldown = resolvedAlert?.kind === "cooldown" ? resolvedAlert.cooldown : null;
   const signedOut = providerError === "Signed out";
-  const showAlertNotice = Boolean(providerIssue || providerError || cooled || alertStateKey);
+  const showAlertNotice = resolvedAlert !== null;
   const statusId = providerStatusId(chip);
   const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
   const panelTitle = providerPanelLabel(chip.provider?.displayName ?? chip.family);
@@ -790,7 +842,7 @@ function ProviderStatusTab({
                 </div>
               </div>
             </div>
-          ) : cooled ? (
+          ) : resolvedCooldown ? (
             <div className="h-full rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
               <div className="flex items-start gap-2.5">
                 <Snowflake className="h-8 w-8 shrink-0 opacity-90" />
@@ -799,14 +851,15 @@ function ProviderStatusTab({
                   <div>
                     Back in{" "}
                     <span className="font-semibold tabular-nums">
-                      {formatRemaining(cooled.until - nowTick)}
+                      {formatRemaining(resolvedCooldown.until - nowTick)}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={async () => {
                       try {
-                        await clearAccountCooldown(gw, cooled.profileId);
+                        await clearAccountCooldown(gw, resolvedCooldown.profileId);
+                        onStatusRefresh();
                         toast.success(`${chip.family} cooldown cleared`);
                       } catch (error) {
                         toast.error(
@@ -866,7 +919,8 @@ function HeaderStatusIndicator() {
   const navigate = useNavigate();
   const { data: providerData } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
-  const cooldowns = useProviderCooldowns();
+  const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
+  const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
   const ollamaTokens = useSessionTokenUsage("ollama");
   const grokTokens = useSessionTokenUsage("xai");
   const [open, setOpen] = useState(false);
@@ -889,6 +943,13 @@ function HeaderStatusIndicator() {
     [accounts, grokTokens, ollamaTokens, providerData?.providers],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
+  const healthIssues = useMemo(
+    () =>
+      Object.fromEntries(
+        (providerHealth?.issues ?? []).map((issue) => [issue.profileId, issue]),
+      ) as Record<string, ProviderAccountIssue>,
+    [providerHealth?.issues],
+  );
   const tabStripWidth =
     tabs.length * STATUS_TAB_WIDTH_PX +
     Math.max(0, tabs.length - 1) * STATUS_TAB_GAP_PX;
@@ -905,10 +966,14 @@ function HeaderStatusIndicator() {
       Object.fromEntries(
         chips.map((chip) => [
           chip.key,
-          headerChipAlertStateKey(chip, cooldownForChip(cooldowns, chip.profileId)),
+          headerChipAlertStateKey(
+            chip,
+            cooldownForChip(cooldowns, chip.profileId),
+            chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
+          ),
         ]),
       ),
-    [chips, cooldowns],
+    [chips, cooldowns, healthIssues],
   );
   const { alertCount, mutedAlertCount, activeAlertKeys } = useMemo(() => {
     let active = 0;
@@ -1018,14 +1083,19 @@ function HeaderStatusIndicator() {
   }, []);
 
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  const refreshLocalProviderStatus = useCallback(() => {
+    refetchCooldowns();
+    refetchProviderHealth();
+  }, [refetchCooldowns, refetchProviderHealth]);
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) return;
+    refreshLocalProviderStatus();
     const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
     if (firstDegradedTab) selectStatusTab(firstDegradedTab);
     acknowledgeProviderAlerts();
     setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
-  }, [acknowledgeProviderAlerts, alertStates, selectStatusTab, tabs]);
+  }, [acknowledgeProviderAlerts, alertStates, refreshLocalProviderStatus, selectStatusTab, tabs]);
 
   return (
     <>
@@ -1234,6 +1304,9 @@ function HeaderStatusIndicator() {
                   <ProviderStatusTab
                     chip={tab.chip}
                     cooled={cooldownForChip(cooldowns, tab.chip.profileId)}
+                    healthIssue={
+                      tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
+                    }
                     alertStateKey={alertStates[tab.chip.key] ?? null}
                     nowTick={nowTick}
                     onClose={() => setOpen(false)}
@@ -1241,6 +1314,7 @@ function HeaderStatusIndicator() {
                       setOpen(false);
                       setDetailsChipKey(tab.chip.key);
                     }}
+                    onStatusRefresh={refreshLocalProviderStatus}
                   />
                 </TabsContent>
               ))}
