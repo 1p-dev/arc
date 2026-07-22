@@ -32,6 +32,8 @@ export interface VoiceSettings {
   autoSubmitSensitivity: AutoSubmitSensitivity;
   /** Start a new recording after a fresh assistant voice reply finishes playing. */
   continueListeningEnabled: boolean;
+  /** Preferred microphone for chat voice messages. Empty uses the browser default. */
+  recordingInputDeviceId: string;
 }
 
 const STORAGE_KEY = "aa:voice-settings";
@@ -61,6 +63,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   autoSubmitEnabled: false,
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
+  recordingInputDeviceId: "",
 };
 
 // Pipecat's OpenAI Realtime STT only accepts gpt-4o-transcribe,
@@ -137,6 +140,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (typeof patched.continueListeningEnabled !== "boolean") {
     patched.continueListeningEnabled = defaultVoiceSettings.continueListeningEnabled;
+  }
+
+  if (typeof patched.recordingInputDeviceId !== "string") {
+    patched.recordingInputDeviceId = defaultVoiceSettings.recordingInputDeviceId;
   }
 
   return patched;

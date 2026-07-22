@@ -924,6 +924,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       if (voiceSettings.streamingEnabled) {
         const chunkMs = Math.max(1, voiceSettings.streamingChunkSec) * 1000;
         await recorderControls.start({
+          deviceId: voiceSettings.recordingInputDeviceId || undefined,
           chunkMs,
           vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
           gapDetection,
@@ -937,6 +938,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         });
       } else {
         await recorderControls.start({
+          deviceId: voiceSettings.recordingInputDeviceId || undefined,
           gapDetection,
           startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
         });
@@ -948,7 +950,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         : `Could not start recording: ${err instanceof Error ? err.message : String(err)}`;
       toast.error(msg);
     }
-  }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
+  }, [
+    recorderControls,
+    voiceSettings.recordingInputDeviceId,
+    voiceSettings.streamingEnabled,
+    voiceSettings.streamingChunkSec,
+    voiceSettings.vadEnabled,
+    voiceSettings.vadThreshold,
+    audioCtx,
+  ]);
   const handleStartRecording = useCallback(() => {
     continueListeningSessionActiveRef.current = continueListeningEnabledRef.current;
     void beginRecording(false);
@@ -1027,6 +1037,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
 
   const handleAutoSubmitSensitivityChange = useCallback((sensitivity: AutoSubmitSensitivity) => {
     updateVoiceSettings({ autoSubmitSensitivity: sensitivity });
+  }, [updateVoiceSettings]);
+
+  const handleRecordingInputDeviceChange = useCallback((deviceId: string) => {
+    updateVoiceSettings({ recordingInputDeviceId: deviceId });
   }, [updateVoiceSettings]);
 
   const handleContinueListeningChange = useCallback((enabled: boolean) => {
@@ -1306,6 +1320,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   onAutoSubmitChange={handleAutoSubmitChange}
                   autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
                   onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
+                  inputDeviceId={voiceSettings.recordingInputDeviceId}
+                  onInputDeviceChange={handleRecordingInputDeviceChange}
                 />
               </FreshHoverIntentBoundary>
             ) : (

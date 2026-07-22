@@ -39,6 +39,8 @@ export interface ChunkMeta {
 }
 
 export interface StartOptions {
+  /** Preferred microphone device. The browser falls back to its default if unavailable. */
+  deviceId?: string;
   /** If set, the recorder emits audio chunks every chunkMs and invokes onChunk for each. */
   chunkMs?: number;
   /** Invoked for each chunk in streaming mode. seq starts at 0. isFinal=true on the last chunk from stop(). */
@@ -371,7 +373,11 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     gapSilenceMsRef.current = options?.gapDetection?.getSilenceMs ?? null;
     setStreaming(useStreaming);
 
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: options?.deviceId
+        ? { deviceId: { ideal: options.deviceId } }
+        : true,
+    });
     if (startGeneration !== startGenerationRef.current) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -389,6 +395,18 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     analyser.fftSize = 2048;
     source.connect(analyser);
     analyserRef.current = analyser;
+
+    // Brave can leave a Web Audio context suspended even after microphone
+    // access succeeds. Resume every recorder mode so waveform and speech
+    // detection receive samples for ordinary voice messages too.
+    if (audioCtx.state === "suspended") {
+      try {
+        await audioCtx.resume();
+      } catch {
+        // Some browsers resume automatically once the microphone is active.
+      }
+    }
+    if (startGeneration !== startGenerationRef.current) return;
 
     // MediaRecorder -- Safari only supports audio/mp4
     const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
@@ -469,15 +487,6 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
           setWaveform(null);
         }
       };
-
-      if (audioCtx.state === "suspended") {
-        try {
-          await audioCtx.resume();
-        } catch {
-          // Some browsers resume automatically once the microphone is active.
-        }
-      }
-      if (startGeneration !== startGenerationRef.current) return;
 
       setPhase("listening");
       setElapsed(0);

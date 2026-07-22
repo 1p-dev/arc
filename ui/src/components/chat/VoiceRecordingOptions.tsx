@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
-import { Gauge, Loader2, Repeat2, Settings2, Speech } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Gauge, Loader2, Mic, Repeat2, Settings2, Speech } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
@@ -8,6 +8,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AUTO_SUBMIT_SENSITIVITY_OPTIONS,
   type AutoSubmitSensitivity,
@@ -25,6 +32,29 @@ interface VoiceRecordingOptionsProps {
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
   onAutoSubmitSensitivityChange: (sensitivity: AutoSubmitSensitivity) => void;
+  inputDeviceId: string;
+  onInputDeviceChange: (deviceId: string) => void;
+}
+
+const SYSTEM_DEFAULT_INPUT = "system-default";
+const BROWSER_DEFAULT_INPUT_IDS = new Set(["default", "communications"]);
+
+function getSelectableAudioInputs(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
+  const seen = new Set<string>();
+  const inputs: MediaDeviceInfo[] = [];
+  for (const device of devices) {
+    if (
+      device.kind !== "audioinput" ||
+      !device.deviceId ||
+      BROWSER_DEFAULT_INPUT_IDS.has(device.deviceId) ||
+      seen.has(device.deviceId)
+    ) {
+      continue;
+    }
+    seen.add(device.deviceId);
+    inputs.push(device);
+  }
+  return inputs;
 }
 
 interface VoiceOptionRowProps {
@@ -99,12 +129,43 @@ export function VoiceRecordingOptions({
   onAutoSubmitChange,
   autoSubmitSensitivity,
   onAutoSubmitSensitivityChange,
+  inputDeviceId,
+  onInputDeviceChange,
 }: VoiceRecordingOptionsProps) {
   const [open, setOpen] = useState(false);
+  const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const id = useId();
   const selectedOption = AUTO_SUBMIT_SENSITIVITY_OPTIONS.find(
     (option) => option.id === autoSubmitSensitivity,
   ) ?? AUTO_SUBMIT_SENSITIVITY_OPTIONS[1];
+  const selectedInput = inputDeviceId && inputDevices.some(
+    (device) => device.deviceId === inputDeviceId,
+  )
+    ? inputDeviceId
+    : SYSTEM_DEFAULT_INPUT;
+
+  useEffect(() => {
+    if (!open || !navigator.mediaDevices?.enumerateDevices) return;
+
+    const mediaDevices = navigator.mediaDevices;
+    let active = true;
+    const refreshInputDevices = () => {
+      void mediaDevices.enumerateDevices()
+        .then((devices) => {
+          if (active) setInputDevices(getSelectableAudioInputs(devices));
+        })
+        .catch(() => {
+          if (active) setInputDevices([]);
+        });
+    };
+
+    refreshInputDevices();
+    mediaDevices.addEventListener?.("devicechange", refreshInputDevices);
+    return () => {
+      active = false;
+      mediaDevices.removeEventListener?.("devicechange", refreshInputDevices);
+    };
+  }, [open]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -216,6 +277,43 @@ export function VoiceRecordingOptions({
               {selectedOption.description}
             </p>
           </div>
+        ) : null}
+
+        {inputDevices.length > 1 ? (
+          <section
+            aria-labelledby={`${id}-microphone-title`}
+            className="mt-2 animate-in border-t px-1 pt-3 fade-in-0 slide-in-from-bottom-2 duration-200 ease-out motion-reduce:animate-none"
+          >
+            <div className="mb-2 flex items-start gap-2.5">
+              <Mic className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0">
+                <p id={`${id}-microphone-title`} className="text-sm font-medium text-foreground">
+                  Microphone
+                </p>
+                <p className="text-xs leading-4 text-muted-foreground">
+                  Used the next time you start recording.
+                </p>
+              </div>
+            </div>
+            <Select
+              value={selectedInput}
+              onValueChange={(value) => {
+                onInputDeviceChange(value === SYSTEM_DEFAULT_INPUT ? "" : value);
+              }}
+            >
+              <SelectTrigger aria-label="Microphone" className="h-9 rounded-lg text-xs">
+                <SelectValue placeholder="System default" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={SYSTEM_DEFAULT_INPUT}>System default</SelectItem>
+                {inputDevices.map((device, index) => (
+                  <SelectItem key={device.deviceId} value={device.deviceId}>
+                    {device.label.trim() || `Microphone ${index + 1}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </section>
         ) : null}
       </PopoverContent>
     </Popover>

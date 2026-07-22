@@ -11,4 +11,8 @@ describe("voice settings defaults", () => {
   it("leaves hands-free re-listening off until the user selects it", () => {
     expect(defaultVoiceSettings.continueListeningEnabled).toBe(false);
   });
+
+  it("uses the browser default microphone until the user selects one", () => {
+    expect(defaultVoiceSettings.recordingInputDeviceId).toBe("");
+  });
 });

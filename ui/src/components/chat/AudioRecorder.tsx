@@ -34,6 +34,8 @@ interface AudioRecorderProps {
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
   onAutoSubmitSensitivityChange: (sensitivity: AutoSubmitSensitivity) => void;
+  inputDeviceId: string;
+  onInputDeviceChange: (deviceId: string) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -194,6 +196,8 @@ export function AudioRecorder({
   onAutoSubmitChange,
   autoSubmitSensitivity,
   onAutoSubmitSensitivityChange,
+  inputDeviceId,
+  onInputDeviceChange,
 }: AudioRecorderProps) {
   const hoverDelayMs = useFreshHoverDelay(300);
   const handleCancel = useCallback(() => {
@@ -363,6 +367,8 @@ export function AudioRecorder({
             onAutoSubmitChange={onAutoSubmitChange}
             autoSubmitSensitivity={autoSubmitSensitivity}
             onAutoSubmitSensitivityChange={onAutoSubmitSensitivityChange}
+            inputDeviceId={inputDeviceId}
+            onInputDeviceChange={onInputDeviceChange}
           />
 
           <Tooltip>

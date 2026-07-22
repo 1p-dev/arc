@@ -68,6 +68,99 @@ describe("useAudioRecorder warm-up cancellation", () => {
     }
   });
 
+  it("resumes suspended audio analysis and honours the selected microphone", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopTrack = vi.fn();
+    const stream = {
+      getTracks: () => [{ stop: stopTrack }],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => stream);
+    const resumeAudioContext = vi.fn(async () => {});
+
+    class FakeMediaRecorder {
+      static isTypeSupported() {
+        return true;
+      }
+
+      state: MediaRecorder["state"] = "inactive";
+      onstart: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+
+      start() {
+        this.state = "recording";
+        this.onstart?.(new Event("start"));
+      }
+
+      pause() {}
+      resume() {}
+
+      stop() {
+        this.state = "inactive";
+        this.onstop?.(new Event("stop"));
+      }
+
+      requestData() {}
+    }
+
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 64,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+    } as unknown as AnalyserNode;
+    class FakeAudioContext {
+      state: AudioContextState = "suspended";
+
+      createMediaStreamSource() {
+        return { connect: vi.fn() };
+      }
+
+      createAnalyser() {
+        return analyser;
+      }
+
+      resume = resumeAudioContext;
+
+      close() {
+        return Promise.resolve();
+      }
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    try {
+      const { result } = renderHook(() => useAudioRecorder());
+
+      await act(async () => {
+        await result.current[1].start({ deviceId: "desk-mic" });
+      });
+
+      expect(getUserMedia).toHaveBeenCalledWith({
+        audio: { deviceId: { ideal: "desk-mic" } },
+      });
+      expect(resumeAudioContext).toHaveBeenCalledOnce();
+      expect(result.current[0].phase).toBe("recording");
+
+      act(() => {
+        result.current[1].cancel();
+      });
+      expect(stopTrack).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
   it("pauses and resumes the active MediaRecorder without discarding capture", async () => {
     const originalMediaDevices = navigator.mediaDevices;
     const stopTrack = vi.fn();

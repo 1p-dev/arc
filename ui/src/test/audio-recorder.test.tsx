@@ -19,16 +19,49 @@ function controls(): AudioRecorderControls {
   };
 }
 
+const defaultInputDeviceProps = {
+  inputDeviceId: "",
+  onInputDeviceChange: () => {},
+};
+
+function mediaDevice(
+  kind: MediaDeviceKind,
+  deviceId: string,
+  label: string,
+): MediaDeviceInfo {
+  return {
+    deviceId,
+    groupId: `group-${deviceId}`,
+    kind,
+    label,
+    toJSON: () => ({}),
+  };
+}
+
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
     disconnect() {}
   });
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  if (originalScrollIntoView) {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: originalScrollIntoView,
+    });
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 describe("AudioRecorder mode controls", () => {
@@ -42,6 +75,7 @@ describe("AudioRecorder mode controls", () => {
 
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "recording", elapsed: 4, waveform: null, streaming: false }}
         controls={recorderControls}
         onSend={onSend}
@@ -100,6 +134,7 @@ describe("AudioRecorder mode controls", () => {
     const onAutoSubmitSensitivityChange = vi.fn();
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
         controls={controls()}
         onSend={vi.fn()}
@@ -139,9 +174,120 @@ describe("AudioRecorder mode controls", () => {
     expect(onAutoSubmitSensitivityChange).toHaveBeenCalledWith("quick");
   });
 
+  it("shows the microphone selector at the bottom when multiple inputs are available", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const onInputDeviceChange = vi.fn();
+    const enumerateDevices = vi.fn(async () => [
+      mediaDevice("audioinput", "default", "Default - Desk microphone"),
+      mediaDevice("audioinput", "communications", "Communications - Desk microphone"),
+      mediaDevice("audioinput", "desk-mic", "Desk microphone"),
+      mediaDevice("audioinput", "headset-mic", "Headset microphone"),
+      mediaDevice("audiooutput", "speakers", "Speakers"),
+    ]);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    try {
+      render(
+        <AudioRecorder
+          state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
+          controls={controls()}
+          onSend={vi.fn()}
+          onCancel={vi.fn()}
+          sendDisabled={false}
+          speakBackEnabled={false}
+          speakBackPending={false}
+          onSpeakBackChange={vi.fn()}
+          continueListeningEnabled={false}
+          onContinueListeningChange={vi.fn()}
+          autoSubmitEnabled={false}
+          onAutoSubmitChange={vi.fn()}
+          autoSubmitSensitivity="balanced"
+          onAutoSubmitSensitivityChange={vi.fn()}
+          inputDeviceId="desk-mic"
+          onInputDeviceChange={onInputDeviceChange}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
+      const selector = await screen.findByRole("combobox", { name: "Microphone" });
+      expect(selector).toHaveTextContent("Desk microphone");
+      expect(screen.getByText("Used the next time you start recording.")).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Microphone" })).toHaveClass(
+        "animate-in",
+        "slide-in-from-bottom-2",
+        "duration-200",
+        "motion-reduce:animate-none",
+      );
+
+      fireEvent.keyDown(selector, { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("option", { name: "Headset microphone" }));
+      expect(onInputDeviceChange).toHaveBeenCalledWith("headset-mic");
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("hides the microphone selector when only one real input is available", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const enumerateDevices = vi.fn(async () => [
+      mediaDevice("audioinput", "default", "Default - Desk microphone"),
+      mediaDevice("audioinput", "desk-mic", "Desk microphone"),
+    ]);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    try {
+      render(
+        <AudioRecorder
+          {...defaultInputDeviceProps}
+          state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
+          controls={controls()}
+          onSend={vi.fn()}
+          onCancel={vi.fn()}
+          sendDisabled={false}
+          speakBackEnabled={false}
+          speakBackPending={false}
+          onSpeakBackChange={vi.fn()}
+          continueListeningEnabled={false}
+          onContinueListeningChange={vi.fn()}
+          autoSubmitEnabled={false}
+          onAutoSubmitChange={vi.fn()}
+          autoSubmitSensitivity="balanced"
+          onAutoSubmitSensitivityChange={vi.fn()}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
+      await waitFor(() => expect(enumerateDevices).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("combobox", { name: "Microphone" })).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
   it("keeps the Speak back pending indicator inside the checkbox footprint", () => {
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
         controls={controls()}
         onSend={vi.fn()}
@@ -174,6 +320,7 @@ describe("AudioRecorder mode controls", () => {
 
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "warming", elapsed: 0, waveform: null, streaming: false }}
         controls={recorderControls}
         onSend={vi.fn()}
@@ -216,6 +363,7 @@ describe("AudioRecorder mode controls", () => {
 
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "paused", elapsed: 8, waveform: null, streaming: false }}
         controls={recorderControls}
         onSend={vi.fn()}
@@ -286,6 +434,7 @@ describe("AudioRecorder mode controls", () => {
 
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "waiting", elapsed: 0, waveform: null, streaming: false }}
         controls={recorderControls}
         onSend={vi.fn()}
@@ -321,6 +470,7 @@ describe("AudioRecorder mode controls", () => {
   it("keeps the recorder controls mounted while audio is being submitted", () => {
     render(
       <AudioRecorder
+        {...defaultInputDeviceProps}
         state={{ phase: "sending", elapsed: 3, waveform: null, streaming: false }}
         controls={controls()}
         onSend={vi.fn()}
