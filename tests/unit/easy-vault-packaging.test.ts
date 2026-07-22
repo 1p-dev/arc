@@ -130,6 +130,20 @@ describe("easy-vault packaging contract", () => {
     expect(start).toContain("reclaim_gateway_files /home/node/.openclaw /data/state");
   });
 
+  it("forwards container shutdown signals directly to the gateway", () => {
+    const start = read("deploy/start.sh");
+
+    expect(start).toContain(
+      'su -s /bin/sh node -c "exec env OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &',
+    );
+    expect(start).not.toContain(
+      'su -s /bin/sh node -c "OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &',
+    );
+    expect(start).toMatch(
+      /kill "\$OPENCLAW_PID"[^\n]*\n[\s\S]*?wait "\$OPENCLAW_PID"/,
+    );
+  });
+
   it("installs a root-owned system service without coupling gateway availability", () => {
     const unit = read("deploy/systemd/easy-vault.service");
     const installer = read("scripts/install-easy-vault.sh");
