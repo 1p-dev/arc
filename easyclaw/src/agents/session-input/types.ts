@@ -44,7 +44,7 @@ export type DeliverSessionInputParams = {
    * the item in the same transaction that claims it, before adapter work starts.
    */
   consumeOnClaim?: true;
-  /** In-process only. Opaque authority for an Engram health input. */
+  /** In-process only. Opaque authority for a coordinator-owned Engram input. */
   engramAdmission?: object;
 };
 

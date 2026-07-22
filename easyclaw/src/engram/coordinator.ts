@@ -10,11 +10,16 @@ import {
   registerEngramCoreBridge,
   type RegisteredEngramCoreBridge,
 } from "./adapter-registry.js";
-import { createEngramHealthAdmission, createEngramLaunchAdmission } from "./admission.js";
+import {
+  createEngramContinuationAdmission,
+  createEngramHealthAdmission,
+  createEngramLaunchAdmission,
+} from "./admission.js";
 import { getEngramCapacityDecision, type EngramCapacityDecision } from "./capacity.js";
 import { evaluateAutomaticEngramCandidate, verifiedEngramProgress } from "./policy.js";
 import { sameEngramTargetBinding as sameTargetBinding } from "./target-binding.js";
 import {
+  adoptEngramContinuationRun,
   cancelActiveEngram,
   cancelQueuedEngramById,
   claimNextEngram,
@@ -77,6 +82,7 @@ const ENGRAM_AGENT_ID = "engram";
 const COORDINATOR_TICK_MS = 5_000;
 const LAUNCH_LEASE_MS = 5 * 60_000;
 const RUN_WATCH_POLL_MS = 30_000;
+const CONTINUATION_ADOPTION_GRACE_MS = 250;
 const CAPACITY_CACHE_MS = 30_000;
 const HEALTH_CHECK_INJECTION_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_TIMEOUT_MS = 30_000;
@@ -794,22 +800,45 @@ export class EngramCoordinator {
     agentRunId: string,
     adapter: EngramRuntimeAdapter,
   ): void {
-    if (this.runWatchers.has(queueId)) return;
+    if (this.runWatchers.has(queueId)) {
+      return;
+    }
     const watcher = (async () => {
+      let watchedAgentRunId = agentRunId;
       while (this.started) {
+        const beforeWait = getActiveEngramBySession(sessionKey, this.db);
+        if (!beforeWait || beforeWait.id !== queueId || !beforeWait.agentRunId) {
+          return;
+        }
+        if (beforeWait.agentRunId !== watchedAgentRunId) {
+          watchedAgentRunId = beforeWait.agentRunId;
+        }
         let result: Awaited<ReturnType<EngramRuntimeAdapter["waitForRun"]>>;
         try {
-          result = await adapter.waitForRun(agentRunId, RUN_WATCH_POLL_MS);
+          result = await adapter.waitForRun(watchedAgentRunId, RUN_WATCH_POLL_MS);
         } catch (error) {
           result = { status: "error", error: asError(error) };
         }
-        if (result.status === "timeout") continue;
+        if (result.status === "timeout") {
+          continue;
+        }
         const active = getActiveEngramBySession(sessionKey, this.db);
-        if (!active || active.id !== queueId || active.agentRunId !== agentRunId) return;
+        if (!active || active.id !== queueId || !active.agentRunId) {
+          return;
+        }
+        if (active.agentRunId !== watchedAgentRunId) {
+          watchedAgentRunId = active.agentRunId;
+          continue;
+        }
         const completion = this.completionIntents.get(queueId);
+        const gate = this.operationGates.get(queueId);
+        if (!completion && gate && gate.activeLeaseIds.size > 0 && gate.phase === "open") {
+          await new Promise<void>((resolve) => setTimeout(resolve, CONTINUATION_ADOPTION_GRACE_MS));
+          continue;
+        }
         if (
           result.status !== "ok" ||
-          completion?.agentRunId !== agentRunId ||
+          completion?.agentRunId !== watchedAgentRunId ||
           !completion.outcome
         ) {
           this.clearRunGuards(queueId);
@@ -1278,6 +1307,54 @@ export class EngramCoordinator {
       );
       throw new Error("engram_operation_lease_revoked");
     }
+  }
+
+  async prepareSessionInputAdmission(leaseId: string, idempotencyKey: string): Promise<object> {
+    const id = leaseId.trim();
+    await this.assertOperationActive(id);
+    const lease = this.operationLeases.get(id);
+    if (!lease) {
+      throw new Error("engram_operation_lease_revoked");
+    }
+    const active = getActiveEngramBySession(lease.target.sessionKey, this.db);
+    if (!this.isLiveOwnedRun(active) || active.id !== lease.queueId || !active.leaseExpiresAt) {
+      throw new Error("engram_operation_lease_revoked");
+    }
+    return createEngramContinuationAdmission(
+      {
+        queueId: active.id,
+        sessionKey: lease.target.sessionKey,
+        leaseOwner: this.ownerId,
+        expiresAt: active.leaseExpiresAt,
+        idempotencyKey,
+        now: this.now,
+      },
+      this.db,
+    );
+  }
+
+  adoptSessionInputRun(sessionKey: string, agentRunId: string): boolean {
+    const active = getActiveEngramBySession(sessionKey, this.db);
+    if (!this.isLiveOwnedRun(active) || !active.agentRunId) {
+      return false;
+    }
+    const gate = this.operationGates.get(active.id);
+    if (!gate || gate.phase !== "open" || gate.activeLeaseIds.size === 0) {
+      return false;
+    }
+    adoptEngramContinuationRun(
+      {
+        queueId: active.id,
+        sessionKey,
+        previousAgentRunId: active.agentRunId,
+        agentRunId,
+        leaseOwner: this.ownerId,
+        now: this.now(),
+      },
+      this.db,
+    );
+    this.emitUpdate();
+    return true;
   }
 
   endOperation(leaseId: string): void {

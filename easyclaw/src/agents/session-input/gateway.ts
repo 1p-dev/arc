@@ -4,9 +4,10 @@ import { resolveSessionFilePath } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import {
   preflightEngramRunAdmission,
-  releaseReservedEngramHealthAdmission,
-  reserveEngramHealthAdmission,
+  releaseReservedEngramSessionInputAdmission,
+  reserveEngramSessionInputAdmission,
 } from "../../engram/admission.js";
+import { getEngramCoordinator } from "../../engram/coordinator.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
@@ -122,11 +123,11 @@ export function createGatewaySessionInputDeliveryService(params: {
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
-  const healthAdmissions = new Map<string, object>();
-  const releaseHealthAdmission = (deliveryId: string) => {
-    const admission = healthAdmissions.get(deliveryId);
-    healthAdmissions.delete(deliveryId);
-    releaseReservedEngramHealthAdmission(admission);
+  const engramAdmissions = new Map<string, object>();
+  const releaseEngramAdmission = (deliveryId: string) => {
+    const admission = engramAdmissions.get(deliveryId);
+    engramAdmissions.delete(deliveryId);
+    releaseReservedEngramSessionInputAdmission(admission);
   };
   const service = createSessionInputDeliveryService({
     store,
@@ -136,22 +137,22 @@ export function createGatewaySessionInputDeliveryService(params: {
       const persisted = transcriptPath
         ? transcriptHasSessionInputDelivery(transcriptPath, item.idempotencyKey)
         : false;
-      if (persisted) releaseHealthAdmission(item.deliveryId);
+      if (persisted) releaseEngramAdmission(item.deliveryId);
       return persisted;
     },
     trySteer: (item, callbacks) => {
       const sessionId = loadSessionEntry(item.sessionKey).entry?.sessionId;
       if (!sessionId) return false;
       const input = item.payload.input;
-      const admission = healthAdmissions.get(item.deliveryId);
+      const admission = engramAdmissions.get(item.deliveryId);
       const guardedCallbacks = admission
         ? {
             onDrained: () => {
-              releaseHealthAdmission(item.deliveryId);
+              releaseEngramAdmission(item.deliveryId);
               callbacks.onDrained();
             },
             onLost: (reason: "ended" | "aborted") => {
-              releaseHealthAdmission(item.deliveryId);
+              releaseEngramAdmission(item.deliveryId);
               callbacks.onLost(reason);
             },
           }
@@ -182,8 +183,8 @@ export function createGatewaySessionInputDeliveryService(params: {
         throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
-      const engramAdmission = healthAdmissions.get(item.deliveryId);
-      healthAdmissions.delete(item.deliveryId);
+      const engramAdmission = engramAdmissions.get(item.deliveryId);
+      engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
       try {
         const started = await abortable(
@@ -191,6 +192,7 @@ export function createGatewaySessionInputDeliveryService(params: {
             sessionKey: item.sessionKey,
             message: input.text,
             deliver: false,
+            ...(engramAdmission ? { lane: "engram" } : {}),
             idempotencyKey: item.idempotencyKey,
             clientMessageId: item.idempotencyKey,
             ...(input.kind === "user" && input.inputProvenance
@@ -208,6 +210,19 @@ export function createGatewaySessionInputDeliveryService(params: {
           }),
           signal,
         );
+        if (
+          engramAdmission &&
+          input.kind === "user" &&
+          input.inputProvenance?.sourceTool === "summarise_file"
+        ) {
+          const adopted = getEngramCoordinator().adoptSessionInputRun(
+            item.sessionKey,
+            started.runId,
+          );
+          if (!adopted) {
+            throw new Error("engram_continuation_adoption_lost");
+          }
+        }
         while (!signal.aborted) {
           const result = await abortable(
             params.subagent.waitForRun({ runId: started.runId, timeoutMs: WAIT_SLICE_MS }),
@@ -245,8 +260,8 @@ export function createGatewaySessionInputDeliveryService(params: {
     ...service,
     stop() {
       service.stop();
-      for (const deliveryId of healthAdmissions.keys()) {
-        releaseHealthAdmission(deliveryId);
+      for (const deliveryId of engramAdmissions.keys()) {
+        releaseEngramAdmission(deliveryId);
       }
     },
     deliver(delivery: Parameters<typeof service.deliver>[0]) {
@@ -269,7 +284,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         capability: admission,
       });
       if (admission) {
-        reserveEngramHealthAdmission({
+        reserveEngramSessionInputAdmission({
           agentId,
           sessionKey: loaded.canonicalKey,
           idempotencyKey: delivery.idempotencyKey,
@@ -281,13 +296,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         // apparently separate queues.
         const result = service.deliver(canonicalDelivery);
         if (admission && result.status === "queued") {
-          healthAdmissions.set(result.deliveryId, admission);
+          engramAdmissions.set(result.deliveryId, admission);
         } else if (admission) {
-          releaseReservedEngramHealthAdmission(admission);
+          releaseReservedEngramSessionInputAdmission(admission);
         }
         return result;
       } catch (error) {
-        releaseReservedEngramHealthAdmission(admission);
+        releaseReservedEngramSessionInputAdmission(admission);
         throw error;
       }
     },

@@ -7,6 +7,7 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
  */
 export const ENGRAM_NATIVE_TOOL_NAMES = [
   "context_search",
+  "summarise_file",
   "workspace_list_files",
   "workspace_search",
   "workspace_read_file",

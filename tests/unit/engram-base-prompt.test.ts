@@ -12,6 +12,7 @@ describe("Engram base prompt contract", () => {
 
     for (const tool of [
       "context_search",
+      "summarise_file",
       "workspace_list_files",
       "workspace_search",
       "workspace_read_file",

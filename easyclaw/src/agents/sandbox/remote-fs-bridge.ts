@@ -77,6 +77,43 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     return result.stdout;
   }
 
+  async readFileRange(params: {
+    filePath: string;
+    cwd?: string;
+    offset: number;
+    length: number;
+    signal?: AbortSignal;
+  }): Promise<Buffer> {
+    if (
+      !Number.isSafeInteger(params.offset) ||
+      params.offset < 0 ||
+      !Number.isSafeInteger(params.length) ||
+      params.length < 0
+    ) {
+      throw new Error("invalid_file_range");
+    }
+    const target = this.resolveTarget(params);
+    const canonical = await this.resolveCanonicalPath({
+      containerPath: target.containerPath,
+      action: "read files",
+      signal: params.signal,
+    });
+    await this.assertNoHardlinkedFile({
+      containerPath: canonical,
+      action: "read files",
+      signal: params.signal,
+    });
+    if (params.length === 0) {
+      return Buffer.alloc(0);
+    }
+    const result = await this.runRemoteScript({
+      script: 'set -eu\ndd if="$1" bs=1 skip="$2" count="$3" status=none',
+      args: [canonical, String(params.offset), String(params.length)],
+      signal: params.signal,
+    });
+    return result.stdout;
+  }
+
   async writeFile(params: {
     filePath: string;
     cwd?: string;

@@ -1231,6 +1231,60 @@ export function markEngramRunning(
   return run;
 }
 
+export function adoptEngramContinuationRun(
+  params: {
+    queueId: string;
+    sessionKey: string;
+    previousAgentRunId: string;
+    agentRunId: string;
+    leaseOwner: string;
+    now?: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const queueId = requireNonEmpty(params.queueId, "queue_id");
+  const sessionKey = requireNonEmpty(params.sessionKey, "session_key");
+  const previousAgentRunId = requireNonEmpty(params.previousAgentRunId, "previous_agent_run_id");
+  const agentRunId = requireNonEmpty(params.agentRunId, "agent_run_id");
+  const leaseOwner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare(
+        `UPDATE engram_queue
+            SET agent_run_id = ?, updated_at = ?
+          WHERE id = ? AND status = 'running' AND session_key = ?
+            AND agent_run_id = ? AND lease_owner = ?
+            AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
+      )
+      .run(agentRunId, now, queueId, sessionKey, previousAgentRunId, leaseOwner, now);
+    if (Number(updated.changes) !== 1) {
+      throw new Error("engram_continuation_adoption_lost");
+    }
+    const runUpdated = db
+      .prepare(
+        `UPDATE engram_runs
+            SET agent_run_id = ?
+          WHERE id = ? AND status = 'running' AND agent_run_id = ?`,
+      )
+      .run(agentRunId, queueId, previousAgentRunId);
+    if (Number(runUpdated.changes) !== 1) {
+      throw new Error("engram_continuation_run_missing");
+    }
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as
+      | QueueRow
+      | undefined;
+    if (!row) {
+      throw new Error("engram_continuation_queue_missing");
+    }
+    db.exec("COMMIT");
+    return queueFromRow(row);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
 export function recordEngramCheckpoint(
   params: { queueId: string; leaseOwner: string; now?: number },
   db: DatabaseSync = getEasyDb(),

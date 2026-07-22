@@ -1,5 +1,6 @@
 import { loadConfig, type OpenClawConfig } from "../config/config.js";
 import { callGateway } from "../gateway/call.js";
+import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
 import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
@@ -29,6 +30,7 @@ import { createSessionsSendTool } from "./tools/sessions-send-tool.js";
 import { createSessionsSpawnTool } from "./tools/sessions-spawn-tool.js";
 import { createSessionsYieldTool } from "./tools/sessions-yield-tool.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
+import { createSummariseFileTool } from "./tools/summarise-file-tool.js";
 import { createTtsTool } from "./tools/tts-tool.js";
 import { createWebFetchTool, createWebSearchTool } from "./tools/web-tools.js";
 import { createWebhookTool } from "./tools/webhook-tool.js";
@@ -184,6 +186,15 @@ export function createOpenClawTools(
     sessionKey: options?.agentSessionKey,
     config: options?.config,
   });
+  const summariseFileTool =
+    requesterAgentId === FALLBACK_AGENT_ID
+      ? null
+      : createSummariseFileTool({
+          agentId: requesterAgentId,
+          sessionKey: options?.agentSessionKey,
+          workspaceDir,
+          sandbox,
+        });
   const tools: AnyAgentTool[] = [
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
@@ -300,6 +311,7 @@ export function createOpenClawTools(
       sandboxed: options?.sandboxed,
     }),
     createResourceStatusTool(),
+    ...(summariseFileTool ? [summariseFileTool] : []),
     ...(webSearchTool ? [webSearchTool] : []),
     ...(webFetchTool ? [webFetchTool] : []),
     ...(imageTool ? [imageTool] : []),
@@ -343,6 +355,7 @@ export function createOpenClawTools(
     "image_generate",
     "webhook",
     "connections",
+    "summarise_file",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

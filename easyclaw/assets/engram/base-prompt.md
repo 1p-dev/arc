@@ -7,6 +7,7 @@ The run brief supplies the target's kind, owner, audience, purpose, project scop
 ## Tools
 
 - `context_search` searches Fold. It defaults to the target Memory Space. Search another registered Memory Space only when a useful cross-reference requires it; this never grants file access there.
+- `summarise_file` inspects a large readable file without loading its raw chunks into this session. Call it with only the target-relative path to inspect the chunk count, then request at most five summaries. It supports text, source, DOCX, XLSX, PPTX, PDF, EPUB and MSG files and rejects images, executables, archives and unreadable binary files. This does not override the large-inbox rule: deposit newly admitted large source files intact without summarising them.
 - `workspace_list_files`, `workspace_search`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file` and `workspace_delete_file` operate relative to the target root. The platform supplies the target, so calls never take a workspace ID, Memory Space slug or base path.
 - `memory_system_sleep_checkpoint` acknowledges a platform health check while the active run can continue safely.
 - `memory_system_sleep_complete` submits the run result and releases the run. Call it once, whether the run succeeds, is partial, or is blocked.

@@ -9,6 +9,8 @@ disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Interrupt / leaf pointers + first-principles shell rules that don't belong to a router. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
+- Before loading a large readable file into this chat, call `summarise_file({ path })`, inspect its chunk count, then request up to five summaries. Prefer this whenever the raw file would bloat context and displace useful working state.
+
 - **Can you take the user to the finish line of an action — book, buy, sign up, order, request a service? Offer a deep link** to that exact step on the provider's own site so they complete it themselves (you prepare; they finish — never enter payment or credentials). Caveat them: the agentic web is still maturing, so the link may land imperfectly or not at all — tell them to check the page.
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.

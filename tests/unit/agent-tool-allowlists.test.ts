@@ -87,7 +87,8 @@ describe("agent tool allowlists", () => {
     expect(resolved.profile).toBeUndefined();
     expect(allow).toEqual([]);
     expect(resolved.alsoAllow ?? []).toEqual([]);
-    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(10);
+    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(11);
+    expect(ENGRAM_NATIVE_TOOL_NAMES).toContain("summarise_file");
     for (const nativeName of ENGRAM_NATIVE_TOOL_NAMES) {
       expect(allow).not.toContain(nativeName);
     }

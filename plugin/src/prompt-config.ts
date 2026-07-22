@@ -502,6 +502,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  */
 export const TOOLS_DISCOVERY_KERNEL = [
   "context_search",
+  "summarise_file",
   "skills_search",
   "skills_load",
   "tools_search",
@@ -614,6 +615,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   "flowdown-compiler": [...WORKER_TOOL_KERNEL, "flow_build"],
   sandbox: [
     "read",
+    "summarise_file",
     "user_prompt",
     "operator_notify",
     "tools_search",

@@ -9,12 +9,12 @@ import {
 } from "./fs-bridge-mutation-helper.js";
 import { SandboxFsPathGuard } from "./fs-bridge-path-safety.js";
 import { buildStatPlan, type SandboxFsCommandPlan } from "./fs-bridge-shell-command-plans.js";
-import { listRegularFilesUnderHostPath } from "./list-workspace-files.js";
 import {
   buildSandboxFsMounts,
   resolveSandboxFsPathWithMounts,
   type SandboxResolvedFsPath,
 } from "./fs-paths.js";
+import { listRegularFilesUnderHostPath } from "./list-workspace-files.js";
 import type { SandboxContext, SandboxWorkspaceAccess } from "./types.js";
 
 type RunCommandOptions = {
@@ -39,6 +39,14 @@ export type SandboxFsStat = {
 export type SandboxFsBridge = {
   resolvePath(params: { filePath: string; cwd?: string }): SandboxResolvedPath;
   readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer>;
+  /** Read a bounded byte range without materialising the whole file. */
+  readFileRange?(params: {
+    filePath: string;
+    cwd?: string;
+    offset: number;
+    length: number;
+    signal?: AbortSignal;
+  }): Promise<Buffer>;
   writeFile(params: {
     filePath: string;
     cwd?: string;
@@ -114,6 +122,38 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
   }): Promise<Buffer> {
     const target = this.resolveResolvedPath(params);
     return this.readPinnedFile(target);
+  }
+
+  async readFileRange(params: {
+    filePath: string;
+    cwd?: string;
+    offset: number;
+    length: number;
+    signal?: AbortSignal;
+  }): Promise<Buffer> {
+    if (
+      !Number.isSafeInteger(params.offset) ||
+      params.offset < 0 ||
+      !Number.isSafeInteger(params.length) ||
+      params.length < 0
+    ) {
+      throw new Error("invalid_file_range");
+    }
+    params.signal?.throwIfAborted();
+    const target = this.resolveResolvedPath(params);
+    const opened = await this.pathGuard.openReadableFile(target);
+    try {
+      const stat = fs.fstatSync(opened.fd);
+      const count = Math.max(0, Math.min(params.length, stat.size - params.offset));
+      if (count === 0) {
+        return Buffer.alloc(0);
+      }
+      const buffer = Buffer.allocUnsafe(count);
+      const bytesRead = fs.readSync(opened.fd, buffer, 0, count, params.offset);
+      return bytesRead === count ? buffer : buffer.subarray(0, bytesRead);
+    } finally {
+      fs.closeSync(opened.fd);
+    }
   }
 
   async writeFile(params: {

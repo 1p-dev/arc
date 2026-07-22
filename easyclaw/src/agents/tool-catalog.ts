@@ -47,6 +47,14 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     profiles: ["coding"],
   },
   {
+    id: "summarise_file",
+    label: "summarise_file",
+    description: "Summarise large readable files without adding raw chunks to chat context",
+    sectionId: "fs",
+    profiles: ["minimal", "coding", "messaging"],
+    includeInOpenClawGroup: true,
+  },
+  {
     id: "write",
     label: "write",
     description: "Create or overwrite files",

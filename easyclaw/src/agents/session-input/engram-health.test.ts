@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import {
   assertEngramExecutionAdmission,
+  createEngramContinuationAdmission,
   createEngramHealthAdmission,
   withEngramRunAdmission,
 } from "../../engram/admission.js";
@@ -23,6 +24,11 @@ const mocks = vi.hoisted(() => ({
   steerSystemEntryIntoActiveRun: vi.fn(() => false),
   steerIntoActiveRun: vi.fn(() => false),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+  adoptSessionInputRun: vi.fn(() => true),
+}));
+
+vi.mock("../../engram/coordinator.js", () => ({
+  getEngramCoordinator: () => ({ adoptSessionInputRun: mocks.adoptSessionInputRun }),
 }));
 
 vi.mock("../../gateway/session-utils.js", () => ({
@@ -134,6 +140,8 @@ afterEach(() => {
   mocks.steerSystemEntryIntoActiveRun.mockClear();
   mocks.steerIntoActiveRun.mockClear();
   mocks.appendSystemEntryInSessionLane.mockClear();
+  mocks.adoptSessionInputRun.mockReset();
+  mocks.adoptSessionInputRun.mockReturnValue(true);
   for (const db of openDatabases.splice(0)) db.close();
 });
 
@@ -201,5 +209,80 @@ describe("Engram durable health input admission", () => {
 
     expect(run).toHaveBeenCalledOnce();
     expect(run.mock.calls[0]?.[0].engramAdmission).toBe(health.capability);
+  });
+});
+
+describe("Engram summarise_file continuation admission", () => {
+  it("starts the queued summary on the Engram lane and adopts its run", async () => {
+    const db = createDb();
+    const active = prepareRunningHealthCheck(db);
+    const idempotencyKey = "summarise-file:test:chunk:1";
+    const capability = createEngramContinuationAdmission(
+      {
+        queueId: active.marked.id,
+        sessionKey: active.sessionKey,
+        leaseOwner: active.owner,
+        expiresAt: active.marked.leaseExpiresAt!,
+        idempotencyKey,
+      },
+      db,
+    );
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-summary-session" },
+      canonicalKey: active.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+    const run = vi.fn(async (params: SubagentRunParams) => {
+      await withEngramRunAdmission(
+        {
+          agentId: "engram",
+          sessionKey: params.sessionKey,
+          capability: params.engramAdmission,
+        },
+        async () => {
+          assertEngramExecutionAdmission({
+            agentId: "engram",
+            sessionKey: params.sessionKey,
+          });
+        },
+      );
+      return { runId: "summary-continuation" };
+    });
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        run,
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+    });
+
+    expect(
+      service.deliver({
+        sessionKey: active.sessionKey,
+        idempotencyKey,
+        engramAdmission: capability,
+        input: {
+          kind: "user",
+          text: "# SUMMARY OF CHUNK 1\nPrepared summary",
+          inputProvenance: { kind: "inter_session", sourceTool: "summarise_file" },
+        },
+      }).status,
+    ).toBe("queued");
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(run.mock.calls[0]?.[0]).toMatchObject({
+      lane: "engram",
+      engramAdmission: capability,
+    });
+    expect(mocks.adoptSessionInputRun).toHaveBeenCalledWith(
+      active.sessionKey,
+      "summary-continuation",
+    );
   });
 });
