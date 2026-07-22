@@ -65,3 +65,19 @@ export function newMemorySpaceWriteContract(): string {
     "Engram will classify the admitted material, establish only the structure it needs, and replace this provisional contract during the first successful sleep.\n"
   );
 }
+
+export function repairedMemorySpaceWriteContract(params: {
+  inboxPath: string;
+  libraryPath?: string;
+}): string {
+  const libraryGuidance = params.libraryPath
+    ? `Put source or reference files that should remain intact in \`${params.libraryPath}/\`.\n\n`
+    : "This Space has no established library route. Admit an intact source through the inbox and do not create a new folder for it.\n\n";
+  return (
+    `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n` +
+    "# Provisional writing guidance\n\n" +
+    `Put ordinary durable notes in \`${params.inboxPath}/\`, using dated, descriptive filenames.\n\n` +
+    libraryGuidance +
+    "This contract was restored because `WRITE.md` was missing. Engram will rebuild accurate filing guidance during the next admitted cleanup pass.\n"
+  );
+}

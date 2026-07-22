@@ -442,6 +442,7 @@ describe("memory_system_create re-create semantics", () => {
     fs.mkdirSync(path.join(root, "engram", "inbox"), { recursive: true });
     fs.writeFileSync(path.join(root, "engram", "inbox", "kept.md"), "legacy note\n");
     fs.rmSync(path.join(root, "READ.md"));
+    fs.rmSync(path.join(root, "WRITE.md"));
     fs.rmSync(path.join(root, "system", "settings.json"));
     getDb().prepare("UPDATE memory_systems SET is_legacy_engram = 1 WHERE slug = ?")
       .run("legacy-partial");
@@ -459,9 +460,55 @@ describe("memory_system_create re-create semantics", () => {
     expect(JSON.parse(
       fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
     ).zones).toBeNull();
-    expect(fs.readFileSync(path.join(root, "WRITE.md"), "utf8")).toMatch(
-      /^new engram space, not slept yet\n/,
-    );
+    const repairedWrite = fs.readFileSync(path.join(root, "WRITE.md"), "utf8");
+    expect(repairedWrite).toMatch(/^new engram space, not slept yet\n/);
+    expect(repairedWrite).toContain("`engram/inbox/`");
+    expect(repairedWrite).not.toContain("`memory/inbox/`");
+    expect(repairedWrite).toContain("no established library route");
+  });
+
+  it("restores a missing access contract from the registered ACL snapshot", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-access-repair");
+    const root = path.join(workspace, "memories", "access-repair");
+    const retainedAccess = {
+      audience: "internal",
+      owners: ["legacy-owner"],
+      agents: {
+        "*": { r: false, w: false, s: false },
+        "legacy-owner": { r: true, w: true, s: true },
+      },
+    };
+
+    expect((await tool.execute("t", {
+      slug: "access-repair",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    getDb().prepare(`UPDATE memory_systems
+      SET access_json = ?, is_legacy_engram = 1
+      WHERE slug = ?`)
+      .run(JSON.stringify(retainedAccess), "access-repair");
+    fs.rmSync(path.join(root, "system", "access.json"));
+
+    const repaired = await tool.execute("t", {
+      slug: "access-repair",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+      access: {
+        audience: "internal",
+        owners: [],
+        agents: { "*": { r: false, w: false, s: false } },
+      },
+    }) as any;
+
+    expect(repaired).toMatchObject({ status: "ok", created: false, refreshed_existing: true });
+    expect(JSON.parse(
+      fs.readFileSync(path.join(root, "system", "access.json"), "utf8"),
+    )).toEqual(retainedAccess);
+    expect(getDb().prepare("SELECT access_json FROM memory_systems WHERE slug = ?")
+      .get("access-repair")).toMatchObject({ access_json: JSON.stringify(retainedAccess) });
   });
 
   it("re-create with Fold unreachable leaves an existing binding untouched", async () => {

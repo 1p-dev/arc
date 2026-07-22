@@ -21,7 +21,7 @@
  */
 
 import * as fs from "fs/promises";
-import { existsSync } from "fs";
+import { existsSync, lstatSync } from "fs";
 import * as path from "path";
 import {
   registerMemorySystem,
@@ -29,6 +29,7 @@ import {
   contractFilesPresent,
   parseAccessJson,
   purposeFromReadme,
+  memorySystemInboxPath,
   readSettingsForSleep,
   writeSettings,
   applySettingsToRow,
@@ -45,6 +46,7 @@ import {
   newMemorySpaceWriteContract,
   newMemorySpaceZones,
   repairedMemorySpaceReadContract,
+  repairedMemorySpaceWriteContract,
   writeContractRequiresEngramCleanup,
 } from "../memory-system-scaffold.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
@@ -216,10 +218,60 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         }
         const summaryMd = newMemorySpaceSummary(summaryText);
         const existingRow = getMemorySystem(slug);
+        if (existingRow && audience !== existingRow.audience) {
+          return err(
+            "existing_audience_immutable",
+            `Memory Space "${slug}" is registered as ${existingRow.audience}; create cannot replace its audience or access contract. Use Memory Space management for an intentional access change.`,
+          );
+        }
         const readMd = existingRow
           ? repairedMemorySpaceReadContract(purpose ?? undefined)
           : newMemorySpaceReadContract(purpose ?? undefined);
-        const writeMd = newMemorySpaceWriteContract();
+        let writeMd = newMemorySpaceWriteContract();
+        if (
+          existingRow?.is_legacy_engram &&
+          !existsSync(path.join(existingRow.system_root, "WRITE.md"))
+        ) {
+          const inboxRoot = memorySystemInboxPath(existingRow);
+          let inboxIsDirectory = false;
+          try {
+            const inboxStat = lstatSync(inboxRoot);
+            inboxIsDirectory = inboxStat.isDirectory() && !inboxStat.isSymbolicLink();
+          } catch {
+            inboxIsDirectory = false;
+          }
+          if (!inboxIsDirectory) {
+            return err(
+              "existing_inbox_missing",
+              `Legacy Memory Space "${slug}" has no usable inbox. Create will not invent a modern layout; restore its real inbox before repairing WRITE.md.`,
+            );
+          }
+          const inboxRelative = path.relative(existingRow.system_root, inboxRoot).split(path.sep).join("/");
+          if (!inboxRelative || inboxRelative === ".." || inboxRelative.startsWith("../")) {
+            return err(
+              "existing_inbox_unsafe",
+              `Legacy Memory Space "${slug}" has an inbox outside its registered root. Repair its paths before repairing WRITE.md.`,
+            );
+          }
+          const libraryRoot = path.join(path.dirname(inboxRoot), "library");
+          let libraryRelative: string | undefined;
+          try {
+            const libraryStat = lstatSync(libraryRoot);
+            if (libraryStat.isDirectory() && !libraryStat.isSymbolicLink()) {
+              const relative = path.relative(existingRow.system_root, libraryRoot).split(path.sep).join("/");
+              if (relative && relative !== ".." && !relative.startsWith("../")) {
+                libraryRelative = relative;
+              }
+            }
+          } catch {
+            // A legacy library is optional. Missing sources are admitted through
+            // the established inbox and Engram decides their durable home.
+          }
+          writeMd = repairedMemorySpaceWriteContract({
+            inboxPath: inboxRelative,
+            ...(libraryRelative ? { libraryPath: libraryRelative } : {}),
+          });
+        }
 
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
         const ownerAgent = typeof params.owner_agent === "string" && params.owner_agent.trim()
@@ -404,7 +456,16 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           };
         }
         let access: AccessJson = defaultAccess;
-        if (params.access && typeof params.access === "object") {
+        if (existingRow) {
+          const retained = parseAccessJson(JSON.stringify(existingRow.access_json));
+          if (!retained.ok || retained.value.audience !== existingRow.audience) {
+            return err(
+              "existing_access_invalid",
+              `Memory Space "${slug}" has no valid registered access snapshot. Create will not guess a replacement; repair access through Memory Space management.`,
+            );
+          }
+          access = retained.value;
+        } else if (params.access && typeof params.access === "object") {
           const validated = parseAccessJson(JSON.stringify(params.access));
           if (!validated.ok) return err("invalid_access", validated.error);
           access = validated.value;
@@ -523,7 +584,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           await writeIfMissing("SUMMARY.md", summaryMd);
           await writeIfMissing("READ.md", readMd);
           await writeIfMissing("WRITE.md", writeMd);
-          await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
+          const hasExistingAccessContract =
+            existsSync(path.join(systemRoot, "system", "access.json")) ||
+            existsSync(path.join(systemRoot, "access.json"));
+          if (hasExistingAccessContract) {
+            skipped.push("access.json");
+          } else {
+            await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
+          }
         }
 
         // Register in SQLite. fold_project stays ABSENT unless the operator

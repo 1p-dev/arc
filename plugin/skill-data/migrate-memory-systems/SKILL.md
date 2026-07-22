@@ -14,7 +14,7 @@ The registry is path-based (`workspace_path` + `system_root` per row), so old an
 
 ## The v2 target
 
-- **Shared Space** (`space_kind: "shared"`) goes to the pinned **"Memory systems"** workspace at `~/.openclaw/workspaces/memory-systems/memories/<slug>`. Legacy `access.owners` does not make it an agent primary.
+- **Shared Space** (`space_kind: "shared"`) goes to `<registered Memory systems workspace>/memories/<slug>`. Resolve the pinned workspace's current registered path; never guess or hardcode a state directory such as `~/.openclaw`. Legacy `access.owners` does not make it an agent primary.
 - **Canonical agent primary** (`space_kind: "agent"` with a matching `owner_agent_id`) goes inside that agent's registered workspace at `<agent-ws>/memory`. Resolve the agent workspace from its registration, never a guessed path. If another Space already occupies that home, stop and report the conflict.
 - **Home only, never shape:** copy the complete registered Space root byte-for-byte. Preserve every relative path, contract, setting, zone, legacy layout flag and indexed file. Engram handles later cleanup and taxonomy changes during sleep.
 
