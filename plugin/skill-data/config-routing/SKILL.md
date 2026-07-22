@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router -- which models serve which work. Routing rules, model chains (primary + fallbacks), per-agent / per-surface / per-task routes, per-chat routes, model roles and capability warnings. NOT a config section: routing lives in the gateway's routing store and is changed with the `routing` tool or `routing.*` gateway RPCs (no config write, no restart). Read before changing what model an agent, surface, or job uses."
+description: "The Model Router -- which models serve which work. Routing rules, model chains (primary + fallbacks), per-agent / per-surface / per-task routes, per-chat routes, model roles and capability warnings. NOT a config section: routing lives in the gateway's routing store and is changed with the `routing` tool or `routing.*` gateway RPCs (no config write, no restart). Read before changing what model an agent, surface, or job uses, setting up routing, auditing old model references, choosing between connected providers, or tuning Fold passthrough."
 parent: config-safety
 metadata:
   openclaw:
@@ -198,6 +198,29 @@ Routing a model at a role it is `limited`/`unsupported` for emits a
 default pick -- what the implicit default leads with) and `tokenUsage`
 (`low`/`average`/`high`, relative cost WITHIN that provider).
 
+## Set up or repair routing from live truth
+
+When the operator asks to set up, review, optimise, or repair routing, ALWAYS take one complete live inventory before proposing or making a write:
+
+1. Use `routing` with `action: "get"` to read the current default chain, provider order, lists, agent lanes, and every rule. Existing defaults are part of the operator's intent, not disposable setup debris.
+2. Use `models` with an unfiltered `action: "list"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, and capability grades. Do not inspect only the current provider or the model family named in the request.
+3. Use `providers_info` to identify the accounts and plans behind the connected providers. When the `providers` tool is available, use `action: "list"` as well and account for active provider/account issues. `connected: true` means a credential exists; it does not by itself prove a provider is healthy.
+4. Reconcile every `provider/model-id` in the routing table against the live catalogue. A reference absent from the catalogue is stale and must be replaced or removed. Also flag an older family member that remains pinned while its provider now has a newer `recommended` model; preserve it only when the route is deliberately specialised or the operator chooses it.
+
+Build the proposal from all working providers and the current defaults. Consider each working provider's recommended model, relevant role grades, billing type, and place in existing fallbacks. Do not silently collapse a provider-diverse chain onto the provider serving the current chat, and do not discard a specialised rule while rebuilding the default. Explain any working provider you omit when it would have been a plausible primary or fallback.
+
+If two or more provider families are working and plausible for the route, and the operator has not already stated a preference, ask which one they prefer as primary before writing. Use the human names they recognise, such as Claude (Anthropic), Kimi, and ChatGPT, include every other viable connected provider, and label each option as plan-backed or per-token API. The common plan-backed provider ids are `anthropic` (only when its live row says `subscription: true`), `kimi`, and `openai-codex`. Do not infer preference from provider order, the current session, or whichever model answered this turn.
+
+### Protect Fold passthrough
+
+A routing setup or repair is incomplete until Fold has been audited. Preserve or create a narrow `surface=fold` rule with role `passthrough`; do not replace it with a broad `agent=passthrough` rule because that agent also serves unrelated lightweight work.
+
+Choose the Fold primary from the live catalogue, not from a remembered model name. Among working providers, prefer a `subscription: true` model with native reasoning (or the strongest explicit reasoning grade available), a passthrough grade that is not unsupported, and the lowest `tokenUsage` tier. Within that cheapest suitable tier, use the operator's provider preference and `recommended` metadata as tie-breakers. Fold is tool-less passthrough work, so an otherwise suitable model does not need `agentic: "native"` merely to serve this lane.
+
+Keep a Fold fallback when possible, but the fallback must also be cheap. Prefer a suitable `subscription: true`, `tokenUsage: "low"` reasoning model from another working provider. A low-cost API model is still per-token spend and may be used only after the operator explicitly approves that billing. Never hide an average/high-usage flagship or an unapproved API model behind Fold as a just-in-case fallback. If no second model clears the cheap bar, use a one-model Fold route and tell the operator why.
+
+Simulate the real Fold context, normally `{ agentId: "passthrough", surface: "fold" }`, and a non-Fold passthrough context such as `{ agentId: "passthrough", scope: "auto-title", surface: "api" }`. Confirm the Fold rule wins only for Fold and that its primary and optional fallback are current catalogue references.
+
 ## ALWAYS simulate the REAL context before you confirm
 
 Never tell the operator a route is set until you have PROVEN it with
@@ -262,11 +285,12 @@ Rule-authoring examples (all through the `routing` tool -- it does the safe
 read-modify-write of the live table for you):
 
 ```jsonc
-// Fold passthrough on a cheap model:
+// Fold passthrough on the live audit's cheapest suitable reasoning chain.
+// Include the second entry only when it also clears the cheap-fallback rule:
 routing({ action: "set_rule", ruleId: "fold-passthrough",
   when: [{ provider: "surface", value: "fold" }],
   role: "passthrough",
-  models: ["anthropic/claude-haiku-4-5-20251001"] })
+  models: ["<current low-usage subscription reasoning model>", "<optional cheap fallback>"] })
 
 // Worker jobs on a coding chain (two AND-ed conditions):
 routing({ action: "set_rule", ruleId: "worker-jobs",
@@ -295,10 +319,9 @@ narrow actions preserve everything you didn't touch.
 
 ## Subscription first -- the billing rule
 
-The `models` tool marks every row `subscription: true|false`. Subscription
-models (ChatGPT/Claude/X Premium plans, Ollama Cloud) cost PLAN QUOTA;
-non-subscription models (API-key providers: openai, google, openrouter, or
-anthropic/xai connected via API key) cost REAL DOLLARS per token.
+The `models` tool marks every row `subscription: true|false`. A subscription row uses the operator's subsidised plan quota (ChatGPT, Claude, Kimi, X Premium, or Ollama Cloud) rather than adding a per-token API bill. It is still finite paid capacity with rate limits and fair-use ceilings. A non-subscription row uses an API credential and costs real money per token, including Anthropic or xAI when connected by API key rather than OAuth.
+
+`tokenUsage` is a relative usage tier within that provider, not a cross-provider price and not a dollar quote. On a subscription it tells you which model is likely to preserve more of the plan quota; on an API provider even a `low` row still incurs per-token spend. Use live pricing material when the operator needs a monetary comparison.
 
 Subscription does NOT mean free, unlimited, or self-hosted. In particular
 `cloud-ollama` is Ollama's HOSTED cloud service on a PAID monthly plan --

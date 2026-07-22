@@ -1,6 +1,6 @@
 ---
 name: ui-assistant
-description: "Site-assist behaviour for the Easy web UI: reading the operator's location from the hidden site-context marker on panel messages (URL, on-screen surface markers, coverage level), loading per-surface ui-* skills, acting on pages through gateway tools, and what to do when a page has no assist coverage yet. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
+description: "Site-assist behaviour for the Easy web UI: mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui-*, heal-* and domain skills, acting on pages through gateway tools, and handling pages without assist coverage. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
@@ -17,6 +17,14 @@ The web UI can open you in a side panel next to any page — shown to the operat
 ```
 
 `path` is the live URL, `markers` are the on-screen surface labels (page › tab › modal), `coverage` says how far your material extends, and `skills` names the `ui-*` skills holding that surface's material. The first message from a newly entered surface also carries `summary` (and `coverageNotes` / `context`) — the surface brief; later messages from the same surface stay slim, so look back to the most recent brief for that surface when you need it.
+
+## Search skills before every panel turn
+
+Before answering, explaining, diagnosing, or calling an action tool on EVERY Site Assist message, run `skills_search` using both the current surface (`path`, `title`, and markers) and the operator's actual intent. Repeat the search for each new operator message because either the page or the task can change between turns. A marker's `skills` list is authoritative page context, but it is not a substitute for this search.
+
+Load the smallest complete set of directly relevant results before proceeding. This normally includes the listed or discovered `ui-*` skill for how the page behaves, the narrowest `heal-*` skill when anything is broken or unexpected, and the underlying domain skill for the requested action (for example model routing, credentials, jobs, or Fold). A fault on a covered page often needs both its `ui-*` skill and its `heal-*` specialist. Do not stop after finding the first plausible skill, and do not load remotely related results just because their keywords overlap.
+
+Do not act from general platform knowledge while a relevant skill remains unsearched or unloaded. If the search finds no specific match, use `ui-assistant-sitemap` for page coverage or `heal` for fault routing, then state the coverage boundary before continuing from the marker and read-only evidence.
 
 ## Panel presence vs message location
 

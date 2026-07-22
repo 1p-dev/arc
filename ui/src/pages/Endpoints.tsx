@@ -34,7 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ChevronDown, Copy, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, FlaskConical, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // Types (gateway apikeys.* / endpoints.list payloads)
@@ -163,10 +163,10 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       "operator-only security action -- no agent tool is wired for it.",
   },
   summary:
-    "The LLM Endpoints page: the OpenAI-compatible HTTP endpoint that lets external apps call every model " +
-    "connected to this instance, plus the access keys those apps authenticate with. The endpoint card shows " +
-    "its base URL for SDKs and agents, the raw endpoint paths, model count and a copy-paste quickstart; the table below " +
-    "manages the keys (create, expiry, revoke).",
+    "The LLM Endpoints page: OpenAI-compatible HTTP endpoints that give external apps direct access to every model " +
+    "connected to this instance, plus the access keys those apps authenticate with. These are raw model streams, " +
+    "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
+    "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
   context:
     "The `models-providers` skill covers how the endpoint maps qualified models to Pi transports and what the " +
     "completions access grants. Key creation and revocation are deliberate operator security actions; " +
@@ -305,7 +305,7 @@ export default function Endpoints() {
         <PageHeader
           icon={KeyRound}
           title="LLM Endpoints"
-          description="API endpoints and access keys for calling Easy models from external apps."
+          description="OpenAI-compatible endpoints and access keys for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
           actions={
             <Button
               variant="outline"
@@ -318,6 +318,17 @@ export default function Endpoints() {
             </Button>
           }
         />
+
+        <div className="flex items-start gap-2.5 rounded-lg border border-[hsl(var(--status-info)/0.3)] bg-[hsl(var(--status-info)/0.1)] px-4 py-2.5">
+          <FlaskConical className="mt-0.5 h-9 w-9 shrink-0 text-[hsl(var(--status-info))]" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">Early access</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              LLM Endpoints is still in active development. It works, but please don't depend on it
+              for mission-critical work just yet.
+            </p>
+          </div>
+        </div>
 
         {missingMethod ? (
           <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3">
