@@ -48,6 +48,8 @@ If the target or existing file is uncertain, create an inbox note instead of gue
 
 An unchanged Memory Space guide requested again in the same conversation returns a short reuse notice. Reuse the earlier guide, or pass `refresh: true` only when it is no longer in context.
 
+An `EACCES` failure opening a Memory Space's `system/settings.json` means its workspace storage permissions are broken. Preserve the exact error and tell the operator; retries or an alternate write route do not repair that boundary.
+
 A bare `save_memory({ lesson: "..." })` has no destination and is refused.
 
 Use discovery when the operator has not named a Memory Space and you do not already know the correct target. If the operator names one, request its guide directly. If access is denied, tell the operator rather than routing around the boundary.
