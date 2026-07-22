@@ -147,7 +147,20 @@ describe("memory_system_create re-create semantics", () => {
     expect(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8")).toBe(
       "remembers support answers.\n",
     );
-    expect(fs.readFileSync(path.join(root, "READ.md"), "utf8")).not.toContain("general");
+    const read = fs.readFileSync(path.join(root, "READ.md"), "utf8");
+    const write = fs.readFileSync(path.join(root, "WRITE.md"), "utf8");
+    expect(read).toContain("remembers support answers.");
+    expect(read).toContain("Remember durable information here when it fits this description");
+    expect(read).toContain("Recall this Space when that knowledge may help");
+    expect(read).not.toContain("`memory/inbox/`");
+    expect(read).not.toContain("general");
+    expect(write).toContain("`memory/inbox/`");
+    expect(write).toContain("`memory/library/`");
+    expect(write).toContain("self-contained and easy to retrieve");
+    expect(write).toContain("provenance and uncertainty");
+    expect(write).not.toContain("memory/concepts");
+    expect(write).not.toContain("Engram will classify");
+    expect(write).not.toContain("general");
 
     const settings = JSON.parse(
       fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
@@ -212,6 +225,10 @@ describe("memory_system_create re-create semantics", () => {
       path.join(workspace, "memories", "full-summary", "SUMMARY.md"),
       "utf8",
     )).toBe(`${fullSummary}\n`);
+    expect(fs.readFileSync(
+      path.join(workspace, "memories", "full-summary", "READ.md"),
+      "utf8",
+    )).toContain(fullSummary);
   });
 
   it("pins a registered partial space before repairing its missing contracts", async () => {
@@ -282,6 +299,10 @@ describe("memory_system_create re-create semantics", () => {
       "READ.md",
     ]));
     expect(read).toContain("was restored because `READ.md` was missing");
+    expect(read).toContain("Purpose line.");
+    expect(read).toContain("Remember durable information here when it fits this description");
+    expect(read).toContain("Recall this Space when that knowledge may help");
+    expect(read).not.toContain("`memory/inbox/`");
     expect(read).not.toContain("sleep has not run yet");
     expect(write).toMatch(/^new engram space, not slept yet\n/);
     expect(write).toContain("Keep this rule.");

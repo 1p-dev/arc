@@ -53,7 +53,11 @@ describe("Engram directory mutation policy", () => {
   it("allows directory creation and deletion below curated and sharded zones", () => {
     const target = activeTarget();
 
-    for (const path of ["memory/concepts/people", "memory/library/2026/july"]) {
+    for (const path of [
+      "memory/concepts/people",
+      "memory/library/2026/july",
+      "memory/unclassified",
+    ]) {
       expectAllowed(target, { kind: "create-directory", path });
       expectAllowed(target, { kind: "delete-directory", path });
     }
@@ -91,15 +95,55 @@ describe("Engram directory mutation policy", () => {
     const target = activeTarget();
 
     for (const kind of ["create-directory", "delete-directory"] as const) {
-      for (const path of [
-        "memory/inbox",
-        "memory/library",
-        "memory/library/inbox",
-        "memory/unclassified",
-      ]) {
+      for (const path of ["memory/inbox", "memory/library", "memory/library/inbox"]) {
         expectDenied(target, { kind, path });
       }
     }
+  });
+
+  it("allows cleanup to remove guessed fallback roots but keeps reserved roots", () => {
+    const target = activeTarget({
+      zoneRootsExplicit: false,
+      zones: [
+        { path: "inbox", policy: "curated" },
+        { path: "concepts", policy: "curated" },
+        { path: "events", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "user", policy: "organize-once" },
+      ],
+    });
+
+    for (const path of ["memory/concepts", "memory/events", "memory/user"]) {
+      expectAllowed(target, { kind: "delete-directory", path });
+    }
+    for (const path of ["memory/inbox", "memory/library", "memory/library/inbox"]) {
+      expectDenied(target, { kind: "delete-directory", path });
+    }
+  });
+
+  it("keeps a legacy indexed root bounded while removing guessed fallback roots", () => {
+    const target = activeTarget({
+      layout: "legacy",
+      indexedRoot: ".",
+      zoneRootsExplicit: false,
+      zones: [
+        { path: "inbox", policy: "curated" },
+        { path: "concepts", policy: "curated" },
+        { path: "events", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "user", policy: "organize-once" },
+      ],
+    });
+
+    for (const path of ["concepts", "events", "user"]) {
+      expectAllowed(target, { kind: "delete-directory", path });
+    }
+    for (const path of ["inbox", "library", "system", "unmapped"]) {
+      expectDenied(target, { kind: "delete-directory", path });
+    }
+    expect(() =>
+      assertEngramMutationAllowed(target, { kind: "delete-directory", path: "." }),
+    ).toThrow("engram_mutation_path_invalid");
   });
 
   it("denies untouched, excluded and nested paths", () => {

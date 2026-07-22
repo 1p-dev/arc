@@ -32,7 +32,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | PDF documents | `pdf` | Creating, reading, editing, OCR, forms, rendering and final quality checks for PDFs |
 | PowerPoint & decks | `presentations` | Editable PPTX creation, customer templates, presentation design, rendering and final quality checks |
 | Skills & prompt control | `easy-skills-prompts` | Skills, learning loop, per-agent prompt config, bootstrap files, update delivery |
-| Memory & search | `easy-memory-search` | Search / Work / Save loop, memory styles, Engram tiers, Fold, the unified `context_search` |
+| Memory & search | `easy-memory-search` | Search / Work / Save loop, Memory Spaces, Engram sleep, Fold, the unified `context_search` |
 | Unified search | `easy-context-search` | Deeper detail on `context_search` — how to query, when to narrow |
 | Models & auth | `easy-models-auth` | Providers supported, auth methods, how to switch models per session / agent / globally |
 | Voice | `easy-voice` | Real-time voice chat, interrupt behaviour, how voice composes with flows, jobs, and preview |
@@ -55,7 +55,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 - **The team.** Ten built-in agents (Agency the main, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, Sam the generalist, Debugger, Coordinator, Passthrough). Forge more with `agent_create`.
 - **Two ways to run work.** One-off multi-agent work -> **job** (coordinator plans, workers execute, operator approves gates). Repeatable, auditable, or event-driven process -> **flow** (Flowdown).
 - **Flow lifecycle.** A flow starts as readable `FLOW.md`, passes lint, is compiled by an LLM into an executable artifact, is accepted as a build, then runs through the Flowdown runtime. Automatic starts come from approved providers that emit events into accepted builds.
-- **Memory.** Agents run a Search / Work / Save loop. Memory lives in tiered markdown (Engram), with semantic search (Fold) and a full-text index on top. `context_search` is the single read entry point.
+- **Memory.** Agents run a Search / Work / Save loop. Durable knowledge lives in Memory Spaces, Engram organises it during sleep, and Fold plus the full-text index make it searchable. `context_search` is the single read entry point.
 - **Canvas.** A live preview pane sits beside chat. Writes auto-refresh. Wide mode is mandatory for documents, sites, and collaborative editing.
 - **Voice.** Every agent can be spoken to with full interrupt; the LLM session and memory are the same as text chat.
 - **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.

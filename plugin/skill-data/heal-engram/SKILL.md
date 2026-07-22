@@ -29,7 +29,7 @@ Use the affected slug from `engram_status`, then inspect the narrowest relevant 
 
 - `memory_system_list`, `memory_system_get` and `memory_system_settings_get` for registration, enabled state, thresholds, paths and pending inbox work.
 - `context_search` for a Fold retrieval check. Use `fold_sources` and the `fold-api` skill when the binding or index is the suspected layer.
-- Workspace inspection tools for the registered root and its `README.md`, `READ.md`, `WRITE.md` and `system/access.json`. The contracts must describe the real layout and grant the access the run needs.
+- Workspace inspection tools for the registered root and its `README.md`, `READ.md`, `WRITE.md` and `system/access.json`. `READ.md` must describe when the Space applies, `WRITE.md` must name only usable intake paths and note guidance, and access must grant what the run needs.
 - Queue status, `lastScanAt` and `nextScanAt` from `engram_status` to distinguish a scheduled wait from a stalled run.
 
 Preserve the exact error, affected slug, paths and timestamps before changing state.

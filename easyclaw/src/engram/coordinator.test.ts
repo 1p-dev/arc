@@ -20,6 +20,11 @@ import {
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
 } from "./store.js";
+import {
+  ENGRAM_DEFAULT_THRESHOLD_FILES,
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+  ENGRAM_SCHEDULE_MIGRATION_META_KEY,
+} from "./types.js";
 import type { EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
 vi.mock("../easy-db/database.js", () => ({
@@ -82,6 +87,9 @@ async function flushMicrotasks(): Promise<void> {
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migrateEasyDb(db);
+  db.prepare("UPDATE easy_meta SET value = 'completed:test' WHERE key = ?").run(
+    ENGRAM_SCHEDULE_MIGRATION_META_KEY,
+  );
   openDatabases.push(db);
   return db;
 }
@@ -2733,6 +2741,45 @@ describe("Engram coordinator safety loop", () => {
       }),
     ]);
     expect(listMemorySpaces).toHaveBeenCalledTimes(1);
+  });
+
+  it("admits the complete provider inventory before completing the schedule migration", async () => {
+    const db = createDb();
+    db.prepare("UPDATE easy_meta SET value = 'pending' WHERE key = ?").run(
+      ENGRAM_SCHEDULE_MIGRATION_META_KEY,
+    );
+    const adapter = createAdapter(
+      () => ({
+        hasWork: false,
+        inboxFiles: 0,
+        pendingKeys: [],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["requested-memory", "unrequested-memory"],
+    );
+    adapter.listMemorySpaces = () =>
+      ["requested-memory", "unrequested-memory"].map((slug) => ({
+        slug,
+        title: slug,
+        sleepEnabled: true,
+        thresholdFiles: 7,
+        thresholdMinutes: 90,
+      }));
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    await coordinator.getMemoryStates(["requested-memory"]);
+
+    for (const slug of ["requested-memory", "unrequested-memory"]) {
+      expect(getEngramMemorySettings(slug, db)).toMatchObject({
+        thresholdFiles: ENGRAM_DEFAULT_THRESHOLD_FILES,
+        thresholdMinutes: ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+      });
+    }
+    expect(
+      db.prepare("SELECT value FROM easy_meta WHERE key = ?")
+        .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
+    ).toEqual({ value: expect.stringMatching(/^completed:/) });
   });
 
   it("pins one target binding through launch and faults if it changes after session start", async () => {

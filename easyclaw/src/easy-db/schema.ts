@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  ENGRAM_DEFAULT_THRESHOLD_FILES,
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
   ENGRAM_RUN_DAILY_HISTORY_LIMIT,
   ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
+  ENGRAM_SCHEDULE_MIGRATION_META_KEY,
 } from "../engram/types.js";
 import {
   DEFAULT_PROJECT_AGENT_IDS,
@@ -11,7 +14,8 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 24;
+const ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION = 25;
+const EASY_DB_SCHEMA_VERSION = ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -643,8 +647,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
       slug              TEXT PRIMARY KEY CHECK (length(trim(slug)) > 0),
       title             TEXT,
       sleep_enabled     INTEGER NOT NULL DEFAULT 1 CHECK (sleep_enabled IN (0, 1)),
-      threshold_files   INTEGER NOT NULL DEFAULT 10 CHECK (threshold_files >= 1),
-      threshold_minutes INTEGER NOT NULL DEFAULT 60 CHECK (threshold_minutes >= 1),
+      threshold_files   INTEGER NOT NULL DEFAULT ${ENGRAM_DEFAULT_THRESHOLD_FILES} CHECK (threshold_files >= 1),
+      threshold_minutes INTEGER NOT NULL DEFAULT ${ENGRAM_DEFAULT_THRESHOLD_MINUTES} CHECK (threshold_minutes >= 1),
       discovered_at     TEXT,
       last_sleep_at     TEXT,
       last_started_at   TEXT,
@@ -1131,8 +1135,37 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
     for (const agentId of DEFAULT_PROJECT_AGENT_IDS) seedAgent.run(agentId, now);
   }
-  db.prepare(
-    `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  ).run(String(EASY_DB_SCHEMA_VERSION));
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Re-read after taking the write lock so two rolling processes cannot
+    // both apply a one-time reset around an intervening operator edit.
+    const lockedVersionRow = db
+      .prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'")
+      .get() as { value: string } | undefined;
+    const lockedSchemaVersion = Number(lockedVersionRow?.value ?? 0);
+    // Version 25 deliberately resets every existing per-space schedule,
+    // including customised values. This is a one-time fleet-wide reduction in
+    // automatic run frequency; later operator edits survive normal migrations.
+    if (
+      !Number.isFinite(lockedSchemaVersion) ||
+      lockedSchemaVersion < ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION
+    ) {
+      db.prepare(
+        `UPDATE engram_memory_settings
+            SET threshold_files = ?, threshold_minutes = ?, updated_at = ?`,
+      ).run(ENGRAM_DEFAULT_THRESHOLD_FILES, ENGRAM_DEFAULT_THRESHOLD_MINUTES, now);
+      db.prepare(
+        `INSERT INTO easy_meta (key, value) VALUES (?, 'pending')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      ).run(ENGRAM_SCHEDULE_MIGRATION_META_KEY);
+    }
+    db.prepare(
+      `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(String(EASY_DB_SCHEMA_VERSION));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

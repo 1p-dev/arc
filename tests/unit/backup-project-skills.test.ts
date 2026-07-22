@@ -122,7 +122,7 @@ async function stageExport(record: ExportRecord): Promise<string> {
 }
 
 describe("project skill backup schema v6", () => {
-  it("includes each selected project's Memory Space writer override as a dependency", async () => {
+  it("does not treat a legacy Memory Space writer setting as a project-skill dependency", async () => {
     const first = createProject({ name: "First project" });
     const second = createProject({ name: "Second project" });
     const skillName = "memory-style-project-notes";
@@ -181,24 +181,24 @@ describe("project skill backup schema v6", () => {
       true,
       { projectIds: [first.id] },
     );
-    expect(firstOnly.map((entity) => `${entity.type}:${entity.id}`)).toContain(
-      `projectSkill:${projectSkillEntityId(firstSkill)}`,
-    );
-    expect(firstOnly.map((entity) => `${entity.type}:${entity.id}`)).not.toContain(
-      `projectSkill:${projectSkillEntityId(secondSkill)}`,
-    );
+    const firstOnlyIds = firstOnly.map((entity) => `${entity.type}:${entity.id}`);
+    expect(firstOnlyIds).toEqual(expect.arrayContaining([
+      "workspace:workspace-project-notes",
+      "memorySystem:project-notes",
+    ]));
+    expect(firstOnlyIds.filter((id) => id.startsWith("projectSkill:"))).toEqual([]);
 
     const both = await resolveSelection(
       { memorySystems: ["project-notes"] },
       true,
       { projectIds: [first.id, second.id] },
     );
-    expect(both.map((entity) => `${entity.type}:${entity.id}`)).toEqual(expect.arrayContaining([
-      `projectSkill:${projectSkillEntityId(firstSkill)}`,
-      `projectSkill:${projectSkillEntityId(secondSkill)}`,
+    const bothIds = both.map((entity) => `${entity.type}:${entity.id}`);
+    expect(bothIds).toEqual(expect.arrayContaining([
       "workspace:workspace-project-notes",
       "memorySystem:project-notes",
     ]));
+    expect(bothIds.filter((id) => id.startsWith("projectSkill:"))).toEqual([]);
   });
 
   it("restores the project before its complete skill bundle and visibility", async () => {

@@ -18,6 +18,9 @@ export type EngramRunTerminalStatus = Exclude<EngramRunStatus, "running">;
 
 export const ENGRAM_RUN_DETAIL_HISTORY_LIMIT = 200;
 export const ENGRAM_RUN_DAILY_HISTORY_LIMIT = 200;
+export const ENGRAM_DEFAULT_THRESHOLD_FILES = 15;
+export const ENGRAM_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
+export const ENGRAM_SCHEDULE_MIGRATION_META_KEY = "engram_schedule_defaults_v25";
 
 export type EngramCoordinatorSettings = {
   enabled: boolean;
@@ -132,6 +135,8 @@ export type EngramTargetBinding = {
   indexedRoot: string;
   /** Frozen target-relative roots owned by nested Memory Spaces. */
   excludedRoots: string[];
+  /** False only for compatibility fallback zones. Missing means explicit for old bindings. */
+  zoneRootsExplicit?: boolean;
   /** Frozen, indexed-root-relative mutation policy for this exact run. */
   zones: Array<{
     path: string;

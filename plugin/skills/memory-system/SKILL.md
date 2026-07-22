@@ -17,8 +17,8 @@ Guide the operator in plain English, then use the dedicated `memory_system_*` to
 ### Critical rules
 
 1. Do not ask about folders, categories, naming schemes or taxonomy. A new Memory Space starts neutral. Engram discovers and maintains its useful shape from material that actually arrives.
-2. Do not inspect another Memory Space as a template and do not load a `memory-style-*` skill for ordinary creation. Those skills remain compatibility protocols for existing spaces that already name one.
-3. Draft the concise `README.md` identity document as the creating agent and pass it to the create tool, which writes it immediately. Do not draft `READ.md` or `WRITE.md`; the tool writes provisional contracts. Its `WRITE.md` begins `new engram space, not slept yet`, which tells Engram to establish the first real contract during sleep.
+2. Do not inspect another Memory Space as a template or select a `memory-style-*` skill for a new Space. Current routing never auto-loads or injects these compatibility protocols. Load one by exact name only when an existing legacy Space's own contract or explicit operator configuration names it, and stop after Engram cleanup replaces that contract.
+3. Draft the concise `README.md` identity document as the creating agent and pass it to the create tool, which writes it immediately. Do not draft `READ.md` or `WRITE.md`; the tool seeds `READ.md` from the summary and writes provisional intake guidance. Its `WRITE.md` begins `new engram space, not slept yet`, which tells Engram to refine both agent-facing guides during the first sleep.
 4. Create only through `memory_system_create`. Never use shell or workspace file tools to scaffold a Memory Space.
 5. Re-creating an existing slug is a metadata refresh, not an edit or repair. It must not overwrite or reshape the existing files.
 
@@ -76,7 +76,7 @@ Do not pass a category list, extra folders, a style skill, or authored READ/WRIT
     library/
 ```
 
-`README.md` holds identity and purpose. `SUMMARY.md` is the short description shown with agent search results. `memory/inbox/` is the normal durable intake, `memory/library/` is for source or reference files that should remain intact, and `system/` is operator metadata and is not searched. Engram may create other folders later when the stored knowledge justifies them, then keeps SUMMARY, READ and WRITE accurate.
+`README.md` holds identity and purpose. `SUMMARY.md` is the short description shown with agent search results and is copied into the initial `READ.md`. `READ.md` tells agents what belongs in the Space and when to use it. `WRITE.md` gives only intake and note guidance. `memory/inbox/` is the normal durable intake, `memory/library/` is for source or reference files that should remain intact, and `system/` is operator metadata and is not searched. Engram may create other folders later when the stored knowledge justifies them; that internal taxonomy does not belong in READ or WRITE.
 
 Check `fold_indexing` before declaring success. It should be verified/indexed. If indexing cannot be verified, call `memory_system_attach_fold`; if repair fails, tell the operator that recall will not work until Fold is repaired.
 
@@ -86,9 +86,9 @@ Then offer to fill the new space. If they agree, load `memory-building` and hand
 
 Sleep is the background pass that admits pending inbox work, preserves useful detail, classifies it, merges related knowledge and evolves the Memory Space's own retrieval shape.
 
-The first eligible sleep for a new space is also its initial shaping and cleanup pass. It removes the provisional new-space marker only after it has established an accurate WRITE contract. Later cleanup passes are scheduled separately from ordinary consolidation.
+The first eligible sleep for a new space is also its initial shaping and cleanup pass. It removes the provisional new-space marker only after READ and WRITE have their accurate, distinct agent-facing roles. Later cleanup passes are scheduled separately from ordinary consolidation.
 
-The gateway database owns scheduling, queue state, run history and safety controls. Normal defaults are enabled, 10 pending files and 60 minutes. Starts for the same Memory Space are never closer than 60 minutes. The global concurrency default is two.
+The gateway database owns scheduling, queue state, run history and safety controls. Normal defaults are enabled, 15 pending files and 48 hours. Starts for the same Memory Space are never closer than 60 minutes. The global concurrency default is two.
 
 Use `memory_system_settings_get` and `memory_system_settings_set` to inspect or change per-space thresholds. Use `memory_system_sleep_trigger` for a manual eligible run. Use `engram_status` for coordinator diagnostics.
 
@@ -96,7 +96,7 @@ Disable sleep only for a deliberately operator-maintained archive or similarly d
 
 ## Existing spaces
 
-Existing files, taxonomies, explicit zones, style skills and migrated legacy layouts are grandfathered. Do not flatten or replace them with the neutral bootstrap. Read their current contracts before changing settings or content.
+Existing files, taxonomies, explicit zones and migrated legacy layouts are grandfathered. Do not flatten or replace them with the neutral bootstrap. Read their current contracts before changing settings or content.
 
 ## Tool reference
 

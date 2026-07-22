@@ -104,7 +104,7 @@ describe("Engram coordinator bridge", () => {
     });
   });
 
-  it("writes non-sleep contract settings and delegates sleep settings", async () => {
+  it("writes non-sleep contract settings, preserves inert metadata and delegates sleep settings", async () => {
     const settings = await writeCoordinatedMemorySettings("main-memory", {
       sleep: { enabled: true, threshold_files: 15, threshold_minutes: 120 },
       memory_write_skill: "memory-style-notebook",
@@ -120,7 +120,7 @@ describe("Engram coordinator bridge", () => {
     });
     expect(mocks.writeSettings).toHaveBeenNthCalledWith(1, "Z:/memory/main", {
       sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },
-      memory_write_skill: "memory-style-notebook",
+      memory_write_skill: "memory-style-agent-history",
       zones: [{ path: "inbox", policy: "curated" }],
       space_kind: "agent",
       owner_agent_id: "main",
@@ -131,6 +131,7 @@ describe("Engram coordinator bridge", () => {
       threshold_files: 15,
       threshold_minutes: 120,
     });
+    expect(settings.memory_write_skill).toBe("memory-style-agent-history");
     expect(mocks.applySettings).toHaveBeenCalledWith("main-memory");
   });
 

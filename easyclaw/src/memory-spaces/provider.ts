@@ -120,16 +120,21 @@ export type MemorySpaceSnapshot = MemorySpaceDescriptor & {
   layout: "legacy" | "two-zone";
   indexedRoot: string;
   nestedRoots: string[];
+  /** False only when zones came from a compatibility fallback. Missing is treated as true. */
+  zoneRootsExplicit?: boolean;
   zones: MemorySpaceZone[];
   contracts: {
     /** Memory Space identity and human-facing purpose. */
     readme: string;
     /** Optional canonical agent-search description, supplied without clipping. */
     summary: string | null;
+    /** Agent-facing purpose and remember/recall cues. */
     read: string;
+    /** Agent-facing intake paths and retrievable-note guidance. */
     write: string;
     /** Engram-owned working notes at the Memory Space root, when present. */
     notes: string | null;
+    /** Deprecated compatibility field. Providers must return null. */
     writeSkill: {
       name: string;
       body: string;

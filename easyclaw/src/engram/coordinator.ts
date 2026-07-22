@@ -38,7 +38,6 @@ import {
   claimNextEngram,
   countActiveEngrams,
   disableEngramMemoryAfterScanFailure,
-  discoverEngramMemorySettings,
   enqueueEngram,
   finishEngramRun,
   getActiveEngramBySession,
@@ -63,6 +62,7 @@ import {
   recoverExpiredEngramLeases,
   recoverEngramLeases,
   clearEngramCircuitCooldown,
+  completeEngramScheduleMigrationAfterInventory,
   reenableEngramCircuit,
   syncEngramMemoryInventory,
   updateEngramCoordinatorSettings,
@@ -458,6 +458,7 @@ export class EngramCoordinator {
     }
     importLegacyEngramSettings(spaces, this.db);
     syncEngramMemoryInventory(spaces, this.db);
+    completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
     if (await this.failRemovedActiveMemorySpace(spaces)) return;
     if (await this.failChangedActiveTarget(adapter)) return;
     const registered = new Set(spaces.map((space) => space.slug.trim()).filter(Boolean));
@@ -2149,6 +2150,7 @@ export class EngramCoordinator {
       const spaces = await adapter.listMemorySpaces();
       importLegacyEngramSettings(spaces, this.db);
       syncEngramMemoryInventory(spaces, this.db);
+      completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
       memory = getEngramMemorySettings(normalized, this.db);
     }
     if (!memory) throw new Error("engram_memory_space_not_found");
@@ -2210,13 +2212,10 @@ export class EngramCoordinator {
     const known = new Set(settings.map((memory) => memory.slug));
     const missing = normalized.filter((slug) => !known.has(slug));
     if (missing.length > 0) {
-      const missingSet = new Set(missing);
       const spaces = await this.runtimeAdapter().listMemorySpaces();
-      for (const space of spaces) {
-        if (missingSet.has(space.slug.trim())) {
-          discoverEngramMemorySettings(space, this.db);
-        }
-      }
+      importLegacyEngramSettings(spaces, this.db);
+      syncEngramMemoryInventory(spaces, this.db);
+      completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
       settings = listEngramMemorySettingsForSlugs(normalized, this.db);
     }
 

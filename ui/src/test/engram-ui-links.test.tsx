@@ -100,7 +100,7 @@ const snapshot: EngramCoordinatorSnapshot = {
 };
 
 const memorySettings: MemorySystemSettings = {
-  sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
+  sleep: { threshold_files: 15, threshold_minutes: 2_880, enabled: true },
   memory_write_skill: null,
 };
 
@@ -147,6 +147,9 @@ describe("Engram UI links", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ask your agent for more information" }));
 
+    expect(screen.getByLabelText("When inbox has at least")).toHaveValue(15);
+    expect(screen.getByLabelText("…or every")).toHaveValue(48);
+    expect(screen.getByText("hours")).toBeInTheDocument();
     expect(screen.getByText(/Starts for the same Memory Space/)).toHaveTextContent(
       "Starts for the same Memory Space remain at least one hour apart. The coordinator starts up to its configured limit and queues extra runs.",
     );

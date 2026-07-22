@@ -256,8 +256,8 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 
   // Memory provisioning is no longer wired into the workspace bootstrap.
   // On fresh installs the core-agent provisioner (`ensureCoreAgents` in
-  // agent-provision.ts) creates a dedicated `~/.openclaw/workspaces/mem-main/`
-  // V2 memory system with the personal-notebook style and registers it.
+  // agent-provision.ts) creates a neutral in-workspace V2 memory system and
+  // registers it; Engram derives its shape from real material.
   // On upgraded installs an existing `<main-ws>/engram/` (legacy or 0.2.2-
   // upgraded) is picked up by `scanForMemorySystems` and registered.
 

@@ -46,8 +46,9 @@ function snapshot(
         params.summary === undefined
           ? "Travel preferences, plans and past outcomes.\n"
           : params.summary,
-      read: "# Read\nFind trips by destination.\n",
-      write: "# Write\nKeep the final newline.\n",
+      read: "# When to use travel memory\nTravel preferences, plans and past outcomes. Remember durable travel context here and recall it when it may help a trip.\n",
+      write:
+        "# Writing to travel memory\nPut ordinary notes in `memory/inbox/` and intact sources in `memory/library/`. Make each note self-contained and retrievable.\n",
       notes: params.notes === undefined ? "# Notes\n- 2026-07-22: Review trips.\n" : params.notes,
       writeSkill: {
         name: "memory-style-travel",
@@ -154,7 +155,7 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("## Writable zone policy");
     expect(entry.text).toContain("- Fold-indexed root: `memory/`.");
     expect(entry.text).toContain("mounted zones already appear as `untouched`");
-    expect(entry.text).toContain("Configured zone roots are permanent boundaries");
+    expect(entry.text).toContain("Explicitly configured zone roots are permanent boundaries");
     expect(entry.text).toContain("- `memory/inbox/`: `curated`");
     expect(entry.text).toContain("- `memory/trips/`: `curated`");
     expect(entry.text).toContain("- `memory/drop/`: `organize-once`");
@@ -162,8 +163,16 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(entry.text).toContain("This file is read-only in this run.");
     expect(entry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
+    expect(entry.text).toContain(
+      "The Memory Space's purpose and remember/recall guidance is injected here:",
+    );
     expect(entry.text).toContain("Scoped workspace tool path: `READ.md`");
+    expect(entry.text).toContain(
+      "The Memory Space's intake and retrievable-note guidance is injected here:",
+    );
     expect(entry.text).toContain("Scoped workspace tool path: `WRITE.md`");
+    expect(entry.text).not.toContain("recall-routing contract");
+    expect(entry.text).not.toContain("filing contract");
     expect(entry.text).toContain("Scoped workspace tool path: `NOTES.md`");
     expect(entry.text).toContain('Read-only source path: "/data/agents/travel-agent/ROLE.md".');
     expect(entry.text).toContain("scoped workspace tool path `memory/inbox/holiday-note.md`");
@@ -172,12 +181,27 @@ describe("Engram session context", () => {
     expect(entry.text).toContain(
       "Manifest scoped workspace tool path: `memory/drop/.organized.json`",
     );
-    expect(entry.text).toContain('## Canonical write protocol ("memory-style-travel")');
-    expect(entry.text).toContain("File durable travel knowledge by subject.");
+    expect(entry.text).not.toContain("Canonical write protocol");
+    expect(entry.text).not.toContain("Legacy maintenance protocol");
+    expect(entry.text).not.toContain("memory-style-travel");
+    expect(entry.text).not.toContain("File durable travel knowledge by subject.");
     expect(entry.text).toContain(
       "Injected read-only; unavailable through the scoped workspace tools.",
     );
     expect(entry.text).toContain("Process the admitted work now.");
+  });
+
+  it("labels compatibility fallback roots as removable while reserving intake roots", () => {
+    const target = snapshot();
+    target.zoneRootsExplicit = false;
+    const binding = targetBindingFromMemorySpaceSnapshot(target);
+    const entry = buildEntry(target, "# Travel agent");
+
+    expect(binding.zoneRootsExplicit).toBe(false);
+    expect(entry.text).toContain("compatibility fallback policies, not permanent directory roots");
+    expect(entry.text).toContain("Empty fallback roots may be deleted");
+    expect(entry.text).toContain("`inbox/` and `library/` remain reserved");
+    expect(entry.text).not.toContain("Explicitly configured zone roots are permanent boundaries");
   });
 
   it("injects cleanup as one read-only file and keeps one cleanup-first completion flow", () => {

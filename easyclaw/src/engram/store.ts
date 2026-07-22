@@ -27,7 +27,13 @@ import type {
   EngramTargetBinding,
   EngramTriggerKind,
 } from "./types.js";
-import { ENGRAM_RUN_DAILY_HISTORY_LIMIT, ENGRAM_RUN_DETAIL_HISTORY_LIMIT } from "./types.js";
+import {
+  ENGRAM_DEFAULT_THRESHOLD_FILES,
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+  ENGRAM_RUN_DAILY_HISTORY_LIMIT,
+  ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
+  ENGRAM_SCHEDULE_MIGRATION_META_KEY,
+} from "./types.js";
 
 type CoordinatorSettingsRow = {
   enabled: number;
@@ -260,6 +266,7 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
   const foldEndpointUrl = nullableString(parsed.foldEndpointUrl);
   const layout = parsed.layout;
   const indexedRoot = typeof parsed.indexedRoot === "string" ? parsed.indexedRoot.trim() : "";
+  const zoneRootsExplicit = parsed.zoneRootsExplicit;
   const rawExcludedRoots = parsed.excludedRoots;
   const rawZones = parsed.zones;
   const validRelativePath = (value: string, allowDot = false) => {
@@ -308,6 +315,7 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
     foldEndpointUrl === undefined ||
     (layout !== "legacy" && layout !== "two-zone") ||
     !validRelativePath(indexedRoot, true) ||
+    (zoneRootsExplicit !== undefined && typeof zoneRootsExplicit !== "boolean") ||
     excludedRoots.length !==
       (Array.isArray(rawExcludedRoots)
         ? rawExcludedRoots.length
@@ -333,6 +341,7 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
     layout,
     indexedRoot,
     excludedRoots,
+    ...(zoneRootsExplicit === undefined ? {} : { zoneRootsExplicit }),
     zones,
   };
 }
@@ -990,6 +999,42 @@ export function syncEngramMemoryInventory(
     rollback(db, error);
   }
   return { ...result, discovered: spaces.length };
+}
+
+/**
+ * Finish the fleet-wide v25 schedule reset only after one complete provider
+ * inventory has been admitted. This catches legacy Spaces that were absent
+ * from easy.db when the schema migration ran, without affecting later
+ * operator changes or newly created Spaces.
+ */
+export function completeEngramScheduleMigrationAfterInventory(
+  inventorySize: number,
+  db: DatabaseSync = getEasyDb(),
+): boolean {
+  if (inventorySize < 1) return false;
+  const updatedAt = nowIso();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const marker = db
+      .prepare("SELECT value FROM easy_meta WHERE key = ?")
+      .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY) as { value: string } | undefined;
+    if (marker?.value !== "pending") {
+      db.exec("COMMIT");
+      return false;
+    }
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET threshold_files = ?, threshold_minutes = ?, updated_at = ?`,
+    ).run(ENGRAM_DEFAULT_THRESHOLD_FILES, ENGRAM_DEFAULT_THRESHOLD_MINUTES, updatedAt);
+    db.prepare("UPDATE easy_meta SET value = ? WHERE key = ?").run(
+      `completed:${updatedAt}`,
+      ENGRAM_SCHEDULE_MIGRATION_META_KEY,
+    );
+    db.exec("COMMIT");
+    return true;
+  } catch (error) {
+    rollback(db, error);
+  }
 }
 
 export function listEngramMemorySettings(db: DatabaseSync = getEasyDb()): EngramMemorySettings[] {

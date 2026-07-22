@@ -158,39 +158,37 @@ const MEMORY_DETAIL_ASSIST_DEFS = [
   }),
   defineAssist({
     id: "memory-space-read",
-    title: "Memory Space: Read policy",
+    title: "Memory Space: Read guidance",
     coverage: {
       level: "partial",
-      notes: "The assistant can explain the recall policy; editing the contract is done on the page.",
+      notes: "The assistant can explain when this Space should be used; editing the guidance is done on the page.",
     },
     summary:
-      "The Read tab shows the Space's recall contract: what agents should retrieve, what to prioritise and how " +
-      "material from this Space should be used.",
+      "The Read tab says what belongs in this Space, when agents should remember it here and when recalling it may help.",
     skills: ["ui-memories"],
     prompts: [
       {
         id: "review-read-policy",
-        label: "Review the recall policy",
-        prompt: "Review this Memory Space's read policy and suggest any useful corrections.",
+        label: "Review the use guidance",
+        prompt: "Review when agents should use this Memory Space and suggest any useful corrections.",
       },
     ],
   }),
   defineAssist({
     id: "memory-space-write",
-    title: "Memory Space: Write policy",
+    title: "Memory Space: Write guidance",
     coverage: {
       level: "partial",
-      notes: "The assistant can follow and explain the filing policy; editing the contract is done on the page.",
+      notes: "The assistant can explain the intake and note guidance; editing it is done on the page.",
     },
     summary:
-      "The Write tab shows the Space's filing contract: what belongs here, where new notes or retained sources " +
-      "land, and what must stay out.",
+      "The Write tab shows where new notes or retained sources land, what a useful note must contain and any safety restrictions.",
     skills: ["ui-memories"],
     prompts: [
       {
         id: "review-write-policy",
-        label: "Review the filing policy",
-        prompt: "Review this Memory Space's write policy and suggest any useful corrections.",
+        label: "Review the write guidance",
+        prompt: "Review this Memory Space's intake and note guidance and suggest any useful corrections.",
       },
     ],
   }),
@@ -1685,10 +1683,11 @@ export function SleepEditor({
   sleepFaultReason: string | null;
 }) {
   const gw = useContext(GatewayContext);
-  const [thresholdFiles, setThresholdFiles] = useState(settings?.sleep.threshold_files ?? 10);
-  const [thresholdMinutes, setThresholdMinutes] = useState(Math.max(60, settings?.sleep.threshold_minutes ?? 60));
+  const [thresholdFiles, setThresholdFiles] = useState(settings?.sleep.threshold_files ?? 15);
+  const [thresholdHours, setThresholdHours] = useState(
+    Math.max(60, settings?.sleep.threshold_minutes ?? 48 * 60) / 60,
+  );
   const [enabled, setEnabled] = useState(settings?.sleep.enabled ?? true);
-  const [styleSkill, setStyleSkill] = useState(settings?.memory_write_skill ?? "");
   const [saving, setSaving] = useState(false);
   const [triggering, setTriggering] = useState(false);
   const sleepSessionPath = sleepSessionKey
@@ -1699,24 +1698,27 @@ export function SleepEditor({
   useEffect(() => {
     if (!settings) return;
     setThresholdFiles(settings.sleep.threshold_files);
-    setThresholdMinutes(Math.max(60, settings.sleep.threshold_minutes));
+    setThresholdHours(Math.max(60, settings.sleep.threshold_minutes) / 60);
     setEnabled(settings.sleep.enabled);
-    setStyleSkill(settings.memory_write_skill ?? "");
   }, [settings]);
 
   const isDirty =
     settings != null &&
     (thresholdFiles !== settings.sleep.threshold_files ||
-      thresholdMinutes !== Math.max(60, settings.sleep.threshold_minutes) ||
-      enabled !== settings.sleep.enabled ||
-      (styleSkill.trim() || null) !== settings.memory_write_skill);
+      Math.round(thresholdHours * 60) !== Math.max(60, settings.sleep.threshold_minutes) ||
+      enabled !== settings.sleep.enabled);
 
   async function save() {
+    if (!settings) return;
     setSaving(true);
     try {
       await setMemorySystemSettings(gw, slug, {
-        sleep: { threshold_files: thresholdFiles, threshold_minutes: thresholdMinutes, enabled },
-        memory_write_skill: styleSkill.trim() ? styleSkill.trim() : null,
+        ...settings,
+        sleep: {
+          threshold_files: thresholdFiles,
+          threshold_minutes: Math.round(thresholdHours * 60),
+          enabled,
+        },
       });
       toast.success("Settings saved");
     } catch (e) {
@@ -1810,23 +1812,6 @@ export function SleepEditor({
         </div>
       </div>
 
-      <div className="border-t pt-5 mb-5">
-        <Label htmlFor={`style-skill-${slug}`} className="text-sm font-medium">Write protocol skill</Label>
-        <p className="text-xs text-muted-foreground mt-0.5 mb-2">
-          A <code className="text-xs">memory-style-*</code> skill that carries the canonical writer rules for this system.
-          When set, <code className="text-xs">save_memory</code> points the agent at this skill alongside the system's WRITE.md.
-          Leave empty to make WRITE.md the only source.
-        </p>
-        <Input
-          id={`style-skill-${slug}`}
-          type="text"
-          value={styleSkill}
-          onChange={(e) => setStyleSkill(e.target.value)}
-          placeholder="e.g. memory-style-agent-history"
-          className="font-mono text-sm"
-        />
-      </div>
-
       <div className="border-t pt-5">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -1843,7 +1828,7 @@ export function SleepEditor({
               <Input
                 id={`threshold-files-${slug}`}
                 type="number"
-                min={60}
+                min={1}
                 value={thresholdFiles}
                 onChange={(e) => setThresholdFiles(Math.max(1, parseInt(e.target.value, 10) || 1))}
                 disabled={!enabled}
@@ -1853,18 +1838,19 @@ export function SleepEditor({
             </div>
           </div>
           <div>
-            <Label htmlFor={`threshold-minutes-${slug}`} className="text-xs text-muted-foreground">…or every</Label>
+            <Label htmlFor={`threshold-hours-${slug}`} className="text-xs text-muted-foreground">…or every</Label>
             <div className="flex items-center gap-2 mt-1">
               <Input
-                id={`threshold-minutes-${slug}`}
+                id={`threshold-hours-${slug}`}
                 type="number"
                 min={1}
-                value={thresholdMinutes}
-                onChange={(e) => setThresholdMinutes(Math.max(60, parseInt(e.target.value, 10) || 60))}
+                step={0.25}
+                value={thresholdHours}
+                onChange={(e) => setThresholdHours(Math.max(1, parseFloat(e.target.value) || 1))}
                 disabled={!enabled}
                 className="w-24"
               />
-              <span className="text-sm text-muted-foreground">minutes</span>
+              <span className="text-sm text-muted-foreground">hours</span>
             </div>
           </div>
         </div>

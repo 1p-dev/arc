@@ -8,9 +8,14 @@ import {
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
 } from "./policy.js";
 import {
+  ENGRAM_DEFAULT_THRESHOLD_FILES,
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+} from "./types.js";
+import {
   cancelActiveEngram,
   clearEngramCircuitCooldown,
   claimNextEngram,
+  completeEngramScheduleMigrationAfterInventory,
   enqueueEngram,
   faultEngramQueueItem,
   finishEngramRun,
@@ -117,6 +122,7 @@ function prepare(
         layout: "two-zone",
         indexedRoot: "memory",
         excludedRoots: ["memory/nested"],
+        zoneRootsExplicit: false,
         zones: [{ path: "inbox", policy: "curated" }],
       },
       pendingSnapshot,
@@ -169,7 +175,7 @@ afterEach(() => {
 });
 
 describe("Engram coordinator store", () => {
-  it("round-trips frozen nested Memory Space exclusions in durable bindings", () => {
+  it("round-trips zone provenance and reads bindings written before it existed", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const queued = enqueue(db, "legal-memory");
@@ -184,16 +190,27 @@ describe("Engram coordinator store", () => {
     );
 
     expect(prepared.targetBinding?.excludedRoots).toEqual(["memory/nested"]);
+    expect(prepared.targetBinding?.zoneRootsExplicit).toBe(false);
     const persisted = db
       .prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?")
       .get(queued.id) as { target_binding_json: string };
     expect(JSON.parse(persisted.target_binding_json)).toMatchObject({
       excludedRoots: ["memory/nested"],
+      zoneRootsExplicit: false,
     });
+
+    const legacyBinding = JSON.parse(persisted.target_binding_json) as Record<string, unknown>;
+    delete legacyBinding.zoneRootsExplicit;
+    db.prepare("UPDATE engram_queue SET target_binding_json = ? WHERE id = ?").run(
+      JSON.stringify(legacyBinding),
+      queued.id,
+    );
+    expect(listEngramQueue({}, db).items[0]?.targetBinding).not.toHaveProperty("zoneRootsExplicit");
   });
 
-  it("imports legacy state once and preserves scheduling and fault fields", () => {
+  it("imports legacy state once with current schedule defaults and preserves fault fields", () => {
     const db = createDb();
+    expect(completeEngramScheduleMigrationAfterInventory(0, db)).toBe(false);
     const legacy = {
       slug: "travel-memory",
       title: "Travel",
@@ -210,8 +227,8 @@ describe("Engram coordinator store", () => {
       slug: legacy.slug,
       title: legacy.title,
       sleepEnabled: legacy.sleepEnabled,
-      thresholdFiles: legacy.thresholdFiles,
-      thresholdMinutes: legacy.thresholdMinutes,
+      thresholdFiles: ENGRAM_DEFAULT_THRESHOLD_FILES,
+      thresholdMinutes: ENGRAM_DEFAULT_THRESHOLD_MINUTES,
       discoveredAt: legacy.createdAt,
       lastSleepAt: legacy.lastSleepAt,
       lastStartedAt: legacy.lastStartedAt,
@@ -221,6 +238,7 @@ describe("Engram coordinator store", () => {
     };
 
     expect(importLegacyEngramSettings([legacy], db)).toEqual({ imported: 1, discovered: 1 });
+    expect(completeEngramScheduleMigrationAfterInventory(1, db)).toBe(true);
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
 
     expect(
@@ -230,6 +248,16 @@ describe("Engram coordinator store", () => {
       ),
     ).toEqual({ imported: 0, discovered: 1 });
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
+    updateEngramMemorySettings(
+      legacy.slug,
+      { thresholdFiles: 21, thresholdMinutes: 1_440 },
+      db,
+    );
+    expect(completeEngramScheduleMigrationAfterInventory(1, db)).toBe(false);
+    expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject({
+      thresholdFiles: 21,
+      thresholdMinutes: 1_440,
+    });
     expect(() => {
       db.exec("BEGIN IMMEDIATE");
       db.exec("ROLLBACK");

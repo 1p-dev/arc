@@ -27,6 +27,7 @@ import {
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import * as pluginProjects from "../../plugin/src/projects.js";
 import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
 import {
   readSkillNoteSources,
@@ -47,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -176,5 +178,45 @@ describe("project skill notes", () => {
     });
     expect(readFileSync(join(sharedSkillNotesDir(skillName), "NOTES.md"), "utf8"))
       .toContain("Let resolved skill ownership select the notes destination.");
+  });
+
+  it("fails closed when project skill ownership cannot be verified", async () => {
+    const project = createProject({ name: "Unreadable project skill" });
+    const sessionKey = "agent:main:aa:unreadable-project-skill";
+    const skillName = "ownership-sensitive";
+    await createProjectSkill({
+      projectId: project.id,
+      library: "skills",
+      name: skillName,
+      files: [{
+        filePath: "SKILL.md",
+        content: `---\nname: ${skillName}\ndescription: Project-owned skill.\n---\n\n# Project skill\n`,
+      }],
+    });
+    const sharedBodyDir = join(testPaths.customSkillsDir, skillName);
+    mkdirSync(sharedBodyDir, { recursive: true });
+    writeFileSync(
+      join(sharedBodyDir, "SKILL.md"),
+      `---\nname: ${skillName}\ndescription: Lower-scope duplicate.\n---\n\n# Shared skill\n`,
+      "utf8",
+    );
+    setSessionProjectId(sessionKey, project.id);
+    vi.spyOn(pluginProjects, "readProjectSkillFile").mockRejectedValueOnce(
+      new Error("project_skill_file_unreadable"),
+    );
+
+    const result = await createSaveMemoryTool(undefined, {
+      sessionKey,
+      agentId: "main",
+    }).execute("save", {
+      skill: skillName,
+      lesson: "This must not fall through into shared notes.",
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: "project_skill_resolution_failed",
+    });
+    expect(existsSync(join(sharedSkillNotesDir(skillName), "NOTES.md"))).toBe(false);
   });
 });

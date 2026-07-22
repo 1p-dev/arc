@@ -18,7 +18,7 @@ Easy is a multi-agent platform. It gives the user a chat window, a team of named
 - **Workspaces** — named folders agents can read, write, and live-preview from. Can be attached to local paths, cloud storage, or built-in sandbox areas.
 - **Preview / canvas** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
 - **Voice** — real-time voice conversations with agents. Same brains, different transport.
-- **Memory** — the platform remembers across sessions via Engram (tiered markdown memory that lives with the work) and Fold (semantic search over code, past conversations, and notes).
+- **Memory:** durable knowledge lives in Memory Spaces. Engram organises it during sleep, while Fold and the full-text index make it searchable across sessions.
 - **Flows** — Flowdown processes. Repeatable, auditable work starts as readable markdown, compiles into executable artifacts, and runs on demand, on a schedule, or in response to provider events.
 - **Jobs** — orchestrated multi-agent work. A coordinator plans, workers execute, the operator approves gates.
 - **Triggers and providers** — approved watchers that notice schedules, emails, webhooks, files, APIs, queues, or other external changes and start accepted flow builds.
@@ -54,7 +54,7 @@ Ask the agent to do something over voice; it spawns a flow to handle the long-ru
 
 1. **Operator-in-the-loop by default.** Agents ask, approve, and notify through channels that already reach you. No separate inbox to check.
 2. **Flows are writable processes, not black boxes.** A flow is a markdown file. You can read it, edit it, lint it, visualise it, compile it, and inspect the accepted build that ran.
-3. **Memory survives sessions.** Tiered (core / conscious / subconscious / short-term / archive) and indexed — so the agent doesn't re-learn the same things every time.
+3. **Memory survives sessions.** Memory Spaces preserve durable knowledge and are indexed, so the agent does not have to relearn the same things every time.
 4. **Sandboxing is first-class.** Agents have tool profiles, security groups, and workspace scoping. Creating a trustworthy agent is a matter of choosing the right defaults.
 5. **Preview is collaborative, not just a render.** Writes to the previewed file auto-refresh; the agent edits, you react, it edits again.
 

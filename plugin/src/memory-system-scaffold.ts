@@ -33,21 +33,22 @@ export async function ensureNewMemorySpaceDirectories(systemRoot: string): Promi
   await fs.mkdir(path.join(systemRoot, "memory", "library"), { recursive: true });
 }
 
-export function newMemorySpaceReadContract(purpose?: string): string {
-  const cleanPurpose = purpose?.trim();
+export function newMemorySpaceReadContract(summary?: string): string {
+  const cleanSummary = summary?.trim();
   return (
-    "# New Memory Space\n\n" +
+    "# When to use this Memory Space\n\n" +
+    (cleanSummary ? `${cleanSummary}\n\n` : "") +
     "This is a new Memory Space. Engram sleep has not run yet.\n" +
-    (cleanPurpose ? `\n**Purpose:** ${cleanPurpose}\n` : "")
+    "\nRemember durable information here when it fits this description. Recall this Space when that knowledge may help the current task.\n"
   );
 }
 
-export function repairedMemorySpaceReadContract(purpose?: string): string {
-  const cleanPurpose = purpose?.trim();
+export function repairedMemorySpaceReadContract(summary?: string): string {
+  const cleanSummary = summary?.trim();
   return (
-    "# Memory Space recall\n\n" +
-    "This recall guide was restored because `READ.md` was missing. Use `context_search` for durable knowledge. Engram will rebuild accurate route guidance during the next admitted cleanup pass.\n" +
-    (cleanPurpose ? `\n**Purpose:** ${cleanPurpose}\n` : "")
+    "# When to use this Memory Space\n\n" +
+    (cleanSummary ? `${cleanSummary}\n\n` : "") +
+    "Remember durable information here when it fits this description. Recall this Space when that knowledge may help the current task. This provisional guide was restored because `READ.md` was missing; Engram will refine it during the next admitted cleanup pass.\n"
   );
 }
 
@@ -62,7 +63,7 @@ export function newMemorySpaceWriteContract(): string {
     `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n` +
     "# Writing to this Memory Space\n\n" +
     "Put ordinary durable notes in `memory/inbox/`, using dated, descriptive filenames. Put source or reference files that should remain intact in `memory/library/`.\n\n" +
-    "Engram will classify the admitted material, establish only the structure it needs, and replace this provisional contract during the first successful sleep.\n"
+    "Make each note self-contained and easy to retrieve: name its subject in plain language, include the relevant context, date, provenance and uncertainty, and mention related people, projects, decisions or known files when useful. Do not rely on the filename alone.\n"
   );
 }
 
@@ -78,6 +79,6 @@ export function repairedMemorySpaceWriteContract(params: {
     "# Provisional writing guidance\n\n" +
     `Put ordinary durable notes in \`${params.inboxPath}/\`, using dated, descriptive filenames.\n\n` +
     libraryGuidance +
-    "This contract was restored because `WRITE.md` was missing. Engram will rebuild accurate filing guidance during the next admitted cleanup pass.\n"
+    "Make each note self-contained and easy to retrieve: name its subject in plain language, include the relevant context, date, provenance and uncertainty, and mention related people, projects, decisions or known files when useful. Do not rely on the filename alone.\n"
   );
 }

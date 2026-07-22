@@ -5,16 +5,16 @@
  *
  * 1. Memory-system route (target_slug set, or no target with content/empty):
  *    The tool does NOT write. It returns a markdown guide:
- *      - target_slug set OR exactly one writable system: full WRITE.md inline
- *        + system root path + audience + purpose. An unchanged repeat in the
+ *      - target_slug set OR exactly one writable system: full READ.md and
+ *        WRITE.md inline + system root path + audience + purpose. An unchanged repeat in the
  *        same conversation returns a short reuse notice instead of the guide.
  *      - Multiple writable systems: a project-first list (slug, write scope,
  *        root, audience, purpose), no WRITE.md contents -- the LLM picks one,
  *        then calls again with target_slug.
- *    The LLM then reads WRITE.md and normally writes a dated inbox note via the guarded
+ *    The LLM uses READ.md to confirm the Space fits, then follows WRITE.md and
+ *    normally writes a dated inbox note via the guarded
  *    `workspace_write_file` or `workspace_edit_file` tools. A warning
- *    surfaces in every response: not
- *    reading WRITE.md before saving can destabilise the system.
+ *    surfaces in every response.
  *
  * 2. Direct-write route (skill notes):
  *    `skill` + `lesson` -> append to that skill's NOTES.md. The only route
@@ -94,25 +94,18 @@ type MemoryWorkspaceResolution = {
 
 type MemoryGuideCacheEntry = {
   fingerprint: string;
-  servedAt: number;
 };
 
 interface MemoryGuideCache {
   entries: Map<string, MemoryGuideCacheEntry>;
 }
 
-const MEMORY_GUIDE_CACHE_TTL_MS = 30 * 60 * 1000;
 const MEMORY_GUIDE_CACHE_MAX_ENTRIES = 1_000;
 const memoryGuideCache: MemoryGuideCache = ((globalThis as any).__saveMemoryGuideCache ??= {
   entries: new Map(),
 });
 
-function pruneMemoryGuideCache(now: number): void {
-  for (const [key, entry] of memoryGuideCache.entries) {
-    if (now - entry.servedAt >= MEMORY_GUIDE_CACHE_TTL_MS) {
-      memoryGuideCache.entries.delete(key);
-    }
-  }
+function pruneMemoryGuideCache(): void {
   while (memoryGuideCache.entries.size > MEMORY_GUIDE_CACHE_MAX_ENTRIES) {
     const oldest = memoryGuideCache.entries.keys().next().value as string | undefined;
     if (!oldest) break;
@@ -384,7 +377,7 @@ export function createSaveMemoryTool(
         // save_memory is available to every agent except passthrough.
         // Effective primary/project/global/legacy access is the boundary here,
         // not a blanket sandbox refusal. Reality check for JAILED agents
-        // though: the memory-system route only returns a WRITE guide, and
+        // though: the memory-system route only returns a READ/WRITE guide, and
         // the jail floor has no guarded Workspace write tools to act on
         // it -- so a sandboxed agent cannot complete a memory-system save.
         // Its real channels are suggestion_record (to its owner) and READS
@@ -439,11 +432,19 @@ export function createSaveMemoryTool(
           if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
             return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
           }
-          const resolved = await resolveSkillWithContext(skillName, {
-            workspaceDir,
-            agentId,
-            sessionKey,
-          });
+          let resolved: Awaited<ReturnType<typeof resolveSkillWithContext>>;
+          try {
+            resolved = await resolveSkillWithContext(
+              skillName,
+              { workspaceDir, agentId, sessionKey },
+              { failClosedOnProjectError: true },
+            );
+          } catch {
+            return err(
+              "project_skill_resolution_failed",
+              `Could not safely verify whether '${skillName}' belongs to this project. No note was written. Repair or reload the project skill, then try again.`,
+            );
+          }
           if (!resolved) {
             return err(
               "skill_not_found",
@@ -703,25 +704,25 @@ function memoryWriteScopeLabel(
   return labels.join(", ");
 }
 
-/** Read WRITE.md for a system; fallback guidance uses the inbox path already
- * resolved from the registered physical layout. */
+/** Read WRITE.md for a system; fallback writer guidance uses the inbox path
+ * already resolved from the registered physical layout. */
 function readWriteMd(systemRoot: string, inboxPath: string): string {
   const writePath = path.join(systemRoot, "WRITE.md");
   try {
     return require("fs").readFileSync(writePath, "utf8") as string;
   } catch {
-    return `_(WRITE.md is missing. Apply safe minimal filing: put ordinary content in \`${inboxPath}/\` with a dated filename such as \`YYYY-MM-DD-short-slug.md\`. Do not invent a taxonomy; Engram maintains the filing contract during sleep.)_`;
+    return `_(WRITE.md is missing. Put ordinary content in \`${inboxPath}/\` with a dated filename such as \`YYYY-MM-DD-short-slug.md\`. Make the note self-contained and searchable: name its subject, context, provenance and uncertainty in plain language. Do not invent a taxonomy. Sleep cannot run until an operator repairs this contract.)_`;
   }
 }
 
-/** Read READ.md for recall context. Missing routing never justifies inventing
- *  a structure during an ordinary save; the inbox remains safe. */
+/** Read READ.md for the Space's purpose and save/recall boundary. Missing
+ *  guidance never justifies inferring scope from its folder layout. */
 function readReadMd(systemRoot: string): string {
   const readPath = path.join(systemRoot, "READ.md");
   try {
     return require("fs").readFileSync(readPath, "utf8") as string;
   } catch {
-    return "_(READ.md is missing. Use the inbox for ordinary durable notes and leave structure repair to Engram.)_";
+    return "_(READ.md is missing. Use the Space's stated purpose to decide whether this knowledge belongs here; do not infer its scope from the folder layout. Sleep cannot run until an operator repairs this contract.)_";
   }
 }
 
@@ -729,8 +730,8 @@ function readReadMd(systemRoot: string): string {
 // Markdown guide renderers
 // ---------------------------------------------------------------------------
 
-const WARNING_LINE =
-  "> ⚠️ **WARNING**: Saving without following the target system's WRITE.md rules can destabilise its structure, break categorisation, and pollute future recall. **YOU MUST READ WRITE.MD BEFORE SAVING THE MEMORY.**";
+const GUIDE_LINE =
+  "> Read `READ.md` to confirm that this Space fits, then follow `WRITE.md` for the intake path and note content.";
 
 const PUBLIC_NOTE =
   "_**Public audience**: this system is readable by external users (customer-facing bots, support endpoints, etc.). Do not save credentials, internal hostnames, customer PII, unreleased product details, security info, or anything embarrassing if leaked. If unsure, pick an `internal` system instead._";
@@ -754,26 +755,40 @@ function renderWorkspaceTarget(
   ];
 }
 
+function memoryGuideDescription(row: MemorySystemRow): string | null {
+  const summary = row.summary?.trim();
+  if (summary) return summary;
+  const purpose = row.purpose?.trim();
+  return purpose ? purpose.split(/\r?\n/, 1)[0].trim() : null;
+}
+
+function appendQuotedDescription(lines: string[], description: string): void {
+  for (const line of description.split(/\r?\n/)) {
+    lines.push(line ? `> ${line}` : ">");
+  }
+}
+
 function renderSingleSystemGuide(
   row: MemorySystemRow,
   target: MemoryWorkspaceTarget,
   writeScopeLabel: string,
 ): string {
   const lines: string[] = [];
-  const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
+  const description = memoryGuideDescription(row);
   const writeMd = readWriteMd(row.system_root, target.inboxPath);
   const isNewEngramSpace = writeContractRequiresEngramCleanup(writeMd);
-  lines.push(`# Memory System: ${title}`);
+  lines.push(`# Memory System: \`${row.slug}\``);
+  if (description) {
+    lines.push("");
+    appendQuotedDescription(lines, description);
+  }
   lines.push("");
-  lines.push(WARNING_LINE);
+  lines.push(GUIDE_LINE);
   lines.push("");
   lines.push(`- **Writable through**: ${writeScopeLabel}`);
   lines.push(`- **Root**: \`${row.system_root}\``);
   lines.push(...renderWorkspaceTarget(target));
   lines.push(`- **Audience**: ${row.audience}`);
-  if (row.categories.length > 0) {
-    lines.push(`- **Categories**: ${row.categories.join(", ")}`);
-  }
   // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
   // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
   // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
@@ -789,13 +804,13 @@ function renderSingleSystemGuide(
   lines.push("");
   lines.push("---");
   lines.push("");
-  lines.push("## READ.md (layout — where things live)");
+  lines.push("## READ.md (when this Space applies)");
   lines.push("");
   lines.push(readReadMd(row.system_root));
   lines.push("");
   lines.push("---");
   lines.push("");
-  lines.push("## WRITE.md (note format and inbox guidance — read before saving)");
+  lines.push("## WRITE.md (where and how to write)");
   lines.push("");
   lines.push(writeMd);
   lines.push("");
@@ -810,7 +825,7 @@ function renderSingleSystemGuide(
     lines.push("This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit READ/WRITE; Engram will establish the shape during sleep.");
     lines.push("");
   }
-  lines.push(`1. Read READ.md and WRITE.md for purpose, audience and note format. They do not authorise another destination for new files.`);
+  lines.push("1. Use READ.md to confirm that the knowledge belongs in this Space. Use WRITE.md for the permitted intake path and what the note must contain; neither file authorises another destination for new files.");
   lines.push(`2. ${destGuidance}`);
   lines.push("3. Use guarded `workspace_write_file` to create the file. Use a dated, kebab-case filename such as `YYYY-MM-DD-short-slug.md` for an ordinary note.");
   lines.push("4. Use `workspace_edit_file` only for a small, clear correction to an existing durable memory file. If the target is uncertain, create an inbox note instead.");
@@ -832,16 +847,14 @@ function renderSingleSystemGuideForConversation(
   const sessionId = context.sessionId?.trim();
   if (!sessionId) return guide;
 
-  const now = Date.now();
-  pruneMemoryGuideCache(now);
+  pruneMemoryGuideCache();
   const key = JSON.stringify([sessionId, context.agentId ?? "", row.slug]);
   const fingerprint = createHash("sha256").update(guide, "utf8").digest("hex");
   const previous = memoryGuideCache.entries.get(key);
 
   if (
     !context.refresh &&
-    previous?.fingerprint === fingerprint &&
-    now - previous.servedAt < MEMORY_GUIDE_CACHE_TTL_MS
+    previous?.fingerprint === fingerprint
   ) {
     return {
       status: "unchanged",
@@ -851,8 +864,8 @@ function renderSingleSystemGuideForConversation(
   }
 
   memoryGuideCache.entries.delete(key);
-  memoryGuideCache.entries.set(key, { fingerprint, servedAt: now });
-  pruneMemoryGuideCache(now);
+  memoryGuideCache.entries.set(key, { fingerprint });
+  pruneMemoryGuideCache();
   return guide;
 }
 
@@ -866,7 +879,7 @@ function renderSystemList(
   const unavailableCount = entries.length - availableCount;
   lines.push(`# Writable Memory Systems (${availableCount} available${unavailableCount ? `, ${unavailableCount} unavailable` : ""})`);
   lines.push("");
-  lines.push(WARNING_LINE);
+  lines.push(GUIDE_LINE);
   lines.push("");
   lines.push(
     "Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` for its guarded inbox target and library guidance.",
@@ -876,8 +889,9 @@ function renderSystemList(
   entries.forEach(({ row, target, error }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
     lines.push(`## ${i + 1}. \`${row.slug}\``);
-    if (row.purpose) {
-      lines.push(`> ${row.purpose.split("\n")[0].trim()}`);
+    const description = memoryGuideDescription(row);
+    if (description) {
+      appendQuotedDescription(lines, description);
     }
     lines.push("");
     lines.push(`- **Writable through**: ${memoryWriteScopeLabel(row, agentId, policies)}`);
@@ -888,9 +902,6 @@ function renderSystemList(
       lines.push(`- **Guarded target unavailable**: ${error?.message ?? "Ask the operator to inspect this Memory Space."}`);
     }
     lines.push(`- **Audience**: ${audienceTag}`);
-    if (row.categories.length > 0) {
-      lines.push(`- **Categories**: ${row.categories.join(", ")}`);
-    }
     lines.push("");
   });
   lines.push("---");
@@ -899,7 +910,7 @@ function renderSystemList(
   lines.push("");
   lines.push("1. Pick the system that fits your content.");
   lines.push(
-    "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's WRITE.md.",
+    "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's READ.md, WRITE.md and guarded target.",
   );
   lines.push("3. Create ordinary durable notes only in the returned inbox path. Use the library only for an intact retained source/reference file, or make a small clear edit to an existing durable memory file.");
   lines.push("");

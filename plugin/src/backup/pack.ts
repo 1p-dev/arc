@@ -25,9 +25,7 @@ import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
 import {
   getMemorySystem,
   listMemorySystems,
-  readSettings,
 } from "../memory-systems.js";
-import { listProjectsForEntity } from "../projects.js";
 import { listContactLists } from "../runtime/contacts.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -35,7 +33,6 @@ import {
   listProjectSkills,
   parseProjectSkillEntityId,
   projectSkillEntityId,
-  resolveProjectSkill,
   resolveProjectSkillDirectory,
   type ProjectSkillRef,
 } from "openclaw/plugin-sdk/projects";
@@ -1040,25 +1037,10 @@ export const memorySystemPacker: EntityPacker = {
       .filter((row) => !wanted || wanted.has(row.slug))
       .map((row) => ({ id: row.slug, name: row.title ?? row.slug }));
   },
-  async deps(id, context) {
+  async deps(id) {
     const row = getMemorySystem(id);
     if (!row) return [];
-    const deps = new Set<string>([depId("workspace", memoryWorkspace(row).id)]);
-    const writerSkill = readSettings(row.system_root).memory_write_skill;
-    if (!writerSkill) return [...deps];
-
-    const scopedProjectIds = context?.projectIds
-      ? new Set(context.projectIds)
-      : null;
-    const projects = listProjectsForEntity("memory", id)
-      .filter((project) => !scopedProjectIds || scopedProjectIds.has(project.id));
-    for (const project of projects) {
-      const projectSkill = await resolveProjectSkill(project.id, writerSkill);
-      if (projectSkill) {
-        deps.add(depId("projectSkill", projectSkillEntityId(projectSkill)));
-      }
-    }
-    return [...deps];
+    return [depId("workspace", memoryWorkspace(row).id)];
   },
   async pack(id, ctx) {
     const row = getMemorySystem(id);

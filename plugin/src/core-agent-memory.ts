@@ -18,7 +18,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { upgradeLegacyCoreScaffold } from "./core-memory-legacy-scaffold.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
 import {
@@ -36,7 +35,6 @@ import {
   applySettingsToRow,
   DEFAULT_SETTINGS,
   type AccessJson,
-  type MemorySystemRow,
   type MemorySystemSettings,
 } from "./memory-systems.js";
 import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
@@ -128,24 +126,6 @@ async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<v
   }
 }
 
-async function upgradeExistingCoreScaffold(
-  spec: CoreMemorySpec,
-  existing: MemorySystemRow,
-  log: Logger,
-): Promise<void> {
-  const upgraded = await upgradeLegacyCoreScaffold({
-    slug: existing.slug,
-    systemRoot: existing.system_root,
-    replacementReadme: spec.readme,
-    applySettings: () => applySettingsToRow(existing.slug),
-  });
-  if (upgraded) {
-    log.info(
-      `[memory-systems] core-memory: upgraded generated writer scaffold for '${existing.slug}'`,
-    );
-  }
-}
-
 async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // Always reconcile the named-workspace name/description in case a prior
   // boot landed lowercase strings. Runs before any early-return so existing
@@ -153,18 +133,12 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   await fixupNamedWorkspace(spec, log);
 
   // Skip when already registered under the canonical slug.
-  const existingCanonical = getMemorySystem(spec.slug);
-  if (existingCanonical) {
-    await upgradeExistingCoreScaffold(spec, existingCanonical, log);
-    return;
-  }
+  if (getMemorySystem(spec.slug)) return;
   // Skip when an upgrade-path slug for this owner is already registered
   // (e.g. main has the legacy `engram` slug from a v0.2.2-upgraded install,
   // or `main` from the earlier `<agent>` core-memory naming).
   for (const altSlug of spec.legacyAltSlugs ?? []) {
-    const existingAlternative = getMemorySystem(altSlug);
-    if (existingAlternative) {
-      await upgradeExistingCoreScaffold(spec, existingAlternative, log);
+    if (getMemorySystem(altSlug)) {
       log.info(
         `[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`,
       );

@@ -21,7 +21,7 @@ describe("Engram cleanup instructions", () => {
   );
 
   it("stays a short occasional supplement using supplied context", () => {
-    expect(cleanup.length).toBeLessThan(4_000);
+    expect(cleanup.length).toBeLessThan(4_500);
     expect(cleanup).toContain("Once in a while we do this cleanup, not all the time");
     expect(cleanup).toContain("The run already contains the base prompt, `README.md`, `READ.md`");
     expect(cleanup).toContain("optional `SUMMARY.md` and `NOTES.md`");
@@ -46,17 +46,18 @@ describe("Engram cleanup instructions", () => {
       "Never create empty topics from an example, scaffold or stale contract",
     );
     expect(cleanup).toContain("Remove empty legacy descendants when policy permits");
-    expect(cleanup).toContain("List the permanent inbox and library intake routes");
-    expect(cleanup).toContain("then only populated durable routes");
-    expect(cleanup).toContain("never list an empty or possible future route");
-    expect(cleanup).toContain("Keep `WRITE.md` brief and self-contained");
-    expect(cleanup).toContain("Name exact inbox and library intake routes");
-    expect(cleanup).toContain(
-      "If Engram creates an unclassified fallback, record its exact route for Engram",
-    );
-    expect(cleanup).toContain("Include only established or operator-required rules");
-    expect(cleanup).toContain("A compatibility writer skill only supplements these local routes");
-    expect(cleanup).toContain("Later Sleep passes evolve folders and `WRITE.md`");
+    expect(cleanup).toContain("Begin with the current `SUMMARY.md` meaning");
+    expect(cleanup).toContain("state what belongs in the Space");
+    expect(cleanup).toContain("when an agent should remember it here");
+    expect(cleanup).toContain("when recalling it may help");
+    expect(cleanup).toContain("Do not list folders, taxonomy or cross-file navigation");
+    expect(cleanup).toContain("Keep `WRITE.md` brief and self-contained for a writing agent");
+    expect(cleanup).toContain("Name only the exact inbox and library intake routes");
+    expect(cleanup).toContain("what a useful and retrievable note should contain");
+    expect(cleanup).toContain("Do not document Engram's internal filing routes or taxonomy");
+    expect(cleanup).toContain("Later Sleep passes evolve the internal graph independently");
+    expect(cleanup).not.toContain("List the permanent inbox and library intake routes");
+    expect(cleanup).not.toContain("record its exact route for Engram");
     expect(cleanup).toContain("On the first successful cleanup, remove the marker when present");
   });
 
@@ -87,21 +88,27 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("Create or correct `SUMMARY.md` as one or two accurate sentences");
     expect(cleanup).toContain("one or two accurate sentences");
     expect(cleanup).toContain("agent search shows it in full");
-    expect(cleanup).toContain("reconcile `READ.md` and `WRITE.md`");
+    expect(cleanup).toContain("reconcile the agent-facing files");
+    expect(cleanup).toContain("Make `SUMMARY.md` accurate first");
+    expect(cleanup).toContain("repeat its meaning in `READ.md`");
+    expect(cleanup).toContain("keep only current save and recall cues there");
+    expect(cleanup).toContain("Keep `WRITE.md` to usable intake routes");
+    expect(cleanup).toContain("Remove folder maps and navigation instructions from `READ.md`");
     expect(cleanup).toContain(
-      "Remove every route that no longer points to useful content or permanent intake",
+      "remove internal categories and maintenance routes from `WRITE.md`",
     );
-    expect(cleanup).toContain("A route that might be useful later is not established content");
     expect(cleanup).toContain("Do not call `memory_system_sleep_complete` after cleanup alone");
     expect(cleanup).toContain("call it exactly once after both finish");
     expect(cleanup).toContain("`cleanup_completed` to `true`");
+    expect(cleanup).toContain("final tree pass finds no removable empty descendants");
     expect(cleanup).toContain(
-      "final tree pass finds no removable empty descendants and `READ.md` names no unused routes",
+      "`READ.md` and `WRITE.md` have the distinct agent-facing roles above",
     );
   });
 
   it("chooses an unclassified route permitted by the supplied zone policy", () => {
-    expect(cleanup).toContain("use `WRITE.md`'s unclassified route");
+    expect(cleanup).toContain("use the base prompt's unclassified route");
+    expect(cleanup).not.toContain("use `WRITE.md`'s unclassified route");
     expect(cleanup).toContain("only in a writable curated zone");
     expect(cleanup).toContain("Use `memory/unclassified/` only when policy permits");
     expect(cleanup).toContain("`memory/concepts/unclassified/`");

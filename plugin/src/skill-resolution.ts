@@ -42,6 +42,11 @@ export interface SkillResolutionContext {
   sandbox?: boolean;
 }
 
+export interface SkillResolutionOptions {
+  /** Write paths use this so a project resolution fault cannot fall through to shared storage. */
+  failClosedOnProjectError?: boolean;
+}
+
 export interface ResolvedSkill {
   /** Directory containing SKILL.md and any sibling files like NOTES.md. */
   dir: string;
@@ -154,6 +159,7 @@ export async function listSearchableProjectSkills(
 export async function resolveSkillWithContext(
   skillName: string,
   context: SkillResolutionContext,
+  options: SkillResolutionOptions = {},
 ): Promise<ResolvedSkill | null> {
   const { workspaceDir, agentId } = context;
   const projectId = resolveActiveProjectId(context);
@@ -177,7 +183,8 @@ export async function resolveSkillWithContext(
           projectVisibility: projectSkill.visibility,
         };
       }
-    } catch {
+    } catch (error) {
+      if (options.failClosedOnProjectError) throw error;
       // A stale/deleted project or temporarily unreadable project bundle must
       // not make all lower-precedence shared skills unavailable to the agent.
     }

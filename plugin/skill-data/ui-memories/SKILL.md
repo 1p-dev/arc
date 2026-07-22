@@ -1,6 +1,6 @@
 ---
 name: ui-memories
-description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Search, Access, Sleep and Projects tabs. The save_memory tool follows the Space's filing contract; memory_system tools inspect, configure, rescan, attach and run Spaces; context_connections manages project access."
+description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Search, Access, Sleep and Projects tabs. The save_memory tool follows the Space's agent-facing save guidance; memory_system tools inspect, configure, rescan, attach and run Spaces; context_connections manages project access."
 parent: ui-manage
 metadata:
   openclaw:
@@ -28,9 +28,9 @@ The durable things agents remember, grouped into agent-owned and shared **Memory
 Opening one Space has eight tabs:
 
 - **Readme** is its identity and purpose; the first heading is the display title.
-- **Read** is the recall contract: what agents retrieve and prioritise.
-- **Write** is the filing contract: what belongs here and where new notes or retained sources land.
-- **Files** browses inbox entries, retained sources, concepts and dated records. The operator hand-edits files here; normal new memories follow the Write contract.
+- **Read** says what belongs in the Space, when agents should remember it there and when recalling it may help.
+- **Write** gives intake paths, note-content and retrieval guidance, cross-reference conventions and safety restrictions needed by a writing agent.
+- **Files** browses inbox entries, retained sources, concepts and dated records. The operator hand-edits files here; normal new memories follow the Write guidance and Engram handles internal filing.
 - **Search** runs the same semantic recall agents use through the `context_search` tool, scoped to this Space.
 - **Access** controls audience, ownership and compatible named access. Space and backing-Workspace access are related but distinct.
 - **Sleep** shows consolidation health, inbox count, schedule and thresholds, and can start or follow a run.

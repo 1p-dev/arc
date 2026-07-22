@@ -43,7 +43,7 @@ The flow:
 1. Easy reads the Memory Space's purpose and current contracts, then checks what is already there. A fresh space is expected to have no taxonomy yet.
 2. It opens with a short orientation: which system you're filling, what's covered, what's thin.
 3. Then small loops — one question or one paste at a time. No 20-item form, no schema lecture.
-4. Every save goes through the `save_memory` tool; you never have to know where files land.
+4. Easy fetches the Space's filing guide with `save_memory` once, then writes each item through the guarded Workspace target. You never have to know where files land.
 5. Public-facing systems get a sensitivity check on each save (the tool warns about credentials, PII, internal info before publishing).
 6. When you stop, Easy summarises what landed and (gently) flags any obvious gaps if you want to come back.
 
@@ -59,10 +59,10 @@ A Memory Space is durable, searchable knowledge with a defined purpose and contr
 
 - `README.md` — identity and purpose. Its first heading is the Space's title and its first non-heading paragraph is the routing purpose.
 - `SUMMARY.md` — the canonical one- or two-sentence description shown with agent search results and other compact Memory Space references. Consumers use the complete file without clipping it. Existing Spaces temporarily fall back to the old README `## Summary` until cleanup creates this file.
-- `READ.md` — a short, current recall-routing guide. Engram keeps it aligned with the structure that actually exists.
-- `WRITE.md` — the current filing contract. A fresh Space begins with `new engram space, not slept yet` and inbox-first guidance; Engram replaces that provisional state during the first eligible sleep.
+- `READ.md` — short pre-use guidance: the `SUMMARY.md` meaning, what belongs in the Space, when to remember it there and when recalling it may help. It does not map folders.
+- `WRITE.md` — short writer guidance: permitted intake routes and what a useful, retrievable note must contain. It does not expose Engram's internal taxonomy. A fresh Space begins with `new engram space, not slept yet`; Engram refines the provisional guidance during the first eligible sleep.
 - `system/access.json` — legacy per-agent compatibility rows plus audience metadata. New sharing uses project/global connection policy.
-- `system/settings.json` — sleep thresholds and mutation zones. Existing spaces may also name a compatibility `memory_write_skill`; ordinary new creation does not choose one.
+- `system/settings.json` — sleep thresholds and mutation zones. An older file may retain `memory_write_skill` for compatibility. Current routing never auto-loads it, although an existing legacy contract may still request the matching hidden child skill by exact name until cleanup replaces that contract.
 
 **Audience is binary:** `internal` (operator-only) or `public` (customers/bots/search engines may read — every save warns the agent to keep secrets out).
 
@@ -90,13 +90,13 @@ A shared project Memory defaults to the current chat's project. It may instead b
 
 `manage` adds write. `use` grants read/search only. The wildcard row never creates normal agent scope, and a primary never becomes shared through a project/global link.
 
-**Discover** what exists: `memory_system_list` shows **every registered** system (slug, purpose, audience, categories, sleep state, Fold binding — no title or owners; `memory_system_get` has those) — including ones owned by other agents that you can't read. Judge "does this memory exist" from here, not from your `context_search` sources (which list only what you can already search). A system that's in the list but you can't read is **another agent's** — it exists; you just need access.
+**Discover** what exists: `memory_system_list` shows **every registered** system (slug, complete short summary, audience, sleep state and Fold binding; `memory_system_get` has title and owners), including ones owned by other agents that you cannot read. Judge whether a memory exists here, not from `context_search`, which shows only what you can already search. A system in this list that you cannot read belongs to another agent; you need access before using it.
 
 Use `context_connections` or Project Knowledge to inspect and change shared project/global policy. `memory_system_update_access` exists only to maintain legacy ACL rows; do not create new named grants.
 
 ## save_memory — one tool, smart routing
 
-Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: it returns the target's contracts and guarded Workspace target, then the agent uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
+Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: `READ.md` confirms when the target fits, `WRITE.md` says where and how to write, and the guarded Workspace target supplies the exact boundary. The agent then uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
 
 ```
 save_memory({})                                  # discovery: returns the systems writable by this agent
@@ -162,7 +162,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 - `context_search` is the first-call read tool — it covers recall.
 - For Memory Space saves, `save_memory` is a **guide**: it returns the target's contracts and guarded inbox target, then you use guarded Workspace file tools. Do not guess a slug; `save_memory({})` lists what is writable. The only direct-write route inside the tool itself is `save_memory({ skill, lesson })` to a skill's NOTES.md. There is no engram-core fallback.
 - Memory Spaces use canonical primary ownership and project/global connection policy. Existing named ACL rows remain additive compatibility only.
-- The engram agent consolidates inboxes on a schedule, following each system's own WRITE.md.
+- The engram agent consolidates inboxes on a schedule, following its base prompt and the Space's zone policy while keeping READ.md and WRITE.md useful for other agents.
 - Sandboxed agents never write directly — they use `suggestion_record` (see `sandbox-remember`).
 
 ## Related skills

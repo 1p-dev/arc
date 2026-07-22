@@ -1,6 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-
 import type { NativeEngramActiveTarget } from "./active-target.js";
 import type { EngramTargetBinding } from "./types.js";
 
@@ -160,14 +159,22 @@ function assertMoveMutation(
   }
 }
 
-function isProtectedDirectoryRoot(policy: ResolvedPathPolicy): boolean {
+function isProtectedDirectoryRoot(
+  binding: EngramTargetBinding,
+  policy: ResolvedPathPolicy,
+): boolean {
   if (!policy.relativeToIndex) return true;
-  if (policy.zone?.path !== "*" && policy.relativeToIndex === policy.zone?.path) return true;
+  if (
+    binding.zoneRootsExplicit !== false &&
+    policy.zone?.path !== "*" &&
+    policy.relativeToIndex === policy.zone?.path
+  ) {
+    return true;
+  }
   return (
     policy.relativeToIndex === "inbox" ||
     policy.relativeToIndex === "library" ||
-    policy.relativeToIndex === "library/inbox" ||
-    policy.relativeToIndex === "unclassified"
+    policy.relativeToIndex === "library/inbox"
   );
 }
 
@@ -182,7 +189,7 @@ function assertDirectoryMutation(
     !policy.zone ||
     policy.zone.policy === "untouched" ||
     isManifestPath(policy) ||
-    isProtectedDirectoryRoot(policy)
+    isProtectedDirectoryRoot(target.targetBinding, policy)
   ) {
     deny(policy.targetPath);
   }

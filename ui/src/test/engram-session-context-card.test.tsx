@@ -156,7 +156,7 @@ describe("Engram session context card", () => {
       files: [
         {
           name: "WRITE.md",
-          heading: "The Memory Space's filing contract is injected here:",
+          heading: "The Memory Space's intake and retrievable-note guidance is injected here:",
           contentStart: 0,
           contentLength: modelText.length,
         },

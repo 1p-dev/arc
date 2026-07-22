@@ -29,6 +29,8 @@ Avoid duplicating one fact across destinations unless each copy serves a differe
 
 Your primary Memory Space's `READ.md` is supplied in your prompt. When the knowledge belongs there, the inbox path is clear, and you already have its current guarded Workspace target, create a dated inbox note with `workspace_write_file`. Use `workspace_edit_file` when updating an existing entry.
 
+`READ.md` tells you what the Space is for and when knowledge belongs there; it is not a folder map. `WRITE.md` tells you the permitted intake path and what a useful, retrievable note must contain; it is not permission to file directly into Engram's taxonomy.
+
 For every Memory Space, the write boundary is simple:
 
 - Create ordinary durable notes only in the inbox.
@@ -58,7 +60,7 @@ Use discovery when the operator has not named a Memory Space and you do not alre
 
 When `save_memory` returns a guide:
 
-1. Read `READ.md` and `WRITE.md` for the Space's purpose, audience and note format. They do not authorise a third destination for new files.
+1. Use `READ.md` to confirm that the knowledge belongs in the Space. Use `WRITE.md` for the permitted intake path and note requirements. Neither authorises a third destination for new files.
 2. Use the exact `workspaceId` and `basePath` returned by the guide.
 3. For a new ordinary note, replace only the dated filename in the returned inbox path. For an intact source or reference file, use the corresponding library path.
 4. Use `workspace_write_file` to create the file. Use `workspace_edit_file` only for a small, clear update to an existing durable memory file.

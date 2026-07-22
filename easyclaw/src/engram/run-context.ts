@@ -110,13 +110,13 @@ function contextFiles(params: {
   }
   files.push({
     name: "READ.md",
-    heading: "The Memory Space's recall-routing contract is injected here:",
+    heading: "The Memory Space's purpose and remember/recall guidance is injected here:",
     content: params.snapshot.contracts.read,
     toolPath: "READ.md",
   });
   files.push({
     name: "WRITE.md",
-    heading: "The Memory Space's filing contract is injected here:",
+    heading: "The Memory Space's intake and retrievable-note guidance is injected here:",
     content: params.snapshot.contracts.write,
     toolPath: "WRITE.md",
   });
@@ -195,7 +195,9 @@ export function buildEngramSessionContextEntry(params: {
     "",
     `- Fold-indexed root: \`${displayDirectory(binding.indexedRoot)}\`.`,
     "- These are the effective policies for this run; mounted zones already appear as `untouched`.",
-    "- Configured zone roots are permanent boundaries. Never probe or delete a zone root, even when it is empty.",
+    binding.zoneRootsExplicit === false
+      ? "- These are compatibility fallback policies, not permanent directory roots. Empty fallback roots may be deleted; `inbox/` and `library/` remain reserved."
+      : "- Explicitly configured zone roots are permanent boundaries. Never probe or delete one, even when it is empty.",
     ...binding.zones.map((zone) => {
       const zonePath = targetRelativePath(binding.indexedRoot, zone.path);
       return `- \`${zone.path === "*" ? zonePath : displayDirectory(zonePath)}\`: \`${zone.policy}\``;
@@ -211,21 +213,6 @@ export function buildEngramSessionContextEntry(params: {
         text += `\n- ${JSON.stringify(friendlyName(file))}: scoped workspace tool path \`${targetRelativePath(binding.indexedRoot, file)}\`; admitted source path relative to the Fold root \`${file.replaceAll("\\", "/")}\``;
       }
     }
-  }
-
-  const writeProtocol = snapshot.contracts.writeSkill;
-  if (writeProtocol) {
-    text += [
-      "",
-      "",
-      `## Canonical write protocol (${JSON.stringify(writeProtocol.name)})`,
-      "",
-      "This trusted bundled protocol supplies defaults. WRITE.md overrides it where the target deliberately differs.",
-      "",
-      `<!-- BEGIN ${writeProtocol.name} -->`,
-      writeProtocol.body,
-      `<!-- END ${writeProtocol.name} -->`,
-    ].join("\n");
   }
 
   const metadata: EngramContextFileMetadata[] = [];

@@ -14,6 +14,7 @@ Ordinary durable project knowledge goes to the current project's writable Memory
 
 When the operator, task, or a reminder gives you something useful to retain:
 
+- Use `READ.md` to decide whether the Space fits. Use `WRITE.md` only for its permitted intake path and what the note must contain.
 - Create ordinary notes only in the Space's inbox. Put intact source or reference files only in its library.
 - A small, contained correction to an existing durable memory file is allowed. Do not create, move or delete files elsewhere.
 - Never edit `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram manages the Memory Space during sleep.
@@ -23,4 +24,4 @@ When the operator, task, or a reminder gives you something useful to retain:
 
 **Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", lesson: "..." })` appends to the skill's notes, which surface on every future `skills_load` of that skill. Omit scope unless the note is deliberately private to your workspace; only a skill owned by the current project can receive a project note, so create or copy the skill there first when the skill itself should become project-specific.
 
-`agent-memory` has the complete filing protocol.
+`agent-memory` has the complete saving-memory process.

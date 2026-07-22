@@ -22,7 +22,7 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 
 ## Which memories you search
 You auto-search your canonical primary Memory, shared Memories connected to the current project or globally, and existing legacy direct grants. Every other agent's primary remains private to its owner.
-- `memory_system_list` — see **every registered** system (slug, purpose, audience, categories, inbox count, sleep state, Fold binding — `memory_system_get` for title/owners), **including ones you can't read**. This is the real "what exists" — judge it from here, NOT from your `context_search` sources (those list only what you can already search). If a memory isn't in `memory_system_list`, it genuinely doesn't exist yet; if it IS there but you can't read it, it exists and belongs to someone else.
+- `memory_system_list` — see **every registered** system (slug, complete short summary, audience, inbox count, sleep state and Fold binding; `memory_system_get` has title and owners), **including ones you can't read**. This is the real "what exists" list. Judge it here, not from your `context_search` sources, which show only what you can already search. If a memory is absent here, it does not exist yet; if it is present but unreadable, it belongs to someone else.
 - `context_connections` inspects or changes shared Memory `use`/`manage` policy for a project or globally. Project Knowledge is the operator-facing editor.
 - **A system that shows in the list but you can't read still exists.** It may be another agent's primary or a shared space outside your project. Report the access mismatch rather than saying it is missing.
 

@@ -2,7 +2,10 @@ import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import type { EngramTargetBinding } from "./types.js";
 
 function normaliseRelativePath(value: string, errorCode: string): string {
-  const path = value.trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  const path = value
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\/+|\/+$/g, "");
   if (
     !path ||
     /^[A-Za-z]:\//.test(path) ||
@@ -40,6 +43,7 @@ export function targetBindingFromMemorySpaceSnapshot(
     excludedRoots: snapshot.nestedRoots.map((root) =>
       normaliseRelativePath(root, "engram_nested_root_invalid"),
     ),
+    zoneRootsExplicit: snapshot.zoneRootsExplicit !== false,
     zones: snapshot.zones.map((zone) => ({
       path: normaliseRelativePath(zone.path, "engram_zone_path_invalid"),
       policy: zone.mount ? "untouched" : zone.policy,
@@ -51,7 +55,9 @@ export function sameEngramTargetBinding(
   left: EngramTargetBinding | null | undefined,
   right: EngramTargetBinding | null | undefined,
 ): boolean {
-  return !!left && !!right &&
+  return (
+    !!left &&
+    !!right &&
     left.memoryId === right.memoryId &&
     left.bindingVersion === right.bindingVersion &&
     left.rootFingerprint === right.rootFingerprint &&
@@ -64,7 +70,9 @@ export function sameEngramTargetBinding(
     left.layout === right.layout &&
     left.indexedRoot === right.indexedRoot &&
     JSON.stringify(left.excludedRoots) === JSON.stringify(right.excludedRoots) &&
-    JSON.stringify(left.zones) === JSON.stringify(right.zones);
+    (left.zoneRootsExplicit !== false) === (right.zoneRootsExplicit !== false) &&
+    JSON.stringify(left.zones) === JSON.stringify(right.zones)
+  );
 }
 
 export function assertEngramTargetBinding(

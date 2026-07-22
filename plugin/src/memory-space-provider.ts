@@ -32,7 +32,6 @@ import {
   listProjects,
   listProjectsForEntity,
 } from "./projects.js";
-import { readCanonicalBundledSkill } from "./skills-sync.js";
 import { handleSearchWithHits } from "./tools/context-search.js";
 import { workspaceList } from "./tools/workspace-manager.js";
 import type { WorkspaceRef } from "./types.js";
@@ -243,18 +242,6 @@ function permanentTargetFaultDetails(
     };
   }
   if (
-    machineCode === "memory_space_write_skill_invalid" ||
-    machineCode === "memory_space_write_skill_unresolved"
-  ) {
-    return {
-      category: "configuration",
-      code: "memory_write_protocol_invalid",
-      reason: `Memory Space ${row.slug} names an invalid or unavailable memory write protocol.`,
-      remediation:
-        "Repair or remove memory_write_skill in system/settings.json, then re-enable Sleep.",
-    };
-  }
-  if (
     machineCode === "memory_space_inbox_outside_target" ||
     machineCode === "memory_space_indexed_root_outside_target" ||
     machineCode === "memory_space_root_not_directory"
@@ -335,17 +322,6 @@ function indexedRoot(row: MemorySystemRow): string {
   return relative || ".";
 }
 
-async function writeSkill(row: MemorySystemRow, configured: string | null) {
-  if (!configured) return null;
-  const name = configured.trim();
-  if (!/^memory-style-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
-    throw new Error(`memory_space_write_skill_invalid:${row.slug}`);
-  }
-  const body = await readCanonicalBundledSkill(name);
-  if (!body) throw new Error(`memory_space_write_skill_unresolved:${row.slug}:${name}`);
-  return { name, body };
-}
-
 async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
   const settings = readSettingsForSleep(row.system_root);
   const nestedRoots = resolveNestedMemorySystemRoots(row);
@@ -374,6 +350,7 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
     layout: row.is_legacy_engram ? "legacy" : "two-zone",
     indexedRoot: indexedRoot(row),
     nestedRoots,
+    zoneRootsExplicit: settings.zones !== null,
     zones: resolveZones(settings).map((zone) => ({
       path: zone.path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, ""),
       policy: zone.mount ? "untouched" : zone.policy,
@@ -385,7 +362,9 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
       read: readMemorySystemSleepContract(row.system_root, "READ.md"),
       write: readMemorySystemSleepContract(row.system_root, "WRITE.md"),
       notes: readOptionalMemorySystemSleepNotes(row.system_root),
-      writeSkill: await writeSkill(row, settings.memory_write_skill),
+      // Retained on the SDK shape for deployment compatibility. Legacy
+      // memory_write_skill settings are inert and are never injected.
+      writeSkill: null,
     },
     fold: {
       sourceId: foldSourceId,

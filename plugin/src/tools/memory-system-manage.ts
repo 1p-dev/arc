@@ -63,7 +63,7 @@ export function createMemorySystemListTool() {
     name: "memory_system_list",
     label: "List Memory Systems",
     description:
-      "List every Memory Space registered on this instance, including canonical kind/owner metadata and global shared access. Returns slug, purpose, audience, inbox and sleep state, categories and Fold binding.",
+      "List every Memory Space registered on this instance, including its complete short summary, canonical kind/owner metadata and global shared access. Returns slug, summary, audience, inbox and sleep state, and Fold binding.",
     parameters: { type: "object", properties: {} },
     async execute() {
       try {
@@ -76,9 +76,8 @@ export function createMemorySystemListTool() {
           return {
             slug: r.slug,
             audience: r.audience,
-            purpose: r.purpose,
+            summary: r.summary ?? r.purpose,
             inbox_files: countInboxFiles(r),
-            categories: r.categories,
             sleep_enabled: settings.sleep.enabled,
             sleep_running: sleepRunning,
             sleep_queue_status: queue?.status ?? null,
@@ -168,7 +167,7 @@ export function createMemorySystemSettingsGetTool() {
     name: "memory_system_settings_get",
     label: "Get Memory System Settings",
     description:
-      "Read a Memory Space's settings. Sleep cadence and enabled state come from the gateway coordinator; filing style and zones come from the Memory Space contract.",
+      "Read a Memory Space's settings. Sleep cadence and enabled state come from the gateway coordinator; mutation zones and ownership metadata come from the Memory Space contract.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -196,7 +195,7 @@ export function createMemorySystemSettingsSetTool() {
     name: "memory_system_settings_set",
     label: "Set Memory System Settings",
     description:
-      "Update settings for a Memory Space. Sleep cadence and enabled state are saved in the gateway coordinator. Filing style stays in the Memory Space contract. Accepts partial updates; omitted fields keep their current values.",
+      "Update sleep settings for a Memory Space. Cadence and enabled state are saved in the gateway coordinator. Accepts partial updates; omitted fields keep their current values.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -214,11 +213,6 @@ export function createMemorySystemSettingsSetTool() {
           type: "boolean",
           description: "If false, sleep is disabled for this system. The scheduler skips it entirely.",
         },
-        memory_write_skill: {
-          type: ["string", "null"],
-          description:
-            "Name of a `memory-style-*` skill (e.g. 'memory-style-agent-history'). When set, save_memory pulls the writer protocol from the skill alongside the system's local WRITE.md. Pass an empty string or null to clear (WRITE.md becomes the only source). Omit to leave unchanged.",
-        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -228,25 +222,21 @@ export function createMemorySystemSettingsSetTool() {
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
         const current = await readCoordinatedMemorySettings(slug);
-        let nextSkill = current.memory_write_skill;
-        if (Object.prototype.hasOwnProperty.call(params, "memory_write_skill")) {
-          const raw = params.memory_write_skill;
-          if (raw === null || (typeof raw === "string" && raw.trim() === "")) nextSkill = null;
-          else if (typeof raw === "string") nextSkill = raw.trim();
-        }
         const next: MemorySystemSettings = {
           sleep: {
             threshold_files: typeof params.threshold_files === "number" ? Math.max(1, Math.floor(params.threshold_files)) : current.sleep.threshold_files,
             threshold_minutes: typeof params.threshold_minutes === "number" ? Math.max(1, Math.floor(params.threshold_minutes)) : current.sleep.threshold_minutes,
             enabled: typeof params.enabled === "boolean" ? params.enabled : current.sleep.enabled,
           },
-          memory_write_skill: nextSkill,
+          // Preserve obsolete metadata so a settings-only edit never rewrites
+          // an older file unnecessarily. The runtime no longer consumes it.
+          memory_write_skill: current.memory_write_skill,
           zones: current.zones, // preserve — this tool doesn't edit zones
           space_kind: current.space_kind,
           owner_agent_id: current.owner_agent_id,
         };
         const settings = await writeCoordinatedMemorySettings(slug, next);
-        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled, memory_write_skill: next.memory_write_skill });
+        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled });
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
         return ok({ settings, message: `Updated settings for "${slug}".` });
       } catch (e: any) {

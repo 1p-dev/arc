@@ -351,7 +351,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
       project = await client.createProject({
         slug: candidate,
         name: row.title ?? slug,
-        description: row.purpose ? row.purpose.slice(0, 200) : `Memory system: ${slug}`,
+        description: row.summary?.trim() || row.purpose?.trim() || `Memory system: ${slug}`,
         provider: "local",
         root_path: toFoldPath(indexedRoot),
         include: ["**/*"],

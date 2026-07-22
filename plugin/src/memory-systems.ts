@@ -36,7 +36,12 @@ import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   MEMORY_SPACE_SLUG_RE,
 } from "openclaw/plugin-sdk/memory-spaces";
-import { getDb, sqlParams } from "./db.js";
+import {
+  getDb,
+  MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
+  MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
+  sqlParams,
+} from "./db.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
@@ -146,13 +151,8 @@ export interface MemorySystemSettings {
     threshold_minutes: number;
     enabled: boolean;
   };
-  /** Name of a `memory-style-*` skill that describes the writer protocol
-   *  for this system. When set, save_memory surfaces the skill alongside
-   *  the system's WRITE.md so the LLM can load the canonical filing rules
-   *  instead of re-deriving them from a long WRITE.md. WRITE.md still
-   *  exists and may carry per-system tweaks; the skill is the default
-   *  shape, WRITE.md is the local override. null = no skill, WRITE.md is
-   *  the sole source (legacy engrams, bespoke systems). */
+  /** Deprecated metadata parsed and preserved for old settings files.
+   *  No current runtime path selects, loads or injects it automatically. */
   memory_write_skill: string | null;
   /** Zones under memory/ and their mutation policy. null/absent => DEFAULT_ZONES.
    *  Governs who reorganizes each sub-area; everything under memory/ is still
@@ -165,17 +165,20 @@ export interface MemorySystemSettings {
 }
 
 export const DEFAULT_SETTINGS: MemorySystemSettings = {
-  sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
+  sleep: {
+    threshold_files: MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
+    threshold_minutes: MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
+    enabled: true,
+  },
   memory_write_skill: null,
   zones: null,
   space_kind: "shared",
   owner_agent_id: null,
 };
 
-/** Default zone set: scaffolded on new systems, and the effective zones when
- *  settings.zones is null/absent. inbox/concepts/events are the curated
- *  evolving memory; library/ is a mechanically-sharded reference drop zone;
- *  user/ is the operator's own space (organize once, then hands-off). */
+/** Compatibility fallback used when settings.zones is null/absent.
+ *  These policies do not make the guessed roots permanent. New Memory Spaces
+ *  persist their neutral zone configuration explicitly. */
 export const DEFAULT_ZONES: MemoryZone[] = [
   { path: "inbox", policy: "curated" },
   { path: "concepts", policy: "curated" },
@@ -251,8 +254,8 @@ export interface RegisterInput {
 // Layout (current, post-2026-05-19 restructure):
 //   <root>/
 //     README.md            ← contract: who this is for
-//     READ.md              ← contract: how to query
-//     WRITE.md             ← contract: how to file
+//     READ.md              ← agent guidance: when this Space applies
+//     WRITE.md             ← agent guidance: intake path and note content
 //     system/
 //       access.json        ← ACLs (moved out of root)
 //       changelog.md
@@ -532,8 +535,14 @@ function rowFromDb(row: any): MemorySystemRow {
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
     last_indexed: row.last_indexed ?? null,
-    threshold_files: typeof row.threshold_files === "number" ? row.threshold_files : 10,
-    threshold_minutes: typeof row.threshold_minutes === "number" ? row.threshold_minutes : 60,
+    threshold_files:
+      typeof row.threshold_files === "number"
+        ? row.threshold_files
+        : DEFAULT_SETTINGS.sleep.threshold_files,
+    threshold_minutes:
+      typeof row.threshold_minutes === "number"
+        ? row.threshold_minutes
+        : DEFAULT_SETTINGS.sleep.threshold_minutes,
     sleep_enabled: row.sleep_enabled === undefined ? true : !!row.sleep_enabled,
     last_sleep_at: row.last_sleep_at ?? null,
     last_sleep_started_at: row.last_sleep_started_at ?? null,
@@ -1339,8 +1348,8 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
  *     `<root>/engram/inbox/`. Common case for 0.2.2-upgraded engrams.
  *  3. Older engram (system_root IS the engram-content folder): `<root>/inbox/`.
  *
- *  Writes target the new canonical via `inboxWritePath()`; for legacy
- *  engrams the LLM writes directly via WRITE.md-described paths. */
+ *  Writes target the new canonical via `inboxWritePath()`; guarded target
+ *  resolution preserves the established inbox for legacy engrams. */
 export function inboxPath(systemRoot: string): string {
   const candidates = [
     join(systemRoot, "memory", "inbox"), // new canonical

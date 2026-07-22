@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   readCanonicalBundledSkill: vi.fn(),
   settingsError: null as Error | null,
   foldSourceId: "fold:travel-memory-fold" as string | null,
+  zones: [
+    { path: "inbox", policy: "curated" },
+    { path: "user", policy: "organize-once" },
+    { path: "drive", policy: "curated", mount: "google-drive" },
+  ] as Array<{ path: string; policy: string; mount?: string }> | null,
   row: {
     memory_id: "11111111-1111-4111-8111-111111111111",
     binding_version: 4,
@@ -81,17 +86,21 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
     return {
       sleep: { enabled: true, threshold_files: 12, threshold_minutes: 90 },
       memory_write_skill: "memory-style-agent-history",
-      zones: [
-        { path: "inbox", policy: "curated" },
-        { path: "user", policy: "organize-once" },
-        { path: "drive", policy: "curated", mount: "google-drive" },
-      ],
+      zones: mocks.zones,
       space_kind: "agent",
       owner_agent_id: "travel-agent",
     };
   }),
   resolveNestedMemorySystemRoots: vi.fn(() => ["nested-space"]),
-  resolveZones: vi.fn((settings: { zones: unknown[] }) => settings.zones),
+  resolveZones: vi.fn((settings: { zones: unknown[] | null }) =>
+    settings.zones ?? [
+      { path: "inbox", policy: "curated" },
+      { path: "concepts", policy: "curated" },
+      { path: "events", policy: "curated" },
+      { path: "library", policy: "sharded" },
+      { path: "user", policy: "organize-once" },
+    ],
+  ),
 }));
 
 vi.mock("../../plugin/src/context-sources.js", () => ({
@@ -134,9 +143,16 @@ describe("Memory Space provider", () => {
     vi.clearAllMocks();
     mocks.unregister.mockReset();
     mocks.registerProvider.mockImplementation(() => mocks.unregister);
-    mocks.readCanonicalBundledSkill.mockResolvedValue("File durable travel facts by subject.");
+    mocks.readCanonicalBundledSkill.mockRejectedValue(
+      new Error("legacy memory-style resolution must remain inert"),
+    );
     mocks.settingsError = null;
     mocks.foldSourceId = "fold:travel-memory-fold";
+    mocks.zones = [
+      { path: "inbox", policy: "curated" },
+      { path: "user", policy: "organize-once" },
+      { path: "drive", policy: "curated", mount: "google-drive" },
+    ];
     mocks.workspaceRoot = mkdtempSync(join(tmpdir(), "memory-provider-"));
     mocks.root = join(mocks.workspaceRoot, "memory-spaces", "travel-memory");
     mocks.row.workspace_path = mocks.workspaceRoot;
@@ -170,6 +186,7 @@ describe("Memory Space provider", () => {
         layout: "two-zone",
         indexedRoot: "memory",
         nestedRoots: ["nested-space"],
+        zoneRootsExplicit: true,
         pending: {
           hasWork: true,
           inboxPath: "memory/inbox",
@@ -187,10 +204,7 @@ describe("Memory Space provider", () => {
           read: "# READ.md",
           write: "# WRITE.md",
           notes: "# Engram notes",
-          writeSkill: {
-            name: "memory-style-agent-history",
-            body: "File durable travel facts by subject.",
-          },
+          writeSkill: null,
         },
         projectAssociations: [{ id: "testing", name: "Testing" }],
       }),
@@ -207,6 +221,22 @@ describe("Memory Space provider", () => {
       policy: "untouched",
       mount: "google-drive",
     });
+    expect(mocks.readCanonicalBundledSkill).not.toHaveBeenCalled();
+  });
+
+  it("marks compatibility fallback zone roots as non-explicit", async () => {
+    mocks.zones = null;
+
+    const snapshot = await createMemorySpaceProvider().getSnapshot({ slug: mocks.row.slug });
+
+    expect(snapshot?.zoneRootsExplicit).toBe(false);
+    expect(snapshot?.zones.map((zone) => zone.path)).toEqual([
+      "inbox",
+      "concepts",
+      "events",
+      "library",
+      "user",
+    ]);
   });
 
   it("provides target-scoped file mutations and runs the commit guard", async () => {

@@ -40,7 +40,7 @@ memory_system_get({ slug: "<target>" })
 
 If the operator didn't name a target, call `memory_system_list` and ask which one in plain English ("Which one are we filling — easy-support-kb or your engram?"). Don't show slugs unless the operator already used them.
 
-Read the returned purpose, audience, `READ.md` and `WRITE.md`. A fresh Space may have only the provisional `new engram space, not slept yet` contract; that is expected and means ordinary captures go to `memory/inbox/`. Never invent a structure to fill the gap.
+Use the returned `READ.md` to confirm what belongs in the Space and `WRITE.md` for its intake paths and note requirements. A fresh Space may have only the provisional `new engram space, not slept yet` contract; that is expected and means ordinary captures go to `memory/inbox/`. Never invent a structure to fill the gap.
 
 Briefly scan the target with `context_search` to see what it already covers and what is thin. If it is empty, derive the first question from its purpose rather than from guessed categories. If the system has no Fold binding (`fold_project` is null in the get result), attach one first with `memory_system_attach_fold`; without it the gap scan sees nothing.
 
@@ -105,13 +105,13 @@ Avoid: "Excellent!", "Perfect!", emoji bursts, pep talks. The operator notices t
 
 ## What NOT to do
 
-- **Don't dump categories at the operator.** They don't need to know your filing schema. They give you content; you handle the filing per the system's WRITE.md.
+- **Don't dump categories at the operator.** They give you content; you admit it through the intake route in `WRITE.md`, and Engram handles the internal filing later.
 - **Don't ask 10 questions at once.** One per turn. If you have a list, pick the first and ask it; the others come up as the conversation flows.
 - **Don't summarise their paste back to them** (unless they asked). Saving their words verbatim is the point.
 - **Don't invent content.** If they said something ambiguous, ask a clarifying question; don't fill in a guess.
 - **Don't write before reading WRITE.md.** Fetch the guide once via `save_memory({ target_slug })` and follow its note-format guidance. New ordinary notes still go only to the inbox and intact retained sources only to the library.
 - **Don't trigger sleep mid-session.** The inbox grows; engram consolidates later on its own schedule. Mid-session sleep would race the operator's saves.
-- **Don't suggest changing the system's structure** in this skill. Capture the evidence in the inbox; Engram owns taxonomy and READ/WRITE evolution during sleep.
+- **Don't suggest changing the system's structure** in this skill. Capture the evidence in the inbox; Engram owns the taxonomy and maintains READ's use cues and WRITE's writer guidance during sleep.
 - **Don't read more files than you need.** One `memory_system_get`, one `context_search` for gap analysis, that's enough. If the operator drops a file, read it once via `workspace_read_file`, save it, move on.
 
 ## Related skills

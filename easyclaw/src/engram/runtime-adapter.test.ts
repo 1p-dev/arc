@@ -47,8 +47,10 @@ function memorySnapshot(): MemorySpaceSnapshot {
     contracts: {
       readme: "# Legal memory\n\nLegal research for the owner.\n",
       summary: "Legal cases, research decisions and precedents.\n",
-      read: "# Legal memory routes\n- `memory/cases/`",
-      write: "# Legal filing rules\nFile case notes under `memory/cases/`.",
+      read:
+        "# When to use legal memory\nLegal cases, research decisions and precedents. Remember durable legal context here and recall it when it may help current work.",
+      write:
+        "# Writing to legal memory\nPut ordinary notes in `memory/inbox/` and intact sources in `memory/library/`. Make each note self-contained and retrievable.",
       notes: "# Engram notes\nReview the case taxonomy after three more filings.",
       writeSkill: {
         name: "memory-style-legal",
@@ -143,6 +145,20 @@ function launchRequest(
 }
 
 describe("gateway Engram runtime adapter", () => {
+  it("uses the quieter schedule defaults when a provider has no legacy settings", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const { runtime } = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime,
+      getProvider: () => harness.provider,
+    });
+
+    await expect(adapter.listMemorySpaces()).resolves.toEqual([
+      expect.objectContaining({ thresholdFiles: 15, thresholdMinutes: 2_880 }),
+    ]);
+  });
+
   it("uses the cheap provider pending scan when no binding needs validation", async () => {
     const snapshot = memorySnapshot();
     const harness = providerHarness(snapshot);
@@ -322,10 +338,20 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).toContain("`memory/drop/admitted.txt`");
     expect(contextEntry.text).not.toContain("new-arrival.md");
     expect(contextEntry.text).not.toContain("new-arrival.txt");
-    expect(contextEntry.text).toContain('## Canonical write protocol ("memory-style-legal")');
-    expect(contextEntry.text).toContain("Merge legal facts into the relevant case record.");
-    expect(contextEntry.text).toContain("# Legal filing rules");
-    expect(contextEntry.text).toContain("# Legal memory routes");
+    expect(contextEntry.text).not.toContain("Canonical write protocol");
+    expect(contextEntry.text).not.toContain("Legacy maintenance protocol");
+    expect(contextEntry.text).not.toContain("memory-style-legal");
+    expect(contextEntry.text).not.toContain("Merge legal facts into the relevant case record.");
+    expect(contextEntry.text).toContain("# Writing to legal memory");
+    expect(contextEntry.text).toContain("# When to use legal memory");
+    expect(contextEntry.text).toContain(
+      "The Memory Space's purpose and remember/recall guidance is injected here:",
+    );
+    expect(contextEntry.text).toContain(
+      "The Memory Space's intake and retrievable-note guidance is injected here:",
+    );
+    expect(contextEntry.text).not.toContain("recall-routing contract");
+    expect(contextEntry.text).not.toContain("filing contract");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
   });

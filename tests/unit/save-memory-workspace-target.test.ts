@@ -31,12 +31,12 @@ function createContracts(systemRoot: string): void {
   writeFileSync(join(systemRoot, "README.md"), "# Test Memory\n", "utf8");
   writeFileSync(
     join(systemRoot, "READ.md"),
-    "# READ\n\nUse `memory/inbox/`.\n",
+    "# When to use this Memory Space\n\nResearch decisions and source-backed findings.\n\nRemember durable research knowledge here when it may help future work. Recall this Space when prior findings or decisions may help the current task.\n",
     "utf8",
   );
   writeFileSync(
     join(systemRoot, "WRITE.md"),
-    "# WRITE\n\nSave dated notes under `memory/inbox/`.\n",
+    "# Writing to this Memory Space\n\nSave ordinary notes under `memory/inbox/` and intact sources under `memory/library/`. Make each note self-contained and retrievable by naming its subject, context, provenance and uncertainty.\n",
     "utf8",
   );
 }
@@ -136,6 +136,13 @@ describe("save_memory guarded Workspace targets", () => {
       basePath: "memories/research",
       path: "memory/inbox/YYYY-MM-DD-short-slug.md",
     });
+    expect(guide).toContain("## READ.md (when this Space applies)");
+    expect(guide).toContain("Remember durable research knowledge here");
+    expect(guide).toContain("## WRITE.md (where and how to write)");
+    expect(guide).toContain("self-contained and retrievable");
+    expect(guide).not.toContain("## READ.md (layout");
+    expect(guide).not.toContain("destabilise its structure");
+    expect(guide).not.toContain("**Categories**");
 
     const write = await createWorkspaceWriteFileTool(context).execute("write", {
       ...target,
@@ -177,12 +184,12 @@ describe("save_memory guarded Workspace targets", () => {
 
     writeFileSync(
       join(systemRoot, "WRITE.md"),
-      "# WRITE\n\nUpdated filing contract.\n",
+      "# WRITE\n\nUpdated writer guidance.\n",
       "utf8",
     );
     const changed = await tool.execute("changed", { target_slug: "cached-memory" });
     expect(changed).toEqual(expect.any(String));
-    expect(changed).toContain("Updated filing contract.");
+    expect(changed).toContain("Updated writer guidance.");
 
     const refreshed = await tool.execute("refresh", {
       target_slug: "cached-memory",
@@ -257,7 +264,7 @@ describe("save_memory guarded Workspace targets", () => {
     expect(result).toContain("`engram/library/`");
   });
 
-  it("uses the resolved wrapped-legacy inbox when WRITE.md is missing", async () => {
+  it("uses the resolved wrapped-legacy inbox without inventing scope from missing contracts", async () => {
     const container = join(directory, "wrapped-fallback-container");
     const systemRoot = join(container, "wrapped-fallback");
     await workspaceCreate({ name: "Wrapped fallback", localPath: container });
@@ -268,6 +275,7 @@ describe("save_memory guarded Workspace targets", () => {
       legacy: true,
     });
     rmSync(join(systemRoot, "memory"), { recursive: true, force: true });
+    rmSync(join(systemRoot, "READ.md"));
     rmSync(join(systemRoot, "WRITE.md"));
     mkdirSync(join(systemRoot, "engram", "inbox"), { recursive: true });
 
@@ -275,8 +283,12 @@ describe("save_memory guarded Workspace targets", () => {
       target_slug: "wrapped-fallback",
     });
     expect(result).toEqual(expect.any(String));
-    expect(result).toContain("put ordinary content in `engram/inbox/`");
-    expect(result).not.toContain("put ordinary content in `inbox/`");
+    expect(result).toContain("Put ordinary content in `engram/inbox/`");
+    expect(result).toContain("Use the Space's stated purpose");
+    expect(result).toContain("do not infer its scope from the folder layout");
+    expect(result).toContain("self-contained and searchable");
+    expect(result).toContain("Sleep cannot run until an operator repairs this contract");
+    expect(result).not.toContain("Put ordinary content in `inbox/`");
   });
 
   it("recognises only the exact first-line unslept marker", async () => {

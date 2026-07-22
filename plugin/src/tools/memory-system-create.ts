@@ -12,8 +12,9 @@
  * new coexist and no migration is required.
  *
  * The creator records purpose and scope, but does not guess a taxonomy. New
- * spaces start with inbox/library intake and a provisional WRITE marker;
- * Engram establishes the useful shape during the first sleep pass.
+ * spaces start with inbox/library intake, a READ guide seeded from SUMMARY and
+ * a provisional WRITE marker; Engram establishes the useful shape during the
+ * first sleep pass without exposing that taxonomy through the agent contracts.
  *
  * Every create auto-attaches a Fold project and verifies initial indexing.
  * Runtime visibility then follows canonical primary ownership or the explicit
@@ -102,7 +103,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
     name: "memory_system_create",
     label: "Create Memory System",
     description:
-      "Commit an agreed Memory Space without guessing its eventual filing structure. A new space starts with memory/inbox, memory/library, system metadata and provisional read/write contracts; Engram shapes it during its first sleep. A first in-workspace agent Memory becomes that agent's canonical primary and follows only its owner. Every shared Memory Space requires an explicit project or global scope plus use/manage policy; manage is never chosen silently. Idempotent on slug: refreshes stay in place and never overwrite existing files.",
+      "Commit an agreed Memory Space without guessing its eventual filing structure. A new space starts with memory/inbox, memory/library, system metadata, READ guidance seeded from its summary and provisional WRITE guidance for intake; Engram shapes the internal graph during its first sleep. A first in-workspace agent Memory becomes that agent's canonical primary and follows only its owner. Every shared Memory Space requires an explicit project or global scope plus use/manage policy; manage is never chosen silently. Idempotent on slug: refreshes stay in place and never overwrite existing files.",
     parameters: {
       type: "object",
       required: ["slug", "title", "audience", "readme"],
@@ -131,7 +132,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         summary: {
           type: "string",
           description:
-            "One or two short sentences describing the Memory Space and what it contains. Written verbatim to SUMMARY.md for agent search results. Omit only when README.md already begins with an equally suitable short purpose paragraph.",
+            "One or two short sentences describing the Memory Space and what it contains. Written verbatim to SUMMARY.md for agent search results and copied into the initial READ.md so agents know when the Space applies. Omit only when README.md already begins with an equally suitable short purpose paragraph.",
         },
         access: {
           type: "object",
@@ -151,7 +152,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         settings: {
           type: "object",
           description:
-            "Optional sleep settings. Shape: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true } }`. Thresholds default to 10 files, 60 minutes and enabled. Structure and zone policy are platform-managed during bootstrap.",
+            "Optional sleep settings. Shape: `{ sleep: { threshold_files: 15, threshold_minutes: 2880, enabled: true } }`. Thresholds default to 15 files, 48 hours and enabled. Structure and zone policy are platform-managed during bootstrap.",
         },
         owner_agent: {
           type: "string",
@@ -225,8 +226,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           );
         }
         const readMd = existingRow
-          ? repairedMemorySpaceReadContract(purpose ?? undefined)
-          : newMemorySpaceReadContract(purpose ?? undefined);
+          ? repairedMemorySpaceReadContract(summaryText)
+          : newMemorySpaceReadContract(summaryText);
         let writeMd = newMemorySpaceWriteContract();
         if (
           existingRow?.is_legacy_engram &&

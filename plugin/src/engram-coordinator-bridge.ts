@@ -131,6 +131,9 @@ export async function writeCoordinatedMemorySettings(
   const local: MemorySystemSettings = {
     ...requested,
     sleep: current.sleep,
+    // Retained only so old settings round-trip safely. No current management
+    // surface may change or revive the superseded writer-skill path.
+    memory_write_skill: current.memory_write_skill,
     zones: requested.zones ?? current.zones,
     space_kind: current.space_kind,
     owner_agent_id: current.owner_agent_id,

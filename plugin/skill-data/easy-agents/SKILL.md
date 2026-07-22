@@ -85,7 +85,7 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 **New agents get a Memory Space as part of the create flow.** Right after `agent_create` succeeds, the Forge directive confirms that the agent should retain durable context, then calls `memory_system_create` with `owner_agent: "<agentId>"`. This first in-workspace Memory becomes canonical and follows only that owner across projects, without a materialised project link. If the operator wants the agent stateless, they can say "skip memory". Check `fold_indexing`; a failed verification means recall needs `memory_system_attach_fold` repair.
 
-The role determines what agents save, not the starting folder tree. Every new Memory Space begins with the same neutral `memory/inbox/`, `memory/library/` and `system/` skeleton. Its provisional `WRITE.md` says `new engram space, not slept yet`. Ordinary notes go to the inbox; retained source files go to the library. Engram uses the first eligible sleep to derive a useful role-aware structure from real material and then updates READ and WRITE. Forge must not choose a `memory-style-*` skill, categories or a fake map in advance.
+The role determines what agents save, not the starting folder tree. Every new Memory Space begins with the same neutral `memory/inbox/`, `memory/library/` and `system/` skeleton. Its provisional `WRITE.md` says `new engram space, not slept yet`. Ordinary notes go to the inbox; retained source files go to the library. Engram uses the first eligible sleep to derive a useful role-aware structure from real material, keeps that taxonomy internal, and refines READ's use cues and WRITE's intake guidance. Forge must not choose a `memory-style-*` skill, categories or a fake map in advance.
 
 For sandboxed/customer-facing agents, the Memory audience is public and hydration must contain only customer-safe knowledge. Bot observations continue through the sandbox suggestion mechanism; creation does not add a `suggestions/` folder to the Memory Space.
 
@@ -96,7 +96,7 @@ An agent's primary memory system lives **inside the agent's own workspace** at `
 - **Memories page in the UI** (`/manage/memories`) — list every registered Memory Space with audience, purpose, sleep state, inbox depth and global status. Project Knowledge manages shared project connections; the legacy Access editor maintains existing ACL rows.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
-- **On disk** — `<root>/README.md` (identity and purpose), `<root>/SUMMARY.md` (short agent-search description), `<root>/READ.md` (recall routing), `<root>/WRITE.md` (filing contract), `<root>/system/` (operator config; never indexed) and `<root>/memory/` (Fold-indexed). A fresh space contains only `memory/inbox/` and `memory/library/`; any later taxonomy is owned by Engram and documented in READ/WRITE.
+- **On disk** — `<root>/README.md` (identity and purpose), `<root>/SUMMARY.md` (short agent-search description), `<root>/READ.md` (what belongs here and when to use it), `<root>/WRITE.md` (intake paths and note guidance), `<root>/system/` (operator config; never indexed) and `<root>/memory/` (Fold-indexed). A fresh space contains only `memory/inbox/` and `memory/library/`; any later taxonomy is owned internally by Engram rather than exposed through READ/WRITE.
 
 ### How sleep works
 
@@ -107,10 +107,10 @@ Engram is a system-level agent, visible only in the Default Project and not dire
 Authoritative sleep settings and history live in the gateway database. A legacy `<root>/system/settings.json` may remain as a rollback mirror:
 
 ```json
-{ "sleep": { "threshold_files": 10, "threshold_minutes": 60, "enabled": true } }
+{ "sleep": { "threshold_files": 15, "threshold_minutes": 2880, "enabled": true } }
 ```
 
-Tune via the Memories UI Sleep tab or the `memory_system_settings_set` tool. Disable entirely (`enabled: false`) for systems that don't need an inbox loop — document archives, hand-edited team wikis, drop-only catalogues.
+Tune via the Memories UI Sleep tab or the `memory_system_settings_set` tool. Leave Sleep enabled unless the operator deliberately wants no background consolidation or cleanup for that Space.
 
 ### Inspecting an agent
 

@@ -12,16 +12,16 @@ An initial cleanup establishes permanent contracts even if an older `WRITE.md` h
 
 Choose the smallest useful shape below `memory/` from purpose, owner role and actual content. Travel may need trips or places; business, people or decisions; coding, projects or systems. These are examples, not templates. Never create empty topics from an example, scaffold or stale contract. Remove empty legacy descendants when policy permits.
 
-- Keep `READ.md` as a short recall guide. State what the space remembers and for whom. List the permanent inbox and library intake routes, then only populated durable routes. A recall cue may describe existing content without naming a directory; never list an empty or possible future route.
-- Keep `WRITE.md` brief and self-contained. Name exact inbox and library intake routes and a useful note shape. Include only established or operator-required rules. If Engram creates an unclassified fallback, record its exact route for Engram; saving agents use intake routes. A compatibility writer skill only supplements these local routes.
+- Keep `READ.md` as short pre-use guidance. Begin with the current `SUMMARY.md` meaning, or the `README.md` purpose until a missing summary is created, then state what belongs in the Space, when an agent should remember it here and when recalling it may help. Do not list folders, taxonomy or cross-file navigation.
+- Keep `WRITE.md` brief and self-contained for a writing agent. Name only the exact inbox and library intake routes, what a useful and retrievable note should contain, and any established audience or cross-reference rule the writer needs. Do not document Engram's internal filing routes or taxonomy.
 
-Later Sleep passes evolve folders and `WRITE.md` as recurring subjects reveal better boundaries.
+Later Sleep passes evolve the internal graph independently. Change `READ.md` or `WRITE.md` only when their agent-facing guidance changes.
 
 On the first successful cleanup, remove the marker when present once both contracts accurately describe the space. Retain it after an incomplete pass.
 
 ## Small cleanup
 
-- Put loose files in an obvious durable home, otherwise use `WRITE.md`'s unclassified route. Create one only in a writable curated zone and record it. Use `memory/unclassified/` only when policy permits; explicit zones may need `memory/concepts/unclassified/`.
+- Put loose files in an obvious durable home, otherwise use the base prompt's unclassified route. Create one only in a writable curated zone. Use `memory/unclassified/` only when policy permits; explicit zones may need `memory/concepts/unclassified/`.
 - Never reorganize settled library contents. Newly admitted large sources still follow the base prompt's deposit rule.
 - Configured zone roots remain even when empty. Never probe or delete one. Retain `memory/user/`, for example; policy may allow deleting its empty `obsolete/` descendant.
 - Delete one exact empty, unprotected descendant at a time. Recheck its parents upwards; stop at the first non-empty or protected parent, and before the Memory Space root, Fold-indexed root or a configured zone root.
@@ -29,10 +29,10 @@ On the first successful cleanup, remove the marker when present once both contra
 - Tidy `NOTES.md`: keep useful guidance and brief dated decisions or unresolved work; trim stale items and routine logs.
 - Create or correct `SUMMARY.md` as one or two accurate sentences describing the space and contents; agent search shows it in full.
 
-After cleanup and inbox processing, reconcile `READ.md` and `WRITE.md` with the structure that actually remains. Remove every route that no longer points to useful content or permanent intake, include newly established routes, and keep both contracts brief. A route that might be useful later is not established content.
+After cleanup and inbox processing, reconcile the agent-facing files. Make `SUMMARY.md` accurate first, then repeat its meaning in `READ.md` and keep only current save and recall cues there. Keep `WRITE.md` to usable intake routes and current note-writing guidance. Remove folder maps and navigation instructions from `READ.md`, and remove internal categories and maintenance routes from `WRITE.md`.
 
 ## Completion
 
 Cleanup and inbox processing share one run. Do not call `memory_system_sleep_complete` after cleanup alone; call it exactly once after both finish. Report cleanup separately from normal progress. Set `cleanup_completed` to `true` only when maintenance finished safely; otherwise set it to `false` and state what remains.
 
-Do not report cleanup complete until the final tree pass finds no removable empty descendants and `READ.md` names no unused routes.
+Do not report cleanup complete until the final tree pass finds no removable empty descendants and `READ.md` and `WRITE.md` have the distinct agent-facing roles above.

@@ -19,7 +19,13 @@ import {
   assertEngramTargetBinding,
   targetBindingFromMemorySpaceSnapshot,
 } from "./target-binding.js";
-import type { EngramLegacyMemorySpace, EngramPendingWork, EngramRuntimeAdapter } from "./types.js";
+import {
+  ENGRAM_DEFAULT_THRESHOLD_FILES,
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+  type EngramLegacyMemorySpace,
+  type EngramPendingWork,
+  type EngramRuntimeAdapter,
+} from "./types.js";
 
 const ENGRAM_LANE = "engram";
 
@@ -70,8 +76,8 @@ function toLegacyMemorySpace(space: MemorySpaceDescriptor): EngramLegacyMemorySp
     slug: space.slug,
     title: space.title,
     sleepEnabled: legacy?.enabled ?? true,
-    thresholdFiles: legacy?.thresholdFiles ?? 10,
-    thresholdMinutes: legacy?.thresholdMinutes ?? 60,
+    thresholdFiles: legacy?.thresholdFiles ?? ENGRAM_DEFAULT_THRESHOLD_FILES,
+    thresholdMinutes: legacy?.thresholdMinutes ?? ENGRAM_DEFAULT_THRESHOLD_MINUTES,
     createdAt: space.createdAt,
     lastSleepAt: legacy?.lastCompletedAt ?? null,
     lastStartedAt: legacy?.lastStartedAt ?? null,
