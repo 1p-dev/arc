@@ -34,7 +34,10 @@ import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { sessionIndexReassignProject } from "./src/session-index.js";
-import { migrateLegacyChatCatalogueToEasyDb } from "./src/chat-trash-migration.js";
+import {
+  CHAT_CATALOGUE_TRASH_MIGRATION_REPORT_PATH,
+  runLegacyChatCatalogueMigrationOnce,
+} from "./src/chat-trash-migration.js";
 import { emitSessionIndexUpdated } from "./src/events/publishers.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
@@ -188,20 +191,40 @@ const teamOrchestration = {
     // SessionStore writer can become observable until the attempt finishes.
     // The migration reads the legacy database only, revalidates every
     // authority, then commits catalogue, Trash and its v2 marker in one target
-    // transaction. A blocked migration is safe to retry.
+    // transaction. Every finished attempt writes an atomic state-directory
+    // report, so unresolved historical rows remain available to admins but
+    // never force the full scan to run on every later boot.
     if (!(globalThis as any).__chatCatalogueTrashMigrationV2Started) {
       (globalThis as any).__chatCatalogueTrashMigrationV2Started = true;
       try {
-        const result = bootTimeSync("chat-catalogue:migrate-v2", () => (
-          migrateLegacyChatCatalogueToEasyDb(stateDir)
-        ));
-        if (!result.completed) {
+        const result = bootTimeSync("chat-catalogue:migrate-v2", () =>
+          runLegacyChatCatalogueMigrationOnce(stateDir),
+        );
+        const reasonSummary =
+          result.reasons
+            .slice(0, 8)
+            .map((reason) => reason.replace(/\s+/g, " ").slice(0, 200))
+            .join(",") || "none";
+        const reportPath = nodePath.join(stateDir, CHAT_CATALOGUE_TRASH_MIGRATION_REPORT_PATH);
+        if (result.alreadyAttempted) {
+          api.logger?.info?.(
+            `[chat-catalogue] migration v2 previous-attempt report present; full scan skipped: completed=${result.completed} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error} reasons=${reasonSummary} report=${reportPath}`,
+          );
+        } else if (result.quarantineCheckpointWritten) {
           api.logger?.warn?.(
-            `[chat-catalogue] migration v2 blocked: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error}`,
+            `[chat-catalogue] migration v2 made its one-time best-effort pass and quarantined unresolved historical rows after importing the safe catalogue: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} reasons=${reasonSummary} report=${reportPath}`,
+          );
+        } else if (result.alreadyQuarantined) {
+          api.logger?.info?.(
+            `[chat-catalogue] migration v2 quarantine checkpoint present; full scan skipped: recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict}`,
+          );
+        } else if (!result.completed) {
+          api.logger?.warn?.(
+            `[chat-catalogue] migration v2 made its one-time best-effort pass but could not complete every row: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error} reasons=${reasonSummary} report=${reportPath}`,
           );
         } else if (!result.alreadyCompleted) {
           api.logger?.info?.(
-            `[chat-catalogue] migration v2 complete: active=${result.importedActive} trash=${result.importedTrash} stale=${result.classifications.stale_absent} unchanged=${result.unchanged}`,
+            `[chat-catalogue] migration v2 complete: active=${result.importedActive} trash=${result.importedTrash} stale=${result.classifications.stale_absent} unchanged=${result.unchanged} report=${reportPath}`,
           );
         }
         if (result.affectedSessionKeys.length > 0) {
