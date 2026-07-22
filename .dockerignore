@@ -76,8 +76,12 @@ easyclaw/**/*.bench.ts
 
 # Large trees not needed for the gateway build
 easyclaw/apps/
-easyclaw/assets/
+easyclaw/assets/*
 easyclaw/vendor/
+
+# Engram's required runtime prompts are copied into dist during the gateway build.
+!easyclaw/assets/engram/
+!easyclaw/assets/engram/**
 
 # Needed for building the Canvas A2UI bundle during image builds.
 # Keep the rest of apps/ and vendor/ excluded to avoid a large build context.
