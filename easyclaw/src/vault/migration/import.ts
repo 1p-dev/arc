@@ -30,6 +30,12 @@ type MigrationRuntime = ProviderCredentialDiscoveryInput & {
   now?: () => number;
 };
 
+type MigrationGrantSpec = {
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  actions: VaultAction[];
+};
+
 const ENVIRONMENT_SOURCE_TYPES = new Set(["process-env", "config-env"]);
 
 function candidateSource(candidate: VaultMigrationCandidate) {
@@ -122,14 +128,7 @@ function mergeLegacyMetadata(
   };
 }
 
-function grantCovers(
-  grant: VaultGrant,
-  desired: {
-    principalType: VaultPrincipalType;
-    principalId?: string;
-    actions: VaultAction[];
-  },
-): boolean {
+function grantCovers(grant: VaultGrant, desired: MigrationGrantSpec): boolean {
   return (
     grant.effect === "allow" &&
     grant.principalType === desired.principalType &&
@@ -140,17 +139,39 @@ function grantCovers(
   );
 }
 
+async function ensureGlobalMigrationGrants(params: {
+  service: VaultService;
+  context: VaultAuthorizationContext;
+  item: VaultStoredItem;
+  desired: MigrationGrantSpec[];
+}): Promise<number> {
+  const existing = await params.service.listItemGrants(params.context, params.item.id);
+  let added = 0;
+  for (const grant of params.desired) {
+    if (existing.some((entry) => grantCovers(entry, grant))) {
+      continue;
+    }
+    const created = await params.service.grantItem(params.context, {
+      itemId: params.item.id,
+      ...grant,
+      // `undefined` defaults to the item's home project. Legacy credentials
+      // were visible across the trusted runtime, so migration must request the
+      // operator-only explicit global scope.
+      projectId: null,
+    });
+    existing.push(created);
+    added += 1;
+  }
+  return added;
+}
+
 async function ensureMigrationGrants(params: {
   service: VaultService;
   context: VaultAuthorizationContext;
   item: VaultStoredItem;
   candidate: VaultMigrationCandidate;
 }): Promise<void> {
-  const desired: Array<{
-    principalType: VaultPrincipalType;
-    principalId?: string;
-    actions: VaultAction[];
-  }> = [
+  const desired: MigrationGrantSpec[] = [
     {
       principalType: "trusted-agents" as const,
       actions: [
@@ -168,14 +189,63 @@ async function ensureMigrationGrants(params: {
       actions: ["use" as const],
     })),
   ];
-  const existing = await params.service.listItemGrants(params.context, params.item.id);
-  for (const grant of desired) {
-    if (existing.some((entry) => grantCovers(entry, grant))) continue;
-    await params.service.grantItem(params.context, {
-      itemId: params.item.id,
-      ...grant,
+  await ensureGlobalMigrationGrants({ ...params, desired });
+}
+
+/**
+ * Repairs items imported by older builds whose intended global grants were
+ * accidentally stored against the migration project. Operator-managed items
+ * are deliberately excluded so infrastructure credentials and later operator
+ * restrictions are not broadened.
+ */
+export async function repairProviderEnvironmentMigrationAccess(runtime: {
+  service: VaultService;
+  context: VaultAuthorizationContext;
+}): Promise<{ itemsUpdated: number; grantsAdded: number }> {
+  const items = await runtime.service.listItems(runtime.context);
+  let itemsUpdated = 0;
+  let grantsAdded = 0;
+  for (const item of items) {
+    const environmentImported = listVaultProvenanceSources(item.metadata.provenance).some(
+      (source) => ENVIRONMENT_SOURCE_TYPES.has(source.sourceType),
+    );
+    if (
+      !environmentImported ||
+      item.status === "deleted" ||
+      item.accessMode !== "owner-managed" ||
+      item.metadata.exposure !== "legacy-exposed"
+    ) {
+      continue;
+    }
+    const consumers = [
+      ...new Set(
+        (item.metadata.provenance?.consumers ?? [])
+          .map((consumer) => consumer.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const added = await ensureGlobalMigrationGrants({
+      service: runtime.service,
+      context: runtime.context,
+      item,
+      desired: [
+        {
+          principalType: "trusted-agents",
+          actions: ["discover", "use"],
+        },
+        ...consumers.map((consumer) => ({
+          principalType: "integration" as const,
+          principalId: consumer,
+          actions: ["use" as const],
+        })),
+      ],
     });
+    if (added > 0) {
+      itemsUpdated += 1;
+    }
+    grantsAdded += added;
   }
+  return { itemsUpdated, grantsAdded };
 }
 
 export async function scanProviderEnvironmentMigration(

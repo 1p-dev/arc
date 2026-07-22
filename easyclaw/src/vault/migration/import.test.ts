@@ -9,6 +9,7 @@ import type { VaultAuthorizationContext } from "../types.js";
 import {
   deduplicateProviderEnvironmentMigrationItems,
   importProviderEnvironmentMigration,
+  repairProviderEnvironmentMigrationAccess,
   scanProviderEnvironmentMigration,
 } from "./import.js";
 
@@ -18,6 +19,7 @@ const mainContext: VaultAuthorizationContext = {
   consumer: "vault-migration",
   purpose: "provider environment migration",
   operator: true,
+  projectId: "migration-project",
 };
 
 describe("provider environment migration import", () => {
@@ -86,13 +88,31 @@ describe("provider environment migration import", () => {
         principalType: "agent",
         principalId: "worker-a",
         agentId: "worker-a",
+        projectId: "another-project",
         sessionKey: "agent:worker-a:test:migration",
+        runtimeIdentity: "uid:test-worker-a",
         consumer: "oc_vault",
         purpose: "discover secure items",
       },
       { query: "OPENAI_API_KEY" },
     );
     expect(workerSearch).toEqual([expect.objectContaining({ id: openai!.ref!.id })]);
+    const grants = await service.listItemGrants(mainContext, openai!.ref!.id);
+    expect(grants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "trusted-agents",
+          projectId: undefined,
+          actions: expect.arrayContaining(["discover", "use"]),
+        }),
+        expect.objectContaining({
+          principalType: "integration",
+          principalId: "provider:openai",
+          projectId: undefined,
+          actions: expect.arrayContaining(["use"]),
+        }),
+      ]),
+    );
 
     const second = await importProviderEnvironmentMigration(runtime);
     expect(second.summary).toMatchObject({ "already-imported": 4, imported: 0, failed: 0 });
@@ -115,6 +135,92 @@ describe("provider environment migration import", () => {
     await expect(store.getMaterial(openai!.ref!.id)).resolves.toEqual(
       Buffer.from("rotated-openai-value"),
     );
+  });
+
+  it("repairs older project-scoped environment grants without broadening managed items", async () => {
+    const createLegacyItem = (accessMode: "owner-managed" | "operator-managed") =>
+      service.createItem(mainContext, {
+        metadata: {
+          kind: "api-key",
+          exposure: "legacy-exposed",
+          title: `${accessMode} legacy key`,
+          tags: ["migration", "provider", "example"],
+          aliases: ["EXAMPLE_API_KEY"],
+          provenance: {
+            sourceType: "process-env",
+            sourceId: `process-env:EXAMPLE_API_KEY:${accessMode}`,
+            sourceName: "EXAMPLE_API_KEY",
+            consumers: ["provider:example"],
+          },
+        },
+        material: Buffer.from(`${accessMode}-value`),
+        accessMode,
+        creator: {
+          principalType: "agent",
+          principalId: "main",
+          projectId: "migration-project",
+        },
+        initialAccess: "creator",
+      });
+    const legacy = await createLegacyItem("owner-managed");
+    const managed = await createLegacyItem("operator-managed");
+    await service.grantItem(mainContext, {
+      itemId: legacy.id,
+      principalType: "trusted-agents",
+      projectId: "migration-project",
+      actions: ["discover", "use"],
+    });
+    await service.grantItem(mainContext, {
+      itemId: legacy.id,
+      principalType: "integration",
+      principalId: "provider:example",
+      projectId: "migration-project",
+      actions: ["use"],
+    });
+
+    await expect(
+      repairProviderEnvironmentMigrationAccess({ service, context: mainContext }),
+    ).resolves.toEqual({ itemsUpdated: 1, grantsAdded: 2 });
+    await expect(
+      repairProviderEnvironmentMigrationAccess({ service, context: mainContext }),
+    ).resolves.toEqual({ itemsUpdated: 0, grantsAdded: 0 });
+
+    const repairedGrants = await service.listItemGrants(mainContext, legacy.id);
+    expect(repairedGrants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "trusted-agents",
+          projectId: undefined,
+          actions: expect.arrayContaining(["discover", "use"]),
+        }),
+        expect.objectContaining({
+          principalType: "integration",
+          principalId: "provider:example",
+          projectId: undefined,
+          actions: expect.arrayContaining(["use"]),
+        }),
+      ]),
+    );
+    expect(
+      (await service.listItemGrants(mainContext, managed.id)).some(
+        (grant) => grant.principalType === "trusted-agents",
+      ),
+    ).toBe(false);
+    await expect(
+      service.search(
+        {
+          principalType: "agent",
+          principalId: "worker-b",
+          agentId: "worker-b",
+          projectId: "another-project",
+          sessionKey: "agent:worker-b:test:migration",
+          runtimeIdentity: "uid:test-worker-b",
+          consumer: "oc_vault",
+          purpose: "discover repaired secure items",
+        },
+        { query: "EXAMPLE_API_KEY" },
+      ),
+    ).resolves.toEqual([expect.objectContaining({ id: legacy.id })]);
   });
 
   it("retires exact legacy duplicates and keeps old UUID references resolving", async () => {
