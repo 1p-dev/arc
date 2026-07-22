@@ -19,13 +19,12 @@ Four relationships matter:
 1. The agent belongs to the project.
 2. A shared Memory Space has project/global `use` or `manage` policy. An
    agent's canonical primary follows only its owner.
-3. A shared Workspace has project/global policy and a durable Fold binding. An
-   agent's canonical Workspace follows only its owner.
+3. A Workspace contributes a semantic source only when it has a durable Fold binding. Access comes from project/global policy, or from canonical ownership for an agent's own Workspace.
 4. A standalone Fold source is connected directly to the project.
 
-Memory Space and Workspace sources are derived from their resource links. Never
-connect the same Fold source directly as a standalone project source. That would
-leave a stale path after the resource is removed.
+Memory Space and Workspace sources are derived from their resource links. Never connect the same Fold source directly as a standalone project source. That would leave a stale path after the resource is removed.
+
+Project access and semantic indexing are separate. A Project default or other standalone Workspace is normally just a working file area and is intentionally created without a Fold binding. Its project policy still controls file access. Memory Spaces are the normal home for durable searchable knowledge and new ones receive their own Fold binding. Attach Fold to a Workspace only when the operator deliberately wants that Workspace's files to become a semantic source.
 
 The operator sees this graph on [Project Knowledge](/project/knowledge). The
 global project selector supplies the page's project lens.
@@ -45,6 +44,8 @@ Use `context_connections`:
 - `preview` takes `agent_id` and shows automatic, on-demand, unavailable, missing
   and runtime-trimmed sources in resolver order. It also reports the applied
   source cap, project skills, and built-in providers.
+
+Inspect reports an unbound Project default or ordinary standalone Workspace as `not_attached`, and preview does not classify it as unavailable. `source_unavailable` means Fold is attached but its discovered source cannot be resolved, which is a real search fault. A canonical Agent Workspace may report `missing_fold_binding` because Agent Workspaces have a separate automatic Fold corpus.
 
 The current chat project is the default. Pass an explicit project only when the
 operator clearly names a different one.
@@ -74,7 +75,9 @@ that resource, even if an old row also marked it custom.
   connection. For a standalone Fold source, it changes the project's direct
   source connection.
 - Ensuring a Memory Space or Workspace requires `link_policy: "use"|"manage"`.
-  `use` grants read/search; `manage` also grants write/edit.
+  For Memory, `use` grants recall. For a Workspace, `use` grants file
+  read/search/preview; semantic `context_search` also requires a Fold binding.
+  `manage` also grants write/edit.
 - `connection_scope` defaults to `project`. `global` is valid for shared Memory
   Spaces and shared Workspaces. Global `manage` requires
   `confirm_global_write: true` after explicit operator confirmation.
@@ -109,7 +112,8 @@ cannot manage resource-derived sources.
   read/search only. The wildcard row never creates normal scope.
 - Explicit Memory selection requires effective read access through the same
   resolver.
-- Workspace sources follow canonical ownership or project/global policy.
+- Fold-bound Workspace sources follow canonical ownership or project/global
+  policy.
 - A standalone source requires a direct or inherited project connection.
 - Passing `sources` to `context_search` narrows the allowed set. It never widens
   project scope or permissions.
@@ -124,10 +128,10 @@ project.
 
 ## Binding problems
 
-- Memory Space missing Fold: use `memory_system_attach_fold` to attach or heal
-  the durable binding.
-- Workspace missing Fold: use the Workspace/Fold management tools to attach it;
-  do not create a duplicate standalone source.
+- Memory Space missing Fold: use `memory_system_attach_fold` to attach or heal the durable binding.
+- Workspace intentionally selected for semantic indexing but not attached: use the Workspace/Fold management tools after operator confirmation; do not create a duplicate standalone source. An unbound Project default or ordinary standalone Workspace is healthy.
+- Workspace `source_unavailable`: sync the source catalogue, inspect again, then use the owning Workspace/Fold repair path if it remains unavailable.
+- Canonical Agent Workspace missing its automatic Fold binding: use the Workspace/Fold management tools to repair that Agent corpus. Its primary Memory Space has a separate binding.
 - Registered source missing from one project: inspect first, then connect the
   standalone source to that project.
 - Remote Fold unavailable: report the source and endpoint label. Credentials

@@ -90,7 +90,7 @@ export type ContextConnectionWorkspaceItem = {
   globalLinkPolicy: ContextConnectionLinkPolicy | null;
   global: boolean;
   sourceId: string | null;
-  binding: "bound" | "missing";
+  binding: "bound" | "not_attached" | "source_unavailable";
 };
 
 export type ContextConnectionSourceItem = {
@@ -209,6 +209,7 @@ export type ContextPreviewUnavailableItem = {
   reason:
     | ContextSourceRejectionReason
     | "missing_fold_binding"
+    | "fold_source_unavailable"
     | "trimmed_by_source_limit";
   projectRelations: ContextProjectRelation[];
 };

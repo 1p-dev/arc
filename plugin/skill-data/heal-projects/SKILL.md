@@ -24,9 +24,7 @@ Inspect before changing anything:
 2. Inspect the relevant entity type rather than loading every member.
 3. For Knowledge faults, page the relevant `context_connections` kind and use
    its bounded preview for the affected agent.
-4. Distinguish a missing project connection from a missing or stale Fold
-   binding. A connected resource with no valid binding cannot contribute to
-   semantic search.
+4. Distinguish a missing project connection from a missing or stale Fold binding. A Memory Space is expected to have a valid binding. A Project default or ordinary standalone Workspace with `not_attached` is healthy. `source_unavailable` means an intentional Workspace attachment cannot resolve its source and needs diagnosis.
 
 ## Invariants
 
@@ -52,12 +50,12 @@ Inspect before changing anything:
   `memory-system` and create its first canonical Memory with `owner_agent`.
   Never replace a missing agent Workspace with a generic project Workspace.
 - Use `project_membership` for the smallest agent, automation or contact-list repair. Inspect again after the change. Adding a job or scheduled task to its intended project reassigns it from the old project. Dry-run `project_sessions` before moving chats in bulk.
-- Use `context_connections` for shared Memory and Workspace policy. `use`
-  grants read/search; `manage` adds write/edit. Confirm explicit Global manage
-  access with the operator before applying it.
-- Repair a missing durable binding through the owning Memory or Workspace
-  tool. Use standalone Fold-source management only for manually connected
-  sources.
+- Use `context_connections` for shared Memory and Workspace policy. For Memory,
+  `use` grants recall. For a Workspace, `use` grants file read/search/preview;
+  semantic `context_search` also requires a Fold binding. `manage` adds
+  write/edit. Confirm explicit Global manage access with the operator before
+  applying it.
+- Repair a missing durable binding through the owning Memory tool, or through the Workspace tool when that Workspace is an intentional semantic source. Use standalone Fold-source management only for manually connected sources.
 - For project-skill faults, inspect `project_skills` and confirm the chat is in
   the intended project. After a chat move, re-load the destination project
   skills before judging behaviour. Use `project_skills_admin` for content or

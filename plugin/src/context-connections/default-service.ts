@@ -251,6 +251,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         kind: workspace.kind ?? "workspace",
         ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
         memorySpaceIds: ownershipById.get(workspace.id)?.memorySpaceIds ?? [],
+        foldAttached: Boolean(workspace.foldProjectId),
         sourceId: workspace.foldProjectId
           ? sourceIdByFoldProjectId.get(workspace.foldProjectId) ?? null
           : null,

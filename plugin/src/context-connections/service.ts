@@ -75,6 +75,7 @@ export type ConnectionWorkspaceRecord = {
   kind: "workspace" | "agent" | "files";
   agentId?: string;
   memorySpaceIds: string[];
+  foldAttached: boolean;
   sourceId: string | null;
 };
 export type ConnectionSourceRecord = {
@@ -597,7 +598,11 @@ export function createContextConnectionsService(
           globalLinkPolicy: state.globalLinkPolicy,
           global: state.global,
           sourceId: workspace.sourceId,
-          binding: workspace.sourceId ? "bound" as const : "missing" as const,
+          binding: workspace.sourceId
+            ? "bound" as const
+            : workspace.foldAttached
+              ? "source_unavailable" as const
+              : "not_attached" as const,
         };
       });
     } else {
@@ -920,6 +925,12 @@ export function createContextConnectionsService(
     }
     for (const workspace of workspaces) {
       if (!linkedWorkspaceIds.has(workspace.id) || workspace.sourceId) continue;
+      const reason = workspace.foldAttached
+        ? "fold_source_unavailable" as const
+        : workspace.kind === "agent"
+          ? "missing_fold_binding" as const
+          : null;
+      if (!reason) continue;
       const relation = linkMembership(workspaceLinksById.get(workspace.id)).membership;
       unavailable.push({
         sourceId: null,
@@ -928,7 +939,7 @@ export function createContextConnectionsService(
         resources: [{ entityType: "workspace", entityId: workspace.id }],
         via: "workspace",
         projectRelation: relation === "available" ? null : relation,
-        reason: "missing_fold_binding",
+        reason,
         projectRelations: relation === "available" ? [] : [relation],
       });
     }

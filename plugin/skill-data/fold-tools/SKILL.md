@@ -61,6 +61,8 @@ For a **memory system**, the agent-callable **`fold_relocate`** tool wraps it: g
 
 If an agent with its own agent-workspace (`workspaces.kind = 'agent'`) calls `context_search` with no Fold sources configured, the tool checks for an attached project and auto-attaches it as a default. Boot also best-effort auto-attaches Fold to agent workspaces when `FOLD_URL` is set. So a brand-new agent usually gets Fold without a manual attach. `context-sources` covers managing which projects feed `context_search`.
 
+That auto-attach is specific to agent Workspaces. Project default and ordinary standalone Workspaces remain unbound by design unless the operator explicitly chooses to index their files. Memory Spaces are the usual durable semantic store and maintain their own Fold bindings, even when their files live inside a Workspace.
+
 ## Container path mapping
 
 The gateway and Fold run in separate containers with different mounts to the same files. `FOLD_WORKSPACE_PREFIX` tells the gateway how to translate a workspace path into the Fold-visible path.

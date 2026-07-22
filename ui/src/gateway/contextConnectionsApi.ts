@@ -70,7 +70,7 @@ export type ContextConnectionWorkspaceItem = {
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
   sourceId: string | null;
-  binding: "bound" | "missing";
+  binding: "bound" | "not_attached" | "source_unavailable";
   linkPolicy?: ContextConnectionLinkPolicy;
   globalLinkPolicy?: ContextConnectionLinkPolicy | null;
   global?: boolean;

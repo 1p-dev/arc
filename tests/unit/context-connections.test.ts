@@ -4,6 +4,7 @@ import {
   createContextConnectionsService,
   type ConnectionAccessJson,
   type ConnectionMemoryRecord,
+  type ConnectionWorkspaceRecord,
   type ContextConnectionsService,
   type ContextConnectionsServiceDependencies,
 } from "../../plugin/src/context-connections/service.js";
@@ -77,6 +78,7 @@ function makeHarness(options: {
   failMembershipFor?: string;
   resolveSources?: ContextConnectionsServiceDependencies["resolveSources"];
   projectSourceIds?: string[];
+  includeUnavailableFoldWorkspace?: boolean;
 } = {}): Harness {
   const projects = [
     { id: "default", name: "Default", description: null },
@@ -142,16 +144,27 @@ function makeHarness(options: {
     { id: "system", name: "System", description: null },
     { id: "passthrough", name: "Passthrough", description: null },
   ];
-  const workspaces = [
-    { id: "ws", name: "Workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: "ws-source" },
-    { id: "ws-global", name: "Global workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: null },
-    { id: "ws-unbound", name: "Unbound workspace", description: null, kind: "workspace" as const, memorySpaceIds: [], sourceId: null },
-    { id: "ws-memory", name: "Memory workspace", description: null, kind: "workspace" as const, memorySpaceIds: ["mem"], sourceId: null },
-    { id: "ws-agent", name: "Agent workspace", description: null, kind: "agent" as const, agentId: "a", memorySpaceIds: [], sourceId: null },
-    { id: "ws-legacy-agent", name: "Legacy agent workspace", description: null, kind: "workspace" as const, agentId: "b", memorySpaceIds: [], sourceId: null },
-    { id: "ws-files", name: "Agent files", description: null, kind: "files" as const, agentId: "main", memorySpaceIds: [], sourceId: null },
-    { id: "ws-main", name: "Main workspace", description: null, kind: "agent" as const, agentId: "main", memorySpaceIds: ["primary"], sourceId: null },
+  const workspaces: ConnectionWorkspaceRecord[] = [
+    { id: "ws", name: "Workspace", description: null, kind: "workspace", memorySpaceIds: [], foldAttached: true, sourceId: "ws-source" },
+    { id: "ws-global", name: "Global workspace", description: null, kind: "workspace", memorySpaceIds: [], foldAttached: false, sourceId: null },
+    { id: "ws-unbound", name: "Unbound workspace", description: null, kind: "workspace", memorySpaceIds: [], foldAttached: false, sourceId: null },
+    { id: "ws-memory", name: "Memory workspace", description: null, kind: "workspace", memorySpaceIds: ["mem"], foldAttached: false, sourceId: null },
+    { id: "ws-agent", name: "Agent workspace", description: null, kind: "agent", agentId: "a", memorySpaceIds: [], foldAttached: false, sourceId: null },
+    { id: "ws-legacy-agent", name: "Legacy agent workspace", description: null, kind: "workspace", agentId: "b", memorySpaceIds: [], foldAttached: false, sourceId: null },
+    { id: "ws-files", name: "Agent files", description: null, kind: "files", agentId: "main", memorySpaceIds: [], foldAttached: false, sourceId: null },
+    { id: "ws-main", name: "Main workspace", description: null, kind: "agent", agentId: "main", memorySpaceIds: ["primary"], foldAttached: false, sourceId: null },
   ];
+  if (options.includeUnavailableFoldWorkspace) {
+    workspaces.push({
+      id: "ws-source-unavailable",
+      name: "Workspace with unavailable Fold",
+      description: null,
+      kind: "workspace",
+      memorySpaceIds: [],
+      foldAttached: true,
+      sourceId: null,
+    });
+  }
   const sources = [
     { id: "source-1", type: "fold" as const, name: "Source 1", description: null, custom: true, resourceDerived: false },
     { id: "source-2", type: "fold" as const, name: "Source 2", description: null, custom: true, resourceDerived: false },
@@ -174,6 +187,9 @@ function makeHarness(options: {
     ["workspace:ws-memory", ["p1"]],
     ["workspace:ws-agent", ["p1"]],
   ]);
+  if (options.includeUnavailableFoldWorkspace) {
+    memberships.set("workspace:ws-source-unavailable", ["p1"]);
+  }
   const setMembershipCalls: Harness["state"]["setMembershipCalls"] = [];
   const sourceWrites: Harness["state"]["sourceWrites"] = [];
   const resourceWrites: Harness["state"]["resourceWrites"] = [];
@@ -381,6 +397,7 @@ describe("context connections service", () => {
     const { service } = makeHarness({
       sourceLimit: 2,
       projectSourceIds: ["source-1", "source-2", "source-3"],
+      includeUnavailableFoldWorkspace: true,
       resolveSources(_agentId, _projectId, _sources, selection) {
         if (selection.kind === "automatic") {
           return resolution(["source-1", "source-2", "source-3", "mem-source", "ws-source"]);
@@ -417,6 +434,23 @@ describe("context connections service", () => {
       resources: [{ entityType: "workspace", entityId: "ws-main" }],
       reason: "missing_fold_binding",
       projectRelations: [],
+    }));
+    expect(preview.unavailable).not.toContainEqual(expect.objectContaining({
+      resources: [{ entityType: "workspace", entityId: "ws-unbound" }],
+    }));
+    expect(preview.unavailable).toContainEqual(expect.objectContaining({
+      resources: [{ entityType: "workspace", entityId: "ws-source-unavailable" }],
+      reason: "fold_source_unavailable",
+      projectRelations: ["direct"],
+    }));
+    const workspaceInspection = await service.inspect({
+      project: "p1",
+      kind: "workspaces",
+      membership: "linked",
+    }, { actor: "ui" });
+    expect(workspaceInspection.items).toContainEqual(expect.objectContaining({
+      id: "ws-source-unavailable",
+      binding: "source_unavailable",
     }));
     expect(preview.projectSkills).toEqual([{ name: "project-skill", library: "skills", visibility: "search" }]);
     expect(preview.alwaysAvailable.map((item) => item.provider)).toContain("fts5");
@@ -482,6 +516,10 @@ describe("context connections service", () => {
       "ws-legacy-agent",
       "ws-memory",
     ]));
+    expect(inspected.items).toContainEqual(expect.objectContaining({
+      id: "ws-unbound",
+      binding: "not_attached",
+    }));
 
     await expect(service.bulkUpdate({
       project: "p1",
@@ -680,6 +718,7 @@ describe("context connections service", () => {
       membershipMutable: false,
       global: true,
       linkPolicy: "use",
+      binding: "not_attached",
     }));
 
     await expect(service.bulkUpdate({

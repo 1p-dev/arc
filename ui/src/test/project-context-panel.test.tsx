@@ -259,7 +259,20 @@ beforeEach(() => {
               linked: false,
               membership: "available",
               membershipMutable: true,
-              binding: "unbound",
+              binding: "not_attached",
+            },
+            {
+              entityType: "workspace",
+              id: "unavailable-fold",
+              name: "Unavailable Fold archive",
+              description: "Fold is attached but its source is unavailable",
+              workspaceKind: "named",
+              linked: true,
+              membership: "direct",
+              membershipMutable: true,
+              linkPolicy: "use",
+              sourceId: null,
+              binding: "source_unavailable",
             },
           ]);
         }
@@ -671,12 +684,16 @@ describe("Project Knowledge context connections", () => {
     expect(connectedBadge).toHaveClass("text-[hsl(var(--status-done))]");
     expect(connectedBadge.querySelector("svg")).not.toBeNull();
     expect(screen.queryByText("Missing Fold binding")).not.toBeInTheDocument();
+    expect(screen.getByText("Fold unavailable")).toBeInTheDocument();
     fireEvent.click(
       await screen.findByRole("checkbox", { name: /Launch files/ }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    expect(
+      await screen.findByRole("radio", { name: /Use files/ }),
+    ).toBeChecked();
     fireEvent.click(
-      await screen.findByRole("radio", { name: /Use and update/ }),
+      await screen.findByRole("radio", { name: /Use and update files/ }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
 

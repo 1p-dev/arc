@@ -18,9 +18,7 @@ In one call:
 - **Memory systems** — your private primary Memory, explicit Global Memory,
   shared Memory Spaces linked to the effective project, and retained legacy
   grants, searched through their attached Fold projects.
-- **Workspaces** — your canonical agent Workspace plus shared Workspaces linked
-  to the effective project or explicitly Global, when they have a durable Fold
-  binding.
+- **Workspaces** — a Workspace contributes semantic results only when it has a durable Fold binding; access comes from canonical ownership or an effective project/Global connection.
 - **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
 - **Skill catalogue** — live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.

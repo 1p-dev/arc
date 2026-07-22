@@ -59,7 +59,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
     parameters: {
       type: "object",
       properties: {
@@ -88,7 +88,7 @@ export function createContextConnectionsTool(
         link_policy: {
           type: "string",
           enum: ["use", "manage"],
-          description: "Required when connecting a shared Memory Space or standalone Workspace. use grants read/search; manage also grants write/edit.",
+          description: "Required when connecting a shared Memory Space or standalone Workspace. For Memory, use grants recall. For a Workspace, use grants file read/search/preview; semantic context_search also requires an existing Fold attachment. manage adds write/edit. This tool never attaches Fold.",
         },
         connection_scope: {
           type: "string",

@@ -447,7 +447,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across Fold, local indexed content, skills, tools, Flowdown and Forge templates. Dynamic sources follow the current project, explicit global connections, legacy direct Memory grants, and the caller's canonical primary Memory and Workspace.",
+      "Unified search across Fold, project-scoped local indexed content, skills, tools, Flowdown and Forge templates. Dynamic semantic sources follow the current project, explicit global connections, legacy direct Memory grants, the caller's primary Memory, and Fold-bound Workspaces. Project default and ordinary standalone Workspaces remain valid file areas without Fold.",
     parameters: {
       type: "object",
       properties: {
@@ -470,7 +470,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to available sources within project and Memory access. Max 8 -- more fails fast.",
+            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to available sources within project, Memory and Workspace access; it never widens access. Max 8 -- more fails fast.",
         },
         limit: {
           type: "number",

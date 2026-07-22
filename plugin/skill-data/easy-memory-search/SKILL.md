@@ -123,7 +123,7 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 `context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
 
 - Every readable/searchable Memory Space from primary ownership, project/global policy or a legacy direct overlay
-- The caller's canonical Workspace, plus shared Workspaces connected to the project or globally, when they have a durable Fold binding
+- Fold-bound Workspaces whose access comes from canonical ownership or a project/Global connection
 - The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
 - The live skill catalogue
 - The live tool catalogue
@@ -137,6 +137,8 @@ Project-only resources fail closed when no project is resolved. Primary ownershi
 ## Fold — semantic search
 
 Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project through its slug, UUID, endpoint URL and opaque vault credential binding, so the relationship survives Fold-side renames and multi-endpoint setups. The encrypted access key never enters `easy.db`; only non-secret binding metadata does. Workspaces and standalone project sources can also bind Fold projects. Agents usually reach Fold through `context_search` rather than directly.
+
+Memory Spaces are the normal durable semantic-memory layer and new Spaces are Fold-bound automatically. Project default and ordinary standalone Workspaces are working file areas, so they remain unbound unless the operator explicitly wants their files indexed by meaning. Project `use` or `manage` access alone does not create a Fold binding.
 
 **A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` auto-attaches and verifies Fold for every new system through `fold_indexing`, so only older or hand-registered systems should ever be unbound.
 

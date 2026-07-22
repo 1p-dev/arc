@@ -19,10 +19,10 @@ Before asking the operator to choose moves:
 2. Inspect each linked Workspace and Memory Space with `workspace_get` and `memory_system_get`. Confirm the registered resource exists, its owner or shared status matches how it is linked, and its access policy supports the intended work. Do not rewrite Memory settings as part of an organisation pass.
 3. For every Project, page through `context_connections` inspection for Agents, Memory Spaces, Workspaces and standalone sources. Preview effective context for each ordinary Agent that will use shared resources.
 4. Classify each default Workspace as healthy only when it exists, is standalone, has `manage` access in that Project and is the Project's recorded default. Treat missing required Agent membership, canonical Agent Workspace or primary Memory setup as a defaults repair, not as an inferred reassignment.
-5. Check Fold-backed context in each preview. Distinguish a configured connection from a live search check. Flag missing bindings, unavailable sources and stale standalone duplicates. Use `memory_system_attach_fold` to heal a Memory Space only after confirmation. Workspace Fold attachment is an operator action through the Workspace or Project Knowledge UI.
+5. Check Fold-backed context in each preview. Distinguish a configured connection from a live search check. A Project default or ordinary standalone Workspace with `not_attached` is healthy: it is a working file area, not an automatic semantic corpus. Only offer Fold when the operator wants that Workspace indexed semantically. Flag unbound Memory Spaces, unavailable sources, stale standalone duplicates and missing automatic Agent-Workspace bindings; use `memory_system_attach_fold` to heal a Memory Space only after confirmation.
 6. Summarise likely misfiled or unassigned work without changing it. Agents may belong to several Projects; Jobs and Scheduled Tasks have one Project; other supported resources may be shared.
 
-Adding an Agent to a Project also brings that Agent's primary Memory Space and canonical Workspace into its effective context. Do not offer either owner-bound resource as an independent connection. Shared Memory Spaces and standalone Workspaces use `use` for read/search or `manage` for write/edit, and those rights apply to eligible Agents in the Project through the context graph.
+Adding an Agent to a Project also brings that Agent's primary Memory Space and canonical Workspace into its effective context. Do not offer either owner-bound resource as an independent connection. Shared Memory Spaces and standalone Workspaces use `use` for read access or `manage` for write/edit access, and those rights apply to eligible Agents in the Project through the context graph. A Workspace needs its separate intentional Fold binding before it contributes semantic results.
 
 ## Offer a compact plan
 
@@ -34,7 +34,7 @@ Group the proposal by Project and separate:
 - chat moves;
 - Automation moves for Jobs, Flows and Scheduled Tasks;
 - Contact List changes;
-- Fold binding or live-search checks which still need operator action.
+- Memory Space binding repairs, intentional Workspace indexing or live-search checks which still need operator action.
 
 Offer to search existing conversations when useful. Ask for a topic, date range or Agent if the candidate set would be broad, then use `oc_sessions_list` and inspect only plausible transcripts. Include descendant subagent chats and related Jobs or runs in the review, but do not infer that a referenced shared resource should move.
 

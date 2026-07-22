@@ -142,7 +142,13 @@ function describeItem(item: ContextConnectionInspectItem): string | null {
   return item.sandboxed ? "Sandboxed agent" : null;
 }
 
-function knowledgePolicyLabel(policy: ContextConnectionLinkPolicy): string {
+function knowledgePolicyLabel(
+  policy: ContextConnectionLinkPolicy,
+  entityType: "memory" | "workspace",
+): string {
+  if (entityType === "workspace") {
+    return policy === "manage" ? "Use and update files" : "Use files";
+  }
   return policy === "manage" ? "Use and update" : "Use as knowledge";
 }
 
@@ -314,7 +320,7 @@ export default function ProjectContextPanel({
             projectName={project.name}
             kind="workspaces"
             title="Workspaces"
-            description="Standalone Workspaces only. Agent-owned and Memory Space Workspaces follow their owners."
+            description="Standalone working file areas. Project access does not attach Fold; enable it from a Workspace's Knowledge tab only when its files need semantic search. Agent-owned and Memory Space Workspaces follow their owners."
             applyBulkUpdate={applyBulkUpdate}
             onRemove={setMembershipRemoval}
             disabled={mutationPending}
@@ -702,6 +708,10 @@ function ConnectionPicker({
                         <Badge variant="done" className="text-[10px]">
                           <Check aria-hidden="true" /> Fold connected
                         </Badge>
+                      ) : item.entityType === "workspace" && item.binding === "source_unavailable" ? (
+                        <Badge variant="destructive" className="text-[10px]">
+                          Fold unavailable
+                        </Badge>
                       ) : item.entityType === "memory" ? (
                         <Badge
                           variant={item.binding === "bound" ? "outline" : "destructive"}
@@ -745,17 +755,24 @@ function ConnectionPicker({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="use">
-                          Use as knowledge
+                          {item.entityType === "workspace"
+                            ? "Use files"
+                            : "Use as knowledge"}
                         </SelectItem>
                         <SelectItem value="manage">
-                          Use and update
+                          {item.entityType === "workspace"
+                            ? "Use and update files"
+                            : "Use and update"}
                         </SelectItem>
                       </SelectContent>
                     </Select>
                     <span className="sr-only" aria-live="polite">
                       {policyUpdatingId === item.id
                         ? `Updating ${item.name}`
-                        : knowledgePolicyLabel(item.linkPolicy ?? "use")}
+                        : knowledgePolicyLabel(
+                            item.linkPolicy ?? "use",
+                            item.entityType,
+                          )}
                     </span>
                   </div>
                 ) : null}
@@ -852,6 +869,7 @@ function ProjectConnectionPanel({
           : "Fold Source";
   const policyItemLabel =
     kind === "memory_spaces" ? "shared Memory Space" : "Workspace";
+  const workspacePolicy = kind === "workspaces";
 
   const membershipRequest = useCallback(
     (action: "ensure" | "remove"): ContextConnectionsBulkUpdateRequest => ({
@@ -981,11 +999,12 @@ function ProjectConnectionPanel({
               />
               <span>
                 <span className="block text-sm font-semibold">
-                  Use as knowledge
+                  {workspacePolicy ? "Use files" : "Use as knowledge"}
                 </span>
                 <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                  Agents in this project can read and search it. This is the
-                  recommended default.
+                  {workspacePolicy
+                    ? "Agents in this project can read, search and preview its files. This does not attach Fold."
+                    : "Agents in this project can read and search it. This is the recommended default."}
                 </span>
               </span>
             </Label>
@@ -1004,11 +1023,12 @@ function ProjectConnectionPanel({
               />
               <span>
                 <span className="block text-sm font-semibold">
-                  Use and update
+                  {workspacePolicy ? "Use and update files" : "Use and update"}
                 </span>
                 <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                  Agents can read, search and update it. Use this only when
-                  every project agent may make changes.
+                  {workspacePolicy
+                    ? "Agents can also create and update its files. This does not attach Fold."
+                    : "Agents can read, search and update it. Use this only when every project agent may make changes."}
                 </span>
               </span>
             </Label>

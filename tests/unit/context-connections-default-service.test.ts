@@ -64,6 +64,11 @@ describe("context connections default adapter", () => {
     getDb().prepare(`INSERT INTO workspaces (
       id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
       kind, foldProjectId
+    ) VALUES ('plain-workspace', 'plain-workspace', 'Plain Workspace', NULL, ?, 0, ?, ?, 'workspace', NULL)`)
+      .run(join(directory, "plain-workspace"), now, now);
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt,
+      kind, foldProjectId
     ) VALUES ('memory-container', 'memory-container', 'Memory Container', NULL, ?, 0, ?, ?, 'workspace', NULL)`)
       .run(directory, now, now);
     getDb().prepare(`INSERT INTO workspaces (
@@ -97,6 +102,12 @@ describe("context connections default adapter", () => {
       entityType: "workspace",
       entityId: "mixed-workspace",
       access: "use",
+    });
+    setProjectLink({
+      projectId: project.id,
+      entityType: "workspace",
+      entityId: "plain-workspace",
+      access: "manage",
     });
     setProjectLink({
       projectId: project.id,
@@ -142,6 +153,13 @@ describe("context connections default adapter", () => {
       globalLinkPolicy: "use",
       global: true,
       binding: "bound",
+    }));
+    expect(workspaceBefore.items).toContainEqual(expect.objectContaining({
+      id: "plain-workspace",
+      membership: "direct",
+      membershipMutable: true,
+      linkPolicy: "manage",
+      binding: "not_attached",
     }));
     expect(workspaceBefore.items.map((item) => item.id)).not.toEqual(
       expect.arrayContaining(["agent-workspace", "memory-container"]),
@@ -204,6 +222,9 @@ describe("context connections default adapter", () => {
       sourceId: "fold:mixed-workspace",
       via: "workspace",
       projectRelation: "direct",
+    }));
+    expect(preview.unavailable).not.toContainEqual(expect.objectContaining({
+      resources: [{ entityType: "workspace", entityId: "plain-workspace" }],
     }));
     await service.bulkUpdate({
       project: project.id,

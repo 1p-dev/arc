@@ -100,6 +100,7 @@ describe("Project default Workspace provisioning", () => {
       localPath: join(directory, "workspaces", "projects", first.project.id),
     });
     expect(first.defaultWorkspace.kind ?? "workspace").toBe("workspace");
+    expect(first.defaultWorkspace.foldProjectId ?? null).toBeNull();
     expect(getProjectLink(first.project.id, "workspace", first.defaultWorkspace.id)?.access).toBe(
       "manage",
     );
@@ -117,6 +118,7 @@ describe("Project default Workspace provisioning", () => {
     const defaultProject = getProject(DEFAULT_PROJECT_ID);
     const homeWorkspace = await ensureDefaultWorkspace();
     expect(defaultProject?.defaultWorkspaceId).toBe(homeWorkspace.id);
+    expect(homeWorkspace.foldProjectId ?? null).toBeNull();
 
     const again = await ensureProjectDefaults();
     expect(again).toMatchObject({
@@ -151,6 +153,7 @@ describe("Project default Workspace provisioning", () => {
       id: firstExistingId,
       localPath: join(directory, "workspaces", "projects", existing.id),
     });
+    expect((await resolveProjectDefaultWorkspace(existing.id))?.foldProjectId ?? null).toBeNull();
 
     const second = await ensureProjectDefaults();
     expect(second).toMatchObject({

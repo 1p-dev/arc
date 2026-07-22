@@ -11,11 +11,11 @@ disable-model-invocation: true
 
 Whenever an agent handles files — writing a letter, building a site, storing data, producing output — the work happens inside a **workspace**. A workspace is a named, managed place where files live, can be previewed, and can be searched.
 
-## The three kinds of workspace
+## Workspace roles
 
-- **Default workspace** — always exists. Jobs land inside it in their own subdirectory.
-- **Agent workspaces** — each agent has its own. Seeded on creation with bootstrap files (AGENTS.md, ROLE.md, ENGRAM.md, etc.) and an `engram/` memory folder.
-- **Named workspaces** — operator-created from the UI. Use these for long-running projects the user wants to come back to.
+- **Project default Workspace** — every Project records one eligible standalone Workspace with `manage` access. Default Project reuses the original automatic Workspace; later Projects receive their own generated standalone Workspace. Jobs without an explicit Workspace use their Project default.
+- **Agent Workspace** — each agent has its own working files and bootstrap instructions. Its canonical primary Memory Space is a separate registered resource under `<agent-ws>/memory/` with its own Fold binding; it is not the Project default.
+- **Named standalone Workspace** — operator-created for documents, data, code or long-running work. It can belong to several Projects with `use` or `manage` access, and may be selected as a Project default when eligible.
 
 ## Project and Global access
 
@@ -35,7 +35,9 @@ resolve. Use Project Knowledge or `context_connections` to change a shared
 connection. A Workspace created by an agent receives `manage` in its target
 project.
 
-Jobs run inside a job subdirectory of the default workspace (or a named workspace). Agents delegated to a job only see the workspaces the job makes available to them.
+This connection governs file access; it does not attach Fold. Project default and ordinary standalone Workspaces are intentionally unbound unless the operator chooses semantic indexing for their files. Durable searchable knowledge normally belongs in a Memory Space, which manages its own Fold binding.
+
+Jobs run inside a job subdirectory of their Project's default Workspace, or an explicitly selected named Workspace. Agents delegated to a Job only see the Workspaces that Job makes available to them.
 
 ## Working with files
 
@@ -149,7 +151,7 @@ Workspaces can mount cloud storage via OAuth-authorised providers (Google Drive,
 
 Workspaces can have a Fold project attached to give agents semantic search over the workspace contents — not just keyword matches, but meaning-level matches. Fold indexes files into vector embeddings so queries like "the part where we handle retries" find the right place even if it doesn't use those words.
 
-Attach, detach, reindex, search, and view stats from the workspace panel in the UI. Agents reach Fold through `context_search` (the unified search tool) or via `fold_search` directly.
+Attach, detach, reindex, search, and view stats from the workspace panel in the UI. Agents normally reach Fold through `context_search`; load `fold-api` only for deliberate direct Fold work.
 
 ## Pinned and recent
 

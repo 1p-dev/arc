@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 The setup chat is already assigned to the new Project. Inspect `project_current` and `project_get` before asking anything; stop if the named Project and current chat disagree.
 
-The Project has a standalone default Workspace with `manage` access. Jobs created without an explicit Workspace use it. An Agent Workspace or Memory-Space container follows its owner and cannot be the Project default.
+The Project has a standalone default Workspace with `manage` access. Jobs created without an explicit Workspace use it. It is a working file area and intentionally starts without a Fold binding; searchable durable knowledge normally belongs in a Memory Space. Offer Workspace semantic indexing only when the operator wants those general files indexed by meaning. An Agent Workspace or Memory-Space container follows its owner and cannot be the Project default.
 
 ## Offer one clear setup choice
 
