@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
+import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import {
   useProjectAwareNavigate,
   useSelectProjectForNavigation,
@@ -255,7 +256,9 @@ export default function OperatorInbox() {
   // unread count on the badge stays the same so the operator sees a
   // truthful number, only the colour changes meaning.
   //
-  // Negative if: explicit task_failure alertKind, input is needed,
+  // Explicit Job complete / Job closed subjects are positive, including older
+  // clean-completion rows that incorrectly carried inputNeeded=true.
+  // Negative otherwise if: explicit task_failure alertKind, input is needed,
   //   or the subject starts with a clearly-negative keyword
   //   (failure / alert / error).
   // Positive otherwise (Job complete, Job closed, generic info).
@@ -263,15 +266,7 @@ export default function OperatorInbox() {
   // (orchestrator.ts, task-fail.ts, task-retry.ts, task-submit-plan.ts,
   // task-reject-plan.ts). Keep this in sync with those tools when new
   // negative subjects are added.
-  const NEGATIVE_SUBJECT_RE =
-    /^(task\s*failed|orchestrator\s*alert|job\s*failed|run\s*failed|unhandled\s*failure|plan\s*rejected|escalated|plan\s*ready\s*for\s*review|needs?\s*(operator|review|approval)|error)/i;
-  const isNegativeMessage = (msg: MailboxAlert): boolean => {
-    if (msg.alertKind === "task_failure") return true;
-    if (msg.inputNeeded) return true;
-    if (NEGATIVE_SUBJECT_RE.test(msg.subject ?? "")) return true;
-    return false;
-  };
-  const negativeUnreadMessages = activeMessages.filter(isNegativeMessage);
+  const negativeUnreadMessages = activeMessages.filter(isNegativeMailboxAlert);
   // Positive = good-news messages + open-chat nudges (informational, click to
   // learn). Negative = failure/needs-action messages + pending reply-requests.
   const positiveUnreadCount =
@@ -303,7 +298,7 @@ export default function OperatorInbox() {
       // play the negative cue so it isn't masked by a good-news ping in
       // the same batch. Mixed batches happen when many events arrive
       // between two poll ticks.
-      const tone: AlertTone = newMessages.some(isNegativeMessage) ? "negative" : "positive";
+      const tone: AlertTone = newMessages.some(isNegativeMailboxAlert) ? "negative" : "positive";
       void playAlertSound(tone);
     }
   }, [activeMessages, open, soundEnabled]);

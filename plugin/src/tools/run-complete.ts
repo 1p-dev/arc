@@ -129,7 +129,7 @@ export function createRunCompleteTool() {
           jobId,
           fromAgentId: "orchestrator",
           toAgentId: "operator",
-          inputNeeded: allTerminal,
+          inputNeeded: dirtyClose,
           subject: cleanlyComplete
             ? `Job complete: ${job.title}`
             : dirtyClose

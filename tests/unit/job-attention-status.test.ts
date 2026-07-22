@@ -4,10 +4,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { clearJobs, getJob, listJobsView, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import {
+  clearJobs,
+  getJob,
+  listJobsView,
+  listMessages,
+  saveJob,
+  saveRuns,
+  saveTasks,
+} from "../../plugin/src/registry.js";
 import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
+import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
 
 let dir: string;
@@ -25,6 +34,52 @@ afterEach(() => {
 });
 
 describe("job attention status", () => {
+  it("records a clean job completion as positive operator news", async () => {
+    const job = fixtureJob();
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+
+    await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "Everything finished successfully.",
+    });
+
+    const operatorMessage = (await listMessages(job.id)).find(
+      (message) => message.toAgentId === "operator",
+    );
+    expect(operatorMessage).toMatchObject({
+      subject: "Job complete: Attention job",
+      inputNeeded: false,
+    });
+  });
+
+  it("keeps a dirty terminal job marked for operator review", async () => {
+    const job = fixtureJob({ runs: ["run-attention-1", "run-failed-1"] });
+    const failedRun = {
+      ...fixtureRun(job.id, "failed"),
+      id: "run-failed-1",
+      instruction: "Failed run",
+      tasks: [],
+    };
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active"), failedRun]);
+
+    await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "The remaining run finished.",
+    });
+
+    const operatorMessage = (await listMessages(job.id)).find(
+      (message) => message.toAgentId === "operator",
+    );
+    expect(operatorMessage).toMatchObject({
+      subject: "Job needs review: Attention job",
+      inputNeeded: true,
+    });
+  });
+
   it("surfaces needsOperatorAt as an attention state with clear actions", async () => {
     const now = new Date().toISOString();
     const job = fixtureJob({
