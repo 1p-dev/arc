@@ -6,6 +6,7 @@ import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createEasyAuthApi } from "./easyAuthApi";
 import { invalidateServerConfig } from "./serverConfigCache";
+import { markModelCatalogChanged } from "./modelCatalogRevision";
 import { invalidateWorkspaceList } from "./workspaceCache";
 import { agentsMonitor } from "../monitors/instances";
 import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
@@ -230,6 +231,7 @@ gatewayClient.onStatus((status) => {
     // refreshes fetch fresh rather than a pre-disconnect copy that may be stale
     // after a gateway restart.
     invalidateServerConfig();
+    markModelCatalogChanged();
     invalidateWorkspaceList();
     gatewayClient.request("sessions.subscribe").catch(() => {});
     // The hello-ok snapshot is already stored when status flips to connected.
@@ -276,6 +278,7 @@ gatewayClient.on("config.changed", () => {
   // The snapshot just changed server-side -- drop the cache before the monitor
   // refetches so it sees the new config (and not the 5 s-TTL'd old copy).
   invalidateServerConfig();
+  markModelCatalogChanged();
   void agentsMonitor.refresh().catch(() => {});
 });
 

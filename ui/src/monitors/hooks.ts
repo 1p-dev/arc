@@ -11,6 +11,7 @@ import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMoni
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
 import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
+import { getModelCatalogRevision } from "../gateway/modelCatalogRevision";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -561,6 +562,8 @@ const CURATED_INJECTED_PROVIDERS = new Set(["anthropic", "openai", "openai-codex
 // updates everyone via the subscriber set.
 let connectedState: ConnectedModelsResult = { models: [], providers: [], loading: true, error: null };
 let connectedInflight: Promise<void> | null = null;
+let connectedInflightRevision = -1;
+let connectedSnapshotRevision = -1;
 let connectedGen = 0;
 const connectedSubscribers = new Set<() => void>();
 
@@ -570,12 +573,16 @@ function publishConnected(next: Partial<ConnectedModelsResult>): void {
 }
 
 function fetchConnectedModels(gw: GatewayClient): Promise<void> {
-  if (connectedInflight) return connectedInflight;
+  const catalogRevision = getModelCatalogRevision();
+  if (connectedInflight && connectedInflightRevision === catalogRevision) {
+    return connectedInflight;
+  }
   if (gw.status !== "connected") {
     publishConnected({ models: [], providers: [], loading: false });
     return Promise.resolve();
   }
   const gen = ++connectedGen;
+  connectedInflightRevision = catalogRevision;
   publishConnected({ loading: true, error: null });
   connectedInflight = Promise.all([
     gw.request("models.list", {}),
@@ -640,6 +647,7 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       }
 
       const filtered = allModels.filter((m) => connectedSet.has(m.provider));
+      connectedSnapshotRevision = catalogRevision;
       publishConnected({ models: filtered, providers: providerInfos, loading: false, error: null });
     })
     .catch((err) => {
@@ -647,20 +655,22 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       publishConnected({ error: err instanceof Error ? err.message : String(err), loading: false });
     })
     .finally(() => {
-      if (gen === connectedGen) connectedInflight = null;
+      if (gen === connectedGen) {
+        connectedInflight = null;
+        connectedInflightRevision = -1;
+      }
     });
   return connectedInflight;
 }
 
-/** Force the shared connected-models list to refetch (bypasses the in-flight
- *  dedup) -- e.g. after the gateway reconnects or a config/provider change. */
+/** Refetch the shared connected-models list after a reconnect or catalogue
+ * change. Requests for the same retained catalogue revision stay deduplicated. */
 export function refreshConnectedModels(gw: GatewayClient): void {
   // Force-drop the shared config snapshot too: this path runs on reconnect and
   // on config.changed, where the providers config may have changed. Invalidating
   // here (not just in store.ts) makes the refresh correct regardless of the
   // order the two config.changed/onStatus listeners fire in.
   invalidateServerConfig();
-  connectedInflight = null;
   void fetchConnectedModels(gw);
 }
 
@@ -669,7 +679,8 @@ export function refreshConnectedModels(gw: GatewayClient): void {
  *  catalogue until needed -- e.g. the model picker on first open -- so the
  *  ~120 KB models.list isn't pulled at home-route mount. */
 export function ensureConnectedModelsFetched(gw: GatewayClient): void {
-  if (!connectedInflight && connectedState.loading && gw.status === "connected") {
+  const stale = connectedSnapshotRevision !== getModelCatalogRevision();
+  if ((connectedState.loading || stale) && gw.status === "connected") {
     void fetchConnectedModels(gw);
   }
 }
@@ -692,22 +703,26 @@ export function useConnectedModels(opts: { autoFetch?: boolean } = {}): Connecte
   useEffect(() => {
     const cb = () => setTick((t) => t + 1);
     connectedSubscribers.add(cb);
-    // First consumer to mount kicks the shared fetch -- unless it opted out.
-    if (autoFetch && !connectedInflight && connectedState.loading && gw.status === "connected") {
+    // First consumer to mount kicks the shared fetch. A retained revision also
+    // catches provider changes that happened while every picker was unmounted.
+    const stale = connectedSnapshotRevision !== getModelCatalogRevision();
+    if (autoFetch && (connectedState.loading || stale) && gw.status === "connected") {
       void fetchConnectedModels(gw);
     }
     const unsub = gw.onStatus((status) => {
       // Only refresh on reconnect if the catalogue was ALREADY loaded; otherwise
       // a reconnect would force the deferred (autoFetch:false) fetch we are
       // trying to avoid. `loading` stays true until the first fetch completes.
-      if (status === "connected" && !connectedState.loading) refreshConnectedModels(gw);
+      if (status === "connected" && (connectedInflight || !connectedState.loading)) {
+        refreshConnectedModels(gw);
+      }
     });
     // Refetch when the gateway hot-applies a config change (provider add/remove,
     // model order/fallbacks, auth) -- a hot change has no reconnect, so without
     // this the model/provider lists go stale until a manual page reload. Gated on
     // already-loaded for the same reason as the reconnect handler.
     const unsubConfig = gw.on("config.changed", () => {
-      if (!connectedState.loading) refreshConnectedModels(gw);
+      if (connectedInflight || !connectedState.loading) refreshConnectedModels(gw);
     });
     return () => {
       connectedSubscribers.delete(cb);
