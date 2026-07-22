@@ -420,6 +420,61 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("completes a superseded tools-load continuation without entering the session lane", async () => {
+    const runId = "older-tools-load-continuation";
+    const context = makeContext();
+    const globals = globalThis as typeof globalThis & {
+      __g1_peekAutoContinuationPending?: (sessionKey: string) => unknown;
+    };
+    const originalLookup = globals.__g1_peekAutoContinuationPending;
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+    globals.__g1_peekAutoContinuationPending = () => ({
+      kind: "tools_load",
+      continuationId: "newer-tools-load-continuation",
+      expiresAt: Date.now() + 60_000,
+    });
+    const respond = vi.fn();
+
+    try {
+      await invokeAgent(
+        {
+          message: '[[oc:tools-loaded]] {"continuationId":"older-tools-load-continuation"}',
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: runId,
+          inputProvenance: {
+            kind: "internal_system",
+            sourceSessionKey: "agent:main:main",
+            sourceTool: "tools_load",
+            continuationId: runId,
+          },
+        },
+        { respond, reqId: runId, context },
+      );
+
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+      expect(context.chatAbortControllers.has(runId)).toBe(false);
+      expect(respond).toHaveBeenCalledTimes(2);
+      expect(respond).toHaveBeenLastCalledWith(
+        true,
+        {
+          runId,
+          status: "ok",
+          summary: "superseded tools-load continuation",
+        },
+        undefined,
+        { runId },
+      );
+    } finally {
+      if (originalLookup === undefined) {
+        delete globals.__g1_peekAutoContinuationPending;
+      } else {
+        globals.__g1_peekAutoContinuationPending = originalLookup;
+      }
+    }
+  });
+
   it("records a pre-lifecycle dispatch failure before releasing its terminal event", async () => {
     const runId = "agent-pre-lifecycle-failure";
     const persistence = deferred<{ ok: true; recorded: true }>();

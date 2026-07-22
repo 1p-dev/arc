@@ -42,7 +42,7 @@ import {
 } from "../../utils/message-channel.js";
 import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
-import { clearAutoContinuationPending, peekAutoContinuationPending } from "../auto-continuation.js";
+import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
   type ChatAbortControllerEntry,
@@ -1067,9 +1067,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         : persistedStatus === "running"
           ? null
           : persistedStatus;
-    if (activeRunId) {
-      clearAutoContinuationPending(sessionKey);
-    }
     const autoContinuationPending =
       activeRunId || queuedRunPending || acceptPending
         ? null
@@ -1215,9 +1212,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         : persistedStatus === "running"
           ? null
           : persistedStatus;
-    if (activeRunId) {
-      clearAutoContinuationPending(sessionKey);
-    }
     const autoContinuationPending =
       activeRunId || queuedRunPending || acceptPending
         ? null

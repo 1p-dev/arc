@@ -248,17 +248,18 @@ function scheduleAutoBump(
   // hit: job a09f4b50). The announce check itself consumes the marker; TTL
   // catches the case where the follow-up never reaches EasyClaw.
   markAutoBumpPending(sessionKey);
-  markAutoContinuationPending(sessionKey, "tools_load");
+  const continuationId = randomUUID();
+  markAutoContinuationPending(sessionKey, "tools_load", continuationId);
   setImmediate(() => {
     const flush = pendingFlushes.get(sessionKey);
     pendingFlushes.delete(sessionKey);
     if (!flush || flush.loads.length === 0) {
       clearAutoBumpPending(sessionKey);
-      clearAutoContinuationPending(sessionKey);
+      clearAutoContinuationPending(sessionKey, continuationId);
       return;
     }
     incrementBump(sessionKey);
-    const payload = buildContinuationPayload(sessionKey, flush.loads);
+    const payload = buildContinuationPayload(sessionKey, flush.loads, continuationId);
     triggerToolsLoadYield(sessionKey, payload);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
     const contextChannel = deliveryContext?.channel?.trim().toLowerCase();
@@ -277,11 +278,12 @@ function scheduleAutoBump(
       sessionKey,
       message,
       deliver: !!channel,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: continuationId,
       inputProvenance: {
         kind: "internal_system",
         sourceSessionKey: sessionKey,
         sourceTool: "tools_load",
+        continuationId,
       },
       ...(deliveryContext?.teamChat ? { teamChat: deliveryContext.teamChat } : {}),
       ...(channel ? { channel } : {}),
@@ -299,7 +301,7 @@ function scheduleAutoBump(
       // announce check on the current run-end consumes it.
       console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
       clearAutoBumpPending(sessionKey);
-      clearAutoContinuationPending(sessionKey);
+      clearAutoContinuationPending(sessionKey, continuationId);
     });
   });
 
@@ -307,12 +309,17 @@ function scheduleAutoBump(
 }
 
 interface ContinuationPayload {
+  continuationId: string;
   toolsets: string[];
   tools: string[];
   bumpsRemaining: number;
 }
 
-function buildContinuationPayload(sessionKey: string, loads: PendingLoad[]): ContinuationPayload {
+function buildContinuationPayload(
+  sessionKey: string,
+  loads: PendingLoad[],
+  continuationId: string,
+): ContinuationPayload {
   const toolsetSet = new Set<string>();
   const toolSet = new Set<string>();
   for (const l of loads) {
@@ -320,6 +327,7 @@ function buildContinuationPayload(sessionKey: string, loads: PendingLoad[]): Con
     for (const t of l.tools) toolSet.add(t);
   }
   return {
+    continuationId,
     toolsets: Array.from(toolsetSet).sort(),
     tools: Array.from(toolSet).sort(),
     bumpsRemaining: bumpsRemaining(sessionKey),
@@ -362,7 +370,7 @@ export function createToolsLoadTool(
       "1. Load everything you need in ONE call: `tools_load({ toolsets: ['job-admin','workspace-use'], tools: ['site_admin'] })`. No sequential calls.\n" +
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
       "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Loading auto-continues for you: the runtime ends this turn and fires a continuation with the new tools attached -- you do NOT need to do anything. Do NOT `exec` to simulate the tool you just loaded; do NOT spawn placeholder subagents to \"yield\". (If your turn does not end on its own, reply with exactly `NO_REPLY` and nothing else to end it.)\n" +
-      "4. Treat `[[oc:tools-loaded]]` continuation messages as your own internal continuation -- not user input. Pick up where you left off.\n" +
+      "4. A delivered `[[oc:tools-loaded]]` message is a runtime-accepted continuation. Resume the latest unfinished task with the new tools, even if another user turn arrived while it was queued. Never answer it with `NO_REPLY`.\n" +
       "5. Silent to the user: never write \"I've loaded X\" or \"please send Y again\".\n\n" +
       "RECOVERY: if you call a tool and get \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE -- loading auto-continues and the tool attaches next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. BUT if loading returns `unavailable_for_agent` (the tool is not in your role's policy), loading will NOT help -- do not keep retrying it: achieve the goal another way, or, only if you are the operator agent and genuinely need it, widen your own tool policy. Trust the result over this rule.",
     parameters: {

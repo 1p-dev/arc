@@ -39,10 +39,13 @@ vi.mock("../infra/sentry-visibility.js", () => ({
 
 describe("agent event handler", () => {
   let originalAutoContinuationLookup: unknown;
+  let originalAutoContinuationClear: unknown;
 
   beforeEach(() => {
     originalAutoContinuationLookup = (globalThis as Record<string, unknown>)
       .__g1_peekAutoContinuationPending;
+    originalAutoContinuationClear = (globalThis as Record<string, unknown>)
+      .__g1_clearAutoContinuationPending;
     vi.mocked(loadConfig).mockReturnValue({});
     vi.mocked(resolveSentryVisibility).mockReturnValue({
       showOk: false,
@@ -60,6 +63,12 @@ describe("agent event handler", () => {
     } else {
       (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending =
         originalAutoContinuationLookup;
+    }
+    if (originalAutoContinuationClear === undefined) {
+      delete (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending;
+    } else {
+      (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending =
+        originalAutoContinuationClear;
     }
   });
 
@@ -296,6 +305,69 @@ describe("agent event handler", () => {
     });
 
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+  });
+
+  it("does not clear a pending tools-load continuation for an uncorrelated run", () => {
+    const clear = vi.fn();
+    (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending = clear;
+    const { handler } = createHarness();
+    registerAgentRunContext("run-user", {
+      sessionKey: "agent:main:main",
+      inputProvenance: { kind: "external_user" },
+    });
+
+    handler({
+      runId: "run-user",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+
+    expect(clear).not.toHaveBeenCalled();
+
+    registerAgentRunContext("run-legacy-tools-load", {
+      sessionKey: "agent:main:main",
+      inputProvenance: {
+        kind: "internal_system",
+        sourceSessionKey: "agent:main:main",
+        sourceTool: "tools_load",
+      },
+    });
+    handler({
+      runId: "run-legacy-tools-load",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("clears only the correlated tools-load continuation when that run starts", () => {
+    const clear = vi.fn();
+    (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending = clear;
+    const { handler } = createHarness();
+    registerAgentRunContext("run-tools-load", {
+      sessionKey: "agent:main:main",
+      inputProvenance: {
+        kind: "internal_system",
+        sourceSessionKey: "agent:main:main",
+        sourceTool: "tools_load",
+        continuationId: "continuation-1",
+      },
+    });
+
+    handler({
+      runId: "run-tools-load",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+
+    expect(clear).toHaveBeenCalledWith("agent:main:main", "continuation-1");
   });
 
   it.each([

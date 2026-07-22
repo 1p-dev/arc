@@ -27,6 +27,7 @@ export const InputProvenanceSchema = Type.Object(
     sourceSessionKey: Type.Optional(Type.String()),
     sourceChannel: Type.Optional(Type.String()),
     sourceTool: Type.Optional(Type.String()),
+    continuationId: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
 );

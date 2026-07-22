@@ -14,6 +14,7 @@ export type InputProvenance = {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  continuationId?: string;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -44,6 +45,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     sourceSessionKey: normalizeOptionalString(record.sourceSessionKey),
     sourceChannel: normalizeOptionalString(record.sourceChannel),
     sourceTool: normalizeOptionalString(record.sourceTool),
+    continuationId: normalizeOptionalString(record.continuationId),
   };
 }
 

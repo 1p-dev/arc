@@ -17,6 +17,8 @@ import {
   type SessionEntry,
   updateSessionStore,
 } from "../../config/sessions.js";
+import { preflightEngramRunAdmission } from "../../engram/admission.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import {
   resolveAgentDeliveryPlan,
@@ -24,8 +26,6 @@ import {
 } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
-import { preflightEngramRunAdmission } from "../../engram/admission.js";
-import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
@@ -50,6 +50,7 @@ import {
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { isGatewayRestartRecoveryRunSuperseded } from "../active-runs.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
+import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
@@ -196,16 +197,13 @@ function dispatchAgentRunFromGateway(params: {
   });
   params.ingressOpts.abortSignal = abortController.signal;
 
-  // A newer operator turn owns the session. Complete this internal recovery
-  // without entering the per-session lane, where it would otherwise run stale
-  // after that newer instruction.
-  if (isGatewayRestartRecoveryRunSuperseded(params.runId)) {
+  const completeWithoutDispatch = (summary: string) => {
     params.context.chatAbortControllers.delete(params.runId);
     clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
     const payload = {
       runId: params.runId,
       status: "ok" as const,
-      summary: "superseded by newer operator turn",
+      summary,
     };
     setGatewayDedupeEntry({
       dedupe: params.context.dedupe,
@@ -217,6 +215,22 @@ function dispatchAgentRunFromGateway(params: {
       },
     });
     params.respond(true, payload, undefined, { runId: params.runId });
+  };
+
+  // A newer operator turn owns the session. Complete this internal recovery
+  // without entering the per-session lane, where it would otherwise run stale
+  // after that newer instruction.
+  if (isGatewayRestartRecoveryRunSuperseded(params.runId)) {
+    completeWithoutDispatch("superseded by newer operator turn");
+    return;
+  }
+
+  const continuationMatch = classifyToolsLoadContinuation(
+    params.ingressOpts.sessionKey || "",
+    params.ingressOpts.inputProvenance,
+  );
+  if (continuationMatch === "superseded") {
+    completeWithoutDispatch("superseded tools-load continuation");
     return;
   }
 
@@ -925,6 +939,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       registerAgentRunContext(idem, {
         sessionKey: canonicalSessionKey,
+        ...(inputProvenance ? { inputProvenance } : {}),
         ...(teamChat
           ? {
               teamChat: {

@@ -28,6 +28,7 @@ interface PendingEntry {
 
 export interface AutoContinuationPending {
   kind: "tools_load";
+  continuationId: string;
   scheduledAt: number;
   expiresAt: number;
 }
@@ -85,10 +86,15 @@ export function clearAutoBumpPending(sessionKey: string): void {
   PENDING.delete(sessionKey);
 }
 
-export function markAutoContinuationPending(sessionKey: string, kind: "tools_load"): AutoContinuationPending {
+export function markAutoContinuationPending(
+  sessionKey: string,
+  kind: "tools_load",
+  continuationId: string,
+): AutoContinuationPending {
   const scheduledAt = Date.now();
   const entry = {
     kind,
+    continuationId,
     scheduledAt,
     expiresAt: scheduledAt + AUTO_CONTINUATION_PENDING_TTL_MS,
   };
@@ -96,7 +102,9 @@ export function markAutoContinuationPending(sessionKey: string, kind: "tools_loa
   return entry;
 }
 
-export function clearAutoContinuationPending(sessionKey: string): void {
+export function clearAutoContinuationPending(sessionKey: string, continuationId: string): void {
+  const pending = AUTO_CONTINUATION_PENDING.get(sessionKey);
+  if (pending?.continuationId !== continuationId) return;
   AUTO_CONTINUATION_PENDING.delete(sessionKey);
 }
 

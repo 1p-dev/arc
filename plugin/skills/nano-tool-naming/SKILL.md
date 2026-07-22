@@ -17,7 +17,7 @@ Use the exact name in the live tool list. Do not add or remove `oc_` by guess; i
 
 # Progressive Disclosure -- not every tool is attached
 
-Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. After loading, schemas attach on the NEXT turn (this turn's list is locked). Loading auto-continues for you -- the runtime ends the turn and resumes with the new tools attached, so you do NOT need to reply `NO_REPLY` or do anything. Just call `tools_load` and carry on; never `exec` to simulate the tool you just loaded. (If your turn somehow does not end on its own, reply `NO_REPLY` to end it.)
+Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. After loading, schemas attach on the NEXT turn (this turn's list is locked). Loading auto-continues for you -- the runtime ends the turn and resumes with the new tools attached, so you do NOT need to reply `NO_REPLY` or do anything. A delivered `[[oc:tools-loaded]]` message is a runtime-accepted resume cue: continue the latest unfinished task even if another user turn ran while it was queued, and never answer the continuation with `NO_REPLY`. Just call `tools_load` and carry on; never `exec` to simulate the tool you just loaded. (If your turn somehow does not end on its own, reply `NO_REPLY` to end it.)
 
 If a tool returns "Tool not found", call `tools_load({ tools: ["<name>"] })` ONCE -- loading auto-continues and the tool attaches next turn (gateway restarts, session resumes, and tools that didn't survive a state hiccup all recover this way). Full mechanics in the `tools_load` tool description.
 

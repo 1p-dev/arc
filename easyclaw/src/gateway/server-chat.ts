@@ -12,6 +12,7 @@ import {
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
+import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import {
   normalizeTeamChatMessageDescriptor,
   type TeamChatMessageDescriptor,
@@ -965,7 +966,12 @@ export function createAgentEventHandler({
     }
 
     if (sessionKey && lifecyclePhase === "start") {
-      clearAutoContinuationPending(sessionKey);
+      const continuationId = runContext?.inputProvenance?.continuationId;
+      // An uncorrelated legacy continuation fails open and leaves newer state
+      // untouched; its TTL remains the fallback cleanup.
+      if (continuationId && isToolsLoadContinuationInputProvenance(runContext.inputProvenance)) {
+        clearAutoContinuationPending(sessionKey, continuationId);
+      }
       // Record this run as in-flight (for gateway-restart detection) and lazily
       // surface any restart that interrupted a previous run on this session.
       markRunActive({ sessionKey, runId: clientRunId });
