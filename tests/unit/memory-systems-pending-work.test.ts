@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../plugin/src/memory-system-scaffold.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../easyclaw/src/memory-spaces/provider.js";
 import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
 import {
   __testing,
@@ -147,7 +148,7 @@ describe("Memory Space nested organize-once zones", () => {
     expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_inbox_unsafe");
   });
 
-  it("does not wake a new space for the WRITE marker alone", () => {
+  it("exposes the first-sleep marker as durable pending work even with an empty inbox", () => {
     const root = createSystemRoot();
     fs.writeFileSync(
       path.join(root, "WRITE.md"),
@@ -155,11 +156,14 @@ describe("Memory Space nested organize-once zones", () => {
     );
 
     expect(memorySystemPendingWork(rowFor(root))).toMatchObject({
-      hasWork: false,
+      hasWork: true,
       inboxEntries: [],
       organizeOnce: [],
+      cleanupDue: true,
     });
-    expect(pendingWorkSnapshot(memorySystemPendingWork(rowFor(root)))).toEqual([]);
+    expect(pendingWorkSnapshot(memorySystemPendingWork(rowFor(root)))).toEqual([
+      MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+    ]);
   });
 
   it("captures exact physical UTF-8 byte sizes without changing name-based pending keys", () => {
@@ -184,12 +188,16 @@ describe("Memory Space nested organize-once zones", () => {
       size: 12,
     };
 
-    expect(() => entry(() => {
-      throw Object.assign(new Error("gone"), { code: "ENOENT" });
-    })).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
-    expect(() => entry(() => {
-      throw Object.assign(new Error("denied"), { code: "EACCES" });
-    })).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
+    expect(() =>
+      entry(() => {
+        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      }),
+    ).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
+    expect(() =>
+      entry(() => {
+        throw Object.assign(new Error("denied"), { code: "EACCES" });
+      }),
+    ).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
     expect(() => entry(() => ({ ...regular, isFile: () => false }))).toThrow(
       "engram_pending_inbox_entry_unsafe:validated.md",
     );
@@ -342,10 +350,7 @@ describe("Memory Space nested organize-once zones", () => {
     const memoryRoot = path.join(root, "memory");
     fs.mkdirSync(path.join(memoryRoot, "user", "nested", "deep"), { recursive: true });
     fs.writeFileSync(path.join(memoryRoot, "user", "direct.md"), "parent\n");
-    fs.writeFileSync(
-      path.join(memoryRoot, "user", "nested", "deep", "private.md"),
-      "child\n",
-    );
+    fs.writeFileSync(path.join(memoryRoot, "user", "nested", "deep", "private.md"), "child\n");
     fs.writeFileSync(
       path.join(root, "system", "settings.json"),
       JSON.stringify({ zones: [{ path: "user", policy: "organize-once" }] }),

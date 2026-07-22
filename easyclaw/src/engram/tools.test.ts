@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     beginOperation: vi.fn(),
     assertOperationActive: vi.fn(),
     endOperation: vi.fn(),
+    completeSleep: vi.fn(),
   },
   provider: {
     listSpaces: vi.fn(),
@@ -22,14 +23,19 @@ const mocks = vi.hoisted(() => ({
       edit: vi.fn(),
       move: vi.fn(),
       delete: vi.fn(),
+      createDirectory: vi.fn(),
+      deleteDirectory: vi.fn(),
     },
   },
 }));
 
 import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import { createEngramContextSearchTool } from "./context-search-tool.js";
+import { createEngramSleepCompleteTool } from "./control-tools.js";
 import type { EngramTargetBinding } from "./types.js";
 import {
+  createEngramWorkspaceCreateDirectoryTool,
+  createEngramWorkspaceDeleteDirectoryTool,
   createEngramWorkspaceDeleteFileTool,
   createEngramWorkspaceEditFileTool,
   createEngramWorkspaceMoveFileTool,
@@ -68,7 +74,14 @@ function snapshot(id = "memory-id", slug = "active-memory"): MemorySpaceSnapshot
       { path: "concepts", policy: "curated", mount: null },
       { path: "archive", policy: "untouched", mount: null },
     ],
-    contracts: { read: "read", write: "write", notes: null, writeSkill: null },
+    contracts: {
+      readme: "# Active memory\n",
+      summary: "Active memory summary.\n",
+      read: "read",
+      write: "write",
+      notes: null,
+      writeSkill: null,
+    },
     fold: {
       sourceId: `fold:${slug}`,
       projectSlug: slug,
@@ -79,7 +92,7 @@ function snapshot(id = "memory-id", slug = "active-memory"): MemorySpaceSnapshot
       hasWork: true,
       inboxPath: "memory/inbox",
       inboxFiles: 1,
-      inboxEntries: ["pending.md"],
+      inboxEntries: [{ name: "pending.md", sizeBytes: 128 }],
       organizeOnce: [],
       pendingKeys: ["inbox:pending.md"],
     },
@@ -143,11 +156,13 @@ describe("native Engram tools", () => {
     });
     mocks.coordinator.endOperation.mockResolvedValue(undefined);
     mocks.provider.listSpaces.mockResolvedValue([active, cross]);
-    mocks.provider.getSnapshot.mockImplementation(async (selector: { id?: string; slug?: string }) => {
-      if (selector.id === active.id || selector.slug === active.slug) return active;
-      if (selector.id === cross.id || selector.slug === cross.slug) return cross;
-      return null;
-    });
+    mocks.provider.getSnapshot.mockImplementation(
+      async (selector: { id?: string; slug?: string }) => {
+        if (selector.id === active.id || selector.slug === active.slug) return active;
+        if (selector.id === cross.id || selector.slug === cross.slug) return cross;
+        return null;
+      },
+    );
     mocks.provider.searchContext.mockResolvedValue({ text: "cross result", hits: [] });
     mocks.provider.files.read.mockImplementation(async ({ path }: { path: string }) => {
       if (path.startsWith("memory/nested/")) {
@@ -162,50 +177,63 @@ describe("native Engram tools", () => {
         content: "fact",
       };
     });
-    mocks.provider.files.write.mockImplementation(async (input: {
-      path: string;
-      content: string;
-      beforeCommit?: () => PromiseLike<void> | void;
-    }) => {
-      if (input.path.includes("/link/")) throw new Error("invalid_workspace_path");
-      await commit(input, "write");
-      return { path: input.path, size: input.content.length };
-    });
-    mocks.provider.files.edit.mockImplementation(async (input: {
-      path: string;
-      beforeCommit?: () => PromiseLike<void> | void;
-    }) => {
-      await commit(input, "edit");
-      return { path: input.path, size: 7, replacements: 1 };
-    });
-    mocks.provider.files.move.mockImplementation(async (input: {
-      path: string;
-      destinationPath: string;
-      beforeCommit?: () => PromiseLike<void> | void;
-    }) => {
-      await commit(input, "move");
-      return { from: input.path, path: input.destinationPath };
-    });
-    mocks.provider.files.delete.mockImplementation(async (input: {
-      path: string;
-      beforeCommit?: () => PromiseLike<void> | void;
-    }) => {
-      await commit(input, "delete");
-      return { path: input.path };
-    });
+    mocks.provider.files.write.mockImplementation(
+      async (input: {
+        path: string;
+        content: string;
+        beforeCommit?: () => PromiseLike<void> | void;
+      }) => {
+        if (input.path.includes("/link/")) throw new Error("invalid_workspace_path");
+        await commit(input, "write");
+        return { path: input.path, size: input.content.length };
+      },
+    );
+    mocks.provider.files.edit.mockImplementation(
+      async (input: { path: string; beforeCommit?: () => PromiseLike<void> | void }) => {
+        await commit(input, "edit");
+        return { path: input.path, size: 7, replacements: 1 };
+      },
+    );
+    mocks.provider.files.move.mockImplementation(
+      async (input: {
+        path: string;
+        destinationPath: string;
+        beforeCommit?: () => PromiseLike<void> | void;
+      }) => {
+        await commit(input, "move");
+        return { from: input.path, path: input.destinationPath };
+      },
+    );
+    mocks.provider.files.delete.mockImplementation(
+      async (input: { path: string; beforeCommit?: () => PromiseLike<void> | void }) => {
+        await commit(input, "delete");
+        return { path: input.path };
+      },
+    );
+    mocks.provider.files.createDirectory.mockImplementation(
+      async (input: { path: string; beforeCommit?: () => PromiseLike<void> | void }) => {
+        await commit(input, "create-directory");
+        return { path: input.path };
+      },
+    );
+    mocks.provider.files.deleteDirectory.mockImplementation(
+      async (input: { path: string; beforeCommit?: () => PromiseLike<void> | void }) => {
+        await commit(input, "delete-directory");
+        return { path: input.path };
+      },
+    );
   });
 
   it("searches a cross-memory Fold source by durable ID without loading its full snapshot", async () => {
-    mocks.provider.getSnapshot.mockImplementation(async (selector: {
-      id?: string;
-      slug?: string;
-    }) => {
-      if (selector.slug === cross.slug) {
-        throw new Error("engram_sleep_contract_unsafe:WRITE.md");
-      }
-      if (selector.id === active.id || selector.slug === active.slug) return active;
-      return null;
-    });
+    mocks.provider.getSnapshot.mockImplementation(
+      async (selector: { id?: string; slug?: string }) => {
+        if (selector.slug === cross.slug) {
+          throw new Error("engram_sleep_contract_unsafe:WRITE.md");
+        }
+        if (selector.id === active.id || selector.slug === active.slug) return active;
+        return null;
+      },
+    );
     const tool = createEngramContextSearchTool(
       { agentId: "engram", sessionKey: SESSION_KEY },
       dependencies,
@@ -247,32 +275,78 @@ describe("native Engram tools", () => {
       path: "memory/concepts/new.md",
       destinationPath: "memory/concepts/moved.md",
     });
-    const deleted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete", {
-      path: "memory/concepts/moved.md",
-    });
+    const deleted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute(
+      "delete",
+      {
+        path: "memory/concepts/moved.md",
+      },
+    );
+    const createdDirectory = await createEngramWorkspaceCreateDirectoryTool(
+      caller,
+      dependencies,
+    ).execute("create-directory", { path: "memory/concepts/new-topic" });
+    const deletedDirectory = await createEngramWorkspaceDeleteDirectoryTool(
+      caller,
+      dependencies,
+    ).execute("delete-directory", { path: "memory/concepts/new-topic" });
 
-    for (const result of [read, write, edit, move, deleted]) {
+    for (const result of [read, write, edit, move, deleted, createdDirectory, deletedDirectory]) {
       expect(payload(result)).toHaveProperty("result");
     }
-    expect(mocks.committed).toEqual(["write", "edit", "move", "delete"]);
+    expect(mocks.committed).toEqual([
+      "write",
+      "edit",
+      "move",
+      "delete",
+      "create-directory",
+      "delete-directory",
+    ]);
     for (const method of [
       mocks.provider.files.read,
       mocks.provider.files.write,
       mocks.provider.files.edit,
       mocks.provider.files.move,
       mocks.provider.files.delete,
+      mocks.provider.files.createDirectory,
+      mocks.provider.files.deleteDirectory,
     ]) {
       expect(method).toHaveBeenCalledWith(expect.objectContaining({ selector: { id: active.id } }));
     }
-    expect(mocks.coordinator.endOperation).toHaveBeenCalledTimes(5);
+    expect(mocks.coordinator.endOperation).toHaveBeenCalledTimes(7);
+  });
+
+  it("rejects structural directory roots before invoking the provider", async () => {
+    const caller = { agentId: "engram", sessionKey: SESSION_KEY };
+    const createInbox = await createEngramWorkspaceCreateDirectoryTool(
+      caller,
+      dependencies,
+    ).execute("create-inbox", { path: "memory/inbox" });
+    const deleteIndex = await createEngramWorkspaceDeleteDirectoryTool(
+      caller,
+      dependencies,
+    ).execute("delete-index", { path: "memory" });
+
+    expect(payload(createInbox)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox",
+    });
+    expect(payload(deleteIndex)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory",
+    });
+    expect(mocks.provider.files.createDirectory).not.toHaveBeenCalled();
+    expect(mocks.provider.files.deleteDirectory).not.toHaveBeenCalled();
   });
 
   it("fails a deferred mutation when the coordinator revokes its lease before commit", async () => {
     mocks.revokeOnAssert = 2;
-    const result = await createEngramWorkspaceWriteFileTool({
-      agentId: "engram",
-      sessionKey: SESSION_KEY,
-    }, dependencies).execute("write", {
+    const result = await createEngramWorkspaceWriteFileTool(
+      {
+        agentId: "engram",
+        sessionKey: SESSION_KEY,
+      },
+      dependencies,
+    ).execute("write", {
       path: "memory/concepts/new.md",
       content: "must not land",
     });
@@ -290,10 +364,13 @@ describe("native Engram tools", () => {
     const nested = await createEngramWorkspaceReadFileTool(caller, dependencies).execute("nested", {
       path: "memory/nested/secret.md",
     });
-    const physicalEscape = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute("escape", {
-      path: "memory/concepts/link/secret.md",
-      content: "must not land",
-    });
+    const physicalEscape = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute(
+      "escape",
+      {
+        path: "memory/concepts/link/secret.md",
+        content: "must not land",
+      },
+    );
 
     expect(payload(nested)).toMatchObject({
       error: "engram_target_unavailable",
@@ -304,5 +381,75 @@ describe("native Engram tools", () => {
       message: "invalid_workspace_path",
     });
     expect(mocks.committed).toEqual([]);
+  });
+
+  it("exposes and forwards a complete structured sleep failure", async () => {
+    const failure = {
+      scope: "memory_space",
+      permanence: "permanent",
+      category: "contract",
+      code: "memory_contract_invalid",
+      reason: "WRITE.md is invalid.",
+      remediation: "Repair WRITE.md and re-enable this Memory Space.",
+    };
+    mocks.coordinator.completeSleep.mockResolvedValue({
+      slug: "active-memory",
+      status: "faulted",
+      pendingBefore: 1,
+      pendingAfter: null,
+      message: failure.reason,
+      failure,
+    });
+    const tool = createEngramSleepCompleteTool(
+      {
+        agentId: "engram",
+        sessionKey: SESSION_KEY,
+      },
+      { getCoordinator: () => mocks.coordinator as never },
+    );
+
+    expect((tool.parameters as Record<string, unknown>).properties).toMatchObject({
+      failure: {
+        required: ["scope", "permanence", "category", "code", "reason", "remediation"],
+      },
+    });
+    const result = await tool.execute("complete", { failure });
+
+    expect(mocks.coordinator.completeSleep).toHaveBeenCalledWith({
+      caller: { agentId: "engram", sessionKey: SESSION_KEY },
+      toolCallId: "complete",
+      failure,
+    });
+    expect(payload(result)).toMatchObject({ result: { status: "faulted", failure } });
+  });
+
+  it("forwards and echoes a false cleanup result on the single completion call", async () => {
+    mocks.coordinator.completeSleep.mockResolvedValue({
+      slug: "active-memory",
+      status: "completed",
+      pendingBefore: 1,
+      pendingAfter: 0,
+      message: "Complete.",
+      cleanupCompleted: false,
+    });
+    const tool = createEngramSleepCompleteTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      { getCoordinator: () => mocks.coordinator as never },
+    );
+
+    expect((tool.parameters as Record<string, unknown>).properties).toMatchObject({
+      cleanup_completed: { type: "boolean" },
+    });
+    const result = await tool.execute("complete-cleanup", { cleanup_completed: false });
+
+    expect(mocks.coordinator.completeSleep).toHaveBeenCalledWith({
+      caller: { agentId: "engram", sessionKey: SESSION_KEY },
+      toolCallId: "complete-cleanup",
+      cleanupCompleted: false,
+    });
+    expect(payload(result)).toMatchObject({
+      result: { status: "completed", cleanup_completed: false },
+    });
+    expect(payload(result).result).not.toHaveProperty("cleanupCompleted");
   });
 });

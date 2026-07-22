@@ -2,6 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import {
+  ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS,
+  ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+} from "./policy.js";
 import {
   cancelActiveEngram,
   clearEngramCircuitCooldown,
@@ -37,6 +42,14 @@ import {
 
 const openDatabases: DatabaseSync[] = [];
 const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");
+const LOCAL_PERMANENT_FAILURE = {
+  scope: "memory_space",
+  permanence: "permanent",
+  category: "contract",
+  code: "memory_contract_invalid",
+  reason: "WRITE.md is missing a valid filing contract.",
+  remediation: "Repair WRITE.md, then re-enable sleep for this Memory Space.",
+} as const;
 
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -68,6 +81,7 @@ function prepare(
   owner: string,
   sessionKey: string,
   leaseExpiresAt: number,
+  pendingSnapshot: string[] = ["inbox/one.md", "inbox/two.md"],
 ) {
   return prepareEngramLaunch(
     {
@@ -89,7 +103,7 @@ function prepare(
         excludedRoots: ["memory/nested"],
         zones: [{ path: "inbox", policy: "curated" }],
       },
-      pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
+      pendingSnapshot,
       leaseExpiresAt,
     },
     db,
@@ -102,12 +116,20 @@ function startRun(
   runId: string,
   owner = `owner:${slug}`,
   leaseMs = 60_000,
+  pendingSnapshot?: string[],
 ) {
   enqueue(db, slug);
   const now = Date.now();
   const claimed = claimNextEngram(8, owner, leaseMs, now, db);
   if (!claimed) throw new Error(`Failed to claim ${slug}`);
-  prepare(db, claimed.id, owner, `agent:engram:sleep:${slug}:${runId}`, now + leaseMs);
+  prepare(
+    db,
+    claimed.id,
+    owner,
+    `agent:engram:sleep:${slug}:${runId}`,
+    now + leaseMs,
+    pendingSnapshot,
+  );
   const run = markEngramRunning(
     {
       queueId: claimed.id,
@@ -146,7 +168,8 @@ describe("Engram coordinator store", () => {
     );
 
     expect(prepared.targetBinding?.excludedRoots).toEqual(["memory/nested"]);
-    const persisted = db.prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?")
+    const persisted = db
+      .prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?")
       .get(queued.id) as { target_binding_json: string };
     expect(JSON.parse(persisted.target_binding_json)).toMatchObject({
       excludedRoots: ["memory/nested"],
@@ -321,9 +344,9 @@ describe("Engram coordinator store", () => {
     );
 
     expect(claimNextEngram(2, "coordinator-a", 60_000, BASE_TIME, db)?.slug).toBe("ready");
-    expect(
-      claimNextEngram(2, "coordinator-b", 60_000, BASE_TIME + 30 * 60_000, db)?.slug,
-    ).toBe("paced");
+    expect(claimNextEngram(2, "coordinator-b", 60_000, BASE_TIME + 30 * 60_000, db)?.slug).toBe(
+      "paced",
+    );
   });
 
   it("syncs newly discovered Memory Spaces without overwriting DB-owned settings", () => {
@@ -548,9 +571,9 @@ describe("Engram coordinator store", () => {
       leaseExpiresAt: BASE_TIME + 15 * 60_000,
     });
 
-    expect(() =>
-      updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 11 }, db),
-    ).toThrow("engram_health_check_interval_fixed");
+    expect(() => updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 11 }, db)).toThrow(
+      "engram_health_check_interval_fixed",
+    );
     expect(() => updateEngramCoordinatorSettings({ healthReplyMinutes: 6 }, db)).toThrow(
       "engram_health_reply_window_fixed",
     );
@@ -704,6 +727,427 @@ describe("Engram coordinator store", () => {
       hasMore: true,
       limit: 1,
       offset: 0,
+      daily: [],
+    });
+  });
+
+  it("attaches periodic cleanup to the fifteenth useful run and resets cadence on success", () => {
+    const db = createDb();
+    seedSpaces(db, ["cadence-memory"]);
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET successful_runs_since_cleanup = 14,
+              last_cleanup_attempt_at = ?
+        WHERE slug = 'cadence-memory'`,
+    ).run(new Date(BASE_TIME - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS).toISOString());
+
+    const { run } = startRun(db, "cadence-memory", "fifteenth-run", undefined, 60_000, [
+      "inbox:fifteenth.md",
+    ]);
+
+    expect(getActiveEngramBySession(run.sessionKey, db)?.pendingSnapshot).toEqual([
+      "inbox:fifteenth.md",
+      ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+    ]);
+    expect(getEngramMemorySettings("cadence-memory", db)).toMatchObject({
+      successfulRunsSinceCleanup: 14,
+      lastCleanupAttemptAt: new Date(BASE_TIME).toISOString(),
+      lastCleanupCompletedAt: null,
+    });
+
+    const finished = finishEngramRun(
+      {
+        runId: run.id,
+        status: "completed",
+        pendingAfter: 0,
+        pendingSnapshotAfter: [],
+        cleanupCompleted: true,
+      },
+      db,
+    );
+
+    expect(finished).toMatchObject({
+      cleanupPendingBefore: true,
+      cleanupPendingAfter: false,
+      cleanupCompleted: true,
+    });
+    expect(getEngramMemorySettings("cadence-memory", db)).toMatchObject({
+      successfulRunsSinceCleanup: 0,
+      lastCleanupAttemptAt: new Date(BASE_TIME).toISOString(),
+      lastCleanupCompletedAt: new Date(BASE_TIME).toISOString(),
+    });
+  });
+
+  it("keeps incomplete periodic cleanup due but does not retry it before fourteen days", () => {
+    const db = createDb();
+    seedSpaces(db, ["cadence-memory"]);
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET successful_runs_since_cleanup = 14
+        WHERE slug = 'cadence-memory'`,
+    ).run();
+    const first = startRun(db, "cadence-memory", "incomplete-cleanup", undefined, 60_000, [
+      "inbox:cleared.md",
+      "inbox:remaining.md",
+    ]);
+
+    const incomplete = finishEngramRun(
+      {
+        runId: first.run.id,
+        status: "partial",
+        pendingAfter: 2,
+        pendingSnapshotAfter: [
+          "inbox:remaining.md",
+          ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+        ],
+        cleanupCompleted: false,
+      },
+      db,
+    );
+    expect(incomplete).toMatchObject({
+      cleanupPendingBefore: true,
+      cleanupPendingAfter: true,
+      cleanupCompleted: false,
+    });
+    expect(getEngramMemorySettings("cadence-memory", db)).toMatchObject({
+      successfulRunsSinceCleanup: 15,
+      lastCleanupAttemptAt: new Date(BASE_TIME).toISOString(),
+      lastCleanupCompletedAt: null,
+    });
+
+    const earlyDb = createDb();
+    seedSpaces(earlyDb, ["cadence-memory"]);
+    earlyDb.prepare(
+      `UPDATE engram_memory_settings
+          SET successful_runs_since_cleanup = 15,
+              last_cleanup_attempt_at = ?
+        WHERE slug = 'cadence-memory'`,
+    ).run(new Date(BASE_TIME).toISOString());
+    vi.setSystemTime(BASE_TIME + ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS - 1);
+    const early = enqueue(earlyDb, "cadence-memory");
+    const earlyClaim = claimNextEngram(1, "owner:early", 60_000, Date.now(), earlyDb)!;
+    const earlyPrepared = prepare(
+      earlyDb,
+      earlyClaim.id,
+      "owner:early",
+      `agent:engram:sleep:cadence-memory:${early.id}`,
+      Date.now() + 60_000,
+      ["inbox:early.md"],
+    );
+    expect(earlyPrepared.pendingSnapshot).toEqual(["inbox:early.md"]);
+
+    const retryDb = createDb();
+    seedSpaces(retryDb, ["cadence-memory"]);
+    retryDb.prepare(
+      `UPDATE engram_memory_settings
+          SET successful_runs_since_cleanup = 15,
+              last_cleanup_attempt_at = ?
+        WHERE slug = 'cadence-memory'`,
+    ).run(new Date(BASE_TIME).toISOString());
+    vi.setSystemTime(BASE_TIME + ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS);
+    const retry = startRun(retryDb, "cadence-memory", "cleanup-retry", undefined, 60_000, [
+      "inbox:retry.md",
+    ]);
+    expect(getActiveEngramBySession(retry.run.sessionKey, retryDb)?.pendingSnapshot).toEqual([
+      "inbox:retry.md",
+      ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+    ]);
+  });
+
+  it("rejects periodic cleanup without ordinary pending work", () => {
+    const db = createDb();
+    seedSpaces(db, ["cadence-memory"]);
+    const queued = enqueue(db, "cadence-memory");
+    const claimed = claimNextEngram(1, "owner:periodic-only", 60_000, BASE_TIME, db);
+    expect(claimed?.id).toBe(queued.id);
+
+    expect(() =>
+      prepare(
+        db,
+        queued.id,
+        "owner:periodic-only",
+        "agent:engram:sleep:cadence-memory:periodic-only",
+        BASE_TIME + 60_000,
+        [ENGRAM_PERIODIC_CLEANUP_PENDING_KEY],
+      ),
+    ).toThrowError("engram_periodic_cleanup_requires_pending_work");
+  });
+
+  it("gives first-sleep cleanup precedence over periodic cadence", () => {
+    const db = createDb();
+    seedSpaces(db, ["new-memory"]);
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET successful_runs_since_cleanup = 14
+        WHERE slug = 'new-memory'`,
+    ).run();
+
+    const { run } = startRun(db, "new-memory", "first-sleep", undefined, 60_000, [
+      MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+      "inbox:first.md",
+    ]);
+    expect(getActiveEngramBySession(run.sessionKey, db)?.pendingSnapshot).toEqual([
+      MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+      "inbox:first.md",
+    ]);
+    finishEngramRun(
+      {
+        runId: run.id,
+        status: "completed",
+        pendingAfter: 0,
+        pendingSnapshotAfter: [],
+        cleanupCompleted: true,
+      },
+      db,
+    );
+    expect(getEngramMemorySettings("new-memory", db)).toMatchObject({
+      successfulRunsSinceCleanup: 0,
+      lastCleanupCompletedAt: new Date(BASE_TIME).toISOString(),
+    });
+  });
+
+  it("records exact admitted and cleared work with daily duration and status totals", () => {
+    const db = createDb();
+    seedSpaces(db, ["history-space"]);
+    const first = startRun(db, "history-space", "first-history-run", undefined, 60_000, [
+      "inbox:cleared.md",
+      "inbox:remaining.md",
+      "zone:drop:drop/admitted.txt",
+      MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+    ]);
+
+    expect(
+      finishEngramRun(
+        {
+          runId: first.run.id,
+          status: "partial",
+          pendingAfter: 2,
+          pendingSnapshotAfter: [
+            "inbox:remaining.md",
+            MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+          ],
+          cleanupCompleted: false,
+          now: BASE_TIME + 45_000,
+        },
+        db,
+      ),
+    ).toMatchObject({
+      durationMs: 45_000,
+      inboxItemsAdmitted: ["cleared.md", "remaining.md"],
+      inboxItemsCleared: ["cleared.md"],
+      inboxItemsRemaining: ["remaining.md"],
+      organizeOnceItemsAdmitted: ["drop/admitted.txt"],
+      organizeOnceItemsCleared: ["drop/admitted.txt"],
+      cleanupPendingBefore: true,
+      cleanupPendingAfter: true,
+    });
+
+    vi.setSystemTime(BASE_TIME + 60 * 60_000);
+    const second = startRun(db, "history-space", "second-history-run", undefined, 60_000, [
+      "inbox:second.md",
+      ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+    ]);
+    finishEngramRun(
+      {
+        runId: second.run.id,
+        status: "completed",
+        pendingAfter: 0,
+        pendingSnapshotAfter: [],
+        cleanupCompleted: true,
+        now: BASE_TIME + 60 * 60_000 + 15_000,
+      },
+      db,
+    );
+
+    const history = listEngramRuns({ slug: "history-space" }, db);
+    expect(history.items[0]).toMatchObject({
+      id: "second-history-run",
+      cleanupPendingBefore: true,
+      cleanupPendingAfter: false,
+      inboxItemsRemaining: [],
+    });
+    expect(history.daily).toEqual([
+      {
+        date: "2026-07-21",
+        runs: 2,
+        inboxItemsAdmitted: 3,
+        inboxItemsCleared: 2,
+        totalDurationMs: 60_000,
+        averageDurationMs: 30_000,
+        maxDurationMs: 45_000,
+        terminalStatusCounts: {
+          completed: 1,
+          partial: 1,
+          faulted: 0,
+          failed: 0,
+          timed_out: 0,
+          cancelled: 0,
+        },
+        latestFinishedAt: BASE_TIME + 60 * 60_000 + 15_000,
+      },
+    ]);
+    expect(listEngramRuns({}, db).daily).toEqual([]);
+  });
+
+  it("prunes the oldest detailed run and UTC day during terminal settlement", () => {
+    const db = createDb();
+    seedSpaces(db, ["bounded-history"]);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const firstFinishedAt = BASE_TIME - 200 * dayMs;
+    const insertRun = db.prepare(
+      `INSERT INTO engram_runs
+        (id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at,
+         session_key, history_aggregated)
+       VALUES (?, 'bounded-history', 'automatic', 'files', 'completed', ?, ?, ?, ?, 1)`,
+    );
+    const insertDay = db.prepare(
+      `INSERT INTO engram_run_history_daily
+        (slug, day, run_count, total_duration_ms, max_duration_ms,
+         completed_runs, latest_finished_at)
+       VALUES ('bounded-history', ?, 1, 1000, 1000, 1, ?)`,
+    );
+    db.exec("BEGIN IMMEDIATE");
+    for (let index = 0; index < 200; index += 1) {
+      const finishedAt = firstFinishedAt + index * dayMs;
+      insertRun.run(
+        `retained-${index}`,
+        finishedAt - 2_000,
+        finishedAt - 1_000,
+        finishedAt,
+        `agent:engram:sleep:bounded-history:${index}`,
+      );
+      insertDay.run(new Date(finishedAt).toISOString().slice(0, 10), finishedAt);
+    }
+    db.exec("COMMIT");
+
+    const current = startRun(db, "bounded-history", "newest-run");
+    finishEngramRun(
+      {
+        runId: current.run.id,
+        status: "completed",
+        pendingAfter: 0,
+        pendingSnapshotAfter: [],
+        now: BASE_TIME + 1_000,
+      },
+      db,
+    );
+
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'bounded-history' AND status <> 'running'",
+        )
+        .get(),
+    ).toEqual({ count: 200 });
+    expect(getEngramRun("retained-0", db)).toBeNull();
+    expect(getEngramRun("newest-run", db)?.status).toBe("completed");
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'bounded-history'",
+        )
+        .get(),
+    ).toEqual({ count: 200 });
+    expect(
+      db
+        .prepare(
+          "SELECT 1 FROM engram_run_history_daily WHERE slug = 'bounded-history' AND day = ?",
+        )
+        .get(new Date(firstFinishedAt).toISOString().slice(0, 10)),
+    ).toBeUndefined();
+  });
+
+  it("atomically faults only one permanently broken Memory Space", () => {
+    const db = createDb();
+    seedSpaces(db, ["broken-memory", "healthy-memory"]);
+    const broken = startRun(db, "broken-memory", "broken-run");
+    const healthy = startRun(db, "healthy-memory", "healthy-run");
+
+    expect(
+      finishEngramRun(
+        {
+          runId: broken.run.id,
+          status: "faulted",
+          pendingAfter: null,
+          error: LOCAL_PERMANENT_FAILURE.reason,
+          failure: LOCAL_PERMANENT_FAILURE,
+          disableSpace: true,
+          now: BASE_TIME,
+        },
+        db,
+      ),
+    ).toMatchObject({
+      status: "faulted",
+      failureScope: "memory_space",
+      failurePermanence: "permanent",
+      failureCategory: "contract",
+      failureCode: "memory_contract_invalid",
+    });
+    expect(getEngramMemorySettings("broken-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultScope: "memory_space",
+      faultPermanence: "permanent",
+      faultCategory: "contract",
+      faultCode: "memory_contract_invalid",
+    });
+    expect(getEngramRun(healthy.run.id, db)?.status).toBe("running");
+    expect(listActiveEngramQueueItems(db)).toEqual([
+      expect.objectContaining({ id: healthy.queueId, slug: "healthy-memory" }),
+    ]);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+    });
+  });
+
+  it("persists a classified global failure and clears stale classification after success", () => {
+    const db = createDb();
+    seedSpaces(db, ["work", "sibling"]);
+    const work = startRun(db, "work", "transient-run");
+    startRun(db, "sibling", "sibling-run");
+    const transientFailure = {
+      ...LOCAL_PERMANENT_FAILURE,
+      permanence: "transient" as const,
+      category: "target_access",
+      code: "memory_target_temporarily_unavailable",
+      reason: "The target could not be read during a transient storage interruption.",
+      remediation: "Wait for storage recovery, then allow the coordinator to retry.",
+    };
+
+    recordEngramFailureEpisode(
+      {
+        triggerQueueId: work.queueId,
+        reason: transientFailure.reason,
+        status: "failed",
+        failure: transientFailure,
+        now: BASE_TIME,
+      },
+      db,
+    );
+    expect(getEngramRun(work.run.id, db)).toMatchObject({
+      status: "failed",
+      failureScope: "memory_space",
+      failurePermanence: "transient",
+      failureCategory: "target_access",
+      failureCode: "memory_target_temporarily_unavailable",
+    });
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+
+    const retryAt = BASE_TIME + 60 * 60_000;
+    clearEngramCircuitCooldown(retryAt, db);
+    vi.setSystemTime(retryAt);
+    const retry = startRun(db, "work", "successful-retry");
+    finishEngramRun(
+      { runId: retry.run.id, status: "completed", pendingAfter: 0, now: retryAt },
+      db,
+    );
+    expect(getEngramMemorySettings("work", db)).toMatchObject({
+      faultAt: null,
+      faultReason: null,
+      faultScope: null,
+      faultPermanence: null,
+      faultCategory: null,
+      faultCode: null,
     });
   });
 
@@ -800,6 +1244,9 @@ describe("Engram coordinator store", () => {
     ).toThrow("engram_queue_settlement_lost");
     expect(getEngramRun("broken-run", db)?.status).toBe("running");
     expect(getEngramMemorySettings("broken", db)?.lastSleepAt).toBeNull();
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM engram_run_history_daily").get(),
+    ).toEqual({ count: 0 });
   });
 
   it("faults a running queue by updating its actual run record", () => {

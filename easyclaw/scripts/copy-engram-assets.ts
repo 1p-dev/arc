@@ -4,31 +4,33 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export function getEngramAssetPaths(root = projectRoot): { source: string; destination: string } {
-  const relativePath = path.join("assets", "engram", "base-prompt.md");
-  return {
-    source: path.join(root, relativePath),
-    destination: path.join(root, "dist", relativePath),
-  };
-}
-
-export async function copyEngramAssets({
-  source,
-  destination,
-}: {
+export type EngramAssetPath = {
   source: string;
   destination: string;
-}): Promise<void> {
-  const prompt = await fs.readFile(source, "utf8");
-  if (!prompt.trim()) throw new Error("Engram base prompt is empty.");
-  await fs.mkdir(path.dirname(destination), { recursive: true });
-  await fs.copyFile(source, destination);
+};
+
+export function getEngramAssetPaths(root = projectRoot): EngramAssetPath[] {
+  return ["base-prompt.md", "engram-clean.md"].map((name) => {
+    const relativePath = path.join("assets", "engram", name);
+    return {
+      source: path.join(root, relativePath),
+      destination: path.join(root, "dist", relativePath),
+    };
+  });
+}
+
+export async function copyEngramAssets(paths: readonly EngramAssetPath[]): Promise<void> {
+  for (const { source, destination } of paths) {
+    const prompt = await fs.readFile(source, "utf8");
+    if (!prompt.trim()) throw new Error(`Engram asset is empty: ${path.basename(source)}`);
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    await fs.copyFile(source, destination);
+  }
 }
 
 async function main(): Promise<void> {
-  const paths = getEngramAssetPaths();
-  await copyEngramAssets(paths);
-  console.log("[copy-engram-assets] Copied the Engram base prompt.");
+  await copyEngramAssets(getEngramAssetPaths());
+  console.log("[copy-engram-assets] Copied the Engram prompt assets.");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

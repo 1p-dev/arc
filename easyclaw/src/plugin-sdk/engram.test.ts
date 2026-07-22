@@ -24,6 +24,13 @@ function memorySettings(slug: string): EngramMemorySettings {
     lastStartedAt: null,
     faultAt: null,
     faultReason: null,
+    faultScope: null,
+    faultPermanence: null,
+    faultCategory: null,
+    faultCode: null,
+    successfulRunsSinceCleanup: 0,
+    lastCleanupAttemptAt: null,
+    lastCleanupCompletedAt: null,
     migratedAt: "2026-07-21T00:00:00.000Z",
     updatedAt: "2026-07-21T00:00:00.000Z",
   };
@@ -76,11 +83,15 @@ describe("Engram core bridge", () => {
       sessionKey: null,
     });
     const update = vi.fn().mockResolvedValue({ ...settings, sleepEnabled: false });
-    cleanups.push(registerEngramCoreBridge(coreBridge({
-      getEngramMemoryStates: getStates,
-      triggerEngramSleep: trigger,
-      updateEngramMemorySettings: update,
-    })));
+    cleanups.push(
+      registerEngramCoreBridge(
+        coreBridge({
+          getEngramMemoryStates: getStates,
+          triggerEngramSleep: trigger,
+          updateEngramMemorySettings: update,
+        }),
+      ),
+    );
 
     const trustedIdentity = getPluginInstanceIdentity({
       id: TRUSTED_ENGRAM_PLUGIN_ID,
@@ -93,9 +104,11 @@ describe("Engram core bridge", () => {
     await expect(runtime.triggerSleep({ slug: "legal-memory" })).resolves.toMatchObject({
       status: "queued",
     });
-    await expect(runtime.updateMemorySettings("legal-memory", {
-      sleepEnabled: false,
-    })).resolves.toMatchObject({ sleepEnabled: false });
+    await expect(
+      runtime.updateMemorySettings("legal-memory", {
+        sleepEnabled: false,
+      }),
+    ).resolves.toMatchObject({ sleepEnabled: false });
     expect(Object.keys(runtime).sort()).toEqual([
       "getMemoryStates",
       "triggerSleep",
@@ -125,7 +138,7 @@ describe("Engram core bridge", () => {
   });
 
   it("does not export active-target or completion bridge functions from the public SDK", async () => {
-    const sdk = await import("./engram.js") as Record<string, unknown>;
+    const sdk = (await import("./engram.js")) as Record<string, unknown>;
     expect(sdk).not.toHaveProperty("getActiveEngramTarget");
     expect(sdk).not.toHaveProperty("getEngramMemoryStates");
     expect(sdk).not.toHaveProperty("getCoordinatorStatus");

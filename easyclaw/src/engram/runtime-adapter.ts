@@ -1,4 +1,5 @@
 import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   getMemorySpaceProvider,
   type MemorySpaceDescriptor,
   type MemorySpacePendingInputs,
@@ -6,9 +7,12 @@ import {
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
+import { readEngramCleanupPrompt } from "./base-prompt.js";
+import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import {
   buildEngramSessionContextEntry,
   loadEngramOwnerRole,
+  type EngramOwnerRole,
   type EngramOwnerRoleLoader,
 } from "./run-context.js";
 import {
@@ -23,6 +27,42 @@ type EngramRuntimeTransport = {
   subagent: Pick<PluginRuntime["subagent"], "run" | "waitForRun">;
   sessionInput: PluginRuntime["sessionInput"];
 };
+
+function isSafeDirectChildName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value !== "." &&
+    value !== ".." &&
+    !/[\\/`\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)
+  );
+}
+
+function assertMemorySpaceSnapshotContract(snapshot: MemorySpaceSnapshot): void {
+  const pending = snapshot.pending as unknown as { inboxEntries?: unknown };
+  const entries = pending?.inboxEntries;
+  const contracts = snapshot.contracts as unknown as Record<string, unknown> | undefined;
+  const validEntries =
+    Array.isArray(entries) &&
+    entries.every(
+      (entry) =>
+        !!entry &&
+        typeof entry === "object" &&
+        isSafeDirectChildName((entry as { name?: unknown }).name) &&
+        Number.isSafeInteger((entry as { sizeBytes?: unknown }).sizeBytes) &&
+        Number((entry as { sizeBytes: number }).sizeBytes) >= 0,
+    );
+  const validContracts =
+    !!contracts &&
+    typeof contracts.readme === "string" &&
+    (contracts.summary === null || typeof contracts.summary === "string") &&
+    typeof contracts.read === "string" &&
+    typeof contracts.write === "string" &&
+    (contracts.notes === null || typeof contracts.notes === "string");
+  if (!validEntries || !validContracts) {
+    throw new Error("engram_memory_space_provider_contract_incompatible");
+  }
+}
 
 function toLegacyMemorySpace(space: MemorySpaceDescriptor): EngramLegacyMemorySpace {
   const legacy = space.legacySleep;
@@ -55,6 +95,7 @@ async function requireSnapshot(
 ): Promise<MemorySpaceSnapshot> {
   const snapshot = await provider.getSnapshot({ slug });
   if (!snapshot) throw new Error(`memory_space_not_found:${slug}`);
+  assertMemorySpaceSnapshotContract(snapshot);
   return snapshot;
 }
 
@@ -64,7 +105,7 @@ function buildHealthCheckMessage(message: string): string {
     "",
     "Acknowledge this check through a tool:",
     "- If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run.",
-    "- If work is blocked, call `memory_system_sleep_complete` with the exact top-level `error`, then stop.",
+    "- If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure`, then stop.",
     "A plain-text reply does not acknowledge this health check.",
   ].join("\n");
 }
@@ -74,14 +115,17 @@ function admittedSnapshot(
   admittedKeys: readonly string[],
 ): MemorySpaceSnapshot {
   const admitted = new Set(admittedKeys);
-  const inboxEntries = snapshot.pending.inboxEntries.filter((name) =>
-    admitted.has(`inbox:${name}`),
-  );
+  const providerPending = new Set(snapshot.pending.pendingKeys);
+  const inboxEntries = snapshot.pending.inboxEntries
+    .filter((entry) => admitted.has(`inbox:${entry.name}`))
+    .map((entry) => ({ ...entry }));
   const organizeOnce = snapshot.pending.organizeOnce.flatMap((zone) => {
     const newFiles = zone.newFiles.filter((name) => admitted.has(`zone:${zone.zone}:${name}`));
     return newFiles.length > 0 ? [{ ...zone, newFiles }] : [];
   });
-  const pendingKeys = snapshot.pending.pendingKeys.filter((key) => admitted.has(key));
+  const pendingKeys = admittedKeys.filter(
+    (key) => key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY || providerPending.has(key),
+  );
   return {
     ...snapshot,
     pending: {
@@ -100,7 +144,9 @@ function assertAllAdmittedPendingStillExist(
   admittedKeys: readonly string[],
 ): void {
   const current = new Set(snapshot.pending.pendingKeys);
-  const missing = admittedKeys.filter((key) => !current.has(key));
+  const missing = admittedKeys.filter(
+    (key) => key !== ENGRAM_PERIODIC_CLEANUP_PENDING_KEY && !current.has(key),
+  );
   if (missing.length > 0) {
     throw new Error(
       `memory_space_pending_changed_before_launch:${snapshot.slug}:${missing.join(",")}`,
@@ -112,9 +158,11 @@ export function createGatewayEngramRuntimeAdapter(params: {
   runtime: EngramRuntimeTransport;
   getProvider?: () => MemorySpaceProvider;
   loadOwnerRole?: EngramOwnerRoleLoader;
+  loadCleanupPrompt?: () => string;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
+  const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
   return {
     async listMemorySpaces() {
       return (await provider().listSpaces()).map(toLegacyMemorySpace);
@@ -150,16 +198,25 @@ export function createGatewayEngramRuntimeAdapter(params: {
       if (!admittedLaunchSnapshot.pending.hasWork) {
         throw new Error(`memory_space_has_no_admitted_pending_work:${request.slug}`);
       }
-      let role: string | null = null;
+      let role: EngramOwnerRole | null = null;
       if (admittedLaunchSnapshot.kind === "agent") {
         const ownerAgentId = admittedLaunchSnapshot.ownerAgentId;
         if (!ownerAgentId) throw new Error(`engram_owner_agent_missing:${request.slug}`);
         role = await ownerRole(ownerAgentId);
       }
+      const cleanupDue = admittedLaunchSnapshot.pending.pendingKeys.some(
+        (key) =>
+          key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY ||
+          key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+      );
+      // A cleanup-admitted run must never clear ordinary pending work without
+      // the immutable maintenance instructions that justify the admission.
+      const cleanupInstructions = cleanupDue ? cleanupPrompt() : null;
       const contextEntry = buildEngramSessionContextEntry({
         snapshot: admittedLaunchSnapshot,
         binding,
         ownerRole: role,
+        cleanupInstructions,
         idempotencyKey: `engram:context:${request.sessionKey}`,
       });
       const { runId } = await params.runtime.subagent.run({

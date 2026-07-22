@@ -11,28 +11,48 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
   }
   if (notice.kind === "memory_fault") {
     return [
-      `[ENGRAM_MEMORY_FAULT] Engram disabled Memory Space ${JSON.stringify(notice.slug)} after inspection failed.`,
+      `[ENGRAM_MEMORY_FAULT] Engram disabled Memory Space ${JSON.stringify(notice.slug)} after a permanent target-local failure.`,
       notice.reason,
+      `Classification: ${notice.scope}/${notice.permanence}; ${notice.category}/${notice.code}.`,
+      `Remediation: ${notice.remediation}`,
       "It will not run again until an operator reviews and re-enables it.",
       "Review /manage/engram for status and controls.",
     ].join("\n");
   }
   if (notice.globallyDisabled) {
-    return [
-      "[ENGRAM_DISABLED] Engram stopped after repeated failures.",
+    const lines = [
+      `[ENGRAM_DISABLED] Engram stopped after repeated failures. The latest failure came from Memory Space ${JSON.stringify(notice.slug)}.`,
       notice.reason,
+    ];
+    if (notice.failure) {
+      lines.push(
+        `Classification: ${notice.failure.scope}/${notice.failure.permanence}; ${notice.failure.category}/${notice.failure.code}.`,
+        `Remediation: ${notice.failure.remediation}`,
+      );
+    }
+    lines.push(
       `The circuit is disabled after ${notice.consecutiveFailures} consecutive failures and requires operator re-enablement.`,
       "Review /manage/engram for status and controls.",
-    ].join("\n");
+    );
+    return lines.join("\n");
   }
   const cooldown =
     notice.cooldownUntil === null
       ? "the operator clears the pause"
       : new Date(notice.cooldownUntil).toISOString();
-  return [
-    "[ENGRAM_COOLDOWN] Engram entered its safety cooldown.",
+  const lines = [
+    `[ENGRAM_COOLDOWN] Engram entered its safety cooldown after a failure in Memory Space ${JSON.stringify(notice.slug)}.`,
     notice.reason,
+  ];
+  if (notice.failure) {
+    lines.push(
+      `Classification: ${notice.failure.scope}/${notice.failure.permanence}; ${notice.failure.category}/${notice.failure.code}.`,
+      `Remediation: ${notice.failure.remediation}`,
+    );
+  }
+  lines.push(
     `New runs are paused until ${cooldown}. Consecutive failures: ${notice.consecutiveFailures}.`,
     "Review /manage/engram for status and controls.",
-  ].join("\n");
+  );
+  return lines.join("\n");
 }

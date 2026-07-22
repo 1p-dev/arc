@@ -3875,7 +3875,7 @@
           "exportName": "EngramMemoryCoordinatorState",
           "kind": "type",
           "source": {
-            "line": 201,
+            "line": 241,
             "path": "src/engram/types.ts"
           }
         },
@@ -3884,7 +3884,7 @@
           "exportName": "EngramMemorySettings",
           "kind": "type",
           "source": {
-            "line": 39,
+            "line": 43,
             "path": "src/engram/types.ts"
           }
         },
@@ -3893,7 +3893,7 @@
           "exportName": "EngramMemorySettingsPatch",
           "kind": "type",
           "source": {
-            "line": 54,
+            "line": 65,
             "path": "src/engram/types.ts"
           }
         },
@@ -3911,7 +3911,7 @@
           "exportName": "EngramSleepTriggerInput",
           "kind": "type",
           "source": {
-            "line": 152,
+            "line": 192,
             "path": "src/engram/types.ts"
           }
         },
@@ -3920,7 +3920,7 @@
           "exportName": "EngramSleepTriggerResult",
           "kind": "type",
           "source": {
-            "line": 180,
+            "line": 220,
             "path": "src/engram/types.ts"
           }
         }
@@ -3936,6 +3936,15 @@
       "entrypoint": "memory-spaces",
       "exports": [
         {
+          "declaration": "export const MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY: \"cleanup:new-space\";",
+          "exportName": "MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY",
+          "kind": "const",
+          "source": {
+            "line": 12,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
           "declaration": "export type Awaitable = Awaitable<T>;",
           "exportName": "Awaitable",
           "kind": "type",
@@ -3949,7 +3958,7 @@
           "exportName": "MemorySpaceBeforeCommit",
           "kind": "type",
           "source": {
-            "line": 152,
+            "line": 198,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -3958,7 +3967,7 @@
           "exportName": "MemorySpaceContextSearchHit",
           "kind": "type",
           "source": {
-            "line": 104,
+            "line": 150,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -3967,7 +3976,7 @@
           "exportName": "MemorySpaceContextSearchRequest",
           "kind": "type",
           "source": {
-            "line": 98,
+            "line": 144,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -3976,7 +3985,7 @@
           "exportName": "MemorySpaceContextSearchResult",
           "kind": "type",
           "source": {
-            "line": 117,
+            "line": 163,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -3985,7 +3994,7 @@
           "exportName": "MemorySpaceDescriptor",
           "kind": "type",
           "source": {
-            "line": 38,
+            "line": 78,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -3994,7 +4003,7 @@
           "exportName": "MemorySpaceFileEntry",
           "kind": "type",
           "source": {
-            "line": 122,
+            "line": 168,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4003,7 +4012,7 @@
           "exportName": "MemorySpaceFileMutationResult",
           "kind": "type",
           "source": {
-            "line": 146,
+            "line": 192,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4012,7 +4021,7 @@
           "exportName": "MemorySpaceFileReadResult",
           "kind": "type",
           "source": {
-            "line": 137,
+            "line": 183,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4021,7 +4030,7 @@
           "exportName": "MemorySpaceFiles",
           "kind": "type",
           "source": {
-            "line": 154,
+            "line": 200,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4030,7 +4039,7 @@
           "exportName": "MemorySpaceFileSearchHit",
           "kind": "type",
           "source": {
-            "line": 131,
+            "line": 177,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4039,7 +4048,16 @@
           "exportName": "MemorySpacePendingInputs",
           "kind": "type",
           "source": {
-            "line": 20,
+            "line": 55,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export type MemorySpacePermanentFaultDetails = MemorySpacePermanentFaultDetails;",
+          "exportName": "MemorySpacePermanentFaultDetails",
+          "kind": "type",
+          "source": {
+            "line": 14,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4048,7 +4066,7 @@
           "exportName": "MemorySpaceProjectAssociation",
           "kind": "type",
           "source": {
-            "line": 33,
+            "line": 73,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4057,7 +4075,7 @@
           "exportName": "MemorySpaceProvider",
           "kind": "type",
           "source": {
-            "line": 202,
+            "line": 258,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4066,7 +4084,7 @@
           "exportName": "MemorySpaceSelector",
           "kind": "type",
           "source": {
-            "line": 10,
+            "line": 45,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4075,7 +4093,7 @@
           "exportName": "MemorySpaceSnapshot",
           "kind": "type",
           "source": {
-            "line": 69,
+            "line": 109,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4084,7 +4102,7 @@
           "exportName": "MemorySpaceSnapshotIdentity",
           "kind": "type",
           "source": {
-            "line": 63,
+            "line": 103,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4093,7 +4111,7 @@
           "exportName": "MemorySpaceZone",
           "kind": "type",
           "source": {
-            "line": 14,
+            "line": 49,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4102,7 +4120,7 @@
           "exportName": "MemorySpaceZonePolicy",
           "kind": "type",
           "source": {
-            "line": 12,
+            "line": 47,
             "path": "src/memory-spaces/provider.ts"
           }
         },
@@ -4111,7 +4129,16 @@
           "exportName": "PluginRuntimeMemorySpaces",
           "kind": "type",
           "source": {
-            "line": 213,
+            "line": 269,
+            "path": "src/memory-spaces/provider.ts"
+          }
+        },
+        {
+          "declaration": "export class MemorySpacePermanentFaultError",
+          "exportName": "MemorySpacePermanentFaultError",
+          "kind": "class",
+          "source": {
+            "line": 24,
             "path": "src/memory-spaces/provider.ts"
           }
         }

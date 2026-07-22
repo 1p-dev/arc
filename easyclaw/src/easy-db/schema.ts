@@ -5,9 +5,13 @@ import {
   DEFAULT_PROJECT_NAME,
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
+import {
+  ENGRAM_RUN_DAILY_HISTORY_LIMIT,
+  ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
+} from "../engram/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 21;
+const EASY_DB_SCHEMA_VERSION = 23;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -283,6 +287,214 @@ function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
   }
 }
 
+function ensureEngramFailureColumns(db: DatabaseSync): void {
+  const ensureColumn = (
+    table: "engram_memory_settings" | "engram_runs",
+    name: string,
+    definition: string,
+  ) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn(
+    "engram_memory_settings",
+    "fault_scope",
+    "TEXT CHECK (fault_scope IS NULL OR fault_scope IN ('memory_space', 'system'))",
+  );
+  ensureColumn(
+    "engram_memory_settings",
+    "fault_permanence",
+    "TEXT CHECK (fault_permanence IS NULL OR fault_permanence IN ('permanent', 'transient', 'unknown'))",
+  );
+  ensureColumn("engram_memory_settings", "fault_category", "TEXT");
+  ensureColumn("engram_memory_settings", "fault_code", "TEXT");
+  ensureColumn(
+    "engram_runs",
+    "failure_scope",
+    "TEXT CHECK (failure_scope IS NULL OR failure_scope IN ('memory_space', 'system'))",
+  );
+  ensureColumn(
+    "engram_runs",
+    "failure_permanence",
+    "TEXT CHECK (failure_permanence IS NULL OR failure_permanence IN ('permanent', 'transient', 'unknown'))",
+  );
+  ensureColumn("engram_runs", "failure_category", "TEXT");
+  ensureColumn("engram_runs", "failure_code", "TEXT");
+}
+
+function ensureEngramRunHistory(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(engram_runs)").all() as Array<{ name: string }>;
+  const ensureColumn = (name: string, definition: string) => {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE engram_runs ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn(
+    "inbox_items_admitted_json",
+    "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox_items_admitted_json))",
+  );
+  ensureColumn(
+    "inbox_items_cleared_json",
+    "TEXT CHECK (inbox_items_cleared_json IS NULL OR json_valid(inbox_items_cleared_json))",
+  );
+  ensureColumn(
+    "inbox_items_remaining_json",
+    "TEXT CHECK (inbox_items_remaining_json IS NULL OR json_valid(inbox_items_remaining_json))",
+  );
+  ensureColumn(
+    "organize_once_items_admitted_json",
+    "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(organize_once_items_admitted_json))",
+  );
+  ensureColumn(
+    "organize_once_items_cleared_json",
+    "TEXT CHECK (organize_once_items_cleared_json IS NULL OR json_valid(organize_once_items_cleared_json))",
+  );
+  ensureColumn(
+    "cleanup_pending_before",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (cleanup_pending_before IN (0, 1))",
+  );
+  ensureColumn(
+    "cleanup_pending_after",
+    "INTEGER CHECK (cleanup_pending_after IS NULL OR cleanup_pending_after IN (0, 1))",
+  );
+  ensureColumn(
+    "history_aggregated",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (history_aggregated IN (0, 1))",
+  );
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS engram_run_history_daily (
+      slug                    TEXT NOT NULL,
+      day                     TEXT NOT NULL,
+      run_count               INTEGER NOT NULL DEFAULT 0 CHECK (run_count >= 0),
+      inbox_items_admitted    INTEGER NOT NULL DEFAULT 0 CHECK (inbox_items_admitted >= 0),
+      inbox_items_cleared     INTEGER NOT NULL DEFAULT 0 CHECK (inbox_items_cleared >= 0),
+      total_duration_ms       INTEGER NOT NULL DEFAULT 0 CHECK (total_duration_ms >= 0),
+      max_duration_ms         INTEGER NOT NULL DEFAULT 0 CHECK (max_duration_ms >= 0),
+      completed_runs          INTEGER NOT NULL DEFAULT 0 CHECK (completed_runs >= 0),
+      partial_runs            INTEGER NOT NULL DEFAULT 0 CHECK (partial_runs >= 0),
+      faulted_runs            INTEGER NOT NULL DEFAULT 0 CHECK (faulted_runs >= 0),
+      failed_runs             INTEGER NOT NULL DEFAULT 0 CHECK (failed_runs >= 0),
+      timed_out_runs          INTEGER NOT NULL DEFAULT 0 CHECK (timed_out_runs >= 0),
+      cancelled_runs          INTEGER NOT NULL DEFAULT 0 CHECK (cancelled_runs >= 0),
+      latest_finished_at      INTEGER NOT NULL,
+      PRIMARY KEY (slug, day)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_engram_run_history_daily_recency
+      ON engram_run_history_daily(slug, day DESC);
+  `);
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      INSERT INTO engram_run_history_daily
+        (slug, day, run_count, inbox_items_admitted, inbox_items_cleared,
+         total_duration_ms, max_duration_ms, completed_runs, partial_runs,
+         faulted_runs, failed_runs, timed_out_runs, cancelled_runs, latest_finished_at)
+      SELECT slug,
+             strftime('%Y-%m-%d', finished_at / 1000, 'unixepoch'),
+             COUNT(*),
+             COALESCE(SUM(json_array_length(inbox_items_admitted_json)), 0),
+             COALESCE(SUM(json_array_length(inbox_items_cleared_json)), 0),
+             COALESCE(SUM(CASE WHEN finished_at >= started_at THEN finished_at - started_at ELSE 0 END), 0),
+             COALESCE(MAX(CASE WHEN finished_at >= started_at THEN finished_at - started_at ELSE 0 END), 0),
+             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END),
+             SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END),
+             SUM(CASE WHEN status = 'faulted' THEN 1 ELSE 0 END),
+             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
+             SUM(CASE WHEN status = 'timed_out' THEN 1 ELSE 0 END),
+             SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END),
+             MAX(finished_at)
+        FROM engram_runs
+       WHERE status <> 'running' AND finished_at IS NOT NULL AND history_aggregated = 0
+         AND strftime('%Y-%m-%d', finished_at / 1000, 'unixepoch') IS NOT NULL
+       GROUP BY slug, strftime('%Y-%m-%d', finished_at / 1000, 'unixepoch')
+      ON CONFLICT(slug, day) DO UPDATE SET
+        run_count = engram_run_history_daily.run_count + excluded.run_count,
+        inbox_items_admitted = engram_run_history_daily.inbox_items_admitted + excluded.inbox_items_admitted,
+        inbox_items_cleared = engram_run_history_daily.inbox_items_cleared + excluded.inbox_items_cleared,
+        total_duration_ms = engram_run_history_daily.total_duration_ms + excluded.total_duration_ms,
+        max_duration_ms = max(engram_run_history_daily.max_duration_ms, excluded.max_duration_ms),
+        completed_runs = engram_run_history_daily.completed_runs + excluded.completed_runs,
+        partial_runs = engram_run_history_daily.partial_runs + excluded.partial_runs,
+        faulted_runs = engram_run_history_daily.faulted_runs + excluded.faulted_runs,
+        failed_runs = engram_run_history_daily.failed_runs + excluded.failed_runs,
+        timed_out_runs = engram_run_history_daily.timed_out_runs + excluded.timed_out_runs,
+        cancelled_runs = engram_run_history_daily.cancelled_runs + excluded.cancelled_runs,
+        latest_finished_at = max(engram_run_history_daily.latest_finished_at, excluded.latest_finished_at);
+
+      UPDATE engram_runs
+         SET history_aggregated = 1
+       WHERE status <> 'running' AND finished_at IS NOT NULL AND history_aggregated = 0
+         AND strftime('%Y-%m-%d', finished_at / 1000, 'unixepoch') IS NOT NULL;
+
+      DELETE FROM engram_runs
+       WHERE id IN (
+         SELECT id
+           FROM (
+             SELECT id,
+                    row_number() OVER (
+                      PARTITION BY slug
+                      ORDER BY finished_at DESC, started_at DESC, id DESC
+                    ) AS retention_rank
+               FROM engram_runs
+              WHERE status <> 'running'
+           )
+          WHERE retention_rank > ${ENGRAM_RUN_DETAIL_HISTORY_LIMIT}
+       );
+
+      DELETE FROM engram_run_history_daily
+       WHERE EXISTS (
+         SELECT 1
+           FROM (
+             SELECT slug AS ranked_slug,
+                    day AS ranked_day,
+                    row_number() OVER (PARTITION BY slug ORDER BY day DESC) AS retention_rank
+               FROM engram_run_history_daily
+           )
+          WHERE retention_rank > ${ENGRAM_RUN_DAILY_HISTORY_LIMIT}
+            AND ranked_slug = engram_run_history_daily.slug
+            AND ranked_day = engram_run_history_daily.day
+       );
+    `);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function ensureEngramCleanupCadence(db: DatabaseSync): void {
+  const ensureColumn = (
+    table: "engram_memory_settings" | "engram_runs",
+    name: string,
+    definition: string,
+  ) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn(
+    "engram_memory_settings",
+    "successful_runs_since_cleanup",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (successful_runs_since_cleanup >= 0)",
+  );
+  ensureColumn("engram_memory_settings", "last_cleanup_attempt_at", "TEXT");
+  ensureColumn("engram_memory_settings", "last_cleanup_completed_at", "TEXT");
+  ensureColumn(
+    "engram_runs",
+    "cleanup_completed",
+    "INTEGER CHECK (cleanup_completed IS NULL OR cleanup_completed IN (0, 1))",
+  );
+}
+
 function repairSingleProjectLinks(db: DatabaseSync): void {
   const rows = db
     .prepare(
@@ -408,6 +620,13 @@ export function migrateEasyDb(db: DatabaseSync): void {
       last_started_at   TEXT,
       fault_at          TEXT,
       fault_reason      TEXT,
+      fault_scope       TEXT CHECK (fault_scope IS NULL OR fault_scope IN ('memory_space', 'system')),
+      fault_permanence  TEXT CHECK (fault_permanence IS NULL OR fault_permanence IN ('permanent', 'transient', 'unknown')),
+      fault_category    TEXT,
+      fault_code        TEXT,
+      successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0 CHECK (successful_runs_since_cleanup >= 0),
+      last_cleanup_attempt_at TEXT,
+      last_cleanup_completed_at TEXT,
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );
@@ -463,7 +682,20 @@ export function migrateEasyDb(db: DatabaseSync): void {
       pending_before        INTEGER NOT NULL DEFAULT 0,
       pending_after         INTEGER,
       summary_json          TEXT CHECK (summary_json IS NULL OR json_valid(summary_json)),
-      error                 TEXT
+      error                 TEXT,
+      failure_scope         TEXT CHECK (failure_scope IS NULL OR failure_scope IN ('memory_space', 'system')),
+      failure_permanence    TEXT CHECK (failure_permanence IS NULL OR failure_permanence IN ('permanent', 'transient', 'unknown')),
+      failure_category      TEXT,
+      failure_code          TEXT,
+      inbox_items_admitted_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox_items_admitted_json)),
+      inbox_items_cleared_json TEXT CHECK (inbox_items_cleared_json IS NULL OR json_valid(inbox_items_cleared_json)),
+      inbox_items_remaining_json TEXT CHECK (inbox_items_remaining_json IS NULL OR json_valid(inbox_items_remaining_json)),
+      organize_once_items_admitted_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(organize_once_items_admitted_json)),
+      organize_once_items_cleared_json TEXT CHECK (organize_once_items_cleared_json IS NULL OR json_valid(organize_once_items_cleared_json)),
+      cleanup_pending_before INTEGER NOT NULL DEFAULT 0 CHECK (cleanup_pending_before IN (0, 1)),
+      cleanup_pending_after INTEGER CHECK (cleanup_pending_after IS NULL OR cleanup_pending_after IN (0, 1)),
+      cleanup_completed INTEGER CHECK (cleanup_completed IS NULL OR cleanup_completed IN (0, 1)),
+      history_aggregated    INTEGER NOT NULL DEFAULT 0 CHECK (history_aggregated IN (0, 1))
     );
 
     CREATE INDEX IF NOT EXISTS idx_engram_runs_recency
@@ -472,6 +704,27 @@ export function migrateEasyDb(db: DatabaseSync): void {
       ON engram_runs(slug, started_at DESC, id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_engram_runs_queue
       ON engram_runs(queue_id) WHERE queue_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS engram_run_history_daily (
+      slug                    TEXT NOT NULL,
+      day                     TEXT NOT NULL,
+      run_count               INTEGER NOT NULL DEFAULT 0 CHECK (run_count >= 0),
+      inbox_items_admitted    INTEGER NOT NULL DEFAULT 0 CHECK (inbox_items_admitted >= 0),
+      inbox_items_cleared     INTEGER NOT NULL DEFAULT 0 CHECK (inbox_items_cleared >= 0),
+      total_duration_ms       INTEGER NOT NULL DEFAULT 0 CHECK (total_duration_ms >= 0),
+      max_duration_ms         INTEGER NOT NULL DEFAULT 0 CHECK (max_duration_ms >= 0),
+      completed_runs          INTEGER NOT NULL DEFAULT 0 CHECK (completed_runs >= 0),
+      partial_runs            INTEGER NOT NULL DEFAULT 0 CHECK (partial_runs >= 0),
+      faulted_runs            INTEGER NOT NULL DEFAULT 0 CHECK (faulted_runs >= 0),
+      failed_runs             INTEGER NOT NULL DEFAULT 0 CHECK (failed_runs >= 0),
+      timed_out_runs          INTEGER NOT NULL DEFAULT 0 CHECK (timed_out_runs >= 0),
+      cancelled_runs          INTEGER NOT NULL DEFAULT 0 CHECK (cancelled_runs >= 0),
+      latest_finished_at      INTEGER NOT NULL,
+      PRIMARY KEY (slug, day)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_engram_run_history_daily_recency
+      ON engram_run_history_daily(slug, day DESC);
 
     CREATE TABLE IF NOT EXISTS session_projects (
       session_key TEXT PRIMARY KEY,
@@ -791,6 +1044,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureChatHistoryColumns(db);
   ensureFoldSourceIdentityColumns(db);
   ensureEngramTargetBindingColumns(db);
+  ensureEngramFailureColumns(db);
+  ensureEngramRunHistory(db);
+  ensureEngramCleanupCadence(db);
   reconcileFoldSourceIdentities(db);
 
   db.exec("BEGIN IMMEDIATE");

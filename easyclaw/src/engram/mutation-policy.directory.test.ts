@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import type { NativeEngramActiveTarget } from "./active-target.js";
+import { assertEngramMutationAllowed, type EngramMutationRequest } from "./mutation-policy.js";
+import type { EngramTargetBinding } from "./types.js";
+
+type DirectoryMutation = Extract<
+  EngramMutationRequest,
+  { kind: "create-directory" | "delete-directory" }
+>;
+
+function activeTarget(overrides: Partial<EngramTargetBinding> = {}): NativeEngramActiveTarget {
+  return {
+    slug: "test-memory",
+    sessionKey: "agent:engram:sleep:test-memory:directory-policy",
+    pendingSnapshot: ["zone:user:user/fresh.md"],
+    targetBinding: {
+      memoryId: "11111111-1111-4111-8111-111111111111",
+      bindingVersion: 1,
+      rootFingerprint: "fingerprint",
+      workspaceId: "workspace-1",
+      basePath: "memories/test-memory",
+      foldSourceId: "fold:test-memory",
+      foldProjectSlug: "test-memory",
+      foldProjectId: "fold-project-id",
+      foldEndpointUrl: "https://fold.invalid",
+      layout: "two-zone",
+      indexedRoot: "memory",
+      excludedRoots: ["memory/excluded", "memory/nested-space"],
+      zones: [
+        { path: "*", policy: "curated" },
+        { path: "inbox", policy: "curated" },
+        { path: "concepts", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "user", policy: "organize-once" },
+        { path: "private", policy: "untouched" },
+      ],
+      ...overrides,
+    },
+  };
+}
+
+function expectAllowed(target: NativeEngramActiveTarget, request: DirectoryMutation): void {
+  expect(() => assertEngramMutationAllowed(target, request)).not.toThrow();
+}
+
+function expectDenied(target: NativeEngramActiveTarget, request: DirectoryMutation): void {
+  expect(() => assertEngramMutationAllowed(target, request)).toThrow(
+    "engram_mutation_outside_sleep_policy",
+  );
+}
+
+describe("Engram directory mutation policy", () => {
+  it("allows directory creation and deletion below curated and sharded zones", () => {
+    const target = activeTarget();
+
+    for (const path of ["memory/concepts/people", "memory/library/2026/july"]) {
+      expectAllowed(target, { kind: "create-directory", path });
+      expectAllowed(target, { kind: "delete-directory", path });
+    }
+  });
+
+  it("denies creation but permits deletion below organize-once zones", () => {
+    const target = activeTarget();
+    const path = "memory/user/organized/topic";
+
+    expectDenied(target, { kind: "create-directory", path });
+    expectAllowed(target, { kind: "delete-directory", path });
+  });
+
+  it("protects the Memory Space, indexed root and configured zone roots", () => {
+    const target = activeTarget();
+
+    for (const kind of ["create-directory", "delete-directory"] as const) {
+      expect(() => assertEngramMutationAllowed(target, { kind, path: "." })).toThrow(
+        "engram_mutation_path_invalid",
+      );
+      for (const path of [
+        "memory",
+        "memory/inbox",
+        "memory/concepts",
+        "memory/library",
+        "memory/user",
+        "memory/private",
+      ]) {
+        expectDenied(target, { kind, path });
+      }
+    }
+  });
+
+  it("protects reserved indexed directories even under a curated wildcard", () => {
+    const target = activeTarget();
+
+    for (const kind of ["create-directory", "delete-directory"] as const) {
+      for (const path of [
+        "memory/inbox",
+        "memory/library",
+        "memory/library/inbox",
+        "memory/unclassified",
+      ]) {
+        expectDenied(target, { kind, path });
+      }
+    }
+  });
+
+  it("denies untouched, excluded and nested paths", () => {
+    const target = activeTarget();
+
+    for (const kind of ["create-directory", "delete-directory"] as const) {
+      for (const path of [
+        "memory/private/operator-files",
+        "memory/excluded",
+        "memory/excluded/child",
+        "memory/nested-space",
+        "memory/nested-space/child",
+      ]) {
+        expectDenied(target, { kind, path });
+      }
+    }
+  });
+});

@@ -6,6 +6,7 @@ import type { EngramTargetBinding } from "./types.js";
 
 export type EngramMutationRequest =
   | { kind: "write" | "edit" | "delete"; path: unknown }
+  | { kind: "create-directory" | "delete-directory"; path: unknown }
   | { kind: "move"; path: unknown; destinationPath: unknown };
 
 type ResolvedPathPolicy = {
@@ -81,9 +82,10 @@ function resolvePathPolicy(
           relativeToIndex === candidate.path ||
           relativeToIndex.startsWith(`${candidate.path}/`),
       )
-      .sort((left, right) =>
-        (right.path === "*" ? -1 : right.path.length) -
-        (left.path === "*" ? -1 : left.path.length),
+      .sort(
+        (left, right) =>
+          (right.path === "*" ? -1 : right.path.length) -
+          (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null;
   return { targetPath, relativeToIndex, zone, contract: null };
 }
@@ -158,12 +160,56 @@ function assertMoveMutation(
   }
 }
 
+function isProtectedDirectoryRoot(policy: ResolvedPathPolicy): boolean {
+  if (!policy.relativeToIndex) return true;
+  if (policy.zone?.path !== "*" && policy.relativeToIndex === policy.zone?.path) return true;
+  return (
+    policy.relativeToIndex === "inbox" ||
+    policy.relativeToIndex === "library" ||
+    policy.relativeToIndex === "library/inbox" ||
+    policy.relativeToIndex === "unclassified"
+  );
+}
+
+function assertDirectoryMutation(
+  target: NativeEngramActiveTarget,
+  kind: "create-directory" | "delete-directory",
+  rawPath: unknown,
+): void {
+  const policy = resolvePathPolicy(target.targetBinding, rawPath);
+  if (
+    policy.contract ||
+    !policy.zone ||
+    policy.zone.policy === "untouched" ||
+    isManifestPath(policy) ||
+    isProtectedDirectoryRoot(policy)
+  ) {
+    deny(policy.targetPath);
+  }
+  if (kind === "create-directory") {
+    if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") return;
+    deny(policy.targetPath);
+  }
+  if (
+    policy.zone.policy === "curated" ||
+    policy.zone.policy === "sharded" ||
+    policy.zone.policy === "organize-once"
+  ) {
+    return;
+  }
+  deny(policy.targetPath);
+}
+
 export function assertEngramMutationAllowed(
   target: NativeEngramActiveTarget,
   request: EngramMutationRequest,
 ): void {
   if (request.kind === "move") {
     assertMoveMutation(target, request.path, request.destinationPath);
+    return;
+  }
+  if (request.kind === "create-directory" || request.kind === "delete-directory") {
+    assertDirectoryMutation(target, request.kind, request.path);
     return;
   }
   assertSingleMutation(target, request.kind, request.path);
@@ -194,7 +240,9 @@ function canonicalJson(value: unknown): string {
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`)
+      .map(
+        (key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`,
+      )
       .join(",")}}`;
   }
   return JSON.stringify(value) ?? "undefined";

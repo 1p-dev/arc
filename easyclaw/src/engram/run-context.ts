@@ -6,22 +6,36 @@ import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { EngramTargetBinding } from "./types.js";
 
 export type EngramContextFile = {
-  name: "ROLE.md" | "READ.md" | "WRITE.md" | "NOTES.md";
+  name:
+    | "ROLE.md"
+    | "README.md"
+    | "SUMMARY.md"
+    | "READ.md"
+    | "WRITE.md"
+    | "NOTES.md"
+    | "engram-clean.md";
   heading: string;
   content: string;
-  toolPath: "READ.md" | "WRITE.md" | "NOTES.md" | null;
+  toolPath: "README.md" | "SUMMARY.md" | "READ.md" | "WRITE.md" | "NOTES.md" | null;
+  sourcePath?: string;
+  readOnly?: boolean;
 };
 
 export type EngramContextFileMetadata = Pick<EngramContextFile, "name" | "content">;
 
-export type EngramOwnerRoleLoader = (agentId: string) => Promise<string | null>;
+export type EngramOwnerRole = {
+  content: string;
+  sourcePath: string;
+};
 
-export async function loadEngramOwnerRole(agentId: string): Promise<string | null> {
+export type EngramOwnerRoleLoader = (agentId: string) => Promise<EngramOwnerRole | null>;
+
+export async function loadEngramOwnerRole(agentId: string): Promise<EngramOwnerRole | null> {
   const workspaceDir = resolveAgentWorkspaceDir(loadConfig(), agentId);
   const files = await loadWorkspaceBootstrapFiles(workspaceDir);
   const role = files.find((file) => file.name === DEFAULT_ROLE_FILENAME);
   if (!role || role.missing || typeof role.content !== "string") return null;
-  return role.content;
+  return { content: role.content, sourcePath: role.path };
 }
 
 function targetRelativePath(indexedRoot: string, indexedPath: string): string {
@@ -55,7 +69,8 @@ function friendlyName(path: string): string {
 
 function contextFiles(params: {
   snapshot: Pick<MemorySpaceSnapshot, "kind" | "contracts">;
-  ownerRole: string | null;
+  ownerRole: EngramOwnerRole | null;
+  cleanupInstructions: string | null;
 }): EngramContextFile[] {
   const files: EngramContextFile[] = [];
   if (params.snapshot.kind === "agent") {
@@ -65,8 +80,24 @@ function contextFiles(params: {
     files.push({
       name: "ROLE.md",
       heading: "The agent's role file is injected here:",
-      content: params.ownerRole,
+      content: params.ownerRole.content,
       toolPath: null,
+      sourcePath: params.ownerRole.sourcePath,
+    });
+  }
+  files.push({
+    name: "README.md",
+    heading: "The Memory Space's identity and purpose file is injected here:",
+    content: params.snapshot.contracts.readme,
+    toolPath: "README.md",
+    readOnly: true,
+  });
+  if (params.snapshot.contracts.summary !== null) {
+    files.push({
+      name: "SUMMARY.md",
+      heading: "The Memory Space's canonical agent-search description is injected here:",
+      content: params.snapshot.contracts.summary,
+      toolPath: "SUMMARY.md",
     });
   }
   files.push({
@@ -89,30 +120,51 @@ function contextFiles(params: {
       toolPath: "NOTES.md",
     });
   }
+  if (params.cleanupInstructions) {
+    files.push({
+      name: "engram-clean.md",
+      heading: "The read-only cleanup instructions for this run are injected here:",
+      content: params.cleanupInstructions,
+      toolPath: null,
+    });
+  }
   return files;
 }
 
 export function buildEngramSessionContextEntry(params: {
   snapshot: MemorySpaceSnapshot;
   binding: EngramTargetBinding;
-  ownerRole: string | null;
+  ownerRole: EngramOwnerRole | null;
+  cleanupInstructions?: string | null;
   idempotencyKey: string;
 }): InputSystemEntry {
   const { snapshot, binding } = params;
-  const files = contextFiles(params);
+  const cleanupInstructions = params.cleanupInstructions?.trim() || null;
+  const files = contextFiles({
+    snapshot,
+    ownerRole: params.ownerRole,
+    cleanupInstructions,
+  });
   const inboxPath = targetRelativeDirectory(snapshot.pending.inboxPath);
-  const inboxItems = snapshot.pending.inboxEntries.map((name) => ({ name: friendlyName(name) }));
+  const inboxItems = snapshot.pending.inboxEntries.map((entry) => {
+    if (!Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
+      throw new Error(`engram_inbox_size_invalid:${JSON.stringify(entry.name)}`);
+    }
+    return { name: friendlyName(entry.name), sizeBytes: entry.sizeBytes };
+  });
   const organizeOnceItems = snapshot.pending.organizeOnce.flatMap((zone) =>
     zone.newFiles.map((name) => ({ name: friendlyName(name) })),
   );
   let text = [
-    "This is an Engram session. Process only the admitted work described below.",
+    cleanupInstructions
+      ? "This is an Engram cleanup session. Clean the Memory Space first under the cleanup instructions, then process only the admitted work described below."
+      : "This is an Engram session. Process only the admitted work described below.",
     "",
     `## Admitted inbox items (${snapshot.pending.inboxEntries.length})`,
     ...(snapshot.pending.inboxEntries.length > 0
       ? snapshot.pending.inboxEntries.map(
-          (name) =>
-            `- ${JSON.stringify(friendlyName(name))}: scoped workspace tool path \`${inboxPath}${name.replaceAll("\\", "/")}\``,
+          (entry) =>
+            `- ${JSON.stringify(friendlyName(entry.name))} (${entry.sizeBytes} bytes at launch): scoped workspace tool path \`${inboxPath}${entry.name.replaceAll("\\", "/")}\``,
         )
       : ["(empty)"]),
   ].join("\n");
@@ -147,9 +199,17 @@ export function buildEngramSessionContextEntry(params: {
   text += "\n\n## Injected files";
   for (const file of files) {
     text += `\n\n## ${file.heading}\n\n### ${file.name}\n\n`;
-    text += file.toolPath
-      ? `Scoped workspace tool path: \`${file.toolPath}\`\n\n`
-      : "Injected read-only from the owner workspace; unavailable through the scoped workspace tools.\n\n";
+    if (file.toolPath) {
+      text += `Scoped workspace tool path: \`${file.toolPath}\`\n\n`;
+      if (file.readOnly) {
+        text += "This file is read-only in this run.\n\n";
+      }
+    } else {
+      if (file.sourcePath) {
+        text += `Read-only source path: ${JSON.stringify(file.sourcePath)}.\n\n`;
+      }
+      text += "Injected read-only; unavailable through the scoped workspace tools.\n\n";
+    }
     text += file.content;
     metadata.push({
       name: file.name,
@@ -162,7 +222,9 @@ export function buildEngramSessionContextEntry(params: {
     "",
     "## Begin",
     "",
-    "Process the admitted work now. Call `memory_system_sleep_complete` exactly once when the pass is complete, partial or blocked.",
+    cleanupInstructions
+      ? "Follow `engram-clean.md`: clean first, then process the admitted work. Call `memory_system_sleep_complete` exactly once after both parts are complete, partial or blocked."
+      : "Process the admitted work now. Call `memory_system_sleep_complete` exactly once when the pass is complete, partial or blocked.",
   ].join("\n");
 
   return {
@@ -174,6 +236,7 @@ export function buildEngramSessionContextEntry(params: {
       files: metadata,
       inboxItems,
       organizeOnceItems,
+      cleanupDue: cleanupInstructions !== null,
     },
     idempotencyKey: params.idempotencyKey,
   };

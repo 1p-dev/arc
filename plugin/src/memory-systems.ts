@@ -32,7 +32,9 @@ import {
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "openclaw/plugin-sdk/memory-spaces";
 import { getDb, sqlParams } from "./db.js";
+import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
@@ -202,9 +204,10 @@ function zoneForPath(
             target === candidate.path ||
             target.startsWith(`${candidate.path}/`)),
       )
-      .sort((left, right) =>
-        (right.path === "*" ? -1 : right.path.length) -
-        (left.path === "*" ? -1 : left.path.length),
+      .sort(
+        (left, right) =>
+          (right.path === "*" ? -1 : right.path.length) -
+          (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null
   );
 }
@@ -417,7 +420,8 @@ export function readContractFiles(systemRoot: string): {
   const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
   if (!accessRaw) return { readme_md, summary_md, read_md, write_md, access: null };
   const parsed = parseAccessJson(accessRaw);
-  if (!parsed.ok) return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
+  if (!parsed.ok)
+    return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
   return { readme_md, summary_md, read_md, write_md, access: parsed.value };
 }
 
@@ -1000,7 +1004,8 @@ function parseZones(raw: unknown): MemoryZone[] | null {
       !path ||
       !ZONE_POLICIES.includes(policy) ||
       (path === "*" && (policy !== "curated" || (z as any).mount !== undefined))
-    ) continue;
+    )
+      continue;
     const mountRaw = (z as any).mount;
     const mount = typeof mountRaw === "string" && mountRaw.trim() ? mountRaw.trim() : undefined;
     out.push(mount ? { path, policy, mount } : { path, policy });
@@ -1025,7 +1030,8 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     if (
       !path ||
       !ZONE_POLICIES.includes(policy as ZonePolicy) ||
-      (path === "*" && (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
+      (path === "*" &&
+        (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
     ) {
       throw new Error("engram_sleep_zones_invalid");
     }
@@ -1039,7 +1045,11 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
       }
       mount = value.mount.trim();
     }
-    zones.push(mount ? { path, policy: policy as ZonePolicy, mount } : { path, policy: policy as ZonePolicy });
+    zones.push(
+      mount
+        ? { path, policy: policy as ZonePolicy, mount }
+        : { path, policy: policy as ZonePolicy },
+    );
   }
   for (const ancestor of zones) {
     const ancestorUntouched = !!ancestor.mount || ancestor.policy === "untouched";
@@ -1509,16 +1519,16 @@ function resolveSafeExistingPath(
     if ((error as Error).message === unsafeCode) throw error;
     throw new Error(unreadableCode);
   }
-  if (
-    !finalStat ||
-    (expectedType === "file" ? !finalStat.isFile() : !finalStat.isDirectory())
-  ) {
+  if (!finalStat || (expectedType === "file" ? !finalStat.isFile() : !finalStat.isDirectory())) {
     throw new Error(unsafeCode);
   }
   try {
     const physicalRoot = realpathSync(lexicalRoot);
     const physicalCandidate = realpathSync(lexicalCandidate);
-    if (!statSync(physicalRoot).isDirectory() || !isContainedPath(physicalRoot, physicalCandidate)) {
+    if (
+      !statSync(physicalRoot).isDirectory() ||
+      !isContainedPath(physicalRoot, physicalCandidate)
+    ) {
       throw new Error(unsafeCode);
     }
     return physicalCandidate;
@@ -1550,9 +1560,7 @@ function resolveZoneDirectory(
     `engram_pending_zone_unsafe:${zone}`,
     `engram_pending_zone_unreadable:${zone}`,
   );
-  return physicalZoneRoot
-    ? { zone, root: physicalZoneRoot, lexicalRoot: lexicalZoneRoot }
-    : null;
+  return physicalZoneRoot ? { zone, root: physicalZoneRoot, lexicalRoot: lexicalZoneRoot } : null;
 }
 
 /** Collect every string value anywhere in a parsed JSON value (recursively). */
@@ -1568,11 +1576,7 @@ function collectStringsDeep(v: unknown, out: Set<string>): void {
  *  treat any path string mentioned anywhere in the file as "handled", so a
  *  file's current (filed) path matching marks it settled. A missing manifest
  *  is empty; an existing invalid or unsafe manifest fails preflight. */
-function readOrganizedManifest(
-  systemRoot: string,
-  memRoot: string,
-  zonePath: string,
-): Set<string> {
+function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: string): Set<string> {
   const resolved = resolveZoneDirectory(systemRoot, memRoot, zonePath);
   if (!resolved) return new Set();
   const p = join(resolved.lexicalRoot, ".organized.json");
@@ -1617,6 +1621,8 @@ export interface PendingWork {
   inboxEntries: PendingInboxEntry[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];
+  /** The exact first-sleep marker remains in WRITE.md. */
+  cleanupDue: boolean;
   /** True when the engram agent has anything to do — the pre-spawn guard, so
    *  we never wake the sleep agent for a system with nothing pending. */
   hasWork: boolean;
@@ -1675,7 +1681,10 @@ function targetRelativeMemoryPath(
   memoryRoot: string,
   memoryRelativePath: string,
 ): string {
-  const memoryRootRelative = relative(resolve(systemRoot), resolve(memoryRoot)).replaceAll("\\", "/");
+  const memoryRootRelative = relative(resolve(systemRoot), resolve(memoryRoot)).replaceAll(
+    "\\",
+    "/",
+  );
   return memoryRootRelative && memoryRootRelative !== "."
     ? `${memoryRootRelative}/${memoryRelativePath}`
     : memoryRelativePath;
@@ -1721,19 +1730,19 @@ function pendingInboxEntries(
 
 /**
  * Deterministic, agent-free answer to "does this memory system need a sleep
- * pass right now?". That means: a non-empty inbox (curated work) OR an
- * organize-once zone (e.g. `user/`) holding files not yet in its
- * `.organized.json` manifest (a fresh drop). Sharded and untouched zones never
- * count — they're tidied opportunistically or never. The scheduler uses this
- * both to TRIGGER runs (zone drops, not just inbox files) and to SKIP spawning
- * the agent when there's genuinely nothing to do.
+ * pass right now?". That means: the first-sleep cleanup marker, a non-empty
+ * inbox (curated work), or an organize-once zone (e.g. `user/`) holding files
+ * not yet in its `.organized.json` manifest (a fresh drop). Sharded and
+ * untouched zones never count. The scheduler uses this both to trigger runs
+ * and to skip spawning the agent when there is genuinely nothing to do.
  */
 export function memorySystemPendingWork(
   row: MemorySystemRow,
   excludedRoots: readonly string[] = [],
 ): PendingWork {
   readMemorySystemSleepContract(row.system_root, "READ.md");
-  readMemorySystemSleepContract(row.system_root, "WRITE.md");
+  const writeContract = readMemorySystemSleepContract(row.system_root, "WRITE.md");
+  const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
   const settings = readSettingsForSleep(row.system_root);
   const inbox = memorySystemInboxPath(row);
   const inboxEntries = pendingInboxEntries(row, excludedRoots);
@@ -1767,7 +1776,8 @@ export function memorySystemPendingWork(
     inboxFiles,
     inboxEntries,
     organizeOnce,
-    hasWork: inboxFiles > 0 || organizeOnce.length > 0,
+    cleanupDue,
+    hasWork: inboxFiles > 0 || organizeOnce.length > 0 || cleanupDue,
   };
 }
 
@@ -1778,6 +1788,7 @@ export function pendingWorkSnapshot(pending: PendingWork): string[] {
     ...pending.organizeOnce.flatMap((zone) =>
       zone.newFiles.map((name) => `zone:${zone.zone}:${name}`),
     ),
+    ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
   ].sort();
 }
 

@@ -12,6 +12,10 @@ import {
 } from "../../plugin/src/memory-system-scaffold.js";
 
 describe("Engram cleanup instructions", () => {
+  const basePrompt = readFileSync(
+    resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+    "utf8",
+  );
   const cleanup = readFileSync(
     resolve(process.cwd(), "../easyclaw/assets/engram/engram-clean.md"),
     "utf8",
@@ -69,5 +73,13 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("Do not call `memory_system_sleep_complete` after cleanup alone");
     expect(cleanup).toContain("call it exactly once after both finish");
     expect(cleanup).toContain("`cleanup_completed` to `true`");
+  });
+
+  it("applies marker retention only to first-sleep cleanup", () => {
+    expect(basePrompt).toContain("For a first-sleep cleanup, also remove the first-sleep marker");
+    expect(basePrompt).toContain("A periodic cleanup has no first-sleep marker");
+    expect(basePrompt).toContain(
+      "Set `cleanup_completed` to `false` whenever either kind of cleanup remains incomplete",
+    );
   });
 });

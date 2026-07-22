@@ -1,5 +1,4 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
-import { createSummariseFileTool } from "../agents/tools/summarise-file-tool.js";
 import { createEngramContextSearchTool } from "./context-search-tool.js";
 import {
   createEngramSleepCheckpointTool,
@@ -7,6 +6,8 @@ import {
   type NativeEngramToolContext,
 } from "./control-tools.js";
 import {
+  createEngramWorkspaceCreateDirectoryTool,
+  createEngramWorkspaceDeleteDirectoryTool,
   createEngramWorkspaceDeleteFileTool,
   createEngramWorkspaceEditFileTool,
   createEngramWorkspaceListFilesTool,
@@ -21,10 +22,6 @@ import {
 export function createNativeEngramTools(context: NativeEngramToolContext): AnyAgentTool[] {
   return [
     createEngramContextSearchTool(context),
-    createSummariseFileTool({
-      agentId: context.agentId,
-      sessionKey: context.sessionKey,
-    }),
     createEngramWorkspaceListFilesTool(context),
     createEngramWorkspaceSearchTool(context),
     createEngramWorkspaceReadFileTool(context),
@@ -32,6 +29,8 @@ export function createNativeEngramTools(context: NativeEngramToolContext): AnyAg
     createEngramWorkspaceEditFileTool(context),
     createEngramWorkspaceMoveFileTool(context),
     createEngramWorkspaceDeleteFileTool(context),
+    createEngramWorkspaceCreateDirectoryTool(context),
+    createEngramWorkspaceDeleteDirectoryTool(context),
     createEngramSleepCheckpointTool(context),
     createEngramSleepCompleteTool(context),
   ];

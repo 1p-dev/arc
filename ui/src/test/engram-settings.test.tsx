@@ -3,7 +3,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-
 import type { EngramCoordinatorSnapshot } from "@/gateway/engramCoordinatorApi";
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ request: vi.fn() }) }));
@@ -47,19 +46,28 @@ const snapshot: EngramCoordinatorSnapshot = {
   lastScanAt: null,
   nextScanAt: null,
   memorySpaces: {
-    items: [{
-      slug: "travel-memory",
-      title: "Travel memory",
-      sleepEnabled: true,
-      thresholdFiles: 10,
-      thresholdMinutes: 120,
-      discoveredAt: null,
-      lastSleepAt: null,
-      lastStartedAt: null,
-      faultAt: "2026-07-21T11:00:00.000Z",
-      faultReason: "The inbox could not be moved.",
-      queueStatus: null,
-    }],
+    items: [
+      {
+        slug: "travel-memory",
+        title: "Travel memory",
+        sleepEnabled: false,
+        thresholdFiles: 10,
+        thresholdMinutes: 120,
+        discoveredAt: null,
+        lastSleepAt: null,
+        lastStartedAt: null,
+        faultAt: "2026-07-21T11:00:00.000Z",
+        faultReason: "The inbox could not be moved.",
+        faultScope: "memory_space",
+        faultPermanence: "permanent",
+        faultCategory: "target_access",
+        faultCode: "memory_target_unavailable",
+        successfulRunsSinceCleanup: 0,
+        lastCleanupAttemptAt: null,
+        lastCleanupCompletedAt: null,
+        queueStatus: null,
+      },
+    ],
     total: 1,
     hasMore: false,
     limit: 200,
@@ -75,7 +83,11 @@ describe("Engram settings", () => {
   });
 
   it("shows the fixed health watchdog and operator-only re-enable control without a run limit", () => {
-    render(<MemoryRouter><EngramSettings snapshot={snapshot} refresh={vi.fn()} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={snapshot} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
 
     expect(screen.getByText("Health watchdog")).toBeInTheDocument();
     expect(screen.getByText("10 + 5 min")).toBeInTheDocument();
@@ -83,12 +95,20 @@ describe("Engram settings", () => {
     expect(screen.queryByLabelText("Health reply window")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Re-enable Engram" })).toBeInTheDocument();
     expect(screen.queryByText(/run timeout/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Sleep remains enabled unless you switch it off/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Sleep was switched off automatically\. Review the fault before re-enabling it\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("warns before browser unload or link navigation when global settings are dirty", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<MemoryRouter><EngramSettings snapshot={snapshot} refresh={vi.fn()} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={snapshot} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
 
     fireEvent.change(screen.getByLabelText("Maximum concurrent runs"), { target: { value: "3" } });
 
@@ -106,11 +126,17 @@ describe("Engram settings", () => {
   });
 
   it("keeps a dirty Memory Space draft mounted while filtering and keeps the unload warning active", () => {
-    render(<MemoryRouter><EngramSettings snapshot={snapshot} refresh={vi.fn()} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={snapshot} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
 
     const files = screen.getByLabelText("Files");
     fireEvent.change(files, { target: { value: "12" } });
-    fireEvent.change(screen.getByLabelText("Find a Memory Space"), { target: { value: "no-match" } });
+    fireEvent.change(screen.getByLabelText("Find a Memory Space"), {
+      target: { value: "no-match" },
+    });
 
     expect(screen.getByText("No Memory Spaces match this search.")).toBeInTheDocument();
     expect(files).toHaveValue(12);
@@ -120,7 +146,11 @@ describe("Engram settings", () => {
   });
 
   it("marks invalid ranges and focuses the first invalid field when save is attempted", () => {
-    render(<MemoryRouter><EngramSettings snapshot={snapshot} refresh={vi.fn()} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={snapshot} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
 
     const concurrency = screen.getByLabelText("Maximum concurrent runs");
     fireEvent.change(concurrency, { target: { value: "9" } });

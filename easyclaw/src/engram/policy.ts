@@ -1,6 +1,19 @@
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
 import type { EngramMemorySettings, EngramPendingWork, EngramQueueReason } from "./types.js";
 
 const MINIMUM_START_INTERVAL_MINUTES = 60;
+
+export const ENGRAM_PERIODIC_CLEANUP_PENDING_KEY = "cleanup:periodic";
+export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
+export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
+
+export function engramCleanupModeFromPendingKeys(
+  pendingKeys: readonly string[],
+): "none" | "first_sleep" | "periodic" {
+  if (pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)) return "first_sleep";
+  if (pendingKeys.includes(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY)) return "periodic";
+  return "none";
+}
 
 export type EngramAutomaticCandidate = {
   slug: string;
@@ -8,6 +21,19 @@ export type EngramAutomaticCandidate = {
   priority: number;
   notBeforeAt: number;
 };
+
+export function isPeriodicEngramCleanupDue(params: {
+  successfulRunsSinceCleanup: number;
+  lastCleanupAttemptAt: string | null;
+  now: number;
+}): boolean {
+  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL) return false;
+  const lastAttemptAt = parsedTime(params.lastCleanupAttemptAt);
+  return (
+    lastAttemptAt === null ||
+    params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS
+  );
+}
 
 function parsedTime(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -34,7 +60,8 @@ export function evaluateAutomaticEngramCandidate(params: {
     now - timeAnchor >= memory.thresholdMinutes * 60_000;
   const dueByFiles = pending.inboxFiles >= memory.thresholdFiles && pending.inboxFiles > 0;
   const dueByZone = pending.hasZoneWork;
-  if (!dueByFiles && !dueByTime && !dueByZone) return null;
+  const dueByCleanup = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+  if (!dueByFiles && !dueByTime && !dueByZone && !dueByCleanup) return null;
 
   const intervalMinutes = Math.max(
     MINIMUM_START_INTERVAL_MINUTES,

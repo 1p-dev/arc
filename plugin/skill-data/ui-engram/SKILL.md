@@ -15,7 +15,7 @@ disable-model-invocation: true
 ## What the tabs show
 
 - **Overview** shows the current global safety state, active and queued runs, failure streak, next scan and each Memory Space's schedule. **Queue now** requests a manual run; it still obeys the coordinator's start floor, capacity, cooldown and safety circuit.
-- **History** is the durable record of verified outcomes. Pending work before and after a run shows whether it made progress. An error is the exact reason recorded by the coordinator.
+- **History** is the durable record of verified outcomes. Select one Memory Space to compare daily inbox progress, duration and outcomes. Expand a run to inspect its exact admitted, cleared and remaining work, cleanup result and structured fault classification. An error is the exact reason recorded by the coordinator.
 - **Settings** controls concurrency, scan and start intervals, health checks, resource and provider-capacity pauses, and each Memory Space's file/time thresholds. Model choice lives on the Engram agent page through normal Model Routing.
 
 The page updates live when the coordinator scans, queues, starts, checks or settles a run.
@@ -24,9 +24,9 @@ The page updates live when the coordinator scans, queues, starts, checks or sett
 
 An active run must answer periodic gateway health checks through its structured checkpoint tool and must finish through its verified completion tool. An absent reply, an unverified ending or no reduction in pending work is a suspicious failure.
 
-The first suspicious failure stops all active Engram runs and starts a global 24-hour cooldown. The next attempt runs alone as probation. Seven consecutive failed runs safety-lock Engram until an operator explicitly re-enables it. Clearing a cooldown early and re-enabling a safety-locked coordinator are operator-only actions on the Settings tab. Never claim to perform either action.
+Only a confirmed permanent fault confined to one Memory Space switches sleep off for that space. Overview shows that the space was switched off, and an expanded History row shows the recorded classification so the operator can repair and re-enable that target without stopping healthy siblings.
 
-A fault on one Memory Space records what went wrong but does not switch sleep off. It remains eligible after the global safety pause unless the operator disables that space.
+Every transient, uncertain or system-wide failure takes the cautious global path: it stops active Engram runs and starts a global 24-hour cooldown. The next attempt runs alone as probation. Seven consecutive failed runs safety-lock Engram until an operator explicitly re-enables it. Clearing a cooldown early and re-enabling a safety-locked coordinator are operator-only actions on the Settings tab. Never claim to perform either action.
 
 ## How you can help
 

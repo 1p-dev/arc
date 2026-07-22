@@ -7,6 +7,10 @@ export type NativeEngramToolContext = {
   onYield?: (message: string) => Promise<void> | void;
 };
 
+type NativeEngramControlToolDependencies = {
+  getCoordinator?: typeof getEngramCoordinator;
+};
+
 export function engramToolResult(data: Record<string, unknown>) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
@@ -16,12 +20,13 @@ export function engramToolResult(data: Record<string, unknown>) {
 
 export function createEngramSleepCheckpointTool(
   context: NativeEngramToolContext,
+  dependencies: NativeEngramControlToolDependencies = {},
 ): AnyAgentTool {
   return {
     name: "memory_system_sleep_checkpoint",
     label: "Checkpoint Memory Space Sleep",
     description:
-      "Acknowledge a platform health check for the active Engram run. Call this only when work can continue safely. A blocked run must call memory_system_sleep_complete with error instead.",
+      "Acknowledge a platform health check for the active Engram run. Call this only when work can continue safely. A blocked run must call memory_system_sleep_complete with a complete structured failure instead.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -38,7 +43,9 @@ export function createEngramSleepCheckpointTool(
           typeof params.message === "string" && params.message.trim()
             ? params.message.trim()
             : undefined;
-        const checkpoint = await getEngramCoordinator().checkpointSleep({
+        const checkpoint = await (
+          dependencies.getCoordinator ?? getEngramCoordinator
+        )().checkpointSleep({
           caller: {
             agentId: context.agentId,
             sessionKey: context.sessionKey,
@@ -56,12 +63,15 @@ export function createEngramSleepCheckpointTool(
   };
 }
 
-export function createEngramSleepCompleteTool(context: NativeEngramToolContext): AnyAgentTool {
+export function createEngramSleepCompleteTool(
+  context: NativeEngramToolContext,
+  dependencies: NativeEngramControlToolDependencies = {},
+): AnyAgentTool {
   return {
     name: "memory_system_sleep_complete",
     label: "Complete Memory Space Sleep",
     description:
-      "Finish the active sleep run exactly once. The platform derives the Memory Space and verifies real progress. Supply error with the exact blocking failure so the coordinator can apply its cooldown policy.",
+      "Finish the active sleep run exactly once. The platform derives the Memory Space and verifies real progress. For a blocked run, supply a complete structured failure. Only a certainly permanent fault confined to this Memory Space is isolated locally; every missing, invalid, transient, unknown or system-wide classification takes the cautious global safety path.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -71,14 +81,54 @@ export function createEngramSleepCompleteTool(context: NativeEngramToolContext):
           description:
             "Run summary with processed, remaining, created_files, merged_files, unsorted_files and notes.",
         },
+        cleanup_completed: {
+          type: "boolean",
+          description:
+            "When cleanup instructions were injected, report true only if cleanup finished safely; report false if it remains partial or blocked.",
+        },
         error: {
           type: "string",
           description:
-            "Exact blocking failure. Supplying this faults the run and starts the coordinator's global cooldown policy.",
+            "Legacy unclassified blocking failure. Supplying error without a complete structured failure always starts the coordinator's global safety path.",
+        },
+        failure: {
+          type: "object",
+          additionalProperties: false,
+          required: ["scope", "permanence", "category", "code", "reason", "remediation"],
+          properties: {
+            scope: {
+              type: "string",
+              enum: ["memory_space", "system"],
+              description:
+                "Use memory_space only when the fault is provably confined to the current target.",
+            },
+            permanence: {
+              type: "string",
+              enum: ["permanent", "transient", "unknown"],
+              description:
+                "Use permanent only when retrying cannot recover without changing the target or its configuration.",
+            },
+            category: {
+              type: "string",
+              description: "Stable lowercase category, for example contract or target_access.",
+            },
+            code: {
+              type: "string",
+              description: "Stable lowercase machine code, for example memory_contract_invalid.",
+            },
+            reason: {
+              type: "string",
+              description: "Exact blocking failure in plain language.",
+            },
+            remediation: {
+              type: "string",
+              description: "The concrete operator action needed to make a later run safe.",
+            },
+          },
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(toolCallId: string, params: Record<string, unknown>) {
       try {
         const summary =
           params.summary && typeof params.summary === "object"
@@ -86,18 +136,36 @@ export function createEngramSleepCompleteTool(context: NativeEngramToolContext):
             : undefined;
         const error =
           typeof params.error === "string" && params.error.trim() ? params.error.trim() : undefined;
-        const completion = await getEngramCoordinator().completeSleep({
+        const failure =
+          params.failure && typeof params.failure === "object" && !Array.isArray(params.failure)
+            ? params.failure
+            : undefined;
+        const cleanupCompleted =
+          typeof params.cleanup_completed === "boolean" ? params.cleanup_completed : undefined;
+        const completion = await (
+          dependencies.getCoordinator ?? getEngramCoordinator
+        )().completeSleep({
           caller: {
             agentId: context.agentId,
             sessionKey: context.sessionKey,
           },
+          toolCallId,
           ...(summary ? { summary } : {}),
+          ...(cleanupCompleted !== undefined ? { cleanupCompleted } : {}),
+          ...(failure ? { failure } : {}),
           ...(error ? { error } : {}),
         });
         if (completion.status === "rejected") {
           return engramToolResult({ error: "completion_rejected", message: completion.message });
         }
-        const response = engramToolResult({ result: completion, message: completion.message });
+        const { cleanupCompleted: returnedCleanupCompleted, ...completionResult } = completion;
+        const response = engramToolResult({
+          result:
+            returnedCleanupCompleted === undefined
+              ? completionResult
+              : { ...completionResult, cleanup_completed: returnedCleanupCompleted },
+          message: completion.message,
+        });
         try {
           await context.onYield?.(
             "Engram completion was accepted; waiting for the gateway command to settle.",

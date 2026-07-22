@@ -15,8 +15,8 @@ import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
-  isAdmittedEngramSessionContextTurn,
   isEngramAgentId,
+  resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
@@ -84,6 +84,7 @@ import { resolveRoute, type RouteDroppedModel } from "../agents/routing/router.j
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
+import { resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
@@ -659,22 +660,15 @@ function runAgentAttempt(params: {
       ? params.sessionEntry?.authProfileOverride
       : undefined;
   // Voice priming and other typed internal turns are deliberately LLM-only.
-  // Restart recovery is a real continuation and needs the session's normal
-  // tools so it can inspect and finish interrupted work. A coordinator-
-  // admitted Engram context is the sole turn input for a real sleep run and
-  // retains only the Engram agent's separately clamped native tool surface.
-  const admittedEngramContextTurn = isAdmittedEngramSessionContextTurn({
+  // Restart recovery needs the session's normal tools. Coordinator-admitted
+  // Engram context and health turns retain only Engram's clamped native tools.
+  const disableTools = resolveSystemEntryToolDisable({
     agentId: params.sessionAgentId,
     lane: params.opts.lane,
     inputType: params.opts.inputSystemEntry?.type,
+    inputDataKind: params.opts.inputSystemEntry?.data?.kind,
     admission: params.opts.engramAdmission,
   });
-  const disableTools =
-    params.opts.inputSystemEntry &&
-    params.opts.inputSystemEntry.type !== "gateway-restart" &&
-    !admittedEngramContextTurn
-      ? true
-      : undefined;
   return runEmbeddedPiAgent({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
@@ -1312,17 +1306,26 @@ async function agentCommandInternalAdmitted(
       });
     }
 
-    const needsSkillsSnapshot = isNewSession || !sessionEntry?.skillsSnapshot;
-    const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
-    const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
-    const skillsSnapshot = needsSkillsSnapshot
-      ? buildWorkspaceSkillSnapshot(workspaceDir, {
-          config: cfg,
-          eligibility: { remote: getRemoteSkillEligibility() },
-          snapshotVersion: skillsSnapshotVersion,
-          skillFilter,
-        })
-      : sessionEntry?.skillsSnapshot;
+    const { skillsSnapshot, needsPersistence: needsSkillsSnapshot } =
+      resolveAgentSkillsSnapshotForRun({
+        agentId: sessionAgentId,
+        resolveOrdinarySnapshot: () => {
+          const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot;
+          const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
+          const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
+          return {
+            skillsSnapshot: needsPersistence
+              ? buildWorkspaceSkillSnapshot(workspaceDir, {
+                  config: cfg,
+                  eligibility: { remote: getRemoteSkillEligibility() },
+                  snapshotVersion: skillsSnapshotVersion,
+                  skillFilter,
+                })
+              : sessionEntry?.skillsSnapshot,
+            needsPersistence,
+          };
+        },
+      });
 
     if (skillsSnapshot && sessionStore && sessionKey && needsSkillsSnapshot) {
       const current = sessionEntry ?? {

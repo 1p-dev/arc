@@ -1,3 +1,5 @@
+import type { EngramMemorySpaceSnapshot } from "@/gateway/engramCoordinatorApi";
+
 export function formatEngramTime(value: number | string | null): string {
   if (value === null) return "Never";
   const date = typeof value === "number" ? new Date(value) : new Date(value);
@@ -30,4 +32,17 @@ export function formatEngramDuration(startedAt: number, finishedAt: number | nul
   if (minutes < 60) return remaining === 0 ? `${minutes}m` : `${minutes}m ${remaining}s`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${minutes % 60}m`;
+}
+
+export function formatEngramMemoryFaultGuidance(
+  space: Pick<EngramMemorySpaceSnapshot, "sleepEnabled" | "faultScope" | "faultPermanence">,
+): string {
+  if (space.faultScope === "memory_space" && space.faultPermanence === "permanent") {
+    return space.sleepEnabled
+      ? "Sleep has been re-enabled since this target-local fault."
+      : "Sleep was switched off automatically. Review the fault before re-enabling it.";
+  }
+  return space.sleepEnabled
+    ? "Sleep remains enabled unless you switch it off."
+    : "Sleep is switched off.";
 }

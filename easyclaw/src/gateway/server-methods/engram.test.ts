@@ -106,4 +106,48 @@ describe("Engram coordinator RPC", () => {
     const cancelled = await invoke("engram.queue.cancel", { id: "queue:1" });
     expect(cancelled).toMatchObject({ ok: true, payload: { cancelled: true, id: "queue:1" } });
   });
+
+  it("returns capped daily Memory Space history through the existing runs method", async () => {
+    const history = {
+      items: [],
+      total: 0,
+      hasMore: false,
+      limit: 40,
+      offset: 80,
+      daily: [
+        {
+          date: "2026-07-22",
+          runs: 2,
+          inboxItemsAdmitted: 3,
+          inboxItemsCleared: 2,
+          totalDurationMs: 90_000,
+          averageDurationMs: 45_000,
+          maxDurationMs: 60_000,
+          terminalStatusCounts: {
+            completed: 1,
+            partial: 1,
+            faulted: 0,
+            failed: 0,
+            timed_out: 0,
+            cancelled: 0,
+          },
+          latestFinishedAt: 1_753_200_000_000,
+        },
+      ],
+    };
+    mocks.coordinator.listRuns.mockReturnValue(history);
+
+    const result = await invoke("engram.runs.list", {
+      limit: 40,
+      offset: 80,
+      slug: " legal-memory ",
+    });
+
+    expect(result).toEqual({ ok: true, payload: history, error: undefined });
+    expect(mocks.coordinator.listRuns).toHaveBeenCalledWith({
+      limit: 40,
+      offset: 80,
+      slug: "legal-memory",
+    });
+  });
 });

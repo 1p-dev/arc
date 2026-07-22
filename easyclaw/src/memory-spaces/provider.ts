@@ -7,6 +7,41 @@ import {
 
 export type Awaitable<T> = T | PromiseLike<T>;
 
+/** Durable pending-work identity for a new Memory Space whose first cleanup
+ * contract marker has not yet been cleared. */
+export const MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY = "cleanup:new-space";
+
+export type MemorySpacePermanentFaultDetails = {
+  category: string;
+  code: string;
+  reason: string;
+  remediation: string;
+};
+
+/** Provider-side signal for a certainly permanent fault confined to one
+ * Memory Space. Engram validates the attached classification before it may
+ * isolate the target instead of taking the global safety path. */
+export class MemorySpacePermanentFaultError extends Error {
+  readonly engramFailure: {
+    scope: "memory_space";
+    permanence: "permanent";
+    category: string;
+    code: string;
+    reason: string;
+    remediation: string;
+  };
+
+  constructor(details: MemorySpacePermanentFaultDetails) {
+    super(details.reason);
+    this.name = "MemorySpacePermanentFaultError";
+    this.engramFailure = {
+      scope: "memory_space",
+      permanence: "permanent",
+      ...details,
+    };
+  }
+}
+
 export type MemorySpaceSelector = { id: string } | { slug: string };
 
 export type MemorySpaceZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";
@@ -22,7 +57,12 @@ export type MemorySpacePendingInputs = {
   /** Target-relative path to the resolved inbox directory. */
   inboxPath: string;
   inboxFiles: number;
-  inboxEntries: string[];
+  inboxEntries: Array<{
+    /** Path-free direct child filename. */
+    name: string;
+    /** Exact physical file size captured by this snapshot. */
+    sizeBytes: number;
+  }>;
   organizeOnce: Array<{
     zone: string;
     newFiles: string[];
@@ -79,6 +119,10 @@ export type MemorySpaceSnapshot = MemorySpaceDescriptor & {
   nestedRoots: string[];
   zones: MemorySpaceZone[];
   contracts: {
+    /** Memory Space identity and human-facing purpose. */
+    readme: string;
+    /** Optional canonical agent-search description, supplied without clipping. */
+    summary: string | null;
     read: string;
     write: string;
     /** Engram-owned working notes at the Memory Space root, when present. */
@@ -190,6 +234,16 @@ export type MemorySpaceFiles = {
     beforeCommit?: MemorySpaceBeforeCommit;
   }) => Awaitable<{ from: string; path: string }>;
   delete: (input: {
+    selector: MemorySpaceSelector;
+    path: string;
+    beforeCommit?: MemorySpaceBeforeCommit;
+  }) => Awaitable<{ path: string }>;
+  createDirectory: (input: {
+    selector: MemorySpaceSelector;
+    path: string;
+    beforeCommit?: MemorySpaceBeforeCommit;
+  }) => Awaitable<{ path: string }>;
+  deleteDirectory: (input: {
     selector: MemorySpaceSelector;
     path: string;
     beforeCommit?: MemorySpaceBeforeCommit;

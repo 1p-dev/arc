@@ -18,7 +18,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "21",
+      value: "23",
     });
     db.close();
   });
@@ -95,6 +95,7 @@ describe("easy.db schema", () => {
       { name: "engram_coordinator_settings" },
       { name: "engram_memory_settings" },
       { name: "engram_queue" },
+      { name: "engram_run_history_daily" },
       { name: "engram_runs" },
     ]);
     expect(db.prepare("SELECT * FROM engram_coordinator_settings").get()).toEqual(
@@ -119,7 +120,18 @@ describe("easy.db schema", () => {
       (
         db.prepare("PRAGMA table_info(engram_memory_settings)").all() as Array<{ name: string }>
       ).map((column) => column.name),
-    ).toContain("discovered_at");
+    ).toEqual(
+      expect.arrayContaining([
+        "discovered_at",
+        "fault_scope",
+        "fault_permanence",
+        "fault_category",
+        "fault_code",
+        "successful_runs_since_cleanup",
+        "last_cleanup_attempt_at",
+        "last_cleanup_completed_at",
+      ]),
+    );
     expect(
       (db.prepare("PRAGMA table_info(engram_queue)").all() as Array<{ name: string }>).map(
         (column) => column.name,
@@ -136,7 +148,24 @@ describe("easy.db schema", () => {
       (db.prepare("PRAGMA table_info(engram_runs)").all() as Array<{ name: string }>).map(
         (column) => column.name,
       ),
-    ).toContain("target_binding_json");
+    ).toEqual(
+      expect.arrayContaining([
+        "target_binding_json",
+        "failure_scope",
+        "failure_permanence",
+        "failure_category",
+        "failure_code",
+        "inbox_items_admitted_json",
+        "inbox_items_cleared_json",
+        "inbox_items_remaining_json",
+        "organize_once_items_admitted_json",
+        "organize_once_items_cleared_json",
+        "cleanup_pending_before",
+        "cleanup_pending_after",
+        "cleanup_completed",
+        "history_aggregated",
+      ]),
+    );
     expect(
       db
         .prepare(
@@ -146,6 +175,198 @@ describe("easy.db schema", () => {
         )
         .all(),
     ).toEqual([{ name: "idx_engram_queue_session" }, { name: "idx_engram_runs_queue" }]);
+    db.close();
+  });
+
+  it("adds Engram failure classification columns without changing legacy rows", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE engram_memory_settings (
+        slug              TEXT PRIMARY KEY,
+        title             TEXT,
+        sleep_enabled     INTEGER NOT NULL DEFAULT 1,
+        threshold_files   INTEGER NOT NULL DEFAULT 10,
+        threshold_minutes INTEGER NOT NULL DEFAULT 60,
+        discovered_at     TEXT,
+        last_sleep_at     TEXT,
+        last_started_at   TEXT,
+        fault_at          TEXT,
+        fault_reason      TEXT,
+        migrated_at       TEXT NOT NULL,
+        updated_at        TEXT NOT NULL
+      );
+      CREATE TABLE engram_runs (
+        id             TEXT PRIMARY KEY,
+        queue_id       TEXT,
+        slug           TEXT NOT NULL,
+        trigger_kind   TEXT NOT NULL,
+        reason         TEXT NOT NULL,
+        status         TEXT NOT NULL,
+        queued_at      INTEGER NOT NULL,
+        started_at     INTEGER NOT NULL,
+        finished_at    INTEGER,
+        session_key    TEXT NOT NULL,
+        agent_run_id   TEXT,
+        pending_before INTEGER NOT NULL DEFAULT 0,
+        pending_after  INTEGER,
+        summary_json   TEXT,
+        error          TEXT
+      );
+      INSERT INTO engram_memory_settings
+        (slug, title, sleep_enabled, threshold_files, threshold_minutes, fault_at, fault_reason, migrated_at, updated_at)
+      VALUES
+        ('legacy-memory', 'Legacy memory', 0, 12, 90, '2026-07-20T12:00:00.000Z', 'legacy fault', '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z');
+      INSERT INTO engram_runs
+        (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at, session_key, agent_run_id, pending_before, pending_after, error)
+      VALUES
+        ('legacy-run', 'legacy-queue', 'legacy-memory', 'automatic', 'files', 'failed', 10, 20, 30, 'agent:engram:sleep:legacy', 'agent-run:legacy', 2, 2, 'legacy fault');
+    `);
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    expect(
+      db
+        .prepare(
+          `SELECT slug, sleep_enabled, fault_reason, fault_scope, fault_permanence, fault_category, fault_code,
+                  successful_runs_since_cleanup, last_cleanup_attempt_at, last_cleanup_completed_at
+             FROM engram_memory_settings WHERE slug = 'legacy-memory'`,
+        )
+        .get(),
+    ).toEqual({
+      slug: "legacy-memory",
+      sleep_enabled: 0,
+      fault_reason: "legacy fault",
+      fault_scope: null,
+      fault_permanence: null,
+      fault_category: null,
+      fault_code: null,
+      successful_runs_since_cleanup: 0,
+      last_cleanup_attempt_at: null,
+      last_cleanup_completed_at: null,
+    });
+    expect(
+      db
+        .prepare(
+          `SELECT id, status, error, failure_scope, failure_permanence, failure_category, failure_code,
+                  inbox_items_admitted_json, inbox_items_cleared_json,
+                  inbox_items_remaining_json,
+                  organize_once_items_admitted_json, organize_once_items_cleared_json,
+                  cleanup_pending_before, cleanup_pending_after, cleanup_completed,
+                  history_aggregated
+             FROM engram_runs WHERE id = 'legacy-run'`,
+        )
+        .get(),
+    ).toEqual({
+      id: "legacy-run",
+      status: "failed",
+      error: "legacy fault",
+      failure_scope: null,
+      failure_permanence: null,
+      failure_category: null,
+      failure_code: null,
+      inbox_items_admitted_json: "[]",
+      inbox_items_cleared_json: null,
+      inbox_items_remaining_json: null,
+      organize_once_items_admitted_json: "[]",
+      organize_once_items_cleared_json: null,
+      cleanup_pending_before: 0,
+      cleanup_pending_after: null,
+      cleanup_completed: null,
+      history_aggregated: 1,
+    });
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "23",
+    });
+    db.close();
+  });
+
+  it("backfills terminal Engram history conservatively and caps each Memory Space", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    const dayMs = 24 * 60 * 60 * 1000;
+    const firstDay = Date.parse("2026-01-01T12:00:00.000Z");
+
+    migrateEasyDb(db);
+    const insert = db.prepare(
+      `INSERT INTO engram_runs
+        (id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at,
+         session_key, pending_before, pending_after, inbox_items_admitted_json,
+         inbox_items_cleared_json, history_aggregated)
+       VALUES (?, 'history-space', 'automatic', 'files', 'completed', ?, ?, ?, ?, 2, 1, ?, ?, 0)`,
+    );
+    for (let index = 0; index < 202; index += 1) {
+      const startedAt = firstDay + index * dayMs;
+      insert.run(
+        `terminal-${index}`,
+        startedAt - 1_000,
+        startedAt,
+        startedAt + 30_000,
+        `agent:engram:sleep:history-space:${index}`,
+        JSON.stringify([`admitted-${index}.md`, `remaining-${index}.md`]),
+        JSON.stringify([`admitted-${index}.md`]),
+      );
+    }
+    db.prepare(
+      `INSERT INTO engram_runs
+        (id, slug, trigger_kind, reason, status, queued_at, started_at, session_key)
+       VALUES ('active-run', 'history-space', 'automatic', 'files', 'running', ?, ?, 'agent:engram:sleep:history-space:active')`,
+    ).run(firstDay + 203 * dayMs, firstDay + 203 * dayMs);
+    db.prepare(
+      `INSERT INTO engram_runs
+        (id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at, session_key)
+       VALUES ('invalid-time-run', 'invalid-history-space', 'automatic', 'files', 'failed', 1, 1, ?,
+               'agent:engram:sleep:invalid-history-space:invalid-time')`,
+    ).run(9_000_000_000_000_000);
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'history-space'").get(),
+    ).toEqual({ count: 201 });
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'history-space' AND status <> 'running' AND history_aggregated = 1",
+        )
+        .get(),
+    ).toEqual({ count: 200 });
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'history-space'",
+        )
+        .get(),
+    ).toEqual({ count: 200 });
+    expect(
+      db
+        .prepare(
+          `SELECT day, run_count, inbox_items_admitted, inbox_items_cleared,
+                  total_duration_ms, max_duration_ms, completed_runs, latest_finished_at
+             FROM engram_run_history_daily
+            WHERE slug = 'history-space'
+            ORDER BY day ASC
+            LIMIT 1`,
+        )
+        .get(),
+    ).toEqual({
+      day: new Date(firstDay + 2 * dayMs).toISOString().slice(0, 10),
+      run_count: 1,
+      inbox_items_admitted: 2,
+      inbox_items_cleared: 1,
+      total_duration_ms: 30_000,
+      max_duration_ms: 30_000,
+      completed_runs: 1,
+      latest_finished_at: firstDay + 2 * dayMs + 30_000,
+    });
+    expect(db.prepare("SELECT status FROM engram_runs WHERE id = 'active-run'").get()).toEqual({
+      status: "running",
+    });
+    expect(
+      db.prepare("SELECT history_aggregated FROM engram_runs WHERE id = 'invalid-time-run'").get(),
+    ).toEqual({ history_aggregated: 0 });
     db.close();
   });
 
@@ -656,7 +877,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "21",
+      value: "23",
     });
     db.close();
   });

@@ -19,7 +19,15 @@
  * agent-tool-groups.ts.
  */
 import { describe, it, expect } from "vitest";
-
+import { ENGRAM_NATIVE_TOOL_NAMES } from "../../easyclaw/src/engram/runtime-policy.js";
+import { resolveTools } from "../../plugin/src/agent-groups";
+import {
+  MAIN_EXTRA_TOOLS,
+  COORDINATOR_TOOLS,
+  WORKER_TOOLS,
+  SUPPORT_TOOLS,
+  SANDBOX_BUILTINS,
+} from "../../plugin/src/agent-groups-access";
 import {
   TOOLS_COMMUNICATION,
   TOOLS_ANY_ACTIVE,
@@ -30,17 +38,7 @@ import {
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
-import { ENGRAM_NATIVE_TOOL_NAMES } from "../../easyclaw/src/engram/runtime-policy.js";
-import { resolveTools } from "../../plugin/src/agent-groups";
 import { getToolset } from "../../plugin/src/toolsets";
-
-import {
-  MAIN_EXTRA_TOOLS,
-  COORDINATOR_TOOLS,
-  WORKER_TOOLS,
-  SUPPORT_TOOLS,
-  SANDBOX_BUILTINS,
-} from "../../plugin/src/agent-groups-access";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
 // flow only into COORDINATOR_TOOLS. Listed here so the test is
@@ -87,8 +85,8 @@ describe("agent tool allowlists", () => {
     expect(resolved.profile).toBeUndefined();
     expect(allow).toEqual([]);
     expect(resolved.alsoAllow ?? []).toEqual([]);
-    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(11);
-    expect(ENGRAM_NATIVE_TOOL_NAMES).toContain("summarise_file");
+    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(12);
+    expect(ENGRAM_NATIVE_TOOL_NAMES).not.toContain("summarise_file");
     for (const nativeName of ENGRAM_NATIVE_TOOL_NAMES) {
       expect(allow).not.toContain(nativeName);
     }
@@ -168,11 +166,21 @@ describe("agent tool allowlists", () => {
       expect(SUPPORT_TOOLS).not.toContain("project_membership");
       expect(SUPPORT_TOOLS).not.toContain("project_sessions");
       expect(getToolset("project-set")?.tools).toEqual([
-        "project_list", "project_get", "project_current", "project_skills",
+        "project_list",
+        "project_get",
+        "project_current",
+        "project_skills",
       ]);
-      expect(getToolset("project-admin-set")?.tools).toEqual(expect.arrayContaining([
-        "project_list", "project_get", "project_current", "project_admin", "project_membership", "project_sessions",
-      ]));
+      expect(getToolset("project-admin-set")?.tools).toEqual(
+        expect.arrayContaining([
+          "project_list",
+          "project_get",
+          "project_current",
+          "project_admin",
+          "project_membership",
+          "project_sessions",
+        ]),
+      );
     });
   });
 
@@ -285,7 +293,16 @@ describe("agent tool allowlists", () => {
     });
 
     it("does NOT have orchestration lifecycle tools", () => {
-      for (const t of ["job_create", "job_close", "job_cancel", "job_resume", "job_delete", "run_create", "run_start", "run_complete"]) {
+      for (const t of [
+        "job_create",
+        "job_close",
+        "job_cancel",
+        "job_resume",
+        "job_delete",
+        "run_create",
+        "run_start",
+        "run_complete",
+      ]) {
         expect(WORKER_TOOLS).not.toContain(t);
       }
     });

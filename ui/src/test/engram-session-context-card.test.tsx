@@ -46,6 +46,8 @@ describe("Engram session context card", () => {
   it("shows path-free context and expands files with the normal Markdown renderer", () => {
     const roleBody =
       "# Agent role\n\nBefore marker.\n\n<!-- site-context: valid source-file comment -->\n\nAfter marker.";
+    const readmeBody = "# Research memory\n\nIdentity and purpose for this Memory Space.";
+    const summaryBody = "Canonical research facts and decisions for agent search.";
     const readBody = "## Reading rules\n\n- Check the index\n- Follow links";
     const modelText = [
       "The agent's role file is injected here: `/agents/main/ROLE.md`",
@@ -61,8 +63,20 @@ describe("Engram session context card", () => {
           content: roleBody,
         },
         {
+          name: "README.md",
+          content: readmeBody,
+        },
+        {
+          name: "SUMMARY.md",
+          content: summaryBody,
+        },
+        {
           name: "READ.md",
           content: readBody,
+        },
+        {
+          name: "engram-clean.md",
+          content: "## Cleanup instructions\n\nClean first, then process admitted work.",
         },
       ],
       inboxItems: [
@@ -73,6 +87,7 @@ describe("Engram session context card", () => {
         { name: "negative-size.md", sizeBytes: -1 },
         { name: "non-finite-size.md", sizeBytes: Number.POSITIVE_INFINITY },
         { name: "not-a-number-size.md", sizeBytes: Number.NaN },
+        { name: "unsafe-integer-size.md", sizeBytes: Number.MAX_SAFE_INTEGER + 1 },
         { name: "string-size.md", sizeBytes: "2048" },
       ],
       organizeOnceItems: [{ name: "archive-review.md" }],
@@ -80,8 +95,10 @@ describe("Engram session context card", () => {
 
     expect(String(message.content)).not.toContain("valid source-file comment");
     expect(
-      ((message.metadata?.custom as { system?: { data?: Record<string, unknown> } }).system?.data
-        ?.files as Array<{ content: string }>)[0]?.content,
+      (
+        (message.metadata?.custom as { system?: { data?: Record<string, unknown> } }).system?.data
+          ?.files as Array<{ content: string }>
+      )[0]?.content,
     ).toBe(roleBody);
 
     render(<SystemMessage />);
@@ -89,7 +106,9 @@ describe("Engram session context card", () => {
     const toggle = screen.getByRole("button", { name: "Show Engram session details" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Engram session")).toBeInTheDocument();
-    expect(screen.getByText("Files: ROLE.md, READ.md")).toBeInTheDocument();
+    expect(
+      screen.getByText("Files: ROLE.md, README.md, SUMMARY.md, READ.md, engram-clean.md"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Agent role" })).not.toBeInTheDocument();
     expect(screen.queryByText("/agents/main/ROLE.md")).not.toBeInTheDocument();
 
@@ -99,6 +118,10 @@ describe("Engram session context card", () => {
     expect(screen.getByRole("heading", { name: "Agent role" })).toBeInTheDocument();
     expect(screen.getByText("Before marker.")).toBeInTheDocument();
     expect(screen.getByText("After marker.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Research memory" })).toBeInTheDocument();
+    expect(screen.getByText("Identity and purpose for this Memory Space.")).toBeInTheDocument();
+    expect(screen.getByText(summaryBody)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cleanup instructions" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Reading rules" })).toBeInTheDocument();
     expect(screen.getByText("Check the index")).toBeInTheDocument();
     expect(screen.getByText("Follow links")).toBeInTheDocument();

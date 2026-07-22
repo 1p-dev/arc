@@ -1,9 +1,99 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 describe("Engram base prompt contract", () => {
+  it("defines Engram's knowledge-graph purpose before mechanics", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain("You are Engram, the memory curator for other agents.");
+    expect(prompt).toContain("an evolving, interlinked graph of knowledge");
+    expect(prompt).toContain("Fold indexes their contents and provides the semantic connections");
+    expect(prompt).toContain("The folders and categories are primarily your maintenance structure");
+    expect(prompt).toContain("The same new information may update several nodes");
+    expect(prompt).toContain("the operator owns three cars");
+    expect(prompt).toContain("the owner's `ROLE.md`");
+    expect(prompt).toContain("Use `NOTES.md` as your private working memory");
+    expect(prompt).toContain("Use dated entries for evolving strategy");
+    expect(prompt).toContain("remove stale or resolved items");
+    expect(prompt).toContain("Around 100 files in one folder is a useful signal to shard it");
+    expect(prompt).toContain(
+      "Moving or renaming many existing files creates substantial Fold indexing work",
+    );
+    expect(prompt).toContain("Continually ingest admitted material from the inbox");
+    expect(prompt).toContain(
+      "Clearing pending work is a consequence of integrating it into useful memory, not the purpose of the run.",
+    );
+    expect(prompt.indexOf("## What you are building")).toBeLessThan(
+      prompt.indexOf("## Tools and boundaries"),
+    );
+  });
+
+  it("preserves every memory through a durable unclassified route", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "This difference controls organization and emphasis, never retention.",
+    );
+    expect(prompt).toContain("Never discard a memory because it appears irrelevant");
+    expect(prompt).toContain("Every Memory Space must maintain a durable `unclassified/` folder");
+    expect(prompt).toContain("`unclassified/` is a valid durable classification");
+    expect(prompt).toContain("the owner's role or tasks change");
+    expect(prompt).toContain("Distinguish uncertain placement from uncertain truth.");
+    expect(prompt).toContain("leave the source unchanged, count it as remaining");
+    expect(prompt).toContain("Never delete it.");
+    expect(prompt).toContain("the best classified route or `unclassified/`");
+  });
+
+  it("builds a wiki-like graph with relative Markdown links", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain("Create explicit links between related memory files");
+    expect(prompt).toContain("standard Markdown links whose paths are relative");
+    expect(prompt).toContain("[Car choices](../decisions/car-choices.md)");
+    expect(prompt).toContain("[Second car](second-car.md)");
+    expect(prompt).toContain(
+      "Add a return link when the relationship is useful from both directions",
+    );
+    expect(prompt).toContain("Link to durable files rather than pending inbox items");
+    expect(prompt).toContain("update paths affected by the change");
+    expect(prompt).toContain("remain understandable when retrieved by itself");
+  });
+
+  it("preserves reserved inbox and library routes while filing large sources", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain("`memory/` is the entire Fold-indexed corpus");
+    expect(prompt).toContain("Only files below `memory/` are covered by Fold");
+    expect(prompt).toContain("reserved sibling routes `memory/inbox/` and `memory/library/`");
+    expect(prompt).toContain("Preserve both directories even when they are empty");
+    expect(prompt).toContain("Never move, rename, or delete either route");
+    expect(prompt).toContain("Move the original file intact from `memory/inbox/`");
+    expect(prompt).toContain("reserved deposit area `memory/library/inbox/`");
+    expect(prompt).toContain("memory/library/inbox/0001/");
+    expect(prompt).toContain("place at most 199 files in a shard");
+    expect(prompt).toContain(
+      "Do not summarize it, extract from it, or create a separate source note",
+    );
+    expect(prompt).toContain("Fold handles indexing and recall for files under `memory/`");
+    expect(prompt).toContain("Leave every other existing item under `memory/library/` in place");
+    expect(prompt).toContain("Do not reorganize the library");
+    expect(prompt).toContain("the only organizing operations you perform there");
+    expect(prompt).toContain("Adding a newly admitted large file to `memory/library/inbox/`");
+  });
+
   it("requires classification, adaptive routing and tool-backed health acknowledgement", () => {
     const prompt = readFileSync(
       resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
@@ -12,7 +102,6 @@ describe("Engram base prompt contract", () => {
 
     for (const tool of [
       "context_search",
-      "summarise_file",
       "workspace_list_files",
       "workspace_search",
       "workspace_read_file",
@@ -20,22 +109,52 @@ describe("Engram base prompt contract", () => {
       "workspace_edit_file",
       "workspace_move_file",
       "workspace_delete_file",
+      "workspace_create_directory",
+      "workspace_delete_directory",
       "memory_system_sleep_checkpoint",
       "memory_system_sleep_complete",
     ]) {
       expect(prompt).toContain(`\`${tool}\``);
     }
-    expect(prompt).toContain("`memory_system_sleep_complete` with the exact top-level `error`");
-    expect(prompt).toContain("target's kind, owner, audience, purpose, project scope");
-    expect(prompt).toContain("complete zone-policy map");
-    expect(prompt).toContain("do not infer ownership or audience from filenames");
+    expect(prompt).not.toContain("`summarise_file`");
+    expect(prompt).toContain("submit a complete structured `failure`");
+    expect(prompt).toContain('"scope": "memory_space"');
+    expect(prompt).toContain('"permanence": "permanent"');
+    expect(prompt).toContain('"category": "contract"');
+    expect(prompt).toContain('"code": "memory_contract_missing"');
+    expect(prompt).toContain('Use `scope: "memory_space"` with `permanence: "permanent"` only');
+    expect(prompt).toContain('Use `scope: "system"` for gateway, coordinator, provider');
+    expect(prompt).toContain("The top-level `error` field is legacy unclassified failure input");
+    expect(prompt).toContain(
+      "A missing or invalid `failure` classification, or any transient, unknown or system-wide classification",
+    );
+    expect(prompt).toContain("The tools enforce the active target and its zone policies");
+    expect(prompt).toContain(
+      "The typed internal `engram-session-context` entry is the run's sole turn input.",
+    );
+    expect(prompt).toContain("It supplies the admitted work, canonical write protocol");
+    expect(prompt).toContain("the owner agent's `ROLE.md`");
+    expect(prompt).toContain("the target's `READ.md` and `WRITE.md`");
+    expect(prompt).toContain("and its `NOTES.md` when it exists");
+    expect(prompt).toContain(
+      "It gives each target-root file and admitted item its scoped workspace tool path",
+    );
+    expect(prompt).toContain(
+      "`README.md` and the owner role are injected read-only; the role comes from the separate owner workspace",
+    );
+    expect(prompt).not.toContain(
+      "It lists the work admitted to this run and supplies the target's `ROLE.md`",
+    );
     expect(prompt).toContain("The target's `WRITE.md` is the local override");
     expect(prompt).toContain("Zone policy governs content under the Fold-indexed root");
+    expect(prompt).toContain("`READ.md`, `WRITE.md` and `NOTES.md` are contract-file exceptions");
     expect(prompt).toContain("A legacy layout may also maintain its indexed `memory.md`");
-    expect(prompt).toContain("A content route is writable only when the supplied zone policy permits it");
+    expect(prompt).toContain(
+      "A content route is writable only when the supplied zone policy permits it",
+    );
     expect(prompt).toContain("an absent or non-mutable route");
-    expect(prompt).toContain("Classify each useful item by what it means");
-    expect(prompt).toContain("who will need it and how it will be recalled");
+    expect(prompt).toContain("Classify each admitted item by what it means");
+    expect(prompt).toContain("who may need it and how it may be recalled");
     expect(prompt).toContain("Inspect the target's existing taxonomy and related memories first");
     expect(prompt).toContain("split mixed notes when their durable subjects differ");
     expect(prompt).toContain("Keep uncertainty explicit");
@@ -43,7 +162,7 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("create an uncertainty or review route");
     expect(prompt).toContain("update `WRITE.md`");
     expect(prompt).toContain("count it as remaining");
-    expect(prompt).toContain("Fold-indexed curated unsorted route");
+    expect(prompt).toContain("Fold-indexed curated `unclassified/` route");
     expect(prompt).toContain("`summary.unsorted_files`");
     expect(prompt).toContain("Never guess between plausible destinations");
     expect(prompt).toContain("Rewriting an inbox item in place does not count");

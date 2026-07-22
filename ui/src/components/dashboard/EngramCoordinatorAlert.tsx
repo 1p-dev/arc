@@ -29,15 +29,24 @@ export function EngramCoordinatorAlert() {
 
   const { settings, pause } = data;
   const circuitDisabled = settings.circuitDisabledAt !== null;
+  const runtimeUnavailable = pause.code === "runtime_unavailable";
   const cooldown = pause.code === "cooldown" ||
     (settings.cooldownUntil !== null && settings.cooldownUntil > Date.now());
   const failurePending = settings.consecutiveFailures > 0;
-  if (!circuitDisabled && settings.enabled && !cooldown && !failurePending) return null;
+  if (
+    !circuitDisabled &&
+    settings.enabled &&
+    !runtimeUnavailable &&
+    !cooldown &&
+    !failurePending
+  ) return null;
 
   const title = circuitDisabled
     ? "Engram is safety-locked"
     : !settings.enabled
       ? "Engram is switched off"
+      : runtimeUnavailable
+        ? "Engram runtime is unavailable"
       : cooldown
         ? "Engram is in safety cooldown"
         : "Engram needs attention";
@@ -45,16 +54,19 @@ export function EngramCoordinatorAlert() {
     ? "Seven consecutive Engram runs failed. Review the history, then explicitly re-enable Engram."
     : !settings.enabled
       ? "No new Memory Space sleep runs will start until an operator switches Engram on."
+      : runtimeUnavailable
+        ? "The coordinator cannot verify or start sleep runs. Review Engram before relying on scheduled memory processing."
       : cooldown
         ? `New sleep runs are paused until ${formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.`
         : `${settings.consecutiveFailures} consecutive failed run${settings.consecutiveFailures === 1 ? "" : "s"} recorded. Review the run history before the next attempt.`;
   const destructive = circuitDisabled;
   const muted = !settings.enabled && !circuitDisabled;
   const Icon = circuitDisabled ? ShieldAlert : muted ? CirclePause : AlertTriangle;
+  const detail = runtimeUnavailable ? pause.reason : settings.lastFailureReason;
 
   return (
     <section
-      role={circuitDisabled || cooldown ? "alert" : "status"}
+      role={circuitDisabled || runtimeUnavailable || cooldown ? "alert" : "status"}
       aria-label="Engram coordinator status"
     >
       <Link
@@ -71,9 +83,9 @@ export function EngramCoordinatorAlert() {
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-foreground">{title}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-          {settings.lastFailureReason && !muted ? (
+          {detail && !muted ? (
             <p className={`mt-1 line-clamp-2 text-xs ${destructive ? "text-destructive" : "text-amber-800 dark:text-amber-300"}`}>
-              {settings.lastFailureReason}
+              {detail}
             </p>
           ) : null}
         </div>

@@ -89,6 +89,28 @@ describe("EngramCoordinatorAlert", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/manage/engram");
   });
 
+  it("surfaces a runtime-unavailable pause and its inventory failure reason", () => {
+    state.data = {
+      ...snapshot(),
+      pause: {
+        paused: true,
+        code: "runtime_unavailable",
+        reason: "Engram Memory Space inventory scan failed: provider registry unavailable.",
+      },
+    };
+    render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
+
+    expect(screen.getByRole("alert", { name: "Engram coordinator status" })).toHaveTextContent(
+      "Engram runtime is unavailable",
+    );
+    expect(
+      screen.getByText(
+        "Engram Memory Space inventory scan failed: provider registry unavailable.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/manage/engram");
+  });
+
   it("distinguishes the seven-failure safety lock from a normal Memory Space fault", () => {
     state.data = snapshot({
       enabled: false,

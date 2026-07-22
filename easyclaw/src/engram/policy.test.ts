@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluateAutomaticEngramCandidate, verifiedEngramProgress } from "./policy.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import {
+  ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS,
+  evaluateAutomaticEngramCandidate,
+  isPeriodicEngramCleanupDue,
+  verifiedEngramProgress,
+} from "./policy.js";
 import type { EngramMemorySettings, EngramPendingWork } from "./types.js";
 
 const NOW = Date.parse("2026-07-21T12:00:00.000Z");
@@ -16,6 +22,13 @@ function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySett
     lastStartedAt: null,
     faultAt: null,
     faultReason: null,
+    faultScope: null,
+    faultPermanence: null,
+    faultCategory: null,
+    faultCode: null,
+    successfulRunsSinceCleanup: 0,
+    lastCleanupAttemptAt: null,
+    lastCleanupCompletedAt: null,
     migratedAt: "2026-07-01T00:00:00.000Z",
     updatedAt: "2026-07-21T10:00:00.000Z",
     ...overrides,
@@ -92,11 +105,62 @@ describe("Engram scheduling policy", () => {
     ).toBeNull();
   });
 
+  it("schedules an otherwise empty first-sleep cleanup through the normal one-hour gate", () => {
+    const candidate = evaluateAutomaticEngramCandidate({
+      memory: memory({ lastStartedAt: "2026-07-21T11:30:00.000Z" }),
+      pending: pending({
+        hasWork: true,
+        inboxFiles: 0,
+        pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+        hasZoneWork: false,
+      }),
+      now: NOW,
+      minStartIntervalMinutes: 5,
+    });
+
+    expect(candidate).toMatchObject({
+      reason: "zone",
+      priority: 10,
+      notBeforeAt: Date.parse("2026-07-21T12:30:00.000Z"),
+    });
+  });
+
   it("requires a real reduction in the durable pending snapshot", () => {
     expect(verifiedEngramProgress(["a", "b"], ["b"])).toBe(true);
     expect(verifiedEngramProgress(["a"], ["a"])).toBe(false);
     expect(verifiedEngramProgress([], [])).toBe(false);
     expect(verifiedEngramProgress(["new"], ["old"])).toBe(false);
     expect(verifiedEngramProgress(["a", "b"], ["b", "resurrected"])).toBe(false);
+  });
+
+  it("attaches periodic cleanup to the fifteenth run after a fourteen-day gap", () => {
+    expect(
+      isPeriodicEngramCleanupDue({
+        successfulRunsSinceCleanup: 13,
+        lastCleanupAttemptAt: null,
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isPeriodicEngramCleanupDue({
+        successfulRunsSinceCleanup: 14,
+        lastCleanupAttemptAt: null,
+        now: NOW,
+      }),
+    ).toBe(true);
+    expect(
+      isPeriodicEngramCleanupDue({
+        successfulRunsSinceCleanup: 14,
+        lastCleanupAttemptAt: new Date(NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS + 1).toISOString(),
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isPeriodicEngramCleanupDue({
+        successfulRunsSinceCleanup: 14,
+        lastCleanupAttemptAt: new Date(NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS).toISOString(),
+        now: NOW,
+      }),
+    ).toBe(true);
   });
 });

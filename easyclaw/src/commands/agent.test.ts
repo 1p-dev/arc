@@ -20,6 +20,8 @@ import {
   noteVoiceRoutingModelSelection,
   resetVoiceRoutingSessionsForTests,
 } from "../agents/routing/voice-session.js";
+import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
+import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
@@ -2110,6 +2112,8 @@ describe("agentCommand", () => {
     vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
       (provider) => provider.trim().toLowerCase() === "claude-cli",
     );
+    const forbiddenSkillsSnapshot = { prompt: "Engram must not load this", skills: [] };
+    vi.mocked(buildWorkspaceSkillSnapshot).mockReturnValue(forbiddenSkillsSnapshot);
 
     try {
       await withTempHome(async (home) => {
@@ -2145,10 +2149,16 @@ describe("agentCommand", () => {
             runtime,
           ),
         ).rejects.toThrow(`${ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR}:cli`);
+        expect(getSkillsSnapshotVersion).not.toHaveBeenCalled();
+        expect(buildWorkspaceSkillSnapshot).not.toHaveBeenCalled();
+        expect(
+          readSessionStore<{ skillsSnapshot?: unknown }>(store)[sessionKey]?.skillsSnapshot,
+        ).toBeUndefined();
         expect(runCliAgentSpy).not.toHaveBeenCalled();
         expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       });
     } finally {
+      vi.mocked(buildWorkspaceSkillSnapshot).mockReturnValue(undefined as never);
       vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
       db.close();
     }
@@ -2348,6 +2358,19 @@ describe("agentCommand", () => {
       args: { message: "ping", to: "+1333" },
     });
     expect(callArgs?.prompt).toBe("ping");
+  });
+
+  it("keeps workspace skill snapshots unchanged for ordinary agents", async () => {
+    const snapshot = { prompt: "ordinary workspace skills", skills: [] };
+    vi.mocked(buildWorkspaceSkillSnapshot).mockReturnValueOnce(snapshot);
+
+    const callArgs = await runEmbeddedWithTempConfig({
+      args: { message: "ping", to: "+1333" },
+    });
+
+    expect(getSkillsSnapshotVersion).toHaveBeenCalledOnce();
+    expect(buildWorkspaceSkillSnapshot).toHaveBeenCalledOnce();
+    expect(callArgs?.skillsSnapshot).toBe(snapshot);
   });
 
   it("keeps normal agent tools available for gateway-restart recovery", async () => {

@@ -4,7 +4,7 @@ import { buildEngramSessionContextEntry } from "./run-context.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 
 function snapshot(
-  params: { kind?: "agent" | "shared"; notes?: string | null } = {},
+  params: { kind?: "agent" | "shared"; notes?: string | null; summary?: string | null } = {},
 ): MemorySpaceSnapshot {
   return {
     id: "memory-travel",
@@ -38,6 +38,11 @@ function snapshot(
       { path: "drop", policy: "organize-once", mount: null },
     ],
     contracts: {
+      readme: "# Travel memory\n\nUseful travel context.\n",
+      summary:
+        params.summary === undefined
+          ? "Travel preferences, plans and past outcomes.\n"
+          : params.summary,
       read: "# Read\nFind trips by destination.\n",
       write: "# Write\nKeep the final newline.\n",
       notes: params.notes === undefined ? "# Notes\n- 2026-07-22: Review trips.\n" : params.notes,
@@ -56,18 +61,29 @@ function snapshot(
       hasWork: true,
       inboxPath: "memory/inbox",
       inboxFiles: 1,
-      inboxEntries: ["holiday-note.md"],
+      inboxEntries: [{ name: "holiday-note.md", sizeBytes: 149 }],
       organizeOnce: [{ zone: "drop", newFiles: ["drop/receipt.pdf"] }],
       pendingKeys: ["inbox:holiday-note.md", "zone:drop:drop/receipt.pdf"],
     },
   };
 }
 
-function buildEntry(target: MemorySpaceSnapshot, ownerRole: string | null) {
+function buildEntry(
+  target: MemorySpaceSnapshot,
+  ownerRole: string | null,
+  cleanupInstructions: string | null = null,
+) {
   return buildEngramSessionContextEntry({
     snapshot: target,
     binding: targetBindingFromMemorySpaceSnapshot(target),
-    ownerRole,
+    ownerRole:
+      ownerRole === null
+        ? null
+        : {
+            content: ownerRole,
+            sourcePath: "/data/agents/travel-agent/ROLE.md",
+          },
+    cleanupInstructions,
     idempotencyKey: "engram:context:queue-1",
   });
 }
@@ -96,6 +112,14 @@ describe("Engram session context", () => {
         content: "# Travel agent\nPlan carefully.\n",
       },
       {
+        name: "README.md",
+        content: target.contracts.readme,
+      },
+      {
+        name: "SUMMARY.md",
+        content: target.contracts.summary,
+      },
+      {
         name: "READ.md",
         content: target.contracts.read,
       },
@@ -110,20 +134,29 @@ describe("Engram session context", () => {
     ]);
     expect(entry.data).toMatchObject({
       memorySlug: "travel-memory",
-      inboxItems: [{ name: "holiday-note.md" }],
+      inboxItems: [{ name: "holiday-note.md", sizeBytes: 149 }],
       organizeOnceItems: [{ name: "receipt.pdf" }],
     });
     expect(
       (entry.data as { files: Array<Record<string, unknown>> }).files.every(
-        (file) => !("contentStart" in file) && !("contentLength" in file) && !("toolPath" in file),
+        (file) =>
+          !("contentStart" in file) &&
+          !("contentLength" in file) &&
+          !("toolPath" in file) &&
+          !("sourcePath" in file),
       ),
     ).toBe(true);
     expect(entry.text).not.toContain("## Target identity");
     expect(entry.text).not.toContain("## Zone policies");
+    expect(entry.text).toContain("Scoped workspace tool path: `README.md`");
+    expect(entry.text).toContain("This file is read-only in this run.");
+    expect(entry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
     expect(entry.text).toContain("Scoped workspace tool path: `READ.md`");
     expect(entry.text).toContain("Scoped workspace tool path: `WRITE.md`");
     expect(entry.text).toContain("Scoped workspace tool path: `NOTES.md`");
+    expect(entry.text).toContain('Read-only source path: "/data/agents/travel-agent/ROLE.md".');
     expect(entry.text).toContain("scoped workspace tool path `memory/inbox/holiday-note.md`");
+    expect(entry.text).toContain('"holiday-note.md" (149 bytes at launch)');
     expect(entry.text).toContain("scoped workspace tool path `memory/drop/receipt.pdf`");
     expect(entry.text).toContain(
       "Manifest scoped workspace tool path: `memory/drop/.organized.json`",
@@ -131,16 +164,38 @@ describe("Engram session context", () => {
     expect(entry.text).toContain('## Canonical write protocol ("memory-style-travel")');
     expect(entry.text).toContain("File durable travel knowledge by subject.");
     expect(entry.text).toContain(
-      "Injected read-only from the owner workspace; unavailable through the scoped workspace tools.",
+      "Injected read-only; unavailable through the scoped workspace tools.",
     );
     expect(entry.text).toContain("Process the admitted work now.");
   });
 
-  it("omits absent notes and owner role for shared Memory Spaces", () => {
-    const entry = buildEntry(snapshot({ kind: "shared", notes: null }), null);
+  it("injects cleanup as one read-only file and keeps one cleanup-first completion flow", () => {
+    const cleanup = "# Cleanup sentinel\n\nClean safely.";
+    const entry = buildEntry(snapshot(), "# Travel agent", cleanup);
 
-    expect(injectedFiles(entry).map((file) => file.name)).toEqual(["READ.md", "WRITE.md"]);
+    expect(injectedFiles(entry)).toContainEqual({
+      name: "engram-clean.md",
+      content: cleanup,
+    });
+    expect(entry.data).toMatchObject({ cleanupDue: true });
+    expect(entry.text.match(/# Cleanup sentinel/g)).toHaveLength(1);
+    expect(entry.text).toContain("clean first, then process the admitted work");
+    expect(entry.text).toContain(
+      "Call `memory_system_sleep_complete` exactly once after both parts",
+    );
+  });
+
+  it("omits absent summary, notes and owner role for shared Memory Spaces", () => {
+    const entry = buildEntry(snapshot({ kind: "shared", notes: null, summary: null }), null);
+
+    expect(injectedFiles(entry).map((file) => file.name)).toEqual([
+      "README.md",
+      "READ.md",
+      "WRITE.md",
+    ]);
+    expect(entry.data).toMatchObject({ cleanupDue: false });
     expect(entry.text).not.toContain("The agent's role file is injected here:");
+    expect(entry.text).not.toContain("Scoped workspace tool path: `SUMMARY.md`");
     expect(entry.text).not.toContain("Scoped workspace tool path: `NOTES.md`");
   });
 

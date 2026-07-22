@@ -37,9 +37,7 @@ const pathProperty = {
 async function withActiveTarget<T>(
   caller: EngramToolCaller,
   dependencies: NativeEngramTargetDependencies | undefined,
-  action: (
-    active: Awaited<ReturnType<typeof requireActiveNativeEngramTarget>>,
-  ) => Promise<T>,
+  action: (active: Awaited<ReturnType<typeof requireActiveNativeEngramTarget>>) => Promise<T>,
 ): Promise<T> {
   const active = await requireActiveNativeEngramTarget(caller, dependencies);
   try {
@@ -100,9 +98,7 @@ export function createEngramWorkspaceListFilesTool(
           await active.assertActive();
           const value = await active.provider.files.list({
             selector: { id: active.snapshot.id },
-            ...(typeof params.path === "string" && params.path.trim()
-              ? { path: params.path }
-              : {}),
+            ...(typeof params.path === "string" && params.path.trim() ? { path: params.path } : {}),
           });
           await verifyReadStillActive(active);
           return value;
@@ -141,9 +137,7 @@ export function createEngramWorkspaceSearchTool(
           const value = await active.provider.files.search({
             selector: { id: active.snapshot.id },
             query,
-            ...(typeof params.path === "string" && params.path.trim()
-              ? { path: params.path }
-              : {}),
+            ...(typeof params.path === "string" && params.path.trim() ? { path: params.path } : {}),
           });
           await verifyReadStillActive(active);
           return value;
@@ -267,9 +261,7 @@ export function createEngramWorkspaceEditFileTool(
             path,
             oldString,
             newString,
-            ...(typeof params.replace_all === "boolean"
-              ? { replaceAll: params.replace_all }
-              : {}),
+            ...(typeof params.replace_all === "boolean" ? { replaceAll: params.replace_all } : {}),
             beforeCommit: mutationBeforeCommit({ active, request, path }),
           });
         });
@@ -346,6 +338,80 @@ export function createEngramWorkspaceDeleteFileTool(
           assertEngramMutationAllowed(active.target, request);
           await active.assertActive();
           return await active.provider.files.delete({
+            selector: { id: active.snapshot.id },
+            path,
+            beforeCommit: mutationBeforeCommit({ active, request, path }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceCreateDirectoryTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_create_directory",
+    label: "Create Memory Space Directory",
+    description:
+      "Create one exact directory inside a mutable Memory Space zone. Its parent must already exist.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path"],
+      properties: { path: pathProperty },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "create-directory", path } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.createDirectory({
+            selector: { id: active.snapshot.id },
+            path,
+            beforeCommit: mutationBeforeCommit({ active, request, path }),
+          });
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
+export function createEngramWorkspaceDeleteDirectoryTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_delete_directory",
+    label: "Delete Empty Memory Space Directory",
+    description:
+      "Delete one exact empty, unprotected directory inside a mutable Memory Space zone.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["path"],
+      properties: { path: pathProperty },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const path = requiredString(params, "path");
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          const request = { kind: "delete-directory", path } as const;
+          assertEngramMutationAllowed(active.target, request);
+          await active.assertActive();
+          return await active.provider.files.deleteDirectory({
             selector: { id: active.snapshot.id },
             path,
             beforeCommit: mutationBeforeCommit({ active, request, path }),

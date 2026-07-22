@@ -1,10 +1,6 @@
 import { BrainCircuit, ChevronRight, FileText, Inbox, ListTodo } from "lucide-react";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { formatBytes } from "@/lib/bytes";
 
 type EngramContextFile = {
@@ -19,11 +15,7 @@ type EngramContextItem = {
 
 function safeFileName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const parts = value
-    .trim()
-    .replaceAll("\\", "/")
-    .split("/")
-    .filter(Boolean);
+  const parts = value.trim().replaceAll("\\", "/").split("/").filter(Boolean);
   return parts.at(-1) || undefined;
 }
 
@@ -38,10 +30,7 @@ function readContextFiles(data?: Record<string, unknown>): EngramContextFile[] {
   });
 }
 
-function readItems(
-  data: Record<string, unknown> | undefined,
-  key: string,
-): EngramContextItem[] {
+function readItems(data: Record<string, unknown> | undefined, key: string): EngramContextItem[] {
   const values = data?.[key];
   if (!Array.isArray(values)) return [];
   return values.flatMap((value): EngramContextItem[] => {
@@ -51,7 +40,7 @@ function readItems(
     if (!name) return [];
     const sizeBytes = item.sizeBytes;
     return [
-      typeof sizeBytes === "number" && Number.isFinite(sizeBytes) && sizeBytes >= 0
+      typeof sizeBytes === "number" && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0
         ? { name, sizeBytes }
         : { name },
     ];
@@ -84,9 +73,7 @@ function ItemGroup({
           >
             {item.name}
             {showSizes && item.sizeBytes !== undefined && (
-              <span className="ml-1.5 text-muted-foreground/70">
-                {formatBytes(item.sizeBytes)}
-              </span>
+              <span className="ml-1.5 text-muted-foreground/70">{formatBytes(item.sizeBytes)}</span>
             )}
           </li>
         ))}
@@ -96,11 +83,7 @@ function ItemGroup({
 }
 
 /** A path-free operator view of the files and admitted work in an Engram turn. */
-export function EngramSessionContextCard({
-  data,
-}: {
-  data?: Record<string, unknown>;
-}) {
+export function EngramSessionContextCard({ data }: { data?: Record<string, unknown> }) {
   const files = readContextFiles(data);
   const inboxItems = readItems(data, "inboxItems");
   const organizeOnceItems = readItems(data, "organizeOnceItems");
@@ -142,11 +125,7 @@ export function EngramSessionContextCard({
               </section>
             ))}
             <ItemGroup icon={Inbox} title="Inbox items" items={inboxItems} showSizes />
-            <ItemGroup
-              icon={ListTodo}
-              title="Organise once"
-              items={organizeOnceItems}
-            />
+            <ItemGroup icon={ListTodo} title="Organise once" items={organizeOnceItems} />
           </CollapsibleContent>
         )}
       </Collapsible>

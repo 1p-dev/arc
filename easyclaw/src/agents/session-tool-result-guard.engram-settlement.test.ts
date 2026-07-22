@@ -14,9 +14,9 @@ function append(sm: SessionManager, message: AgentMessage): void {
 }
 
 describe("Engram completion result persistence", () => {
-  it("settles a fault only after preserving the completion tool result", async () => {
+  it("settles a successful completion only after preserving its exact tool result", async () => {
     const completionText = JSON.stringify({
-      result: { status: "faulted", message: "unsafe memory contract" },
+      result: { status: "completed", message: "pending work cleared" },
     });
     const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-engram-settlement-"));
     let sessionFile: string | undefined;
@@ -42,7 +42,7 @@ describe("Engram completion result persistence", () => {
             type: "toolCall",
             id: "complete-1",
             name: "memory_system_sleep_complete",
-            arguments: { error: "unsafe memory contract" },
+            arguments: { summary: { moved: 1 } },
           },
         ],
       } as unknown as AgentMessage);
@@ -59,6 +59,7 @@ describe("Engram completion result persistence", () => {
         expect(settlePersistedSleepCompletion).toHaveBeenCalledWith({
           agentId: "engram",
           sessionKey,
+          toolCallId: "complete-1",
         });
       });
       const persisted = sm
@@ -76,6 +77,83 @@ describe("Engram completion result persistence", () => {
     }
   });
 
+  it("forwards exact completion IDs and ignores error results", async () => {
+    const settlePersistedSleepCompletion = vi.fn(async () => false);
+    const unregister = registerEngramCoreBridge({
+      settlePersistedSleepCompletion,
+    } as never);
+    try {
+      const sessionKey = "agent:engram:sleep:legal-memory:run-1";
+      const sm = guardSessionManager(SessionManager.inMemory(), {
+        agentId: "engram",
+        sessionKey,
+      });
+      append(sm, {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "complete-a",
+            name: "memory_system_sleep_complete",
+            arguments: {},
+          },
+          {
+            type: "toolCall",
+            id: "complete-b",
+            name: "memory_system_sleep_complete",
+            arguments: {},
+          },
+        ],
+      } as unknown as AgentMessage);
+
+      append(sm, {
+        role: "toolResult",
+        toolCallId: "complete-b",
+        toolName: "memory_system_sleep_complete",
+        content: [{ type: "text", text: '{"error":"completion_rejected"}' }],
+        isError: false,
+        timestamp: Date.now(),
+      } as AgentMessage);
+      append(sm, {
+        role: "toolResult",
+        toolCallId: "complete-a",
+        toolName: "memory_system_sleep_complete",
+        content: [{ type: "text", text: '{"error":"persistence_failed"}' }],
+        isError: true,
+        timestamp: Date.now(),
+      } as AgentMessage);
+
+      await vi.waitFor(() => {
+        expect(settlePersistedSleepCompletion).toHaveBeenCalledTimes(1);
+      });
+      expect(settlePersistedSleepCompletion).toHaveBeenCalledWith({
+        agentId: "engram",
+        sessionKey,
+        toolCallId: "complete-b",
+      });
+
+      append(sm, {
+        role: "toolResult",
+        toolCallId: "complete-a",
+        toolName: "memory_system_sleep_complete",
+        content: [{ type: "text", text: '{"result":{"status":"faulted"}}' }],
+        isError: false,
+        timestamp: Date.now(),
+      } as AgentMessage);
+
+      await vi.waitFor(() => {
+        expect(settlePersistedSleepCompletion).toHaveBeenCalledTimes(2);
+      });
+      expect(settlePersistedSleepCompletion).toHaveBeenLastCalledWith({
+        agentId: "engram",
+        sessionKey,
+        toolCallId: "complete-a",
+      });
+    } finally {
+      unregister();
+    }
+  });
+
   it("ignores ordinary Engram tool results", async () => {
     const settlePersistedSleepCompletion = vi.fn(async () => true);
     const unregister = registerEngramCoreBridge({
@@ -88,9 +166,7 @@ describe("Engram completion result persistence", () => {
       });
       append(sm, {
         role: "assistant",
-        content: [
-          { type: "toolCall", id: "read-1", name: "workspace_read_file", arguments: {} },
-        ],
+        content: [{ type: "toolCall", id: "read-1", name: "workspace_read_file", arguments: {} }],
       } as AgentMessage);
       append(sm, {
         role: "toolResult",

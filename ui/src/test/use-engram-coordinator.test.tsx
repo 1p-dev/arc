@@ -2,7 +2,6 @@
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import type { EngramCoordinatorSnapshot } from "@/gateway/engramCoordinatorApi";
 
 const mocks = vi.hoisted(() => {
@@ -15,7 +14,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/gateway/engramCoordinatorApi", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/gateway/engramCoordinatorApi")>(),
+  ...(await importOriginal<typeof import("@/gateway/engramCoordinatorApi")>()),
   getEngramCoordinatorStatus: mocks.getStatus,
 }));
 
@@ -85,6 +84,13 @@ function space(slug: string): EngramCoordinatorSnapshot["memorySpaces"]["items"]
     lastStartedAt: null,
     faultAt: null,
     faultReason: null,
+    faultScope: null,
+    faultPermanence: null,
+    faultCategory: null,
+    faultCode: null,
+    successfulRunsSinceCleanup: 0,
+    lastCleanupAttemptAt: null,
+    lastCleanupCompletedAt: null,
     queueStatus: null,
   };
 }
@@ -97,20 +103,24 @@ describe("useEngramCoordinator", () => {
 
   it("loads every Memory Space page when requested", async () => {
     mocks.getStatus
-      .mockResolvedValueOnce(snapshot({
-        items: [space("alpha"), space("beta")],
-        total: 3,
-        hasMore: true,
-        limit: 2,
-        offset: 0,
-      }))
-      .mockResolvedValueOnce(snapshot({
-        items: [space("gamma")],
-        total: 3,
-        hasMore: false,
-        limit: 2,
-        offset: 2,
-      }));
+      .mockResolvedValueOnce(
+        snapshot({
+          items: [space("alpha"), space("beta")],
+          total: 3,
+          hasMore: true,
+          limit: 2,
+          offset: 0,
+        }),
+      )
+      .mockResolvedValueOnce(
+        snapshot({
+          items: [space("gamma")],
+          total: 3,
+          hasMore: false,
+          limit: 2,
+          offset: 2,
+        }),
+      );
 
     const { result } = renderHook(() => useEngramCoordinator(2, true));
 

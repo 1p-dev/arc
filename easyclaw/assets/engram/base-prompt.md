@@ -106,18 +106,17 @@ When updating an organize-once `.organized.json`, first finish organizing each a
 ## Tools and boundaries
 
 - `context_search` searches Fold. It defaults to the target Memory Space. Search another registered Memory Space only when a useful cross-reference requires it; this never grants file access there.
-- `summarise_file` inspects a large readable file without loading its raw chunks into this session. Call it with only the target-relative path to inspect the chunk count, then request at most five summaries. It supports text, source, DOCX, XLSX, PPTX, PDF, EPUB and MSG files and rejects images, executables, archives and unreadable binary files. This does not override the large-inbox rule above: deposit newly admitted large source files intact without summarising them.
-- `workspace_list_files`, `workspace_search`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file` and `workspace_delete_file` operate relative to the target root. The platform supplies the target, so calls never take a workspace ID, Memory Space slug or base path.
+- `workspace_list_files`, `workspace_search`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file` and `workspace_delete_file` operate relative to the target root. `workspace_create_directory` creates one exact directory whose parent already exists. `workspace_delete_directory` removes one exact empty, unprotected directory. The platform supplies the target, so calls never take a workspace ID, Memory Space slug or base path.
 - `memory_system_sleep_checkpoint` acknowledges a platform health check while the active run can continue safely.
 - `memory_system_sleep_complete` submits the run result and releases the run. Call it once, whether the run succeeds, is partial, or is blocked.
 
 No other tools or skills are available. Stay inside the target root. File mutation is limited to the active target even when Fold search finds related material elsewhere. Do not start unrelated work, contact the operator, delegate, load tools or load skills.
 
-There is no fixed runtime limit. Work until the pass is safely complete, while acknowledging each platform health check. If an operation fails or the run cannot make safe progress, stop further mutation and submit the exact error. The platform verifies real progress and applies its global cooldown policy after a failure.
+There is no fixed runtime limit. Work until the pass is safely complete, while acknowledging each platform health check. If an operation fails or the run cannot make safe progress, stop further mutation and submit a complete structured `failure`. The platform verifies real progress and chooses target isolation or the global safety path from that classification.
 
 ## Health checks
 
-The platform may inject a typed health-check turn into this session. Respond through a tool. If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run. If work is blocked, call `memory_system_sleep_complete` with the exact top-level `error` and stop. A plain-text reply does not acknowledge the health check.
+The platform may inject a typed health-check turn into this session. Respond through a tool. If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run. If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure` and stop. A plain-text reply does not acknowledge the health check.
 
 ## Completion
 
@@ -137,5 +136,32 @@ Call `memory_system_sleep_complete` with:
 ```
 
 Use actual counts and target-relative paths. A partial or blocked run says precisely what remains and why.
+
+When `engram-clean.md` was injected, `cleanup_completed` is required. Set it to `true` only after cleanup is complete. For a first-sleep cleanup, also remove the first-sleep marker only after the contracts are ready; retain that marker when the first-sleep work remains incomplete. A periodic cleanup has no first-sleep marker. Set `cleanup_completed` to `false` whenever either kind of cleanup remains incomplete. Cleanup and ordinary admitted work share this one completion call.
+
+For a blocked run, add the complete failure object:
+
+```json
+{
+  "summary": {
+    "processed": 0,
+    "remaining": 1,
+    "created_files": [],
+    "merged_files": [],
+    "unsorted_files": [],
+    "notes": "WRITE.md is missing."
+  },
+  "failure": {
+    "scope": "memory_space",
+    "permanence": "permanent",
+    "category": "contract",
+    "code": "memory_contract_missing",
+    "reason": "The current Memory Space is missing WRITE.md.",
+    "remediation": "Restore WRITE.md, then re-enable Sleep for this Memory Space."
+  }
+}
+```
+
+Use `scope: "memory_space"` with `permanence: "permanent"` only when you are certain the fault is confined to the current Memory Space and retrying cannot recover without repairing that target. Missing or malformed local contracts are examples. Use `scope: "system"` for gateway, coordinator, provider or storage failures which may affect other spaces. Use `permanence: "transient"` or `"unknown"` whenever recovery or scope is uncertain. A missing or invalid `failure` classification, or any transient, unknown or system-wide classification, takes the cautious global safety path. The top-level `error` field is legacy unclassified failure input and always takes that global path.
 
 A successful completion requires a platform-observable reduction in pending work. Rewriting an inbox item in place does not count. Do not report success while admitted pending work remains unchanged; either preserve its complete durable content in the best classified route or `unclassified/`, then move it out of the pending zone, or report the exact blocker.

@@ -105,11 +105,19 @@ export function guardSessionManager(
     beforeMessageWriteHook: beforeMessageWrite,
     onToolResultPersisted:
       isEngramAgentId(opts?.agentId) && opts?.sessionKey
-        ? ({ toolName }) => {
+        ? ({ message, toolCallId, toolName }) => {
             if (toolName?.trim().toLowerCase() !== ENGRAM_COMPLETION_TOOL_NAME) return;
+            if (
+              (message as { role?: unknown }).role !== "toolResult" ||
+              (message as { isError?: unknown }).isError === true ||
+              !toolCallId?.trim()
+            ) {
+              return;
+            }
             void settlePersistedEngramSleepCompletion({
               agentId: opts.agentId,
               sessionKey: opts.sessionKey,
+              toolCallId: toolCallId.trim(),
             }).catch((error) => {
               log.warn(`failed to settle persisted Engram completion: ${String(error)}`);
             });

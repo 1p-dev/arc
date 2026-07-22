@@ -61,7 +61,9 @@ export type EngramCoreBridge = {
 
 export type RegisteredEngramCoreBridge = EngramCoreBridge & {
   /** Gateway-internal acknowledgement that the completion tool result is in the transcript. */
-  settlePersistedSleepCompletion?: (caller: EngramCallerContext) => boolean | Promise<boolean>;
+  settlePersistedSleepCompletion?: (
+    caller: EngramCallerContext & { toolCallId?: string },
+  ) => boolean | Promise<boolean>;
 };
 
 type EngramAdapterRegistry = {
@@ -95,7 +97,7 @@ export function getEngramCoreBridge(): EngramCoreBridge {
 }
 
 export async function settlePersistedEngramSleepCompletion(
-  caller: EngramCallerContext,
+  caller: EngramCallerContext & { toolCallId?: string },
 ): Promise<boolean> {
   const bridge = registry.core?.value;
   if (!bridge) {

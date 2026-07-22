@@ -2,6 +2,8 @@ import type { GatewayClient } from "./client";
 
 export type EngramTriggerKind = "automatic" | "manual";
 export type EngramQueueReason = "files" | "minutes" | "zone" | "manual";
+export type EngramFailureScope = "memory_space" | "system";
+export type EngramFailurePermanence = "permanent" | "transient" | "unknown";
 export type EngramRunStatus =
   | "running"
   | "completed"
@@ -10,6 +12,7 @@ export type EngramRunStatus =
   | "failed"
   | "timed_out"
   | "cancelled";
+export type EngramRunTerminalStatus = Exclude<EngramRunStatus, "running">;
 
 export type EngramCoordinatorSettings = {
   enabled: boolean;
@@ -43,6 +46,13 @@ export type EngramMemorySpaceSnapshot = {
   lastStartedAt: string | null;
   faultAt: string | null;
   faultReason: string | null;
+  faultScope: EngramFailureScope | null;
+  faultPermanence: EngramFailurePermanence | null;
+  faultCategory: string | null;
+  faultCode: string | null;
+  successfulRunsSinceCleanup: number;
+  lastCleanupAttemptAt: string | null;
+  lastCleanupCompletedAt: string | null;
   queueStatus: "queued" | "launching" | "running" | null;
 };
 
@@ -121,12 +131,41 @@ export type EngramRun = {
   queuedAt: number;
   startedAt: number;
   finishedAt: number | null;
+  durationMs: number | null;
   sessionKey: string;
   agentRunId: string | null;
   pendingBefore: number;
   pendingAfter: number | null;
+  inboxItemsAdmitted: string[];
+  inboxItemsRemaining: string[] | null;
+  inboxItemsCleared: string[] | null;
+  organizeOnceItemsAdmitted: string[];
+  organizeOnceItemsCleared: string[] | null;
+  cleanupPendingBefore: boolean;
+  cleanupPendingAfter: boolean | null;
+  cleanupCompleted: boolean | null;
   summary: Record<string, unknown> | null;
   error: string | null;
+  failureScope: EngramFailureScope | null;
+  failurePermanence: EngramFailurePermanence | null;
+  failureCategory: string | null;
+  failureCode: string | null;
+};
+
+export type EngramRunDailySummary = {
+  date: string;
+  runs: number;
+  inboxItemsAdmitted: number;
+  inboxItemsCleared: number;
+  totalDurationMs: number;
+  averageDurationMs: number;
+  maxDurationMs: number;
+  terminalStatusCounts: Record<EngramRunTerminalStatus, number>;
+  latestFinishedAt: number;
+};
+
+export type EngramRunHistoryPage = EngramPage<EngramRun> & {
+  daily: EngramRunDailySummary[];
 };
 
 export type EngramCoordinatorSettingsPatch = Partial<
@@ -212,7 +251,7 @@ export function cancelEngramQueueItem(gateway: GatewayClient, id: string): Promi
 export function listEngramRuns(
   gateway: GatewayClient,
   options: { limit?: number; offset?: number; slug?: string } = {},
-): Promise<EngramPage<EngramRun>> {
+): Promise<EngramRunHistoryPage> {
   return payload(gateway, "engram.runs.list", options);
 }
 

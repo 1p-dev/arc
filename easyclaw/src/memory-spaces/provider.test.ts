@@ -40,6 +40,8 @@ function provider(label: string): MemorySpaceProvider {
       edit: ({ path }) => ({ path, replacements: 1 }),
       move: ({ path, destinationPath }) => ({ from: path, path: destinationPath }),
       delete: ({ path }) => ({ path }),
+      createDirectory: ({ path }) => ({ path }),
+      deleteDirectory: ({ path }) => ({ path }),
     },
   };
 }
@@ -67,9 +69,7 @@ describe("Memory Space provider registry", () => {
 
   it("accepts only the exact loader-selected plugin instance", () => {
     const selected = provider("selected");
-    const trusted = createPluginScopedMemorySpacesRuntime(
-      getPluginInstanceIdentity(trustedRecord),
-    );
+    const trusted = createPluginScopedMemorySpacesRuntime(getPluginInstanceIdentity(trustedRecord));
     const impostor = createPluginScopedMemorySpacesRuntime(
       getPluginInstanceIdentity(sameIdImpostorRecord),
     );
@@ -107,9 +107,7 @@ describe("Memory Space provider registry", () => {
   });
 
   it("unregisters only its own active registration", () => {
-    const runtime = createPluginScopedMemorySpacesRuntime(
-      getPluginInstanceIdentity(trustedRecord),
-    );
+    const runtime = createPluginScopedMemorySpacesRuntime(getPluginInstanceIdentity(trustedRecord));
     const dispose = runtime.registerProvider(provider("active"));
     dispose();
 

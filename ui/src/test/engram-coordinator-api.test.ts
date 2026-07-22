@@ -11,6 +11,7 @@ import {
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
 } from "@/gateway/engramCoordinatorApi";
+import type { EngramRunHistoryPage } from "@/gateway/engramCoordinatorApi";
 import type { GatewayClient } from "@/gateway/client";
 
 function gatewayWith(payload: unknown = {}) {
@@ -20,7 +21,14 @@ function gatewayWith(payload: unknown = {}) {
 
 describe("Engram coordinator gateway API", () => {
   it("uses the bounded status, queue and history contracts", async () => {
-    const { gateway, request } = gatewayWith({ items: [], total: 0, hasMore: false, limit: 20, offset: 0 });
+    const { gateway, request } = gatewayWith({
+      items: [],
+      total: 0,
+      hasMore: false,
+      limit: 20,
+      offset: 0,
+      daily: [],
+    });
 
     await getEngramCoordinatorStatus(gateway, { memoryLimit: 50, memoryOffset: 10 });
     await listEngramQueue(gateway, { limit: 20, offset: 5 });
@@ -29,6 +37,39 @@ describe("Engram coordinator gateway API", () => {
     expect(request).toHaveBeenNthCalledWith(1, "engram.coordinator.status", { memoryLimit: 50, memoryOffset: 10 });
     expect(request).toHaveBeenNthCalledWith(2, "engram.queue.list", { limit: 20, offset: 5 });
     expect(request).toHaveBeenNthCalledWith(3, "engram.runs.list", { limit: 40, offset: 80, slug: "legal-memory" });
+  });
+
+  it("returns typed daily operational history", async () => {
+    const history: EngramRunHistoryPage = {
+      items: [],
+      total: 0,
+      hasMore: false,
+      limit: 40,
+      offset: 0,
+      daily: [
+        {
+          date: "2026-07-22",
+          runs: 1,
+          inboxItemsAdmitted: 2,
+          inboxItemsCleared: 1,
+          totalDurationMs: 45_000,
+          averageDurationMs: 45_000,
+          maxDurationMs: 45_000,
+          terminalStatusCounts: {
+            completed: 0,
+            partial: 1,
+            faulted: 0,
+            failed: 0,
+            timed_out: 0,
+            cancelled: 0,
+          },
+          latestFinishedAt: 1_753_200_000_000,
+        },
+      ],
+    };
+    const { gateway } = gatewayWith(history);
+
+    await expect(listEngramRuns(gateway, { slug: "legal-memory" })).resolves.toEqual(history);
   });
 
   it("keeps operator recovery and scheduling mutations on their dedicated methods", async () => {

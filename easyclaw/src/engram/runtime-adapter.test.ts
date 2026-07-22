@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MemorySpaceProvider, MemorySpaceSnapshot } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  type MemorySpaceProvider,
+  type MemorySpaceSnapshot,
+} from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
+import { ENGRAM_NEW_SPACE_CLEANUP_MARKER } from "./base-prompt.js";
+import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import { createGatewayEngramRuntimeAdapter } from "./runtime-adapter.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 import type { EngramLaunchRequest } from "./types.js";
@@ -38,6 +44,8 @@ function memorySnapshot(): MemorySpaceSnapshot {
       { path: "drop", policy: "organize-once", mount: null },
     ],
     contracts: {
+      readme: "# Legal memory\n\nLegal research for the owner.\n",
+      summary: "Legal cases, research decisions and precedents.\n",
       read: "# Legal memory routes\n- `memory/cases/`",
       write: "# Legal filing rules\nFile case notes under `memory/cases/`.",
       notes: "# Engram notes\nReview the case taxonomy after three more filings.",
@@ -56,7 +64,10 @@ function memorySnapshot(): MemorySpaceSnapshot {
       hasWork: true,
       inboxPath: "memory/inbox",
       inboxFiles: 2,
-      inboxEntries: ["admitted.md", "new-arrival.md"],
+      inboxEntries: [
+        { name: "admitted.md", sizeBytes: 100 },
+        { name: "new-arrival.md", sizeBytes: 200 },
+      ],
       organizeOnce: [
         {
           zone: "drop",
@@ -103,10 +114,17 @@ function runtimeHarness() {
 }
 
 function ownerRoleLoader() {
-  return vi.fn(async () => "# Legal agent\nProtect the operator's legal memory.\n");
+  return vi.fn(async () => ({
+    content: "# Legal agent\nProtect the operator's legal memory.\n",
+    sourcePath: "/data/agents/legal-agent/ROLE.md",
+  }));
 }
 
-function launchRequest(snapshot: MemorySpaceSnapshot, admission: object = {}): EngramLaunchRequest {
+function launchRequest(
+  snapshot: MemorySpaceSnapshot,
+  admission: object = {},
+  pendingKeys: readonly string[] = ["inbox:admitted.md", "zone:drop:drop/admitted.txt"],
+): EngramLaunchRequest {
   return {
     slug: snapshot.slug,
     sessionKey: "agent:engram:sleep:legal-memory:queue-1",
@@ -115,7 +133,7 @@ function launchRequest(snapshot: MemorySpaceSnapshot, admission: object = {}): E
     pending: {
       hasWork: true,
       inboxFiles: 1,
-      pendingKeys: ["inbox:admitted.md", "zone:drop:drop/admitted.txt"],
+      pendingKeys: [...pendingKeys],
       hasZoneWork: true,
     },
     targetBinding: targetBindingFromMemorySpaceSnapshot(snapshot),
@@ -164,12 +182,72 @@ describe("gateway Engram runtime adapter", () => {
     expect(harness.inspectPending).not.toHaveBeenCalled();
   });
 
+  it("rejects a stale Memory Space provider contract before launch", async () => {
+    const snapshot = memorySnapshot();
+    const staleSnapshot = {
+      ...snapshot,
+      pending: {
+        ...snapshot.pending,
+        inboxEntries: snapshot.pending.inboxEntries.map((entry) => entry.name),
+      },
+      contracts: {
+        read: snapshot.contracts.read,
+        write: snapshot.contracts.write,
+        notes: snapshot.contracts.notes,
+        writeSkill: snapshot.contracts.writeSkill,
+      },
+    } as unknown as MemorySpaceSnapshot;
+    const harness = providerHarness(staleSnapshot);
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+    });
+
+    await expect(adapter.launch(launchRequest(snapshot))).rejects.toThrow(
+      "engram_memory_space_provider_contract_incompatible",
+    );
+    expect(transport.run).not.toHaveBeenCalled();
+  });
+
+  it.each(["", ".", "..", "nested/file.md", "nested\\file.md", "line\nbreak.md", "tick`.md"])(
+    "rejects an unsafe direct-child inbox name %j before launch",
+    async (name) => {
+      const snapshot = memorySnapshot();
+      snapshot.pending.inboxEntries = [{ name, sizeBytes: 10 }];
+      snapshot.pending.pendingKeys = [`inbox:${name}`];
+      const harness = providerHarness(snapshot);
+      const transport = runtimeHarness();
+      const adapter = createGatewayEngramRuntimeAdapter({
+        runtime: transport.runtime,
+        getProvider: () => harness.provider,
+        loadOwnerRole: ownerRoleLoader(),
+      });
+
+      await expect(adapter.launch(launchRequest(snapshot))).rejects.toThrow(
+        "engram_memory_space_provider_contract_incompatible",
+      );
+      expect(transport.run).not.toHaveBeenCalled();
+    },
+  );
+
   it("launches with a frozen target and only the work admitted by the coordinator", async () => {
     const snapshot = memorySnapshot();
     const harness = providerHarness(snapshot);
     const transport = runtimeHarness();
     const admission = { queue: "opaque-authority" };
     const request = launchRequest(snapshot, admission);
+    const finalSnapshot = {
+      ...snapshot,
+      pending: {
+        ...snapshot.pending,
+        inboxEntries: snapshot.pending.inboxEntries.map((entry) =>
+          entry.name === "admitted.md" ? { ...entry, sizeBytes: 333 } : entry,
+        ),
+      },
+    } satisfies MemorySpaceSnapshot;
+    harness.getSnapshot.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(finalSnapshot);
     const loadOwnerRole = ownerRoleLoader();
     const adapter = createGatewayEngramRuntimeAdapter({
       runtime: transport.runtime,
@@ -207,27 +285,33 @@ describe("gateway Engram runtime adapter", () => {
         name: string;
         content: string;
       }>;
-      inboxItems: Array<{ name: string }>;
+      inboxItems: Array<{ name: string; sizeBytes: number }>;
       organizeOnceItems: Array<{ name: string }>;
     };
     expect(contextData.memorySlug).toBe("legal-memory");
     expect(contextData.files.map((file) => file.name)).toEqual([
       "ROLE.md",
+      "README.md",
+      "SUMMARY.md",
       "READ.md",
       "WRITE.md",
       "NOTES.md",
     ]);
     expect(contextData.files.map((file) => file.content)).toEqual([
       "# Legal agent\nProtect the operator's legal memory.\n",
+      snapshot.contracts.readme,
+      snapshot.contracts.summary,
       snapshot.contracts.read,
       snapshot.contracts.write,
       snapshot.contracts.notes,
     ]);
-    expect(contextData.inboxItems).toEqual([{ name: "admitted.md" }]);
+    expect(contextData.inboxItems).toEqual([{ name: "admitted.md", sizeBytes: 333 }]);
     expect(contextData.organizeOnceItems).toEqual([{ name: "admitted.txt" }]);
     expect(contextEntry.text).not.toContain("## Target identity");
     expect(contextEntry.text).not.toContain("## Zone policies");
     expect(contextEntry.text).toContain("## Admitted inbox items (1)");
+    expect(contextEntry.text).toContain('"admitted.md" (333 bytes at launch)');
+    expect(contextEntry.text).not.toContain("100 bytes at launch");
     expect(contextEntry.text).toContain("`memory/inbox/admitted.md`");
     expect(contextEntry.text).toContain("`memory/drop/admitted.txt`");
     expect(contextEntry.text).not.toContain("new-arrival.md");
@@ -236,6 +320,164 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).toContain("Merge legal facts into the relevant case record.");
     expect(contextEntry.text).toContain("# Legal filing rules");
     expect(contextEntry.text).toContain("# Legal memory routes");
+    expect(contextEntry.text).toContain("Scoped workspace tool path: `README.md`");
+    expect(contextEntry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
+  });
+
+  it("injects cleanup only when the synthetic cleanup key remains admitted at launch", async () => {
+    const initial = memorySnapshot();
+    initial.contracts.write = `${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\n\n# Provisional filing rules`;
+    initial.pending.pendingKeys.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+    const final = {
+      ...initial,
+      contracts: {
+        ...initial.contracts,
+        write: `\uFEFF${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\r\n\r\n# Provisional filing rules`,
+      },
+    } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(initial);
+    harness.getSnapshot.mockResolvedValueOnce(initial).mockResolvedValueOnce(final);
+    const transport = runtimeHarness();
+    const loadCleanupPrompt = vi.fn(() => "# Cleanup\nClean safely, then process the inbox.");
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt,
+    });
+
+    await expect(
+      adapter.launch(
+        launchRequest(initial, {}, [
+          "inbox:admitted.md",
+          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+        ]),
+      ),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+
+    expect(loadCleanupPrompt).toHaveBeenCalledOnce();
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    expect((contextEntry.data as { files: Array<{ name: string }> }).files).toContainEqual(
+      expect.objectContaining({ name: "engram-clean.md" }),
+    );
+    expect(contextEntry.data).toMatchObject({ cleanupDue: true });
+    expect(contextEntry.text).toContain("clean first, then process the admitted work");
+  });
+
+  it("injects periodic cleanup from its coordinator-owned synthetic key", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const loadCleanupPrompt = vi.fn(() => "# Periodic cleanup\nClean safely.");
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt,
+    });
+
+    await expect(
+      adapter.launch(
+        launchRequest(snapshot, {}, [
+          "inbox:admitted.md",
+          ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+        ]),
+      ),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+
+    expect(loadCleanupPrompt).toHaveBeenCalledOnce();
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    expect(contextEntry.data).toMatchObject({ cleanupDue: true });
+    expect(contextEntry.text).toContain("# Periodic cleanup");
+  });
+
+  it("omits cleanup when the synthetic cleanup key was not admitted", async () => {
+    const initial = memorySnapshot();
+    initial.contracts.write = `${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\n\n# Provisional filing rules`;
+    const final = { ...initial } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(initial);
+    harness.getSnapshot.mockResolvedValueOnce(initial).mockResolvedValueOnce(final);
+    const transport = runtimeHarness();
+    const loadCleanupPrompt = vi.fn(() => "# Cleanup");
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt,
+    });
+
+    await adapter.launch(launchRequest(initial));
+
+    expect(loadCleanupPrompt).not.toHaveBeenCalled();
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    expect((contextEntry.data as { files: Array<{ name: string }> }).files).not.toContainEqual(
+      expect.objectContaining({ name: "engram-clean.md" }),
+    );
+    expect(contextEntry.data).toMatchObject({ cleanupDue: false });
+  });
+
+  it("rejects launch when an admitted cleanup key disappears before the final snapshot", async () => {
+    const initial = memorySnapshot();
+    initial.contracts.write = `${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\n\n# Provisional filing rules`;
+    initial.pending.pendingKeys.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+    const final = {
+      ...initial,
+      contracts: {
+        ...initial.contracts,
+        write: "# Established filing rules",
+      },
+      pending: {
+        ...initial.pending,
+        pendingKeys: initial.pending.pendingKeys.filter(
+          (key) => key !== MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+        ),
+      },
+    } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(initial);
+    harness.getSnapshot.mockResolvedValueOnce(initial).mockResolvedValueOnce(final);
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt: () => "# Cleanup",
+    });
+
+    await expect(
+      adapter.launch(
+        launchRequest(initial, {}, [
+          "inbox:admitted.md",
+          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+        ]),
+      ),
+    ).rejects.toThrow("memory_space_pending_changed_before_launch");
+    expect(transport.run).not.toHaveBeenCalled();
+  });
+
+  it("fails safely when cleanup instructions are unavailable", async () => {
+    const snapshot = memorySnapshot();
+    snapshot.contracts.write = `${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\n\n# Provisional filing rules`;
+    snapshot.pending.pendingKeys.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt: () => {
+        throw new Error("engram_cleanup_prompt_unavailable");
+      },
+    });
+
+    await expect(
+      adapter.launch(
+        launchRequest(snapshot, {}, [
+          "inbox:admitted.md",
+          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+        ]),
+      ),
+    ).rejects.toThrow("engram_cleanup_prompt_unavailable");
+    expect(transport.run).not.toHaveBeenCalled();
   });
 
   it("omits owner role loading for a shared Memory Space", async () => {
@@ -261,6 +503,8 @@ describe("gateway Engram runtime adapter", () => {
     expect(loadOwnerRole).not.toHaveBeenCalled();
     const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
     expect((contextEntry.data as { files: Array<{ name: string }> }).files).toEqual([
+      expect.objectContaining({ name: "README.md" }),
+      expect.objectContaining({ name: "SUMMARY.md" }),
       expect.objectContaining({ name: "READ.md" }),
       expect.objectContaining({ name: "WRITE.md" }),
     ]);
@@ -323,7 +567,7 @@ describe("gateway Engram runtime adapter", () => {
 
   it("rejects launch when any admitted pending key has disappeared", async () => {
     const snapshot = memorySnapshot();
-    snapshot.pending.inboxEntries = ["new-arrival.md"];
+    snapshot.pending.inboxEntries = [{ name: "new-arrival.md", sizeBytes: 200 }];
     snapshot.pending.inboxFiles = 1;
     snapshot.pending.pendingKeys = [
       "inbox:new-arrival.md",

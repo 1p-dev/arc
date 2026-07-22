@@ -1,18 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bot, Save, Search, ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-
-import {
-  clearEngramCooldown,
-  reenableEngram,
-  updateEngramCoordinatorSettings,
-  updateEngramMemorySettings,
-  type EngramCoordinatorSettings,
-  type EngramCoordinatorSnapshot,
-  type EngramMemorySpaceSnapshot,
-} from "@/gateway/engramCoordinatorApi";
-import { useGateway } from "@/gateway/hooks";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,10 +17,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import {
+  clearEngramCooldown,
+  reenableEngram,
+  updateEngramCoordinatorSettings,
+  updateEngramMemorySettings,
+  type EngramCoordinatorSettings,
+  type EngramCoordinatorSnapshot,
+  type EngramMemorySpaceSnapshot,
+} from "@/gateway/engramCoordinatorApi";
+import { useGateway } from "@/gateway/hooks";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { formatEngramMemoryFaultGuidance, formatEngramTime } from "@/lib/engram-format";
 import { cn } from "@/lib/utils";
 import { EngramSection } from "./EngramPrimitives";
-import { formatEngramTime } from "@/lib/engram-format";
 
 function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
@@ -63,14 +62,16 @@ function draftFrom(settings: EngramCoordinatorSettings): SettingsDraft {
 }
 
 function sameDraft(left: SettingsDraft, right: SettingsDraft): boolean {
-  return left.enabled === right.enabled &&
+  return (
+    left.enabled === right.enabled &&
     left.operatorPaused === right.operatorPaused &&
     left.maxConcurrent === right.maxConcurrent &&
     left.scanIntervalSeconds === right.scanIntervalSeconds &&
     left.minStartIntervalMinutes === right.minStartIntervalMinutes &&
     left.pauseOnResourcePressure === right.pauseOnResourcePressure &&
     left.pauseOnLowCapacity === right.pauseOnLowCapacity &&
-    left.capacityReservePercent === right.capacityReservePercent;
+    left.capacityReservePercent === right.capacityReservePercent
+  );
 }
 
 function ToggleSetting({
@@ -91,10 +92,18 @@ function ToggleSetting({
   return (
     <div className="flex items-start justify-between gap-4 py-3">
       <div className="min-w-0">
-        <Label htmlFor={id} className="text-sm font-medium text-foreground">{label}</Label>
+        <Label htmlFor={id} className="text-sm font-medium text-foreground">
+          {label}
+        </Label>
         <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
       </div>
-      <Switch id={id} name={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+      <Switch
+        id={id}
+        name={id}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+      />
     </div>
   );
 }
@@ -123,7 +132,9 @@ function NumberSetting({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0 flex-1">
-        <Label htmlFor={id} className="text-sm font-medium text-foreground">{label}</Label>
+        <Label htmlFor={id} className="text-sm font-medium text-foreground">
+          {label}
+        </Label>
         <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
       </div>
       <div className="grid justify-items-end gap-1">
@@ -172,10 +183,19 @@ function CoordinatorSettingsForm({
   const [saving, setSaving] = useState(false);
   const circuitDisabled = settings.circuitDisabledAt !== null;
   const dirty = !sameDraft(draft, baseline);
-  const valid = Number.isInteger(draft.maxConcurrent) && draft.maxConcurrent >= 1 && draft.maxConcurrent <= 8 &&
-    Number.isInteger(draft.scanIntervalSeconds) && draft.scanIntervalSeconds >= 10 && draft.scanIntervalSeconds <= 3600 &&
-    Number.isInteger(draft.minStartIntervalMinutes) && draft.minStartIntervalMinutes >= 60 && draft.minStartIntervalMinutes <= 10080 &&
-    Number.isInteger(draft.capacityReservePercent) && draft.capacityReservePercent >= 0 && draft.capacityReservePercent <= 100;
+  const valid =
+    Number.isInteger(draft.maxConcurrent) &&
+    draft.maxConcurrent >= 1 &&
+    draft.maxConcurrent <= 8 &&
+    Number.isInteger(draft.scanIntervalSeconds) &&
+    draft.scanIntervalSeconds >= 10 &&
+    draft.scanIntervalSeconds <= 3600 &&
+    Number.isInteger(draft.minStartIntervalMinutes) &&
+    draft.minStartIntervalMinutes >= 60 &&
+    draft.minStartIntervalMinutes <= 10080 &&
+    Number.isInteger(draft.capacityReservePercent) &&
+    draft.capacityReservePercent >= 0 &&
+    draft.capacityReservePercent <= 100;
   const patch = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
@@ -198,7 +218,9 @@ function CoordinatorSettingsForm({
       toast.success("Engram settings saved.");
       refresh();
     } catch (reason) {
-      toast.error(`Could not save Engram settings: ${errorMessage(reason)}`, { duration: Infinity });
+      toast.error(`Could not save Engram settings: ${errorMessage(reason)}`, {
+        duration: Infinity,
+      });
     } finally {
       setSaving(false);
     }
@@ -211,12 +233,16 @@ function CoordinatorSettingsForm({
         description="Global scheduling and safeguards for every Memory Space."
         action={
           <Button type="button" size="sm" onClick={() => void save()} disabled={saving || !dirty}>
-            <Save aria-hidden className="mr-1.5 h-3.5 w-3.5" /> {saving ? "Saving…" : "Save changes"}
+            <Save aria-hidden className="mr-1.5 h-3.5 w-3.5" />{" "}
+            {saving ? "Saving…" : "Save changes"}
           </Button>
         }
       >
         {!valid ? (
-          <div role="alert" className="border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+          <div
+            role="alert"
+            className="border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+          >
             Fix the highlighted settings before saving.
           </div>
         ) : null}
@@ -224,7 +250,11 @@ function CoordinatorSettingsForm({
           <ToggleSetting
             id="engram-enabled"
             label="Engram enabled"
-            description={circuitDisabled ? "The safety circuit is locked. Use the reviewed re-enable action below." : "Allow the coordinator to start eligible sleep runs."}
+            description={
+              circuitDisabled
+                ? "The safety circuit is locked. Use the reviewed re-enable action below."
+                : "Allow the coordinator to start eligible sleep runs."
+            }
             checked={draft.enabled}
             disabled={circuitDisabled}
             onCheckedChange={(value) => patch("enabled", value)}
@@ -270,7 +300,8 @@ function CoordinatorSettingsForm({
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">Health watchdog</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Fixed safety boundary: ask after 10 minutes, then stop and fault the run if no checkpoint arrives within 5 minutes.
+                Fixed safety boundary: ask after 10 minutes, then stop and fault the run if no
+                checkpoint arrives within 5 minutes.
               </p>
             </div>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">10 + 5 min</span>
@@ -335,7 +366,9 @@ function SafetyControls({
     setWorking("reenable");
     try {
       await reenableEngram(gateway);
-      toast.success("Engram re-enabled. The circuit and failure streak were reset; the next run will start alone as probation.");
+      toast.success(
+        "Engram re-enabled. The circuit and failure streak were reset; the next run will start alone as probation.",
+      );
       refresh();
     } catch (reason) {
       toast.error(`Could not re-enable Engram: ${errorMessage(reason)}`, { duration: Infinity });
@@ -345,41 +378,58 @@ function SafetyControls({
   };
 
   return (
-    <EngramSection title="Safety circuit" description="Operator-only recovery after suspicious or unverified runs.">
+    <EngramSection
+      title="Safety circuit"
+      description="Operator-only recovery after suspicious or unverified runs."
+    >
       <div className="divide-y divide-border px-4">
         <div className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">Current failure streak</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {settings.consecutiveFailures} of 7. Only a verified success from a later probation run resets this streak.
+              {settings.consecutiveFailures} of 7. Only a verified success from a later probation
+              run resets this streak.
             </p>
-            {settings.lastFailureReason ? <p className="mt-1 break-words text-xs text-destructive">{settings.lastFailureReason}</p> : null}
+            {settings.lastFailureReason ? (
+              <p className="mt-1 break-words text-xs text-destructive">
+                {settings.lastFailureReason}
+              </p>
+            ) : null}
           </div>
-          <span className="text-2xl font-semibold tabular-nums text-foreground">{settings.consecutiveFailures}/7</span>
+          <span className="text-2xl font-semibold tabular-nums text-foreground">
+            {settings.consecutiveFailures}/7
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div>
             <p className="text-sm font-medium text-foreground">24-hour safety cooldown</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {cooldownActive ? `New starts are paused until ${formatEngramTime(settings.cooldownUntil)}.` : "No safety cooldown is active."}
+              {cooldownActive
+                ? `New starts are paused until ${formatEngramTime(settings.cooldownUntil)}.`
+                : "No safety cooldown is active."}
             </p>
           </div>
           {cooldownActive ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button type="button" size="sm" variant="outline" disabled={working !== null}>Clear cooldown</Button>
+                <Button type="button" size="sm" variant="outline" disabled={working !== null}>
+                  Clear cooldown
+                </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>Clear the safety cooldown?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This allows one probationary run to start early. It does not reset the failure streak, and another unverified run will stop Engram again.
+                    This allows one probationary run to start early. It does not reset the failure
+                    streak, and another unverified run will stop Engram again.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Keep cooldown</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void clearCooldown()}>Clear cooldown</AlertDialogAction>
+                  <AlertDialogAction onClick={() => void clearCooldown()}>
+                    Clear cooldown
+                  </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -394,23 +444,31 @@ function SafetyControls({
                 <p className="text-sm font-medium text-foreground">Engram is safety-locked</p>
               </div>
               <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
-                Re-enable only after reviewing the seven consecutive failed runs and correcting their shared cause. This resets the circuit and failure streak; the next run starts alone as probation.
+                Re-enable only after reviewing the seven consecutive failed runs and correcting
+                their shared cause. This resets the circuit and failure streak; the next run starts
+                alone as probation.
               </p>
             </div>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button type="button" size="sm" variant="destructive" disabled={working !== null}>Re-enable Engram</Button>
+                <Button type="button" size="sm" variant="destructive" disabled={working !== null}>
+                  Re-enable Engram
+                </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>Re-enable Engram?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    The coordinator was disabled after seven consecutive failed runs. Re-enabling resets the circuit and failure streak, then permits one probationary run to start alone.
+                    The coordinator was disabled after seven consecutive failed runs. Re-enabling
+                    resets the circuit and failure streak, then permits one probationary run to
+                    start alone.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Keep disabled</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void reenable()}>Re-enable Engram</AlertDialogAction>
+                  <AlertDialogAction onClick={() => void reenable()}>
+                    Re-enable Engram
+                  </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -443,7 +501,8 @@ function MemorySpaceSettingsRow({
   const [files, setFiles] = useState(space.thresholdFiles);
   const [minutes, setMinutes] = useState(space.thresholdMinutes);
   const [saving, setSaving] = useState(false);
-  const dirty = enabled !== baseline.enabled || files !== baseline.files || minutes !== baseline.minutes;
+  const dirty =
+    enabled !== baseline.enabled || files !== baseline.files || minutes !== baseline.minutes;
   const filesInvalid = !Number.isInteger(files) || files < 1 || files > 1_000_000;
   const minutesInvalid = !Number.isInteger(minutes) || minutes < 1 || minutes > 5_256_000;
   const valid = !filesInvalid && !minutesInvalid;
@@ -473,7 +532,9 @@ function MemorySpaceSettingsRow({
       toast.success(`Saved sleep settings for ${space.title || space.slug}.`);
       refresh();
     } catch (reason) {
-      toast.error(`Could not save ${space.title || space.slug}: ${errorMessage(reason)}`, { duration: Infinity });
+      toast.error(`Could not save ${space.title || space.slug}: ${errorMessage(reason)}`, {
+        duration: Infinity,
+      });
     } finally {
       setSaving(false);
     }
@@ -496,21 +557,27 @@ function MemorySpaceSettingsRow({
         >
           {space.title || space.slug}
         </Link>
-        <p title={space.slug} className="mt-0.5 max-w-full truncate text-xs text-muted-foreground">{space.slug}</p>
+        <p title={space.slug} className="mt-0.5 max-w-full truncate text-xs text-muted-foreground">
+          {space.slug}
+        </p>
         {space.faultAt ? (
           <p className="mt-1 line-clamp-2 break-words text-xs text-amber-700 dark:text-amber-300">
-            Last run failed. Sleep remains enabled unless you switch it off. {space.faultReason ?? ""}
+            Last run failed. {formatEngramMemoryFaultGuidance(space)} {space.faultReason ?? ""}
           </p>
         ) : null}
       </div>
       <div className="flex items-center gap-2">
         <Switch id={enabledId} name={enabledId} checked={enabled} onCheckedChange={setEnabled} />
-        <Label htmlFor={enabledId} className="text-xs">{enabled ? "On" : "Off"}</Label>
+        <Label htmlFor={enabledId} className="text-xs">
+          {enabled ? "On" : "Off"}
+        </Label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="grid gap-1">
           <div className="flex items-center gap-2">
-            <Label htmlFor={filesId} className="text-xs text-muted-foreground">Files</Label>
+            <Label htmlFor={filesId} className="text-xs text-muted-foreground">
+              Files
+            </Label>
             <Input
               id={filesId}
               name={filesId}
@@ -536,7 +603,9 @@ function MemorySpaceSettingsRow({
         </div>
         <div className="grid gap-1">
           <div className="flex items-center gap-2">
-            <Label htmlFor={minutesId} className="text-xs text-muted-foreground">Minutes</Label>
+            <Label htmlFor={minutesId} className="text-xs text-muted-foreground">
+              Minutes
+            </Label>
             <Input
               id={minutesId}
               name={minutesId}
@@ -562,7 +631,13 @@ function MemorySpaceSettingsRow({
         </div>
       </div>
       <div>
-        <Button type="button" size="sm" variant="outline" disabled={!dirty || saving} onClick={() => void save()}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!dirty || saving}
+          onClick={() => void save()}
+        >
           {saving ? "Saving…" : "Save schedule"}
         </Button>
       </div>
@@ -590,14 +665,13 @@ export function EngramSettings({
   const spaces = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     if (!needle) return snapshot.memorySpaces.items;
-    return snapshot.memorySpaces.items.filter((space) =>
-      space.slug.toLocaleLowerCase().includes(needle) ||
-      (space.title ?? "").toLocaleLowerCase().includes(needle));
+    return snapshot.memorySpaces.items.filter(
+      (space) =>
+        space.slug.toLocaleLowerCase().includes(needle) ||
+        (space.title ?? "").toLocaleLowerCase().includes(needle),
+    );
   }, [query, snapshot.memorySpaces.items]);
-  const visibleSpaceSlugs = useMemo(
-    () => new Set(spaces.map((space) => space.slug)),
-    [spaces],
-  );
+  const visibleSpaceSlugs = useMemo(() => new Set(spaces.map((space) => space.slug)), [spaces]);
   const reportSpaceDirty = useCallback((slug: string, dirty: boolean) => {
     setDirtySpaceSlugs((current) => {
       const alreadyDirty = current.has(slug);
@@ -629,12 +703,15 @@ export function EngramSettings({
         description="Model choice belongs to the normal Model Routing system, scoped to the reserved Engram agent."
         action={
           <Button asChild size="sm" variant="outline">
-            <Link to="/agents/engram"><Bot aria-hidden className="mr-1.5 h-3.5 w-3.5" /> Open agent</Link>
+            <Link to="/agents/engram">
+              <Bot aria-hidden className="mr-1.5 h-3.5 w-3.5" /> Open agent
+            </Link>
           </Button>
         }
       >
         <div className="px-4 py-3 text-xs text-muted-foreground">
-          Use the Engram agent page to inspect its system identity and choose the routed model. There is no separate model setting here.
+          Use the Engram agent page to inspect its system identity and choose the routed model.
+          There is no separate model setting here.
         </div>
       </EngramSection>
 
@@ -643,8 +720,19 @@ export function EngramSettings({
         description={`Each space can opt out or choose its own file and time thresholds. The global ${snapshot.settings.minStartIntervalMinutes}-minute minimum start interval still applies.`}
         action={
           <div className="relative">
-            <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input name="engram-memory-search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a Memory Space…" aria-label="Find a Memory Space" className="h-8 w-56 pl-8 text-xs" />
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              name="engram-memory-search"
+              autoComplete="off"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Find a Memory Space…"
+              aria-label="Find a Memory Space"
+              className="h-8 w-56 pl-8 text-xs"
+            />
           </div>
         }
       >
@@ -674,16 +762,21 @@ export function EngramSettings({
         )}
         {snapshot.memorySpaces.hasMore ? (
           <div className="border-t border-border px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
-            Showing the first {snapshot.memorySpaces.items.length} of {snapshot.memorySpaces.total} Memory Spaces.
+            Showing the first {snapshot.memorySpaces.items.length} of {snapshot.memorySpaces.total}{" "}
+            Memory Spaces.
           </div>
         ) : null}
       </EngramSection>
 
       {snapshot.settings.lastFailureAt ? (
         <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <AlertTriangle
+            aria-hidden
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+          />
           <p className="min-w-0 break-words text-xs text-muted-foreground">
-            Last suspicious failure: {formatEngramTime(snapshot.settings.lastFailureAt)}. {snapshot.settings.lastFailureReason ?? "No reason was recorded."}
+            Last suspicious failure: {formatEngramTime(snapshot.settings.lastFailureAt)}.{" "}
+            {snapshot.settings.lastFailureReason ?? "No reason was recorded."}
           </p>
         </div>
       ) : null}

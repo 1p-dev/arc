@@ -22,7 +22,7 @@ export function MemorySleepFaults() {
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">Memory sleep needs attention</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            The last sleep run failed for {faulted.length} Memory Space{faulted.length === 1 ? "" : "s"}. A fault does not switch sleep off; Engram retries after its global safety pause unless an operator disables that space.
+            The last sleep run failed for {faulted.length} Memory Space{faulted.length === 1 ? "" : "s"}. Only a confirmed permanent fault confined to one space switches sleep off there; every other failure leaves the space enabled while Engram follows its global safety pause.
           </p>
         </div>
       </div>
@@ -37,6 +37,11 @@ export function MemorySleepFaults() {
               <div className="break-words text-sm font-medium text-foreground">{system.title || system.slug}</div>
               <div className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">
                 {system.sleep_fault_reason || "The last sleep run failed and requires review."}
+              </div>
+              <div className="mt-1 text-xs font-medium text-foreground/80">
+                {system.sleep_enabled === false
+                  ? "Sleep is off for this Memory Space. Repair it, then re-enable sleep."
+                  : "Sleep remains enabled. Engram will retry after any global safety pause."}
               </div>
             </div>
             <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none" />

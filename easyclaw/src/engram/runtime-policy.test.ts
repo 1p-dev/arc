@@ -2,46 +2,97 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assertEngramEmbeddedRuntime,
   clampEngramTools,
-  isAdmittedEngramSessionContextTurn,
   ensureRuntimePluginsLoadedForAgent,
   ENGRAM_COMPLETION_TOOL_NAME,
   ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR,
   ENGRAM_NATIVE_TOOL_NAMES,
   ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR,
+  isAdmittedEngramNativeToolTurn,
   resolveGenericPluginHookRunner,
+  resolveSystemEntryToolDisable,
   shouldAppendMidTurnPrompt,
 } from "./runtime-policy.js";
 
 type TestTool = { name: string; source: "native" | "bundle" };
 
 describe("Engram runtime policy", () => {
-  it("retains tools only for the typed context of a coordinator-admitted Engram run", () => {
+  it("retains tools only for admitted Engram run and health system entries", () => {
     const admission = {};
 
-    expect(
-      isAdmittedEngramSessionContextTurn({
-        agentId: "engram",
-        lane: "engram",
-        inputType: "engram-session-context",
-        admission,
-      }),
-    ).toBe(true);
+    for (const input of [
+      { inputType: "engram-session-context", inputDataKind: undefined },
+      { inputType: "system-notice", inputDataKind: "engram-health-check" },
+    ]) {
+      expect(
+        isAdmittedEngramNativeToolTurn({
+          agentId: "engram",
+          lane: "engram",
+          ...input,
+          admission,
+        }),
+        input.inputType,
+      ).toBe(true);
+    }
     for (const change of [
       { agentId: "main" },
       { lane: "main" },
-      { inputType: "system-notice" },
+      { inputType: "mode-change" },
+      { inputDataKind: "unrelated-notice" },
       { admission: undefined },
     ]) {
       expect(
-        isAdmittedEngramSessionContextTurn({
+        isAdmittedEngramNativeToolTurn({
           agentId: "engram",
           lane: "engram",
-          inputType: "engram-session-context",
+          inputType: "system-notice",
+          inputDataKind: "engram-health-check",
           admission,
           ...change,
         }),
       ).toBe(false);
     }
+  });
+
+  it("keeps ordinary system turns tool-disabled", () => {
+    const admittedHealthTurn = {
+      agentId: "engram",
+      lane: "engram",
+      inputType: "system-notice",
+      inputDataKind: "engram-health-check",
+      admission: {},
+    };
+
+    expect(resolveSystemEntryToolDisable(admittedHealthTurn)).toBeUndefined();
+    expect(
+      resolveSystemEntryToolDisable({
+        ...admittedHealthTurn,
+        inputDataKind: "unrelated-notice",
+      }),
+    ).toBe(true);
+    expect(
+      resolveSystemEntryToolDisable({
+        agentId: "engram",
+        lane: "engram",
+        inputType: "system-notice",
+        inputDataKind: "engram-health-check",
+        admission: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      resolveSystemEntryToolDisable({
+        ...admittedHealthTurn,
+        agentId: "main",
+      }),
+    ).toBe(true);
+    expect(
+      resolveSystemEntryToolDisable({
+        agentId: "main",
+        lane: undefined,
+        inputType: "gateway-restart",
+        inputDataKind: undefined,
+        admission: undefined,
+      }),
+    ).toBeUndefined();
   });
 
   const tools: TestTool[] = [

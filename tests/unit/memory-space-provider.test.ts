@@ -4,13 +4,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   registerProvider: vi.fn(),
   readCanonicalBundledSkill: vi.fn(),
   settingsError: null as Error | null,
+  foldSourceId: "fold:travel-memory-fold" as string | null,
   row: {
     memory_id: "11111111-1111-4111-8111-111111111111",
     binding_version: 4,
@@ -61,7 +62,10 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
   memorySystemPendingWork: vi.fn(() => ({
     hasWork: true,
     inboxFiles: 2,
-    inboxEntries: ["flight.md", "hotel.md"],
+    inboxEntries: [
+      { name: "flight.md", sizeBytes: 128 },
+      { name: "hotel.md", sizeBytes: 256 },
+    ],
     organizeOnce: [{ zone: "user", newFiles: ["user/visa.pdf"] }],
   })),
   pendingWorkSnapshot: vi.fn(() => [
@@ -70,6 +74,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
     "zone:user:user/visa.pdf",
   ]),
   readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
+  readOptionalMemorySystemSleepSummary: vi.fn(() => "Canonical travel summary.\n"),
   readOptionalMemorySystemSleepNotes: vi.fn(() => "# Engram notes"),
   readSettingsForSleep: vi.fn(() => {
     if (mocks.settingsError) throw mocks.settingsError;
@@ -90,7 +95,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
 }));
 
 vi.mock("../../plugin/src/context-sources.js", () => ({
-  resolveMemorySystemFoldSourceId: vi.fn(() => "fold:travel-memory-fold"),
+  resolveMemorySystemFoldSourceId: vi.fn(() => mocks.foldSourceId),
 }));
 
 vi.mock("../../plugin/src/projects.js", () => ({
@@ -107,9 +112,7 @@ vi.mock("../../plugin/src/skills-sync.js", () => ({
 }));
 
 vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
-  workspaceList: vi.fn(async () => [
-    { id: "workspace-1", localPath: mocks.workspaceRoot },
-  ]),
+  workspaceList: vi.fn(async () => [{ id: "workspace-1", localPath: mocks.workspaceRoot }]),
 }));
 
 vi.mock("../../plugin/src/tools/context-search.js", () => ({
@@ -119,12 +122,12 @@ vi.mock("../../plugin/src/tools/context-search.js", () => ({
   })),
 }));
 
+import { assertEngramManifestWriteIsMonotonic } from "../../easyclaw/src/engram/mutation-policy.js";
+import { targetBindingFromMemorySpaceSnapshot } from "../../easyclaw/src/engram/target-binding.js";
 import {
   createMemorySpaceProvider,
   createMemorySpaceProviderService,
 } from "../../plugin/src/memory-space-provider.js";
-import { assertEngramManifestWriteIsMonotonic } from "../../easyclaw/src/engram/mutation-policy.js";
-import { targetBindingFromMemorySpaceSnapshot } from "../../easyclaw/src/engram/target-binding.js";
 
 describe("Memory Space provider", () => {
   beforeEach(() => {
@@ -133,6 +136,7 @@ describe("Memory Space provider", () => {
     mocks.registerProvider.mockImplementation(() => mocks.unregister);
     mocks.readCanonicalBundledSkill.mockResolvedValue("File durable travel facts by subject.");
     mocks.settingsError = null;
+    mocks.foldSourceId = "fold:travel-memory-fold";
     mocks.workspaceRoot = mkdtempSync(join(tmpdir(), "memory-provider-"));
     mocks.root = join(mocks.workspaceRoot, "memory-spaces", "travel-memory");
     mocks.row.workspace_path = mocks.workspaceRoot;
@@ -160,39 +164,44 @@ describe("Memory Space provider", () => {
         legacySleep: expect.objectContaining({ enabled: true, thresholdFiles: 12 }),
       }),
     ]);
-    expect(snapshot).toEqual(expect.objectContaining({
-      id: mocks.row.memory_id,
-      layout: "two-zone",
-      indexedRoot: "memory",
-      nestedRoots: ["nested-space"],
-      pending: {
-        hasWork: true,
-        inboxPath: "memory/inbox",
-        inboxFiles: 2,
-        inboxEntries: ["flight.md", "hotel.md"],
-        organizeOnce: [{ zone: "user", newFiles: ["user/visa.pdf"] }],
-        pendingKeys: [
-          "inbox:flight.md",
-          "inbox:hotel.md",
-          "zone:user:user/visa.pdf",
-        ],
-      },
-      contracts: {
-        read: "# READ.md",
-        write: "# WRITE.md",
-        notes: "# Engram notes",
-        writeSkill: {
-          name: "memory-style-agent-history",
-          body: "File durable travel facts by subject.",
+    expect(snapshot).toEqual(
+      expect.objectContaining({
+        id: mocks.row.memory_id,
+        layout: "two-zone",
+        indexedRoot: "memory",
+        nestedRoots: ["nested-space"],
+        pending: {
+          hasWork: true,
+          inboxPath: "memory/inbox",
+          inboxFiles: 2,
+          inboxEntries: [
+            { name: "flight.md", sizeBytes: 128 },
+            { name: "hotel.md", sizeBytes: 256 },
+          ],
+          organizeOnce: [{ zone: "user", newFiles: ["user/visa.pdf"] }],
+          pendingKeys: ["inbox:flight.md", "inbox:hotel.md", "zone:user:user/visa.pdf"],
         },
-      },
-      projectAssociations: [{ id: "testing", name: "Testing" }],
-    }));
-    expect(snapshot?.workspace).toEqual(expect.objectContaining({
-      id: "workspace-1",
-      basePath: "memory-spaces/travel-memory",
-      canonicalRoot: realpathSync.native(mocks.root),
-    }));
+        contracts: {
+          readme: "# README.md",
+          summary: "Canonical travel summary.\n",
+          read: "# READ.md",
+          write: "# WRITE.md",
+          notes: "# Engram notes",
+          writeSkill: {
+            name: "memory-style-agent-history",
+            body: "File durable travel facts by subject.",
+          },
+        },
+        projectAssociations: [{ id: "testing", name: "Testing" }],
+      }),
+    );
+    expect(snapshot?.workspace).toEqual(
+      expect.objectContaining({
+        id: "workspace-1",
+        basePath: "memory-spaces/travel-memory",
+        canonicalRoot: realpathSync.native(mocks.root),
+      }),
+    );
     expect(snapshot?.zones).toContainEqual({
       path: "drive",
       policy: "untouched",
@@ -229,8 +238,9 @@ describe("Memory Space provider", () => {
       from: "memory/concepts/travel.md",
       path: "memory/concepts/portugal.md",
     });
-    expect(readFileSync(join(mocks.root, "memory", "concepts", "portugal.md"), "utf8"))
-      .toBe("Lisbon in October");
+    expect(readFileSync(join(mocks.root, "memory", "concepts", "portugal.md"), "utf8")).toBe(
+      "Lisbon in October",
+    );
     expect(beforeCommit).toHaveBeenCalledTimes(3);
 
     await provider.files.delete({
@@ -239,6 +249,139 @@ describe("Memory Space provider", () => {
       beforeCommit,
     });
     expect(beforeCommit).toHaveBeenCalledTimes(4);
+  });
+
+  it("creates and deletes one exact directory and runs the commit guard", async () => {
+    const provider = createMemorySpaceProvider();
+    const beforeCommit = vi.fn();
+    const concepts = join(mocks.root, "memory", "concepts");
+    const directory = join(concepts, "people");
+    mkdirSync(concepts, { recursive: true });
+
+    await expect(
+      provider.files.createDirectory({
+        selector: { id: mocks.row.memory_id },
+        path: "memory/concepts/people",
+        beforeCommit,
+      }),
+    ).resolves.toEqual({ path: "memory/concepts/people" });
+    expect(existsSync(directory)).toBe(true);
+
+    await expect(
+      provider.files.deleteDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/people",
+        beforeCommit,
+      }),
+    ).resolves.toEqual({ path: "memory/concepts/people" });
+    expect(existsSync(directory)).toBe(false);
+    expect(beforeCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires the exact parent and rejects an existing directory path", async () => {
+    const provider = createMemorySpaceProvider();
+    const concepts = join(mocks.root, "memory", "concepts");
+    mkdirSync(join(concepts, "existing"), { recursive: true });
+
+    await expect(
+      provider.files.createDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/missing/child",
+      }),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(existsSync(join(mocks.root, "memory", "missing"))).toBe(false);
+
+    await expect(
+      provider.files.createDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/existing",
+      }),
+    ).rejects.toThrow("workspace_path_exists");
+  });
+
+  it("rejects creation when the parent identity changes during the commit guard", async () => {
+    const provider = createMemorySpaceProvider();
+    const parent = join(mocks.root, "memory", "concepts", "parent");
+    const displacedParent = join(mocks.root, "memory", "concepts", "displaced-parent");
+    const target = join(parent, "child");
+    mkdirSync(parent, { recursive: true });
+    const beforeCommit = vi.fn(() => {
+      renameSync(parent, displacedParent);
+      mkdirSync(parent);
+    });
+
+    await expect(
+      provider.files.createDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/parent/child",
+        beforeCommit,
+      }),
+    ).rejects.toThrow("workspace_directory_parent_changed");
+    expect(beforeCommit).toHaveBeenCalledOnce();
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(join(displacedParent, "child"))).toBe(false);
+  });
+
+  it("rejects deletion of a non-empty directory before the commit guard", async () => {
+    const provider = createMemorySpaceProvider();
+    const beforeCommit = vi.fn();
+    const directory = join(mocks.root, "memory", "concepts", "occupied");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "note.md"), "keep");
+
+    await expect(
+      provider.files.deleteDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/occupied",
+        beforeCommit,
+      }),
+    ).rejects.toThrow("workspace_directory_not_empty");
+    expect(beforeCommit).not.toHaveBeenCalled();
+    expect(existsSync(directory)).toBe(true);
+  });
+
+  it("rechecks directory emptiness after the commit guard", async () => {
+    const provider = createMemorySpaceProvider();
+    const directory = join(mocks.root, "memory", "concepts", "raced");
+    const racedFile = join(directory, "late.md");
+    mkdirSync(directory, { recursive: true });
+    const beforeCommit = vi.fn(() => writeFileSync(racedFile, "arrived during commit"));
+
+    await expect(
+      provider.files.deleteDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/raced",
+        beforeCommit,
+      }),
+    ).rejects.toThrow("workspace_directory_not_empty");
+    expect(beforeCommit).toHaveBeenCalledOnce();
+    expect(readFileSync(racedFile, "utf8")).toBe("arrived during commit");
+  });
+
+  it("refuses directory creation and deletion through symlinks or junctions", async () => {
+    const provider = createMemorySpaceProvider();
+    const concepts = join(mocks.root, "memory", "concepts");
+    const outside = join(mocks.workspaceRoot, "outside-directories");
+    const alias = join(concepts, "outside-directory");
+    mkdirSync(concepts, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, alias, process.platform === "win32" ? "junction" : "dir");
+
+    await expect(
+      provider.files.createDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/outside-directory/escaped",
+      }),
+    ).rejects.toThrow("invalid_workspace_path");
+    expect(existsSync(join(outside, "escaped"))).toBe(false);
+
+    await expect(
+      provider.files.deleteDirectory({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/outside-directory",
+      }),
+    ).rejects.toThrow("invalid_workspace_path");
+    expect(existsSync(outside)).toBe(true);
   });
 
   it("serialises competing organize-once manifest guards through commit", async () => {
@@ -258,13 +401,14 @@ describe("Memory Space provider", () => {
     };
     const contentA = JSON.stringify(["user/settled.md", "user/a.md"]);
     const contentB = JSON.stringify(["user/settled.md", "user/b.md"]);
-    const guardedWrite = (content: string) => provider.files.write({
-      selector: { id: current.id },
-      path: manifestPath,
-      content,
-      beforeCommit: () =>
-        assertEngramManifestWriteIsMonotonic(target, mocks.root, manifestPath, content),
-    });
+    const guardedWrite = (content: string) =>
+      provider.files.write({
+        selector: { id: current.id },
+        path: manifestPath,
+        content,
+        beforeCommit: () =>
+          assertEngramManifestWriteIsMonotonic(target, mocks.root, manifestPath, content),
+      });
 
     const results = await Promise.allSettled([guardedWrite(contentA), guardedWrite(contentB)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -292,20 +436,81 @@ describe("Memory Space provider", () => {
     ]);
   });
 
+  it("exposes structured classifications for certainly local provider faults", async () => {
+    const provider = createMemorySpaceProvider();
+    mocks.settingsError = new Error("engram_sleep_settings_invalid_json");
+
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "configuration",
+        code: "memory_settings_invalid",
+        reason: expect.any(String),
+        remediation: expect.any(String),
+      },
+    });
+
+    mocks.settingsError = null;
+    mocks.foldSourceId = null;
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "fold",
+        code: "memory_fold_source_missing",
+        reason: expect.any(String),
+        remediation: expect.any(String),
+      },
+    });
+
+    mocks.foldSourceId = "fold:travel-memory-fold";
+    rmSync(mocks.root, { recursive: true, force: true });
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "target_access",
+        code: "memory_space_root_missing",
+        reason: expect.any(String),
+        remediation: expect.any(String),
+      },
+    });
+  });
+
+  it("leaves an unknown ENOENT read error unclassified while the root still exists", async () => {
+    const transientReadError = Object.assign(new Error("temporary settings read failure"), {
+      code: "ENOENT",
+    });
+    mocks.settingsError = transientReadError;
+
+    await expect(createMemorySpaceProvider().getSnapshot({ slug: mocks.row.slug })).rejects.toBe(
+      transientReadError,
+    );
+    expect(transientReadError).not.toHaveProperty("engramFailure");
+  });
+
   it("refuses reads and writes into a nested Memory Space", async () => {
     const provider = createMemorySpaceProvider();
     mkdirSync(join(mocks.root, "nested-space"), { recursive: true });
     writeFileSync(join(mocks.root, "nested-space", "private.md"), "nested");
 
-    await expect(provider.files.read({
-      selector: { slug: mocks.row.slug },
-      path: "nested-space/private.md",
-    })).rejects.toThrow("memory_space_path_belongs_to_nested_space");
-    await expect(provider.files.write({
-      selector: { slug: mocks.row.slug },
-      path: "nested-space/new.md",
-      content: "blocked",
-    })).rejects.toThrow("memory_space_path_belongs_to_nested_space");
+    await expect(
+      provider.files.read({
+        selector: { slug: mocks.row.slug },
+        path: "nested-space/private.md",
+      }),
+    ).rejects.toThrow("memory_space_path_belongs_to_nested_space");
+    await expect(
+      provider.files.write({
+        selector: { slug: mocks.row.slug },
+        path: "nested-space/new.md",
+        content: "blocked",
+      }),
+    ).rejects.toThrow("memory_space_path_belongs_to_nested_space");
   });
 
   it("refuses reads through file symlinks, directory symlinks and Windows junctions", async () => {
@@ -321,17 +526,21 @@ describe("Memory Space provider", () => {
       process.platform === "win32" ? "junction" : "dir",
     );
 
-    await expect(provider.files.read({
-      selector: { slug: mocks.row.slug },
-      path: "memory/concepts/outside-directory/secret.md",
-    })).rejects.toThrow("invalid_workspace_path");
+    await expect(
+      provider.files.read({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/outside-directory/secret.md",
+      }),
+    ).rejects.toThrow("invalid_workspace_path");
 
     if (process.platform !== "win32") {
       symlinkSync(join(outside, "secret.md"), join(concepts, "outside-file.md"), "file");
-      await expect(provider.files.read({
-        selector: { slug: mocks.row.slug },
-        path: "memory/concepts/outside-file.md",
-      })).rejects.toThrow("invalid_workspace_path");
+      await expect(
+        provider.files.read({
+          selector: { slug: mocks.row.slug },
+          path: "memory/concepts/outside-file.md",
+        }),
+      ).rejects.toThrow("invalid_workspace_path");
     }
   });
 
@@ -347,11 +556,13 @@ describe("Memory Space provider", () => {
       process.platform === "win32" ? "junction" : "dir",
     );
 
-    await expect(provider.files.write({
-      selector: { slug: mocks.row.slug },
-      path: "memory/concepts/outside-directory/escaped.md",
-      content: "must not land",
-    })).rejects.toThrow("invalid_workspace_path");
+    await expect(
+      provider.files.write({
+        selector: { slug: mocks.row.slug },
+        path: "memory/concepts/outside-directory/escaped.md",
+        content: "must not land",
+      }),
+    ).rejects.toThrow("invalid_workspace_path");
     expect(existsSync(join(outside, "escaped.md"))).toBe(false);
   });
 
@@ -362,11 +573,13 @@ describe("Memory Space provider", () => {
     } as never);
 
     await service.start();
-    expect(mocks.registerProvider).toHaveBeenCalledWith(expect.objectContaining({
-      listSpaces: expect.any(Function),
-      getSnapshot: expect.any(Function),
-      files: expect.any(Object),
-    }));
+    expect(mocks.registerProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        listSpaces: expect.any(Function),
+        getSnapshot: expect.any(Function),
+        files: expect.any(Object),
+      }),
+    );
     await service.stop();
     expect(mocks.unregister).toHaveBeenCalledOnce();
   });

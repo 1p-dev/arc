@@ -7,7 +7,6 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
  */
 export const ENGRAM_NATIVE_TOOL_NAMES = [
   "context_search",
-  "summarise_file",
   "workspace_list_files",
   "workspace_search",
   "workspace_read_file",
@@ -15,6 +14,8 @@ export const ENGRAM_NATIVE_TOOL_NAMES = [
   "workspace_edit_file",
   "workspace_move_file",
   "workspace_delete_file",
+  "workspace_create_directory",
+  "workspace_delete_directory",
   "memory_system_sleep_checkpoint",
   "memory_system_sleep_complete",
 ] as const;
@@ -31,20 +32,41 @@ export function isEngramAgentId(agentId: string | undefined): boolean {
 }
 
 /** Only a coordinator-admitted Engram turn may retain tools while using the
- * typed system-entry turn path. Every other internal system turn stays
- * tool-disabled unless it is the existing gateway-restart recovery case. */
-export function isAdmittedEngramSessionContextTurn(params: {
+ * typed system-entry turn path. The admission has already been validated by
+ * the command boundary before this policy runs. */
+export function isAdmittedEngramNativeToolTurn(params: {
   agentId: string | undefined;
   lane: string | undefined;
   inputType: string | undefined;
+  inputDataKind: unknown;
   admission: object | undefined;
 }): boolean {
   return (
     isEngramAgentId(params.agentId) &&
     params.lane?.trim() === "engram" &&
-    params.inputType === "engram-session-context" &&
+    (params.inputType === "engram-session-context" ||
+      (params.inputType === "system-notice" && params.inputDataKind === "engram-health-check")) &&
     params.admission !== undefined
   );
+}
+
+/** Keep ordinary internal turns tool-free while allowing the two admitted
+ * Engram inputs that form part of a live native-tool run. */
+export function resolveSystemEntryToolDisable(params: {
+  agentId: string | undefined;
+  lane: string | undefined;
+  inputType: string | undefined;
+  inputDataKind: unknown;
+  admission: object | undefined;
+}): true | undefined {
+  if (
+    !params.inputType ||
+    params.inputType === "gateway-restart" ||
+    isAdmittedEngramNativeToolTurn(params)
+  ) {
+    return undefined;
+  }
+  return true;
 }
 
 /**

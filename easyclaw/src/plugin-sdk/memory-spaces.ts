@@ -1,3 +1,7 @@
+export {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MemorySpacePermanentFaultError,
+} from "../memory-spaces/provider.js";
 export type {
   Awaitable,
   MemorySpaceBeforeCommit,
@@ -11,6 +15,7 @@ export type {
   MemorySpaceFiles,
   MemorySpaceFileSearchHit,
   MemorySpacePendingInputs,
+  MemorySpacePermanentFaultDetails,
   MemorySpaceProjectAssociation,
   MemorySpaceProvider,
   MemorySpaceSelector,

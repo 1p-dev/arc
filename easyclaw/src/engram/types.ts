@@ -14,6 +14,10 @@ export const ENGRAM_RUN_STATUSES = [
   "cancelled",
 ] as const;
 export type EngramRunStatus = (typeof ENGRAM_RUN_STATUSES)[number];
+export type EngramRunTerminalStatus = Exclude<EngramRunStatus, "running">;
+
+export const ENGRAM_RUN_DETAIL_HISTORY_LIMIT = 200;
+export const ENGRAM_RUN_DAILY_HISTORY_LIMIT = 200;
 
 export type EngramCoordinatorSettings = {
   enabled: boolean;
@@ -47,6 +51,13 @@ export type EngramMemorySettings = {
   lastStartedAt: string | null;
   faultAt: string | null;
   faultReason: string | null;
+  faultScope: EngramFailureScope | null;
+  faultPermanence: EngramFailurePermanence | null;
+  faultCategory: string | null;
+  faultCode: string | null;
+  successfulRunsSinceCleanup: number;
+  lastCleanupAttemptAt: string | null;
+  lastCleanupCompletedAt: string | null;
   migratedAt: string;
   updatedAt: string;
 };
@@ -78,6 +89,26 @@ export type EngramPendingWork = {
   inboxFiles: number;
   pendingKeys: string[];
   hasZoneWork: boolean;
+};
+
+export const ENGRAM_FAILURE_SCOPES = ["memory_space", "system"] as const;
+export type EngramFailureScope = (typeof ENGRAM_FAILURE_SCOPES)[number];
+
+export const ENGRAM_FAILURE_PERMANENCE = ["permanent", "transient", "unknown"] as const;
+export type EngramFailurePermanence = (typeof ENGRAM_FAILURE_PERMANENCE)[number];
+
+/**
+ * A failure classification supplied at the boundary that detected the fault.
+ * Only an explicitly permanent, Memory-Space-scoped value may bypass the
+ * coordinator's global safety circuit.
+ */
+export type EngramFailureClassification = {
+  scope: EngramFailureScope;
+  permanence: EngramFailurePermanence;
+  category: string;
+  code: string;
+  reason: string;
+  remediation: string;
 };
 
 /**
@@ -125,7 +156,14 @@ export type EngramOperationLease = {
 
 export type EngramSleepCompletionInput = {
   caller: EngramCallerContext;
+  /** Gateway tool-call identity used to bind transcript persistence to this completion. */
+  toolCallId?: string;
   summary?: Record<string, unknown>;
+  /** Optional result of maintenance injected into this same admitted-work run. */
+  cleanupCompleted?: boolean;
+  /** Untrusted tool input. The coordinator validates it before choosing a failure scope. */
+  failure?: unknown;
+  /** Legacy/unclassified failure input. It always takes the cautious global path. */
   error?: string;
 };
 
@@ -135,6 +173,8 @@ export type EngramSleepCompletionResult = {
   pendingBefore: number;
   pendingAfter: number | null;
   message: string;
+  cleanupCompleted?: boolean;
+  failure?: EngramFailureClassification;
 };
 
 export type EngramSleepCheckpointInput = {
@@ -228,13 +268,42 @@ export type EngramRun = {
   queuedAt: number;
   startedAt: number;
   finishedAt: number | null;
+  durationMs: number | null;
   sessionKey: string;
   agentRunId: string | null;
   targetBinding: EngramTargetBinding | null;
   pendingBefore: number;
   pendingAfter: number | null;
+  inboxItemsAdmitted: string[];
+  inboxItemsCleared: string[] | null;
+  inboxItemsRemaining: string[] | null;
+  organizeOnceItemsAdmitted: string[];
+  organizeOnceItemsCleared: string[] | null;
+  cleanupPendingBefore: boolean;
+  cleanupPendingAfter: boolean | null;
+  cleanupCompleted: boolean | null;
   summary: Record<string, unknown> | null;
   error: string | null;
+  failureScope: EngramFailureScope | null;
+  failurePermanence: EngramFailurePermanence | null;
+  failureCategory: string | null;
+  failureCode: string | null;
+};
+
+export type EngramRunDailySummary = {
+  date: string;
+  runs: number;
+  inboxItemsAdmitted: number;
+  inboxItemsCleared: number;
+  totalDurationMs: number;
+  averageDurationMs: number;
+  maxDurationMs: number;
+  terminalStatusCounts: Record<EngramRunTerminalStatus, number>;
+  latestFinishedAt: number;
+};
+
+export type EngramRunHistoryPage = EngramPage<EngramRun> & {
+  daily: EngramRunDailySummary[];
 };
 
 export type EngramLaunchRequest = {
@@ -250,9 +319,7 @@ export type EngramLaunchRequest = {
 
 export type EngramRuntimeAdapter = {
   listMemorySpaces: () => EngramLegacyMemorySpace[] | Promise<EngramLegacyMemorySpace[]>;
-  resolveTargetBinding: (
-    slug: string,
-  ) => EngramTargetBinding | Promise<EngramTargetBinding>;
+  resolveTargetBinding: (slug: string) => EngramTargetBinding | Promise<EngramTargetBinding>;
   inspectPending: (
     slug: string,
     targetBinding?: EngramTargetBinding,
@@ -279,12 +346,18 @@ export type EngramOperatorFaultNotice =
       cooldownUntil: number | null;
       consecutiveFailures: number;
       globallyDisabled: boolean;
+      failure?: EngramFailureClassification;
     }
   | {
       kind: "memory_fault";
       slug: string;
       reason: string;
       faultAt: number;
+      scope: "memory_space";
+      permanence: "permanent";
+      category: string;
+      code: string;
+      remediation: string;
     }
   | {
       kind: "coordinator_fault";
@@ -329,6 +402,13 @@ export type EngramMemorySpaceSnapshot = Pick<
   | "lastStartedAt"
   | "faultAt"
   | "faultReason"
+  | "faultScope"
+  | "faultPermanence"
+  | "faultCategory"
+  | "faultCode"
+  | "successfulRunsSinceCleanup"
+  | "lastCleanupAttemptAt"
+  | "lastCleanupCompletedAt"
 > & {
   queueStatus: EngramQueueItem["status"] | null;
 };
