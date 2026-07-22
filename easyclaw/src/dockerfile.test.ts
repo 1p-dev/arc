@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const dockerfilePath = join(repoRoot, "Dockerfile");
+const releaseDockerfilePath = resolve(repoRoot, "..", "Dockerfile");
 
 describe("Dockerfile", () => {
   it("uses shared multi-arch base image refs for all root Node stages", async () => {
@@ -35,6 +36,18 @@ describe("Dockerfile", () => {
       "node /app/node_modules/playwright-core/cli.js install --with-deps chromium",
     );
     expect(dockerfile).toContain("apt-get install -y --no-install-recommends xvfb");
+  });
+
+  it("pins release-image Playwright and Chrome Headless Shell versions", async () => {
+    const dockerfile = await readFile(releaseDockerfilePath, "utf8");
+
+    expect(dockerfile).toContain('ARG PLAYWRIGHT_CORE_VERSION="1.61.1"');
+    expect(dockerfile).toContain('ARG CHROME_HEADLESS_SHELL_VERSION="151.0.7922.47"');
+    expect(dockerfile).toContain(
+      "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip",
+    );
+    expect(dockerfile).toContain('npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}"');
+    expect(dockerfile).not.toContain("last-known-good-versions-with-downloads.json");
   });
 
   it("prunes runtime dependencies after the build stage", async () => {

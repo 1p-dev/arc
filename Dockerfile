@@ -245,18 +245,17 @@ RUN chmod 755 /opt/easy-docs/cli.mjs /opt/easy-docs/pdf_ops.py /opt/easy-docs/bi
 # The gateway runtime inherits the exact smoke-tested document stage.
 FROM document-runtime AS final-runtime
 
-# Chrome Headless Shell (latest stable from Chrome for Testing)
-RUN CHROME_JSON=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json) \
-    && CHROME_URL=$(echo "$CHROME_JSON" | jq -r '.channels.Stable.downloads["chrome-headless-shell"][] | select(.platform=="linux64") .url') \
-    && CHROME_VERSION=$(echo "$CHROME_JSON" | jq -r '.channels.Stable.version') \
-    && curl -fsSL "$CHROME_URL" -o /tmp/chrome-headless-shell.zip \
+# Pin both browser automation distributions so image rebuilds stay reproducible.
+ARG CHROME_HEADLESS_SHELL_VERSION="151.0.7922.47"
+ARG PLAYWRIGHT_CORE_VERSION="1.61.1"
+RUN curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip" -o /tmp/chrome-headless-shell.zip \
     && unzip -q /tmp/chrome-headless-shell.zip -d /opt \
     && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
     && ln -s /opt/chrome-headless-shell/chrome-headless-shell /usr/local/bin/chrome-headless-shell \
     && rm /tmp/chrome-headless-shell.zip \
-    && echo "Chrome Headless Shell $CHROME_VERSION installed"
+    && echo "Chrome Headless Shell ${CHROME_HEADLESS_SHELL_VERSION} installed"
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
-RUN npm install -g playwright-core \
+RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && playwright-core install chromium \
     && chown -R node:node /home/node/.cache \
     && CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux64/*" | head -1) \
