@@ -11,16 +11,16 @@ const firstRunGuide = readFileSync(
   join(__dirname, "../../plugin/skill-data/first-run-guide/SKILL.md"),
   "utf-8",
 );
-const finishSection = bootstrap.split("## Finish and hand off")[1] ?? "";
+const finishSection = bootstrap.split("## Stage 2: save and open the full site")[1] ?? "";
 const routingOffer =
   "It's a good idea to assign certain models to certain tasks. It speeds things up and saves tokens. Would you like me to do that now?";
 const operatorChoice =
-  "Right, you're in. Would you like to tell me a bit about yourself first, or about your business?";
+  "Now that's sorted, would you like to tell me a bit about yourself first, or about your business?";
 
 describe("post-onboarding model routing offer", () => {
-  it("asks the operator choice only after the full-app navigation", () => {
+  it("offers routing immediately after the full-app navigation", () => {
     expect(finishSection.indexOf('panel_command(command: "page.navigate"')).toBeGreaterThan(-1);
-    expect(finishSection.indexOf(operatorChoice)).toBeGreaterThan(
+    expect(finishSection.indexOf(routingOffer)).toBeGreaterThan(
       finishSection.indexOf('panel_command(command: "page.navigate"'),
     );
   });
@@ -30,13 +30,17 @@ describe("post-onboarding model routing offer", () => {
       '`skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`',
     );
     expect(finishSection).toContain("Do not load model tools yet");
-    expect(finishSection).toContain("loads the model tools only if the operator accepts");
+    expect(firstRunGuide).toContain("load the `models-providers` toolset when that workflow needs it");
   });
 
-  it("keeps the operator choice and routing consent as separate questions", () => {
-    expect(finishSection).toContain(operatorChoice);
-    expect(firstRunGuide).toContain(routingOffer);
-    expect(firstRunGuide).toContain("Do not combine the operator choice and routing offer");
+  it("makes routing an explicit stage before the personal-or-business choice", () => {
+    expect(finishSection).toContain(routingOffer);
+    expect(firstRunGuide).toContain(operatorChoice);
+    expect(firstRunGuide.indexOf("## Stage 3: model routing")).toBeLessThan(
+      firstRunGuide.indexOf("## Stage 4: personal or business welcome"),
+    );
+    expect(firstRunGuide).toContain("Never start Stage 4");
+    expect(firstRunGuide).toContain("Stay in Stage 3 until the routes are confirmed and simulated");
     expect(firstRunGuide).toContain("preserve its approval boundaries");
   });
 
@@ -44,8 +48,7 @@ describe("post-onboarding model routing offer", () => {
     expect(firstRunGuide).toContain("how chats, Projects and agents fit together");
     expect(firstRunGuide).toContain("when a chat, Job or Automation is the right shape for work");
     expect(firstRunGuide).toContain("how Workspaces, memory and search give agents useful context");
-    expect(firstRunGuide).toContain("Once the routes are confirmed and simulated, return here");
-    expect(firstRunGuide).toContain("Return to the personal or business direction they chose");
+    expect(firstRunGuide).toContain("When accepted routing is complete, move directly to Stage 4");
     expect(firstRunGuide).toContain("offer no more than three topics at once");
     expect(firstRunGuide).toContain("Use `easy-system` as the platform map");
   });
