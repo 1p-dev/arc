@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Brain, Loader2, Plus, X } from "lucide-react";
+import { Brain, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { ModelChoice } from "@/monitors/hooks";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import {
+  displayModelName,
+  groupModelsByFamily,
+  resolveProviderFamily,
+} from "@/components/modelProviders";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -13,8 +21,8 @@ import {
 import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
 
 /**
- * Default effort editor — Settings → Models, Default tab (Phase 4 of the
- * effort-control feature). Two config knobs, written via the same
+ * Default effort editor for Settings → Agent Models → Effort. Two config
+ * knobs, written via the same
  * config.get / config.patch flow the other settings sections use:
  *
  *   - `agents.defaults.thinkingDefault` — the GLOBAL default effort for every
@@ -23,11 +31,11 @@ import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
  *     overrides, which outrank the global default (resolveThinkingDefault in
  *     easyclaw/src/agents/model-selection.ts).
  *
- * When neither is set, each model's catalogue effort spec supplies its own
- * default — that is the recommended state, so the global control's first
- * option is "Per-model default". Levels a model doesn't support are clamped
- * server-side at run time (reconcileThinkLevel), so a global "xhigh" is safe
- * everywhere.
+ * When neither is set, an agent-specific default may apply before the model's
+ * catalogue effort spec. Leaving the global control unset is the recommended
+ * state, so its first option is "Per-model default". Levels a model doesn't
+ * support are clamped server-side at run time (reconcileThinkLevel), so a
+ * global "xhigh" is safe everywhere.
  */
 
 const GLOBAL_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"];
@@ -51,6 +59,8 @@ interface PerModelEntry {
   level: string;
 }
 
+type EffortModelChoice = ModelChoice & { ref: string };
+
 function readPerModelEntries(payload: ConfigPayload): PerModelEntry[] {
   const models = payload.config?.agents?.defaults?.models ?? {};
   const out: PerModelEntry[] = [];
@@ -59,6 +69,174 @@ function readPerModelEntries(payload: ConfigPayload): PerModelEntry[] {
     if (typeof level === "string" && level) out.push({ ref, level });
   }
   return out.sort((a, b) => a.ref.localeCompare(b.ref));
+}
+
+function effortLevelLabel(level: string): string {
+  return EFFORT_LABELS[level]?.full ?? level;
+}
+
+function sortEffortModels(a: EffortModelChoice, b: EffortModelChoice): number {
+  const aRecommended = a.recommended === true;
+  const bRecommended = b.recommended === true;
+  if (aRecommended !== bRecommended) return aRecommended ? -1 : 1;
+  return displayModelName(a).localeCompare(displayModelName(b));
+}
+
+export function EffortModelPicker({
+  models,
+  value,
+  onValueChange,
+  disabled,
+}: {
+  models: EffortModelChoice[];
+  value: string;
+  onValueChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const isMobile = useIsMobile();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const selected = models.find((model) => model.ref === value);
+  const groups = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const filtered = needle
+      ? models.filter((model) => {
+          const family = resolveProviderFamily(model.provider);
+          return [
+            displayModelName(model),
+            model.name,
+            model.provider,
+            family.label,
+            model.ref,
+            model.tagline ?? "",
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle);
+        })
+      : models;
+    return groupModelsByFamily([...filtered].sort(sortEffortModels));
+  }, [models, search]);
+
+  const setPickerOpen = useCallback((next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch("");
+  }, []);
+
+  return (
+    <Popover open={open} onOpenChange={setPickerOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label="Choose a model for an effort override"
+          aria-expanded={open}
+          className="group flex h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 text-left text-xs ring-offset-background transition-colors hover:bg-accent/50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8"
+        >
+          <span className="min-w-0 flex-1">
+            {selected ? (
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate font-medium text-foreground">
+                  {displayModelName(selected)}
+                </span>
+                <span className="truncate font-mono text-[10px] text-muted-foreground">
+                  {selected.ref}
+                </span>
+              </span>
+            ) : (
+              <span className="text-muted-foreground">Choose a model…</span>
+            )}
+          </span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="bottom"
+        arrow
+        collisionPadding={8}
+        onOpenAutoFocus={(event) => {
+          if (isMobile) event.preventDefault();
+        }}
+        className="w-[min(32rem,calc(100vw-2rem))] p-0"
+      >
+        <div className="relative border-b border-border">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search connected models…"
+            aria-label="Search connected models"
+            className="h-11 w-full rounded-t-xl bg-transparent pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        </div>
+        <div className="max-h-[22rem] overflow-y-auto py-1">
+          {groups.map(({ family, models: familyModels }) => (
+            <div key={family.id}>
+              <div className="sticky top-0 z-[1] flex items-center gap-2 bg-popover/95 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur-sm">
+                {family.logo ? (
+                  <img src={family.logo} alt="" className="h-3.5 w-3.5 rounded-sm object-contain" />
+                ) : (
+                  <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
+                )}
+                {family.label}
+              </div>
+              {familyModels.map((model) => {
+                const levels = model.effort?.levels ?? [];
+                return (
+                  <button
+                    key={model.ref}
+                    type="button"
+                    aria-label={`Select ${displayModelName(model)} (${model.ref})`}
+                    onClick={() => {
+                      onValueChange(model.ref);
+                      setPickerOpen(false);
+                    }}
+                    className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {displayModelName(model)}
+                        </span>
+                        {model.recommended && (
+                          <span className="rounded-full bg-brand-icon/10 px-1.5 py-0.5 text-[9px] font-semibold text-brand-icon">
+                            Recommended
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+                        {model.ref}
+                      </div>
+                    </div>
+                    <div className="max-w-[45%] shrink-0 text-right text-[10px] leading-4 text-muted-foreground">
+                      <div>
+                        Default {effortLevelLabel(model.effort?.default ?? "")}
+                      </div>
+                      <div className="truncate">
+                        {levels.map(effortLevelLabel).join(" · ")}
+                      </div>
+                    </div>
+                    <Check
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-brand-icon",
+                        value === model.ref ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          {groups.length === 0 && (
+            <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+              No connected effort-capable models found.
+            </div>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelChoice[] }) {
@@ -91,6 +269,11 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useEffect(
+    () => gw.on("config.changed", () => void loadConfig()),
+    [gw, loadConfig],
+  );
 
   const applyPatch = useCallback(
     async (patch: Record<string, unknown>, successMsg: string) => {
@@ -162,22 +345,22 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
     return connectedModels
       .filter((m) => hasAdjustableEffort(m.effort))
       .map((m) => ({ ...m, ref: `${m.provider}/${m.id}` }))
-      .filter((m) => !taken.has(m.ref))
-      .sort((a, b) => a.ref.localeCompare(b.ref));
+      .filter((m) => !taken.has(m.ref));
   }, [connectedModels, perModel]);
 
   /** Level options for one override row: the model's own spec when known
    *  (uncurated refs fall back to the full scale — the server clamps). */
   const levelsForRef = useCallback(
-    (ref: string): string[] => {
+    (ref: string, currentLevel?: string): string[] => {
       const m = connectedModels.find((x) => `${x.provider}/${x.id}` === ref);
-      return m?.effort?.levels?.length ? m.effort.levels : GLOBAL_LEVELS;
+      const levels = m?.effort?.levels?.length ? m.effort.levels : GLOBAL_LEVELS;
+      return currentLevel && !levels.includes(currentLevel) ? [currentLevel, ...levels] : levels;
     },
     [connectedModels],
   );
 
   return (
-    <div className="rounded-xl border border-border p-4 space-y-4">
+    <div className="rounded-xl border border-border p-4 space-y-5 sm:p-5">
       <div className="flex items-start gap-2.5">
         <Brain className="w-4 h-4 shrink-0 mt-0.5 text-brand-icon" />
         <div className="flex-1 min-w-0">
@@ -192,14 +375,17 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
       </div>
 
       {/* Global default */}
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm">All models</span>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div>
+          <div className="text-sm font-medium">All models</div>
+          <div className="text-xs text-muted-foreground">Used when a model has no override.</div>
+        </div>
         <Select
           value={globalDefault ?? MODEL_DEFAULT}
           onValueChange={(v) => void setGlobal(v === MODEL_DEFAULT ? null : v)}
           disabled={loading || saving}
         >
-          <SelectTrigger className="h-8 w-56 text-xs">
+          <SelectTrigger aria-label="Global effort default" className="h-11 w-full text-xs sm:h-8 sm:w-60">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -217,53 +403,67 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
 
       {/* Per-model overrides */}
       {(perModel.length > 0 || addingRef !== null) && (
-        <div className="space-y-1.5">
-          {perModel.map((entry) => (
-            <div key={entry.ref} className="flex items-center justify-between gap-3">
-              <span className="text-xs font-mono truncate">{entry.ref}</span>
-              <span className="flex items-center gap-1 shrink-0">
-                <Select
-                  value={entry.level}
-                  onValueChange={(v) => void setModelLevel(entry.ref, v)}
-                  disabled={saving}
-                >
-                  <SelectTrigger className="h-7 w-36 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {levelsForRef(entry.ref).map((level) => (
-                      <SelectItem key={level} value={level} className="text-xs">
-                        {EFFORT_LABELS[level]?.full ?? level}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <button
-                  type="button"
-                  onClick={() => void setModelLevel(entry.ref, null)}
-                  disabled={saving}
-                  className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-                  title={`Remove the override for ${entry.ref}`}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </span>
-            </div>
-          ))}
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-muted-foreground">Model defaults</div>
+          {perModel.map((entry) => {
+            const model = connectedModels.find((item) => `${item.provider}/${item.id}` === entry.ref);
+            return (
+              <div
+                key={entry.ref}
+                className="flex flex-col gap-2 rounded-lg bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">
+                    {model ? displayModelName(model) : entry.ref}
+                  </span>
+                  {model && (
+                    <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                      {entry.ref}
+                    </span>
+                  )}
+                </span>
+                <span className="flex items-center gap-1 shrink-0">
+                  <Select
+                    value={entry.level}
+                    onValueChange={(v) => void setModelLevel(entry.ref, v)}
+                    disabled={saving}
+                  >
+                    <SelectTrigger
+                      aria-label={`Effort default for ${entry.ref}`}
+                      className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {levelsForRef(entry.ref, entry.level).map((level) => (
+                        <SelectItem key={level} value={level} className="text-xs">
+                          {EFFORT_LABELS[level]?.full ?? level}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <button
+                    type="button"
+                    onClick={() => void setModelLevel(entry.ref, null)}
+                    disabled={saving}
+                    aria-label={`Remove the effort override for ${entry.ref}`}
+                    className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 sm:h-8 sm:w-8"
+                    title={`Remove the override for ${entry.ref}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              </div>
+            );
+          })}
           {addingRef !== null && (
-            <div className="flex items-center justify-between gap-3">
-              <Select value={addingRef || undefined} onValueChange={(v) => setAddingRef(v)}>
-                <SelectTrigger className="h-7 flex-1 text-xs">
-                  <SelectValue placeholder="Pick a model…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {addableModels.map((m) => (
-                    <SelectItem key={m.ref} value={m.ref} className="text-xs font-mono">
-                      {m.ref}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="flex flex-col gap-2 rounded-lg border border-dashed border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <EffortModelPicker
+                models={addableModels}
+                value={addingRef}
+                onValueChange={setAddingRef}
+                disabled={saving}
+              />
               <span className="flex items-center gap-1 shrink-0">
                 <Select
                   value={undefined}
@@ -274,7 +474,10 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
                   }}
                   disabled={!addingRef || saving}
                 >
-                  <SelectTrigger className="h-7 w-36 text-xs">
+                  <SelectTrigger
+                    aria-label="Effort level for the new model override"
+                    className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
+                  >
                     <SelectValue placeholder="Level…" />
                   </SelectTrigger>
                   <SelectContent>
@@ -288,7 +491,8 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
                 <button
                   type="button"
                   onClick={() => setAddingRef(null)}
-                  className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
+                  aria-label="Cancel adding a model effort override"
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:h-8 sm:w-8"
                   title="Cancel"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -304,7 +508,7 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
           type="button"
           onClick={() => setAddingRef("")}
           disabled={loading || saving || addableModels.length === 0}
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+          className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 sm:min-h-8"
         >
           <Plus className="w-3.5 h-3.5" /> Model-specific default
         </button>

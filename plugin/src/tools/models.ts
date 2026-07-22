@@ -1,5 +1,6 @@
 /**
- * models -- list, search, and switch the models this instance can actually run.
+ * models -- list, search, switch, and configure effort defaults for the
+ * models this instance can actually run.
  *
  * Completes the runtime model surface next to whoami (what am I on) and
  * providers_info (what providers/accounts exist): this one answers "what
@@ -14,6 +15,10 @@
  *     path the picker uses (alias resolution, allowlist and effort checks,
  *     override semantics, UI broadcast via sessions.changed). A null setting
  *     resets that override to its configured default.
+ *   - `config.get` + `config.patch`: the gateway's hashed, atomic config path
+ *     for instance-wide global and per-model effort defaults. This remains
+ *     separate from session switching and never writes the config file
+ *     directly.
  *   - checkOnboardStatus / getSessionContextUsage (in-process): credential
  *     presence per provider, and this session's live model + context fit.
  *
@@ -70,6 +75,36 @@ interface SessionsPatchPayload {
   ok?: boolean;
   entry?: Record<string, unknown>;
   resolved?: { modelProvider?: string; model?: string };
+}
+
+interface ConfigSnapshot {
+  hash?: string;
+  config?: {
+    agents?: {
+      defaults?: {
+        thinkingDefault?: string;
+        models?: Record<string, { params?: { thinking?: string } }>;
+      };
+    };
+  };
+}
+
+const THINKING_LEVELS = [
+  "default",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "adaptive",
+] as const;
+
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+function isThinkingLevel(value: string): value is ThinkingLevel {
+  return (THINKING_LEVELS as readonly string[]).includes(value);
 }
 
 async function fetchCatalog(): Promise<CatalogModel[]> {
@@ -156,15 +191,15 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
-    label: "Models (list / search / switch model or thinking)",
+    label: "Models (list / switch / effort defaults)",
     description:
-      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: the thinking levels the model accepts + its default; `current` carries this session's thinkingLevel/fastMode), the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). Subscription does NOT mean free or self-hosted: cloud-ollama is Ollama's HOSTED cloud on a PAID plan (its per-token cost fields are zero only because billing is the plan), and every subscription has finite quota/rate limits. action=switch: change THIS session's model and/or thinkingLevel through the same validated path as the operator's picker; both take effect from the next run. Use model='default' or thinkingLevel='default' to clear the corresponding override. Use providers_info for account/plan detail, whoami for current-identity detail.",
+      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `current` carries this session's thinkingLevel/fastMode), credential state, and the model THIS session is on; narrow with provider and/or search. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "switch"],
+          enum: ["list", "switch", "effort_defaults", "set_effort_default"],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
@@ -191,23 +226,13 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         model: {
           type: "string",
           description:
-            "switch only: target model as 'provider/model-id' (e.g. 'anthropic/claude-opus-4-8'), a bare model id, or 'default' to clear the override.",
+            "switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
         },
         thinkingLevel: {
           type: "string",
-          enum: [
-            "default",
-            "off",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max",
-            "adaptive",
-          ],
+          enum: [...THINKING_LEVELS],
           description:
-            "switch only: thinking level for this session, or 'default' to clear the override. Unsupported levels fail without changing the session; use action=list to inspect each model's effort.levels first.",
+            "switch: thinking level for this session. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. Unsupported per-model levels fail without changing config; use action=list to inspect effort.levels first.",
         },
       },
     },
@@ -219,12 +244,214 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         if (action === "switch") {
           return await executeSwitch(sessionKey, params);
         }
+        if (action === "effort_defaults") {
+          return await executeEffortDefaults();
+        }
+        if (action === "set_effort_default") {
+          return await executeSetEffortDefault(params);
+        }
         return await executeList(sessionKey, params);
       } catch (e) {
         return err("models_failed", e instanceof Error ? e.message : String(e));
       }
     },
   };
+}
+
+function catalogRef(model: CatalogModel): string {
+  return `${model.provider}/${model.id}`;
+}
+
+function resolveCatalogModel(
+  catalog: CatalogModel[],
+  requested: string,
+): { model: CatalogModel; ref: string } | { error: ReturnType<typeof err> } {
+  const needle = requested.trim().toLowerCase();
+  const matches = catalog.filter((model) => {
+    const ref = catalogRef(model).toLowerCase();
+    return needle.includes("/") ? ref === needle : model.id.toLowerCase() === needle;
+  });
+  if (matches.length === 0) {
+    return {
+      error: err(
+        "unknown_model",
+        `Model '${requested}' is not in the live model catalogue. Use action=list to choose a valid model.`,
+      ),
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      error: err(
+        "ambiguous_model",
+        `Model id '${requested}' exists on more than one provider. Pass the full provider/model reference.`,
+      ),
+    };
+  }
+  const model = matches[0];
+  return { model, ref: catalogRef(model) };
+}
+
+function readEffortOverrides(snapshot: ConfigSnapshot, catalog: CatalogModel[]) {
+  const byRef = new Map(catalog.map((model) => [catalogRef(model).toLowerCase(), model]));
+  const configured = snapshot.config?.agents?.defaults?.models ?? {};
+  return Object.entries(configured)
+    .flatMap(([ref, value]) => {
+      const thinkingLevel = value?.params?.thinking;
+      if (typeof thinkingLevel !== "string" || !thinkingLevel) return [];
+      const model = byRef.get(ref.toLowerCase());
+      return [
+        {
+          model: ref,
+          thinkingLevel,
+          ...(model
+            ? {
+                name: model.name ?? model.id,
+                provider: model.provider,
+                recommended: model.recommended === true,
+                catalogueDefault: model.effort?.default ?? null,
+                supportedLevels: model.effort?.levels ?? [],
+              }
+            : { catalogueStatus: "not_found" }),
+        },
+      ];
+    })
+    .sort((a, b) => a.model.localeCompare(b.model));
+}
+
+function resolveConfiguredOverrideRef(
+  snapshot: ConfigSnapshot,
+  requested: string,
+): { ref: string } | { error: ReturnType<typeof err> } {
+  const needle = requested.trim().toLowerCase();
+  const configured = Object.entries(snapshot.config?.agents?.defaults?.models ?? {})
+    .filter(([, value]) => typeof value?.params?.thinking === "string")
+    .map(([ref]) => ref);
+  const matches = configured.filter((ref) => {
+    const normalised = ref.toLowerCase();
+    const id = normalised.includes("/") ? normalised.slice(normalised.indexOf("/") + 1) : normalised;
+    return needle.includes("/") ? normalised === needle : id === needle;
+  });
+  if (matches.length === 0) {
+    return {
+      error: err(
+        "unknown_model",
+        `Model '${requested}' is neither in the live catalogue nor an existing effort override.`,
+      ),
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      error: err(
+        "ambiguous_model",
+        `Model id '${requested}' has more than one configured override. Pass the full provider/model reference.`,
+      ),
+    };
+  }
+  return { ref: matches[0] };
+}
+
+async function executeEffortDefaults() {
+  const { snapshot, catalog } = await withLoopbackGateway(async (client) => {
+    const [config, list] = await Promise.all([
+      client.request<ConfigSnapshot>("config.get", {}),
+      client.request<{ models?: CatalogModel[] }>("models.list", {}),
+    ]);
+    return {
+      snapshot: config,
+      catalog: Array.isArray(list?.models) ? list.models : [],
+    };
+  });
+
+  const rawGlobal = snapshot.config?.agents?.defaults?.thinkingDefault;
+  return ok({
+    globalDefault: typeof rawGlobal === "string" && rawGlobal ? rawGlobal : null,
+    perModel: readEffortOverrides(snapshot, catalog),
+    precedence:
+      "An explicit chat/session effort override wins, then the per-model default, the global default, an agent-specific default, and finally the catalogue default.",
+  });
+}
+
+async function executeSetEffortDefault(params: Record<string, unknown>) {
+  const requestedLevel =
+    typeof params.thinkingLevel === "string" ? params.thinkingLevel.trim().toLowerCase() : "";
+  if (!requestedLevel) {
+    return err(
+      "thinking_level_required",
+      "Pass thinkingLevel. Use 'default' to clear the relevant effort default.",
+    );
+  }
+  if (!isThinkingLevel(requestedLevel)) {
+    return err(
+      "invalid_thinking_level",
+      `Unknown thinkingLevel '${requestedLevel}'. Valid values: ${THINKING_LEVELS.join(", ")}.`,
+    );
+  }
+
+  const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
+  const clear = requestedLevel === "default";
+
+  return withLoopbackGateway(async (client) => {
+    let modelRef: string | null = null;
+    let catalogModel: CatalogModel | null = null;
+    let snapshot: ConfigSnapshot | null = null;
+    if (requestedModel) {
+      const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
+      const catalog = Array.isArray(list?.models) ? list.models : [];
+      const resolved = resolveCatalogModel(catalog, requestedModel);
+      if ("error" in resolved) {
+        if (!clear || resolved.error.error !== "unknown_model") return resolved.error;
+        snapshot = await client.request<ConfigSnapshot>("config.get", {});
+        const configured = resolveConfiguredOverrideRef(snapshot, requestedModel);
+        if ("error" in configured) return configured.error;
+        modelRef = configured.ref;
+      } else {
+        modelRef = resolved.ref;
+        catalogModel = resolved.model;
+      }
+
+      if (!clear && catalogModel) {
+        const supported = catalogModel.effort?.levels ?? [];
+        if (!supported.includes(requestedLevel)) {
+          return err(
+            "unsupported_thinking_level",
+            supported.length > 0
+              ? `${modelRef} does not support '${requestedLevel}'. Supported levels: ${supported.join(", ")}.`
+              : `${modelRef} does not expose an adjustable effort level in the live catalogue.`,
+          );
+        }
+      }
+    }
+
+    snapshot ??= await client.request<ConfigSnapshot>("config.get", {});
+    const patch = modelRef
+      ? {
+          agents: {
+            defaults: {
+              models: { [modelRef]: { params: { thinking: clear ? null : requestedLevel } } },
+            },
+          },
+        }
+      : { agents: { defaults: { thinkingDefault: clear ? null : requestedLevel } } };
+    await client.request("config.patch", {
+      raw: JSON.stringify(patch),
+      acknowledged_skills_loaded: true,
+      ...(snapshot.hash ? { baseHash: snapshot.hash } : {}),
+    });
+
+    return ok({
+      scope: modelRef ? "model" : "global",
+      model: modelRef,
+      thinkingLevel: clear ? null : requestedLevel,
+      catalogueDefault: catalogModel?.effort?.default ?? null,
+      note: modelRef
+        ? clear
+          ? `The instance-wide override for ${modelRef} was cleared.`
+          : `${modelRef} now defaults to '${requestedLevel}' unless a chat/session override is set.`
+        : clear
+          ? "The instance-wide global effort default was cleared; models without overrides fall through to agent-specific or catalogue defaults."
+          : `The instance-wide global effort default is now '${requestedLevel}'; per-model and chat/session overrides still win.`,
+    });
+  });
 }
 
 async function executeList(sessionKey: string, params: Record<string, unknown>) {

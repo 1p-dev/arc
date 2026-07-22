@@ -16,7 +16,7 @@ Match the tab in front of the operator to its skill -- one hop, not the family:
 
 | Tab | Skill | For |
 |---|---|---|
-| Agent Models (`/settings/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, rules, simulate -- the tab bar labels it "Agent Models" |
+| Agent Models (`/settings/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate -- the tab bar labels it "Agent Models" |
 | Image Models (`/settings/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
 | Providers (`/settings/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Voice (`/settings/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |

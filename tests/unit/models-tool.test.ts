@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+let configSnapshot: Record<string, unknown>;
 
 vi.mock("../../plugin/src/gateway-loopback.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -18,13 +19,27 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
             models: [
               {
                 id: "claude-opus-4-8",
+                name: "Claude Opus 4.8",
                 provider: "anthropic",
                 contextWindow: 200_000,
+                recommended: true,
                 effort: { levels: ["low", "medium", "high", "max"], default: "high" },
+              },
+              {
+                id: "shared-model",
+                provider: "anthropic",
+                effort: { levels: ["low", "high"], default: "high" },
+              },
+              {
+                id: "shared-model",
+                provider: "openai",
+                effort: { levels: ["low", "medium", "high"], default: "medium" },
               },
             ],
           };
         }
+        if (method === "config.get") return configSnapshot;
+        if (method === "config.patch") return { ok: true };
         return {};
       },
     }),
@@ -61,6 +76,20 @@ const run = (params: Record<string, unknown>): Promise<Result> =>
 describe("models tool switching", () => {
   beforeEach(() => {
     requests.length = 0;
+    configSnapshot = {
+      hash: "config-hash",
+      config: {
+        agents: {
+          defaults: {
+            thinkingDefault: "medium",
+            models: {
+              "anthropic/claude-opus-4-8": { params: { thinking: "max" } },
+              "legacy/missing-model": { params: { thinking: "low" } },
+            },
+          },
+        },
+      },
+    };
   });
 
   it("reveals each model's supported thinking levels", async () => {
@@ -107,5 +136,152 @@ describe("models tool switching", () => {
       key: "agent:main:test",
       thinkingLevel: null,
     });
+  });
+
+  it("reads global and per-model effort defaults without exposing unrelated config", async () => {
+    const result = await run({ action: "effort_defaults" });
+
+    expect(result.globalDefault).toBe("medium");
+    expect(result.perModel).toEqual([
+      {
+        model: "anthropic/claude-opus-4-8",
+        thinkingLevel: "max",
+        name: "Claude Opus 4.8",
+        provider: "anthropic",
+        recommended: true,
+        catalogueDefault: "high",
+        supportedLevels: ["low", "medium", "high", "max"],
+      },
+      {
+        model: "legacy/missing-model",
+        thinkingLevel: "low",
+        catalogueStatus: "not_found",
+      },
+    ]);
+    expect(result.config).toBeUndefined();
+    expect(result.precedence).toContain("agent-specific default");
+    expect(requests.map((request) => request.method).sort()).toEqual(["config.get", "models.list"]);
+  });
+
+  it("sets the global effort default through a hashed atomic config patch", async () => {
+    const result = await run({ action: "set_effort_default", thinkingLevel: "high" });
+
+    expect(requests).toEqual([
+      { method: "config.get", params: {} },
+      {
+        method: "config.patch",
+        params: {
+          raw: JSON.stringify({ agents: { defaults: { thinkingDefault: "high" } } }),
+          acknowledged_skills_loaded: true,
+          baseHash: "config-hash",
+        },
+      },
+    ]);
+    expect(result).toMatchObject({ status: "ok", scope: "global", thinkingLevel: "high" });
+  });
+
+  it("sets and canonicalises a supported per-model effort default", async () => {
+    const result = await run({
+      action: "set_effort_default",
+      model: "CLAUDE-OPUS-4-8",
+      thinkingLevel: "low",
+    });
+
+    expect(requests.map((request) => request.method)).toEqual([
+      "models.list",
+      "config.get",
+      "config.patch",
+    ]);
+    expect(requests[2]?.params).toEqual({
+      raw: JSON.stringify({
+        agents: {
+          defaults: {
+            models: {
+              "anthropic/claude-opus-4-8": { params: { thinking: "low" } },
+            },
+          },
+        },
+      }),
+      acknowledged_skills_loaded: true,
+      baseHash: "config-hash",
+    });
+    expect(result).toMatchObject({
+      status: "ok",
+      scope: "model",
+      model: "anthropic/claude-opus-4-8",
+      thinkingLevel: "low",
+    });
+  });
+
+  it("clears only the selected per-model effort field", async () => {
+    await run({
+      action: "set_effort_default",
+      model: "anthropic/claude-opus-4-8",
+      thinkingLevel: "default",
+    });
+
+    expect(requests[2]?.params).toEqual({
+      raw: JSON.stringify({
+        agents: {
+          defaults: {
+            models: {
+              "anthropic/claude-opus-4-8": { params: { thinking: null } },
+            },
+          },
+        },
+      }),
+      acknowledged_skills_loaded: true,
+      baseHash: "config-hash",
+    });
+  });
+
+  it("can clear a configured override after its model leaves the catalogue", async () => {
+    const result = await run({
+      action: "set_effort_default",
+      model: "legacy/missing-model",
+      thinkingLevel: "default",
+    });
+
+    expect(requests.map((request) => request.method)).toEqual([
+      "models.list",
+      "config.get",
+      "config.patch",
+    ]);
+    expect(requests[2]?.params).toEqual({
+      raw: JSON.stringify({
+        agents: {
+          defaults: {
+            models: {
+              "legacy/missing-model": { params: { thinking: null } },
+            },
+          },
+        },
+      }),
+      acknowledged_skills_loaded: true,
+      baseHash: "config-hash",
+    });
+    expect(result).toMatchObject({ status: "ok", model: "legacy/missing-model" });
+  });
+
+  it("rejects unsupported effort before reading or patching config", async () => {
+    const result = await run({
+      action: "set_effort_default",
+      model: "anthropic/claude-opus-4-8",
+      thinkingLevel: "xhigh",
+    });
+
+    expect(result).toMatchObject({ status: "error", error: "unsupported_thinking_level" });
+    expect(requests).toEqual([{ method: "models.list", params: {} }]);
+  });
+
+  it("requires a full reference when a bare model id is ambiguous", async () => {
+    const result = await run({
+      action: "set_effort_default",
+      model: "shared-model",
+      thinkingLevel: "low",
+    });
+
+    expect(result).toMatchObject({ status: "error", error: "ambiguous_model" });
+    expect(requests).toEqual([{ method: "models.list", params: {} }]);
   });
 });

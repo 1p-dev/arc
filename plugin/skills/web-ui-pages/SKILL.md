@@ -119,6 +119,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/settings` | Site (default — name, branding, profile) |
 | `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
 | `/settings/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
+| `/settings/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |
 | `/settings/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
 | `/settings/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
 | `/settings/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |

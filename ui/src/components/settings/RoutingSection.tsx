@@ -20,6 +20,13 @@ import {
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
+import {
+  MODELS_SUB_TABS,
+  modelsSubTabDescription,
+  modelsSubTabFromWildcard,
+  modelsSubTabPath,
+  type ModelsSubTab,
+} from "@/components/settings/model-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
@@ -594,7 +601,7 @@ function SimulateBox(props: { agents: { id: string }[] }) {
 // ── Site assist ─────────────────────────────────────────────────────────────
 // One definition per sub-tab: /settings/models shows the Default tab, not the
 // whole page, and the assistant should know exactly which one is on screen.
-// All three share the ui-models page skill (config-routing holds the deep
+// All four share the ui-models page skill (config-routing holds the deep
 // routing semantics).
 
 const MAKE_RULE_PROMPT = {
@@ -607,9 +614,9 @@ const MAKE_RULE_PROMPT = {
 };
 
 const MODELS_PANEL = {
-  title: "Model routing",
-  placeholder: "Ask about models or routing…",
-  greeting: "I can explain the routing table, set up rules for you, or help you pick models.",
+  title: "Agent models",
+  placeholder: "Ask about models, effort, or routing…",
+  greeting: "I can help you choose models, set effort defaults, or configure routing.",
 };
 
 const MODELS_ASSIST_DEFS = [
@@ -635,6 +642,36 @@ const MODELS_ASSIST_DEFS = [
           "priorities (capability, speed, cost), then recommend a default chain.",
       },
       MAKE_RULE_PROMPT,
+    ],
+  }),
+  defineAssist({
+    id: "settings-models-effort",
+    title: "Default model effort",
+    coverage: {
+      level: "full",
+      notes: "Per-chat effort is controlled from the chat composer and outranks these defaults.",
+    },
+    summary:
+      "Settings → Agent Models, Effort tab: instance-wide global and per-model thinking defaults. " +
+      "Per-chat effort wins, followed by a per-model override, the global default, an agent-specific " +
+      "default, and the model catalogue default. Changes apply immediately through hashed atomic config patches.",
+    skills: ["ui-models"],
+    panel: MODELS_PANEL,
+    prompts: [
+      {
+        id: "review-effort-defaults",
+        label: "Review my effort defaults",
+        prompt:
+          "Read my current effort defaults, explain which setting wins, and recommend sensible " +
+          "changes for capability, speed, and token use. Ask me before changing anything.",
+      },
+      {
+        id: "explain-effort-levels",
+        label: "Explain effort levels",
+        prompt:
+          "Explain the effort levels available on my connected models and how global, per-model, " +
+          "and per-chat settings interact. Keep it concise.",
+      },
     ],
   }),
   defineAssist({
@@ -690,13 +727,12 @@ const MODELS_ASSIST_DEFS = [
 
 const SUBTAB_TO_ASSIST_ID: Record<ModelsSubTab, string> = {
   default: "settings-models-default",
+  effort: "settings-models-effort",
   advanced: "settings-models-routing",
   simulate: "settings-models-simulate",
 };
 
 // ── Section ─────────────────────────────────────────────────────────────────
-
-type ModelsSubTab = "default" | "advanced" | "simulate";
 
 export function RoutingSection() {
   const routing = useRoutingApi();
@@ -705,13 +741,10 @@ export function RoutingSection() {
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
 
-  // URL-driven sub-tab: /settings/models (Default) and
-  // /settings/models/routing (Advanced Routing).
+  // URL-driven sub-tabs under /settings/models.
   const navigate = useNavigate();
   const wildcard = useParams()["*"] ?? "";
-  const urlSegment = wildcard.split("/").filter(Boolean)[1]?.toLowerCase();
-  const subTab: ModelsSubTab =
-    urlSegment === "routing" ? "advanced" : urlSegment === "simulate" ? "simulate" : "default";
+  const subTab = modelsSubTabFromWildcard(wildcard);
 
   // Publish the ACTIVE sub-tab's assist definition while mounted (the panel
   // re-themes and the site-context marker re-anchors as the operator moves
@@ -721,14 +754,7 @@ export function RoutingSection() {
   const { isOpen: assistOpen } = useSiteAssist();
   const setSubTab = useCallback(
     (tab: ModelsSubTab) => {
-      navigate(
-        tab === "advanced"
-          ? "/settings/models/routing"
-          : tab === "simulate"
-            ? "/settings/models/simulate"
-            : "/settings/models",
-        { replace: true },
-      );
+      navigate(modelsSubTabPath(tab), { replace: true });
     },
     [navigate],
   );
@@ -933,22 +959,25 @@ export function RoutingSection() {
     );
   }
 
-  const subTabDescription =
-    subTab === "default"
-      ? "Used when no routing rule matches. Primary first, then fallbacks in order."
-      : subTab === "advanced"
-        ? "Rules are checked top to bottom; the first match decides the models. Conditions on a rule must all match. Chats with their own model choice are applied before these rules."
-        : "Pretend a request just arrived and see which rule matches and which models would answer.";
+  const subTabHelp = modelsSubTabDescription(subTab);
+  const assistCta =
+    subTab === "effort"
+      ? {
+          promptId: "review-effort-defaults",
+          text: "Ask Easy to review your effort defaults and recommend a balanced setup.",
+          button: "Review Effort",
+        }
+      : {
+          promptId: "make-routing-rule",
+          text: "Ask Easy to automatically configure routing for you.",
+          button: "Configure Now",
+        };
 
   return (
     <div className="space-y-6">
       {/* Sub-tab bar (Alerts-page style) + description, full width */}
       <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
-        {[
-          { key: "default" as const, label: "Default" },
-          { key: "advanced" as const, label: "Advanced Routing" },
-          { key: "simulate" as const, label: "Simulate" },
-        ].map((tab) => (
+        {MODELS_SUB_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setSubTab(tab.key)}
@@ -962,7 +991,7 @@ export function RoutingSection() {
           </button>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground -mt-2">{subTabDescription}</p>
+      <p className="text-xs text-muted-foreground -mt-2">{subTabHelp}</p>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 lg:gap-x-14 gap-6 items-start">
       {/* When the assist panel is open the right-column CTA hides AND its
@@ -1026,12 +1055,11 @@ export function RoutingSection() {
             saving={saving}
             unavailableModels={unavailable}
           />
-          {/* Default effort lives with the default chain: the chain says WHICH
-              models answer by default, this says how hard they think by
-              default. Per-chat effort (the composer chip) always outranks it. */}
-          <DefaultEffortCard connectedModels={connectedModels} />
         </div>
       )}
+
+      {/* ── Effort: instance-wide defaults ───────────────── */}
+      {subTab === "effort" && <DefaultEffortCard connectedModels={connectedModels} />}
 
       {/* ── Advanced Routing: rules, lists, simulate ──────── */}
       {subTab === "advanced" && (
@@ -1262,17 +1290,21 @@ export function RoutingSection() {
             className="w-14 h-14 select-none"
           />
           <p className="text-base font-medium text-foreground max-w-[24ch]">
-            Ask Easy to automatically configure routing for you.
+            {assistCta.text}
           </p>
           {/* Opens the site-assist panel in place (Site context attached)
               instead of navigating away to the main chat. */}
           <AssistPromptButton
-            promptId="make-routing-rule"
-            title="Set up routing together in the side panel"
+            promptId={assistCta.promptId}
+            title={
+              subTab === "effort"
+                ? "Review effort defaults in the side panel"
+                : "Set up routing together in the side panel"
+            }
             icon={<Wand2 className="w-4 h-4 shrink-0" />}
             className="flex items-center gap-2 px-6 py-3 rounded-full bg-brand-icon text-white text-sm font-semibold shadow-md hover:bg-brand-icon/90 hover:scale-[1.04] active:scale-[0.98] transition-all"
           >
-            Configure Now
+            {assistCta.button}
           </AssistPromptButton>
         </div>
       </div>
