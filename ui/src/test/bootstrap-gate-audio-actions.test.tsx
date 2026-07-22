@@ -1,0 +1,59 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BootstrapGate } from "@/components/setup/BootstrapGate";
+import { GatewayContext } from "@/gateway/store";
+
+const mocks = vi.hoisted(() => ({
+  chatProps: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+
+vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.chatProps.push(props);
+    return <div data-testid="bootstrap-chat" />;
+  },
+}));
+
+vi.mock("@/components/settings/ProvidersSection", () => ({
+  ProvidersSection: () => null,
+}));
+
+describe("BootstrapGate audio actions", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mocks.chatProps.length = 0;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("hides audio actions only in the onboarding chat frame", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === "onboarding.status") {
+        return { ok: true, payload: { onboarded: false } };
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={{ request } as never}>
+        <BootstrapGate><div>Application</div></BootstrapGate>
+      </GatewayContext.Provider>,
+    );
+
+    await screen.findByTestId("bootstrap-chat");
+    await waitFor(() => expect(mocks.chatProps.at(-1)).toMatchObject({
+      hideAttachments: true,
+      hideAudioActions: true,
+      hideVoiceCall: true,
+    }));
+  });
+});

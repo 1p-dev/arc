@@ -115,6 +115,8 @@ interface ChatArtifactWorkspaceProps {
   scrollToMessageIndex?: number | null;
   /** Hide the file attachment button in the composer. */
   hideAttachments?: boolean;
+  /** Hide speak-back, voice message, and voice call controls in the composer. */
+  hideAudioActions?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
   /** Fires when a run completes (lifecycle:end). */
@@ -351,6 +353,7 @@ function ChatArtifactWorkspaceView({
   setWorkspaceTarget,
   scrollToMessageIndex,
   hideAttachments,
+  hideAudioActions,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -388,6 +391,7 @@ function ChatArtifactWorkspaceView({
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
   scrollToMessageIndex?: number | null;
   hideAttachments?: boolean;
+  hideAudioActions?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
   onPageNavigate?: (path: string) => void;
@@ -1624,6 +1628,7 @@ function ChatArtifactWorkspaceView({
                     onRewindToMessage={handleRewindToMessage}
                     onReplayMessage={handleReplayMessage}
                     hideAttachments={hideAttachments}
+                    hideAudioActions={hideAudioActions}
                     hideVoiceCall={hideVoiceCall}
                   />
                 </TabsContent>
@@ -1663,6 +1668,7 @@ function ChatArtifactWorkspaceView({
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
                     hideAttachments={hideAttachments}
+                    hideAudioActions={hideAudioActions}
                     hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
                       />
@@ -1765,6 +1771,7 @@ export default function ChatArtifactWorkspace({
   namedWorkspaceId: propsNamedWorkspaceId,
   scrollToMessageIndex,
   hideAttachments,
+  hideAudioActions,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -1887,6 +1894,7 @@ export default function ChatArtifactWorkspace({
         setWorkspaceTarget={setWorkspaceTarget}
         scrollToMessageIndex={scrollToMessageIndex}
         hideAttachments={hideAttachments}
+        hideAudioActions={hideAudioActions}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
         onPageNavigate={onPageNavigate}
