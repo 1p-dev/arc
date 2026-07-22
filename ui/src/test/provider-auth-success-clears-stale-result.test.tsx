@@ -16,7 +16,11 @@ const state = vi.hoisted(() => {
     invalidateUsage: vi.fn(),
     providerUsage: { updatedAt: Date.now(), providers: [] } as {
       updatedAt: number;
-      providers: Array<{ profileId?: string; error?: string }>;
+      providers: Array<{
+        profileId?: string;
+        error?: string;
+        issue?: { reason?: string };
+      }>;
     },
     gateway: {
       status: "connected",
@@ -196,6 +200,23 @@ describe("ProvidersSection credential changes", () => {
         profileId: "openai-codex:default",
       });
     });
+  });
+
+  it("uses the structured auth reason when ChatGPT reports token expired", async () => {
+    state.providerUsage = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          profileId: "openai-codex:default",
+          error: "Token expired",
+          issue: { reason: "auth" },
+        },
+      ],
+    };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
   });
 
   it("keeps provider rows mounted while catalogue-change bursts refresh in the background", async () => {

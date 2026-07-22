@@ -384,14 +384,18 @@ export function ProvidersSection({
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
   // Per-account credential health from the usage sweep: the gateway resolves
   // every account's own token there, so a dead sign-in (expired refresh token)
-  // surfaces as a "Signed out" snapshot for that profileId. The row shows a
-  // signed-out tag instead of the Test button -- the identity block alone
-  // looks healthy because it renders the STORED account, not the credential.
+  // carries a structured auth issue for that profileId. Older providers may
+  // still use the legacy "Signed out" error text. The row shows a signed-out
+  // tag instead of a stale router limit -- the identity block alone looks
+  // healthy because it renders the STORED account, not the credential.
   const { data: providerUsage } = useProviderUsage();
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const snap of providerUsage?.providers ?? []) {
-      if (snap.profileId && snap.error === "Signed out") {
+      if (
+        snap.profileId &&
+        (snap.issue?.reason === "auth" || snap.error?.trim() === "Signed out")
+      ) {
         map[snap.profileId] = true;
       }
     }
