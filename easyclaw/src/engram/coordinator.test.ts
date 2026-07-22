@@ -7,6 +7,7 @@ import { EngramCoordinator } from "./coordinator.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import {
   claimNextEngram,
+  clearEngramCircuitCooldown,
   countActiveEngrams,
   enqueueEngram,
   getEngramCoordinatorSettings,
@@ -97,6 +98,10 @@ function seedSpaces(db: DatabaseSync, slugs: readonly string[]): void {
     })),
     db,
   );
+  const markEstablished = db.prepare(
+    "UPDATE engram_memory_settings SET initial_cleanup_pending = 0 WHERE slug = ?",
+  );
+  for (const slug of slugs) markEstablished.run(slug);
 }
 
 function targetBinding(slug: string): EngramTargetBinding {
@@ -524,12 +529,13 @@ describe("Engram coordinator safety loop", () => {
       message: "marker remains",
     },
     {
-      name: "rejects cleanup false after the marker was removed",
+      name: "keeps markerless initial cleanup retryable when it remains incomplete",
       before: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, "inbox:a.md"],
       after: [],
       cleanupCompleted: false,
-      status: "faulted",
-      message: "after removing the first-sleep marker",
+      status: "partial",
+      pendingAfter: 1,
+      message: "Verified progress accepted",
     },
     {
       name: "rejects marker-only progress when ordinary work was admitted",
@@ -611,6 +617,76 @@ describe("Engram coordinator safety loop", () => {
     if (testCase.cleanupCompleted !== undefined) {
       expect(result.cleanupCompleted).toBe(testCase.cleanupCompleted);
     }
+  });
+
+  it("does not clear probation after an incomplete initial cleanup settles", async () => {
+    const db = createDb();
+    const slug = "markerless-upgraded-memory";
+    seedSpaces(db, [slug]);
+    recordEngramSuspiciousFailure({ reason: "Previous failure", now: BASE_TIME - 2 }, db);
+    clearEngramCircuitCooldown(BASE_TIME - 1, db);
+    const settlement = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug,
+      snapshot: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, "inbox:a.md"],
+    });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+
+    const result = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-initial-cleanup-partial",
+      cleanupCompleted: false,
+    });
+
+    expect(result).toMatchObject({
+      status: "partial",
+      pendingAfter: 1,
+      cleanupCompleted: false,
+    });
+    await expect(
+      coordinator.settlePersistedSleepCompletion({
+        agentId: "engram",
+        sessionKey: run.sessionKey,
+        toolCallId: "complete-initial-cleanup-partial",
+      }),
+    ).resolves.toBe(true);
+
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "partial",
+      pendingAfter: 1,
+      pendingSnapshotAfter: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      cleanupCompleted: false,
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      probationAfterAt: BASE_TIME - 1,
+    });
+    internal.started = false;
   });
 
   it("defers an accepted fault until settlement, then cancels sibling Engrams", async () => {
@@ -2157,6 +2233,70 @@ describe("Engram coordinator safety loop", () => {
     await expect(internal.resolveDispatchState()).resolves.toMatchObject({
       pause: { paused: false, code: null },
     });
+    internal.started = false;
+  });
+
+  it("queues the required initial cleanup when an upgraded space has no raw work", async () => {
+    const db = createDb();
+    const slug = "upgraded-memory";
+    seedSpaces(db, [slug]);
+    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(
+      slug,
+    );
+    const adapter = createAdapter(
+      () => ({
+        hasWork: false,
+        inboxFiles: 0,
+        pendingKeys: [],
+        hasZoneWork: false,
+      }),
+      undefined,
+      [slug],
+    );
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+
+    await internal.scanAndQueue(BASE_TIME);
+
+    expect(listEngramQueue({}, db).items).toEqual([
+      expect.objectContaining({ slug, status: "queued" }),
+    ]);
+  });
+
+  it("admits the required initial cleanup when raw work disappears before launch", async () => {
+    const db = createDb();
+    const slug = "launch-cleanup-memory";
+    seedSpaces(db, [slug]);
+    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(
+      slug,
+    );
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    enqueueEngram({ slug, triggerKind: "automatic", reason: "zone", priority: 10 }, db);
+    const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
+    if (!claimed) throw new Error("test claim failed");
+    const internal = coordinator as unknown as {
+      started: boolean;
+      launchClaim(item: typeof claimed): Promise<void>;
+    };
+    internal.started = true;
+
+    await internal.launchClaim(claimed);
+
+    expect(adapter.launch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slug,
+        pending: expect.objectContaining({
+          hasWork: true,
+          pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+        }),
+      }),
+    );
     internal.started = false;
   });
 

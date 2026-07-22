@@ -124,7 +124,10 @@ function admittedSnapshot(
     return newFiles.length > 0 ? [{ ...zone, newFiles }] : [];
   });
   const pendingKeys = admittedKeys.filter(
-    (key) => key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY || providerPending.has(key),
+    (key) =>
+      key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY ||
+      key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY ||
+      providerPending.has(key),
   );
   return {
     ...snapshot,
@@ -145,7 +148,10 @@ function assertAllAdmittedPendingStillExist(
 ): void {
   const current = new Set(snapshot.pending.pendingKeys);
   const missing = admittedKeys.filter(
-    (key) => key !== ENGRAM_PERIODIC_CLEANUP_PENDING_KEY && !current.has(key),
+    (key) =>
+      key !== MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY &&
+      key !== ENGRAM_PERIODIC_CLEANUP_PENDING_KEY &&
+      !current.has(key),
   );
   if (missing.length > 0) {
     throw new Error(
@@ -185,7 +191,10 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const memorySpaces = provider();
       const snapshot = await requireSnapshot(memorySpaces, request.slug);
       assertEngramTargetBinding(snapshot, request.targetBinding);
-      if (!snapshot.pending.hasWork) {
+      const initialCleanupAdmitted = request.pending.pendingKeys.includes(
+        MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+      );
+      if (!snapshot.pending.hasWork && !initialCleanupAdmitted) {
         throw new Error(`memory_space_has_no_pending_work:${request.slug}`);
       }
       const binding = targetBindingFromMemorySpaceSnapshot(snapshot);

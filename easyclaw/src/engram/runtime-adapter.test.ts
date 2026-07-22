@@ -370,6 +370,38 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).toContain("clean first, then process the admitted work");
   });
 
+  it("launches a durable initial cleanup for an upgraded space without a WRITE marker", async () => {
+    const snapshot = memorySnapshot();
+    snapshot.contracts.write = "# Established filing rules";
+    snapshot.pending = {
+      ...snapshot.pending,
+      hasWork: false,
+      inboxFiles: 0,
+      inboxEntries: [],
+      organizeOnce: [],
+      pendingKeys: [],
+    };
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const loadCleanupPrompt = vi.fn(() => "# Cleanup\nReconcile the established space.");
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      loadOwnerRole: ownerRoleLoader(),
+      loadCleanupPrompt,
+    });
+
+    await expect(
+      adapter.launch(launchRequest(snapshot, {}, [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+
+    expect(loadCleanupPrompt).toHaveBeenCalledOnce();
+    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    expect(contextEntry.data).toMatchObject({ cleanupDue: true });
+    expect(contextEntry.text).toContain("## Admitted inbox items (0)");
+    expect(contextEntry.text).toContain("Reconcile the established space.");
+  });
+
   it("injects periodic cleanup from its coordinator-owned synthetic key", async () => {
     const snapshot = memorySnapshot();
     const harness = providerHarness(snapshot);
@@ -419,7 +451,7 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.data).toMatchObject({ cleanupDue: false });
   });
 
-  it("rejects launch when an admitted cleanup key disappears before the final snapshot", async () => {
+  it("keeps a coordinator-owned initial cleanup admitted when its WRITE marker disappears", async () => {
     const initial = memorySnapshot();
     initial.contracts.write = `${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\n\n# Provisional filing rules`;
     initial.pending.pendingKeys.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
@@ -453,8 +485,11 @@ describe("gateway Engram runtime adapter", () => {
           MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
         ]),
       ),
-    ).rejects.toThrow("memory_space_pending_changed_before_launch");
-    expect(transport.run).not.toHaveBeenCalled();
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+    expect(transport.run).toHaveBeenCalledOnce();
+    expect(transport.run.mock.calls[0]![0].inputSystemEntry?.data).toMatchObject({
+      cleanupDue: true,
+    });
   });
 
   it("fails safely when cleanup instructions are unavailable", async () => {

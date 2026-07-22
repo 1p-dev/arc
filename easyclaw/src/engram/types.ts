@@ -58,6 +58,8 @@ export type EngramMemorySettings = {
   successfulRunsSinceCleanup: number;
   lastCleanupAttemptAt: string | null;
   lastCleanupCompletedAt: string | null;
+  /** Cleared only by a positively attested, admitted initial cleanup. */
+  initialCleanupPending: boolean;
   migratedAt: string;
   updatedAt: string;
 };

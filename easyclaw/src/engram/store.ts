@@ -6,6 +6,7 @@ import {
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   engramCleanupModeFromPendingKeys,
   isPeriodicEngramCleanupDue,
+  withRequiredInitialCleanup,
 } from "./policy.js";
 import type {
   EngramCoordinatorSettings,
@@ -26,10 +27,7 @@ import type {
   EngramTargetBinding,
   EngramTriggerKind,
 } from "./types.js";
-import {
-  ENGRAM_RUN_DAILY_HISTORY_LIMIT,
-  ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
-} from "./types.js";
+import { ENGRAM_RUN_DAILY_HISTORY_LIMIT, ENGRAM_RUN_DETAIL_HISTORY_LIMIT } from "./types.js";
 
 type CoordinatorSettingsRow = {
   enabled: number;
@@ -70,6 +68,7 @@ type MemorySettingsRow = {
   successful_runs_since_cleanup: number;
   last_cleanup_attempt_at: string | null;
   last_cleanup_completed_at: string | null;
+  initial_cleanup_pending: number;
   migrated_at: string;
   updated_at: string;
 };
@@ -386,6 +385,7 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     successfulRunsSinceCleanup: row.successful_runs_since_cleanup,
     lastCleanupAttemptAt: row.last_cleanup_attempt_at,
     lastCleanupCompletedAt: row.last_cleanup_completed_at,
+    initialCleanupPending: row.initial_cleanup_pending === 1,
     migratedAt: row.migrated_at,
     updatedAt: row.updated_at,
   };
@@ -428,8 +428,7 @@ function runFromRow(row: RunRow): EngramRun {
     queuedAt: row.queued_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
-    durationMs:
-      row.finished_at === null ? null : Math.max(0, row.finished_at - row.started_at),
+    durationMs: row.finished_at === null ? null : Math.max(0, row.finished_at - row.started_at),
     sessionKey: row.session_key,
     agentRunId: row.agent_run_id,
     targetBinding: parseTargetBinding(row.target_binding_json),
@@ -437,9 +436,7 @@ function runFromRow(row: RunRow): EngramRun {
     pendingAfter: row.pending_after,
     inboxItemsAdmitted: parseStringArray(row.inbox_items_admitted_json),
     inboxItemsCleared:
-      row.inbox_items_cleared_json === null
-        ? null
-        : parseStringArray(row.inbox_items_cleared_json),
+      row.inbox_items_cleared_json === null ? null : parseStringArray(row.inbox_items_cleared_json),
     inboxItemsRemaining:
       row.inbox_items_remaining_json === null
         ? null
@@ -469,8 +466,7 @@ function runHistoryDailyFromRow(row: RunHistoryDailyRow): EngramRunDailySummary 
     inboxItemsAdmitted: row.inbox_items_admitted,
     inboxItemsCleared: row.inbox_items_cleared,
     totalDurationMs: row.total_duration_ms,
-    averageDurationMs:
-      row.run_count === 0 ? 0 : Math.round(row.total_duration_ms / row.run_count),
+    averageDurationMs: row.run_count === 0 ? 0 : Math.round(row.total_duration_ms / row.run_count),
     maxDurationMs: row.max_duration_ms,
     terminalStatusCounts: {
       completed: row.completed_runs,
@@ -542,7 +538,9 @@ function recordTerminalEngramRunHistoryInTransaction(runId: string, db: Database
     row.finished_at,
   );
   const marked = db
-    .prepare("UPDATE engram_runs SET history_aggregated = 1 WHERE id = ? AND history_aggregated = 0")
+    .prepare(
+      "UPDATE engram_runs SET history_aggregated = 1 WHERE id = ? AND history_aggregated = 0",
+    )
     .run(row.id);
   if (Number(marked.changes) !== 1) throw new Error("engram_run_history_settlement_lost");
 
@@ -1392,7 +1390,12 @@ export function prepareEngramLaunch(
       .prepare("SELECT * FROM engram_memory_settings WHERE slug = ?")
       .get(claimed.slug) as MemorySettingsRow | undefined;
     if (!memoryRow) throw new Error("engram_memory_space_not_found");
-    let pendingSnapshot = [...new Set(params.pendingSnapshot)];
+    let pendingSnapshot = withRequiredInitialCleanup(memorySettingsFromRow(memoryRow), {
+      hasWork: params.pendingSnapshot.length > 0,
+      inboxFiles: 0,
+      pendingKeys: [...new Set(params.pendingSnapshot)],
+      hasZoneWork: false,
+    }).pendingKeys;
     const initialCleanupMode = engramCleanupModeFromPendingKeys(pendingSnapshot);
     if (initialCleanupMode === "first_sleep") {
       pendingSnapshot = pendingSnapshot.filter(
@@ -1413,10 +1416,7 @@ export function prepareEngramLaunch(
       ) {
         pendingSnapshot.push(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY);
       }
-      if (
-        engramCleanupModeFromPendingKeys(pendingSnapshot) === "periodic" &&
-        !hasOrdinaryPending
-      ) {
+      if (engramCleanupModeFromPendingKeys(pendingSnapshot) === "periodic" && !hasOrdinaryPending) {
         throw new Error("engram_periodic_cleanup_requires_pending_work");
       }
     }
@@ -1541,13 +1541,7 @@ export function markEngramRunning(
                 updated_at = ?
           WHERE slug = ?`,
       )
-      .run(
-        startedIso,
-        cleanupMode === "none" ? 0 : 1,
-        startedIso,
-        startedIso,
-        queue.slug,
-      );
+      .run(startedIso, cleanupMode === "none" ? 0 : 1, startedIso, startedIso, queue.slug);
     if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
     db.exec("COMMIT");
   } catch (error) {
@@ -1908,9 +1902,10 @@ export function finishEngramRun(
       .get(row.queue_id) as QueueRow | undefined;
     if (!queue) throw new Error("engram_queue_settlement_lost");
     const pendingSnapshotBefore = parseStringArray(queue.pending_snapshot_json);
-    const advancesLastSleep = params.status === "completed" || params.status === "partial";
+    const cleanupMode = engramCleanupModeFromPendingKeys(pendingSnapshotBefore);
+    const reportsUsefulCompletion = params.status === "completed" || params.status === "partial";
     if (
-      advancesLastSleep &&
+      reportsUsefulCompletion &&
       run.cleanupPendingBefore &&
       typeof params.cleanupCompleted !== "boolean"
     ) {
@@ -1920,7 +1915,10 @@ export function finishEngramRun(
       run.cleanupPendingBefore && typeof params.cleanupCompleted === "boolean"
         ? params.cleanupCompleted
         : null;
+    const advancesLastSleep =
+      reportsUsefulCompletion && !(cleanupMode === "first_sleep" && cleanupCompleted !== true);
     const cleanupSucceeded = advancesLastSleep && cleanupCompleted === true;
+    const initialCleanupSucceeded = cleanupMode === "first_sleep" && cleanupSucceeded;
     if (
       cleanupSucceeded &&
       (pendingSnapshotAfter === null ||
@@ -1931,11 +1929,7 @@ export function finishEngramRun(
     const inboxItemsCleared =
       pendingSnapshotAfter === null
         ? null
-        : clearedPendingItems(
-            pendingSnapshotBefore,
-            pendingSnapshotAfter,
-            inboxItemFromPendingKey,
-          );
+        : clearedPendingItems(pendingSnapshotBefore, pendingSnapshotAfter, inboxItemFromPendingKey);
     const inboxItemsRemaining =
       pendingSnapshotAfter === null
         ? null
@@ -2013,6 +2007,9 @@ export function finishEngramRun(
               last_cleanup_completed_at = CASE
                 WHEN ? = 1 THEN ? ELSE last_cleanup_completed_at
               END,
+              initial_cleanup_pending = CASE
+                WHEN ? = 1 THEN 0 ELSE initial_cleanup_pending
+              END,
               updated_at = ?
         WHERE slug = ?`,
       )
@@ -2042,6 +2039,7 @@ export function finishEngramRun(
         cleanupSucceeded ? 1 : 0,
         cleanupSucceeded ? 1 : 0,
         finishedIso,
+        initialCleanupSucceeded ? 1 : 0,
         finishedIso,
         run.slug,
       );

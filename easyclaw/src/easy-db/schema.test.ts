@@ -18,7 +18,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "23",
+      value: "24",
     });
     db.close();
   });
@@ -130,6 +130,7 @@ describe("easy.db schema", () => {
         "successful_runs_since_cleanup",
         "last_cleanup_attempt_at",
         "last_cleanup_completed_at",
+        "initial_cleanup_pending",
       ]),
     );
     expect(
@@ -193,6 +194,9 @@ describe("easy.db schema", () => {
         last_started_at   TEXT,
         fault_at          TEXT,
         fault_reason      TEXT,
+        successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0,
+        last_cleanup_attempt_at TEXT,
+        last_cleanup_completed_at TEXT,
         migrated_at       TEXT NOT NULL,
         updated_at        TEXT NOT NULL
       );
@@ -211,16 +215,24 @@ describe("easy.db schema", () => {
         pending_before INTEGER NOT NULL DEFAULT 0,
         pending_after  INTEGER,
         summary_json   TEXT,
-        error          TEXT
+        error          TEXT,
+        cleanup_completed INTEGER
       );
       INSERT INTO engram_memory_settings
-        (slug, title, sleep_enabled, threshold_files, threshold_minutes, fault_at, fault_reason, migrated_at, updated_at)
+        (slug, title, sleep_enabled, threshold_files, threshold_minutes, fault_at, fault_reason,
+         last_cleanup_completed_at, migrated_at, updated_at)
       VALUES
-        ('legacy-memory', 'Legacy memory', 0, 12, 90, '2026-07-20T12:00:00.000Z', 'legacy fault', '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z');
+        ('legacy-memory', 'Legacy memory', 0, 12, 90, '2026-07-20T12:00:00.000Z', 'legacy fault', NULL, '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z'),
+        ('cleaned-memory', 'Cleaned memory', 1, 10, 60, NULL, NULL, '2026-07-19T10:00:00.000Z', '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z'),
+        ('attested-memory', 'Attested memory', 1, 10, 60, NULL, NULL, NULL, '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z'),
+        ('faulted-attestation', 'Faulted attestation', 1, 10, 60, NULL, NULL, NULL, '2026-07-20T10:00:00.000Z', '2026-07-20T12:00:00.000Z');
       INSERT INTO engram_runs
-        (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at, session_key, agent_run_id, pending_before, pending_after, error)
+        (id, queue_id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at,
+         session_key, agent_run_id, pending_before, pending_after, error, cleanup_completed)
       VALUES
-        ('legacy-run', 'legacy-queue', 'legacy-memory', 'automatic', 'files', 'failed', 10, 20, 30, 'agent:engram:sleep:legacy', 'agent-run:legacy', 2, 2, 'legacy fault');
+        ('legacy-run', 'legacy-queue', 'legacy-memory', 'automatic', 'files', 'failed', 10, 20, 30, 'agent:engram:sleep:legacy', 'agent-run:legacy', 2, 2, 'legacy fault', NULL),
+        ('attested-run', 'attested-queue', 'attested-memory', 'automatic', 'zone', 'completed', 10, 20, 30, 'agent:engram:sleep:attested', 'agent-run:attested', 1, 0, NULL, 1),
+        ('faulted-attestation-run', 'faulted-attestation-queue', 'faulted-attestation', 'automatic', 'zone', 'faulted', 10, 20, 30, 'agent:engram:sleep:faulted-attestation', 'agent-run:faulted-attestation', 1, 1, 'faulted', 1);
     `);
 
     migrateEasyDb(db);
@@ -230,7 +242,8 @@ describe("easy.db schema", () => {
       db
         .prepare(
           `SELECT slug, sleep_enabled, fault_reason, fault_scope, fault_permanence, fault_category, fault_code,
-                  successful_runs_since_cleanup, last_cleanup_attempt_at, last_cleanup_completed_at
+                  successful_runs_since_cleanup, last_cleanup_attempt_at, last_cleanup_completed_at,
+                  initial_cleanup_pending
              FROM engram_memory_settings WHERE slug = 'legacy-memory'`,
         )
         .get(),
@@ -245,7 +258,22 @@ describe("easy.db schema", () => {
       successful_runs_since_cleanup: 0,
       last_cleanup_attempt_at: null,
       last_cleanup_completed_at: null,
+      initial_cleanup_pending: 1,
     });
+    expect(
+      db
+        .prepare(
+          `SELECT slug, initial_cleanup_pending
+             FROM engram_memory_settings
+            WHERE slug IN ('cleaned-memory', 'attested-memory', 'faulted-attestation')
+            ORDER BY slug`,
+        )
+        .all(),
+    ).toEqual([
+      { slug: "attested-memory", initial_cleanup_pending: 0 },
+      { slug: "cleaned-memory", initial_cleanup_pending: 0 },
+      { slug: "faulted-attestation", initial_cleanup_pending: 1 },
+    ]);
     expect(
       db
         .prepare(
@@ -277,7 +305,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "23",
+      value: "24",
     });
     db.close();
   });
@@ -877,7 +905,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "23",
+      value: "24",
     });
     db.close();
   });

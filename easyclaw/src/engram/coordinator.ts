@@ -29,6 +29,7 @@ import {
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   evaluateAutomaticEngramCandidate,
   verifiedEngramProgress,
+  withRequiredInitialCleanup,
 } from "./policy.js";
 import {
   adoptEngramContinuationRun,
@@ -464,13 +465,14 @@ export class EngramCoordinator {
       if (!registered.has(memory.slug)) continue;
       if (!memory.sleepEnabled) continue;
       try {
-        const pending = await withTimeout(
+        const inspectedPending = await withTimeout(
           () => Promise.resolve(adapter.inspectPending(memory.slug)),
           PENDING_SCAN_TIMEOUT_MS,
           `Engram pending-work scan for ${memory.slug}`,
         );
         const currentMemory = getEngramMemorySettings(memory.slug, this.db);
         if (!currentMemory?.sleepEnabled) continue;
+        const pending = withRequiredInitialCleanup(currentMemory, inspectedPending);
         const candidate = evaluateAutomaticEngramCandidate({
           memory: currentMemory,
           pending,
@@ -824,6 +826,16 @@ export class EngramCoordinator {
         await this.cancelClaimWithoutFailure(claimed, cancellation, sessionMayExist);
         return;
       }
+      const currentMemory = getEngramMemorySettings(claimed.slug, this.db);
+      if (!currentMemory) {
+        await this.cancelClaimWithoutFailure(
+          claimed,
+          "The target Memory Space was removed before launch completed.",
+          sessionMayExist,
+        );
+        return;
+      }
+      pending = withRequiredInitialCleanup(currentMemory, pending);
       if (!pending.hasWork) {
         cancelActiveEngram(claimed.id, "No pending work remained at launch time.", this.db);
         return;
@@ -1028,15 +1040,20 @@ export class EngramCoordinator {
           );
           return;
         }
-        try {
-          recordEngramProbationarySuccess(
-            { runStartedAt: run.startedAt, now: this.now() },
-            this.db,
-          );
-        } catch (error) {
-          // The run is already durably complete. Leaving probation in place is
-          // conservative and must not turn a successful pass into a global fault.
-          log.warn(`failed to record Engram probationary success: ${asError(error)}`);
+        const initialCleanupIncomplete =
+          active.pendingSnapshot.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY) &&
+          outcome.cleanupCompleted !== true;
+        if (!initialCleanupIncomplete) {
+          try {
+            recordEngramProbationarySuccess(
+              { runStartedAt: run.startedAt, now: this.now() },
+              this.db,
+            );
+          } catch (error) {
+            // The run is already durably complete. Leaving probation in place is
+            // conservative and must not turn a successful pass into a global fault.
+            log.warn(`failed to record Engram probationary success: ${asError(error)}`);
+          }
         }
         this.emitUpdate();
         this.kick();
@@ -2011,15 +2028,13 @@ export class EngramCoordinator {
         message: "Engram omitted cleanup_completed for an admitted cleanup pass.",
       });
     }
-    if (firstSleepCleanupRequired && cleanupCompleted === firstSleepCleanupStillDue) {
+    if (firstSleepCleanupRequired && cleanupCompleted === true && firstSleepCleanupStillDue) {
       return accept({
         status: "faulted",
         pendingAfter,
         pendingSnapshotAfter: [...pending.pendingKeys],
         summary: input.summary,
-        message: cleanupCompleted
-          ? "Engram reported cleanup complete while the first-sleep marker remains."
-          : "Engram reported cleanup incomplete after removing the first-sleep marker.",
+        message: "Engram reported cleanup complete while the first-sleep marker remains.",
       });
     }
     const isCleanupKey = (key: string) =>
@@ -2063,6 +2078,13 @@ export class EngramCoordinator {
     }
 
     const pendingSnapshotAfter = [...pending.pendingKeys];
+    if (
+      firstSleepCleanupRequired &&
+      cleanupCompleted === false &&
+      !pendingSnapshotAfter.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)
+    ) {
+      pendingSnapshotAfter.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+    }
     if (
       periodicCleanupRequired &&
       cleanupCompleted === false &&
@@ -2147,6 +2169,7 @@ export class EngramCoordinator {
       });
       throw new Error(reason);
     }
+    pending = withRequiredInitialCleanup(memory, pending);
     if (!pending.hasWork) throw new Error("engram_memory_space_has_no_pending_work");
     const settings = getEngramCoordinatorSettings(this.db);
     const lastStarted = parsedTime(memory.lastStartedAt);

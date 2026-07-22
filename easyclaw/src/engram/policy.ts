@@ -7,6 +7,23 @@ export const ENGRAM_PERIODIC_CLEANUP_PENDING_KEY = "cleanup:periodic";
 export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
 export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
 
+export function withRequiredInitialCleanup(
+  memory: EngramMemorySettings,
+  pending: EngramPendingWork,
+): EngramPendingWork {
+  if (
+    !memory.initialCleanupPending ||
+    pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)
+  ) {
+    return pending;
+  }
+  return {
+    ...pending,
+    hasWork: true,
+    pendingKeys: [...pending.pendingKeys, MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+  };
+}
+
 export function engramCleanupModeFromPendingKeys(
   pendingKeys: readonly string[],
 ): "none" | "first_sleep" | "periodic" {
@@ -27,11 +44,11 @@ export function isPeriodicEngramCleanupDue(params: {
   lastCleanupAttemptAt: string | null;
   now: number;
 }): boolean {
-  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL) return false;
+  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL)
+    return false;
   const lastAttemptAt = parsedTime(params.lastCleanupAttemptAt);
   return (
-    lastAttemptAt === null ||
-    params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS
+    lastAttemptAt === null || params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS
   );
 }
 
@@ -47,7 +64,8 @@ export function evaluateAutomaticEngramCandidate(params: {
   now: number;
   minStartIntervalMinutes: number;
 }): EngramAutomaticCandidate | null {
-  const { memory, pending, now } = params;
+  const { memory, now } = params;
+  const pending = withRequiredInitialCleanup(memory, params.pending);
   if (!memory.sleepEnabled || !pending.hasWork) return null;
 
   const timeAnchor =

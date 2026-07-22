@@ -137,7 +137,7 @@ Call `memory_system_sleep_complete` with:
 
 Use actual counts and target-relative paths. A partial or blocked run says precisely what remains and why.
 
-When `engram-clean.md` was injected, `cleanup_completed` is required. Set it to `true` only after cleanup is complete. For a first-sleep cleanup, also remove the first-sleep marker only after the contracts are ready; retain that marker when the first-sleep work remains incomplete. A periodic cleanup has no first-sleep marker. Set `cleanup_completed` to `false` whenever either kind of cleanup remains incomplete. Cleanup and ordinary admitted work share this one completion call.
+When `engram-clean.md` was injected, `cleanup_completed` is required. Set it to `true` only after cleanup is complete. For an initial cleanup, remove the first-sleep marker when present only after the contracts are ready; retain it when the initial cleanup remains incomplete. An upgraded Space may have no marker, and a periodic cleanup does not use one. Set `cleanup_completed` to `false` whenever either kind of cleanup remains incomplete. Cleanup and ordinary admitted work share this one completion call.
 
 For a blocked run, add the complete failure object:
 

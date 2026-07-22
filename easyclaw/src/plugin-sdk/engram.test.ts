@@ -31,6 +31,7 @@ function memorySettings(slug: string): EngramMemorySettings {
     successfulRunsSinceCleanup: 0,
     lastCleanupAttemptAt: null,
     lastCleanupCompletedAt: null,
+    initialCleanupPending: true,
     migratedAt: "2026-07-21T00:00:00.000Z",
     updatedAt: "2026-07-21T00:00:00.000Z",
   };

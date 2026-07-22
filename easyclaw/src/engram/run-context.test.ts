@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  type MemorySpaceSnapshot,
+} from "../memory-spaces/provider.js";
 import { buildEngramSessionContextEntry } from "./run-context.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 
@@ -190,6 +193,19 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("clean first, then process the admitted work");
     expect(entry.text).toContain(
       "Call `memory_system_sleep_complete` exactly once after both parts",
+    );
+  });
+
+  it("identifies a coordinator-owned initial cleanup even without a WRITE marker", () => {
+    const target = snapshot();
+    target.contracts.write = "# Established filing rules";
+    target.pending.pendingKeys.push(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+    const entry = buildEntry(target, "# Travel agent", "# Cleanup\nShape this space.");
+
+    expect(entry.data).toMatchObject({ cleanupDue: true, cleanupMode: "first_sleep" });
+    expect(entry.text).toContain("initial Engram cleanup");
+    expect(entry.text).toContain(
+      "remove stale or speculative structure, process only the admitted work described below, then establish its useful contracts and final shape",
     );
   });
 

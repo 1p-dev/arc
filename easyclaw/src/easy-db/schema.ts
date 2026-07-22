@@ -1,17 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  ENGRAM_RUN_DAILY_HISTORY_LIMIT,
+  ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
+} from "../engram/types.js";
+import {
   DEFAULT_PROJECT_AGENT_IDS,
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
-import {
-  ENGRAM_RUN_DAILY_HISTORY_LIMIT,
-  ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
-} from "../engram/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const EASY_DB_SCHEMA_VERSION = 23;
+const EASY_DB_SCHEMA_VERSION = 24;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -489,10 +489,40 @@ function ensureEngramCleanupCadence(db: DatabaseSync): void {
   ensureColumn("engram_memory_settings", "last_cleanup_attempt_at", "TEXT");
   ensureColumn("engram_memory_settings", "last_cleanup_completed_at", "TEXT");
   ensureColumn(
+    "engram_memory_settings",
+    "initial_cleanup_pending",
+    "INTEGER NOT NULL DEFAULT 1 CHECK (initial_cleanup_pending IN (0, 1))",
+  );
+  ensureColumn(
     "engram_runs",
     "cleanup_completed",
     "INTEGER CHECK (cleanup_completed IS NULL OR cleanup_completed IN (0, 1))",
   );
+
+  db.exec(`
+    UPDATE engram_memory_settings
+       SET initial_cleanup_pending = 0
+     WHERE initial_cleanup_pending <> 0
+       AND (last_cleanup_completed_at IS NOT NULL OR EXISTS (
+           SELECT 1
+             FROM engram_runs
+            WHERE engram_runs.slug = engram_memory_settings.slug
+              AND engram_runs.cleanup_completed = 1
+              AND engram_runs.status IN ('completed', 'partial')
+         ));
+
+    UPDATE engram_memory_settings
+       SET initial_cleanup_pending = 1
+     WHERE initial_cleanup_pending <> 1
+       AND last_cleanup_completed_at IS NULL
+       AND NOT EXISTS (
+         SELECT 1
+           FROM engram_runs
+          WHERE engram_runs.slug = engram_memory_settings.slug
+            AND engram_runs.cleanup_completed = 1
+            AND engram_runs.status IN ('completed', 'partial')
+       );
+  `);
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -627,6 +657,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0 CHECK (successful_runs_since_cleanup >= 0),
       last_cleanup_attempt_at TEXT,
       last_cleanup_completed_at TEXT,
+      initial_cleanup_pending INTEGER NOT NULL DEFAULT 1 CHECK (initial_cleanup_pending IN (0, 1)),
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );

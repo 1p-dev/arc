@@ -18,7 +18,16 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
+import { upgradeLegacyCoreScaffold } from "./core-memory-legacy-scaffold.js";
+import { emitMemorySystemsUpdated } from "./events/publishers.js";
+import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
+import {
+  ensureNewMemorySpaceDirectories,
+  newMemorySpaceReadContract,
+  newMemorySpaceSummary,
+  newMemorySpaceWriteContract,
+  newMemorySpaceZones,
+} from "./memory-system-scaffold.js";
 import {
   getMemorySystem,
   purposeFromReadme,
@@ -27,18 +36,15 @@ import {
   applySettingsToRow,
   DEFAULT_SETTINGS,
   type AccessJson,
+  type MemorySystemRow,
   type MemorySystemSettings,
 } from "./memory-systems.js";
+import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
 import {
-  ensureNewMemorySpaceDirectories,
-  newMemorySpaceReadContract,
-  newMemorySpaceSummary,
-  newMemorySpaceWriteContract,
-  newMemorySpaceZones,
-} from "./memory-system-scaffold.js";
-import { emitMemorySystemsUpdated } from "./events/publishers.js";
-import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
-import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
+  getAgentWorkspacePathSync,
+  workspaceFindByLocalPath,
+  workspaceUpdate,
+} from "./tools/workspace-manager.js";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -88,7 +94,12 @@ function memWorkspacePath(slug: string): string {
 }
 
 async function pathExists(p: string): Promise<boolean> {
-  try { await fs.access(p); return true; } catch { return false; }
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function writeIfMissing(p: string, body: string): Promise<boolean> {
@@ -106,10 +117,32 @@ async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<v
     if (!existing) return;
     if (existing.name !== wsName || existing.description !== wsDescription) {
       await workspaceUpdate(existing.id, { name: wsName, description: wsDescription });
-      log.info(`[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`);
+      log.info(
+        `[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`,
+      );
     }
   } catch (err) {
-    log.warn(`[memory-systems] core-memory: workspace name fixup failed for '${spec.slug}': ${String(err)}`);
+    log.warn(
+      `[memory-systems] core-memory: workspace name fixup failed for '${spec.slug}': ${String(err)}`,
+    );
+  }
+}
+
+async function upgradeExistingCoreScaffold(
+  spec: CoreMemorySpec,
+  existing: MemorySystemRow,
+  log: Logger,
+): Promise<void> {
+  const upgraded = await upgradeLegacyCoreScaffold({
+    slug: existing.slug,
+    systemRoot: existing.system_root,
+    replacementReadme: spec.readme,
+    applySettings: () => applySettingsToRow(existing.slug),
+  });
+  if (upgraded) {
+    log.info(
+      `[memory-systems] core-memory: upgraded generated writer scaffold for '${existing.slug}'`,
+    );
   }
 }
 
@@ -120,15 +153,21 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   await fixupNamedWorkspace(spec, log);
 
   // Skip when already registered under the canonical slug.
-  if (getMemorySystem(spec.slug)) {
+  const existingCanonical = getMemorySystem(spec.slug);
+  if (existingCanonical) {
+    await upgradeExistingCoreScaffold(spec, existingCanonical, log);
     return;
   }
   // Skip when an upgrade-path slug for this owner is already registered
   // (e.g. main has the legacy `engram` slug from a v0.2.2-upgraded install,
   // or `main` from the earlier `<agent>` core-memory naming).
   for (const altSlug of spec.legacyAltSlugs ?? []) {
-    if (getMemorySystem(altSlug)) {
-      log.info(`[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`);
+    const existingAlternative = getMemorySystem(altSlug);
+    if (existingAlternative) {
+      await upgradeExistingCoreScaffold(spec, existingAlternative, log);
+      log.info(
+        `[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`,
+      );
       return;
     }
   }
@@ -140,8 +179,8 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // to the conventional path only if it isn't registered yet. Existing installs
   // never reach here (idempotency skips above), so their memories stay put.
   const agentWs = getAgentWorkspacePathSync(spec.ownerAgent) ?? workspaceDir(spec.ownerAgent);
-  const workspace = agentWs;                        // already-registered container
-  const systemRoot = path.join(agentWs, "memory");  // the memory system root
+  const workspace = agentWs; // already-registered container
+  const systemRoot = path.join(agentWs, "memory"); // the memory system root
   const systemDir = path.join(systemRoot, "system");
   await ensureNewMemorySpaceDirectories(systemRoot);
 
@@ -149,15 +188,15 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const wrote: string[] = [];
   const purpose = purposeFromReadme(spec.readme);
   if (!purpose) throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
-  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) wrote.push("README.md");
+  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme))
+    wrote.push("README.md");
   if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
     wrote.push("SUMMARY.md");
   }
-  if (await writeIfMissing(
-    path.join(systemRoot, "READ.md"),
-    newMemorySpaceReadContract(purpose),
-  )) wrote.push("READ.md");
-  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) wrote.push("WRITE.md");
+  if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose)))
+    wrote.push("READ.md");
+  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract()))
+    wrote.push("WRITE.md");
 
   // access.json — owner-only by default. Operator can grant other agents
   // read or search-default later via the Memories UI.
@@ -212,9 +251,14 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   try {
     const { attachFoldToMemorySystem } = await import("./tools/fold-manager.js");
     const project = await attachFoldToMemorySystem(spec.slug);
-    if (project) log.info(`[memory-systems] core-memory: attached Fold project '${project.slug}' (${project.id}) to '${spec.slug}'`);
+    if (project)
+      log.info(
+        `[memory-systems] core-memory: attached Fold project '${project.slug}' (${project.id}) to '${spec.slug}'`,
+      );
   } catch (err) {
-    log.warn(`[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`);
+    log.warn(
+      `[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`,
+    );
   }
 }
 

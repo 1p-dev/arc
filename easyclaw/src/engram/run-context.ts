@@ -1,8 +1,12 @@
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { DEFAULT_ROLE_FILENAME, loadWorkspaceBootstrapFiles } from "../agents/workspace.js";
 import { loadConfig } from "../config/config.js";
-import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  type MemorySpaceSnapshot,
+} from "../memory-spaces/provider.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import type { EngramTargetBinding } from "./types.js";
 
 export type EngramContextFile = {
@@ -144,6 +148,13 @@ export function buildEngramSessionContextEntry(params: {
 }): InputSystemEntry {
   const { snapshot, binding } = params;
   const cleanupInstructions = params.cleanupInstructions?.trim() || null;
+  const cleanupMode = cleanupInstructions
+    ? snapshot.pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)
+      ? "first_sleep"
+      : snapshot.pending.pendingKeys.includes(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY)
+        ? "periodic"
+        : "cleanup"
+    : null;
   const files = contextFiles({
     snapshot,
     ownerRole: params.ownerRole,
@@ -160,9 +171,13 @@ export function buildEngramSessionContextEntry(params: {
     zone.newFiles.map((name) => ({ name: friendlyName(name) })),
   );
   let text = [
-    cleanupInstructions
-      ? "This is an Engram cleanup session. Clean the Memory Space first under the cleanup instructions, then process only the admitted work described below."
-      : "This is an Engram session. Process only the admitted work described below.",
+    cleanupMode === "first_sleep"
+      ? "This is the Memory Space's initial Engram cleanup. Follow the cleanup instructions: remove stale or speculative structure, process only the admitted work described below, then establish its useful contracts and final shape."
+      : cleanupMode === "periodic"
+        ? "This is a periodic Engram cleanup session. Clean the Memory Space first under the cleanup instructions, then process only the admitted work described below."
+        : cleanupMode === "cleanup"
+          ? "This is an Engram cleanup session. Clean the Memory Space first under the cleanup instructions, then process only the admitted work described below."
+          : "This is an Engram session. Process only the admitted work described below.",
     "",
     `## Admitted inbox items (${snapshot.pending.inboxEntries.length})`,
     ...(snapshot.pending.inboxEntries.length > 0
@@ -255,6 +270,7 @@ export function buildEngramSessionContextEntry(params: {
       inboxItems,
       organizeOnceItems,
       cleanupDue: cleanupInstructions !== null,
+      cleanupMode,
     },
     idempotencyKey: params.idempotencyKey,
   };

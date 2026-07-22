@@ -5,6 +5,7 @@ import {
   evaluateAutomaticEngramCandidate,
   isPeriodicEngramCleanupDue,
   verifiedEngramProgress,
+  withRequiredInitialCleanup,
 } from "./policy.js";
 import type { EngramMemorySettings, EngramPendingWork } from "./types.js";
 
@@ -29,6 +30,7 @@ function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySett
     successfulRunsSinceCleanup: 0,
     lastCleanupAttemptAt: null,
     lastCleanupCompletedAt: null,
+    initialCleanupPending: false,
     migratedAt: "2026-07-01T00:00:00.000Z",
     updatedAt: "2026-07-21T10:00:00.000Z",
     ...overrides,
@@ -107,11 +109,14 @@ describe("Engram scheduling policy", () => {
 
   it("schedules an otherwise empty first-sleep cleanup through the normal one-hour gate", () => {
     const candidate = evaluateAutomaticEngramCandidate({
-      memory: memory({ lastStartedAt: "2026-07-21T11:30:00.000Z" }),
+      memory: memory({
+        initialCleanupPending: true,
+        lastStartedAt: "2026-07-21T11:30:00.000Z",
+      }),
       pending: pending({
-        hasWork: true,
+        hasWork: false,
         inboxFiles: 0,
-        pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+        pendingKeys: [],
         hasZoneWork: false,
       }),
       now: NOW,
@@ -122,6 +127,29 @@ describe("Engram scheduling policy", () => {
       reason: "zone",
       priority: 10,
       notBeforeAt: Date.parse("2026-07-21T12:30:00.000Z"),
+    });
+  });
+
+  it("unions durable state with the compatible WRITE.md cleanup marker", () => {
+    const raw = pending({
+      hasWork: true,
+      inboxFiles: 0,
+      pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      hasZoneWork: false,
+    });
+
+    expect(withRequiredInitialCleanup(memory(), raw)).toBe(raw);
+    expect(
+      withRequiredInitialCleanup(memory({ initialCleanupPending: true }), {
+        ...raw,
+        hasWork: false,
+        pendingKeys: [],
+      }),
+    ).toEqual({
+      hasWork: true,
+      inboxFiles: 0,
+      pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      hasZoneWork: false,
     });
   });
 
@@ -151,7 +179,9 @@ describe("Engram scheduling policy", () => {
     expect(
       isPeriodicEngramCleanupDue({
         successfulRunsSinceCleanup: 14,
-        lastCleanupAttemptAt: new Date(NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS + 1).toISOString(),
+        lastCleanupAttemptAt: new Date(
+          NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS + 1,
+        ).toISOString(),
         now: NOW,
       }),
     ).toBe(false);
