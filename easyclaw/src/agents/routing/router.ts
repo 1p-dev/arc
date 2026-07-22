@@ -535,32 +535,21 @@ const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
  * specialist (coding specialists and limited-reasoning rows are skipped --
  * xai leads with grok-4.3, never grok-build; curated rows keep the flagship
  * first, the established convention also relied on by the stale-pin
- * rewriter), or for display/discovery providers with no config rows (xai,
- * google) the equivalent pick primed from the catalogue. Subsequent
- * providers' flagships form the implicit fallback chain. Providers the
- * operator did NOT order follow afterwards: safelisted subscription
- * providers first, then the rest of the config providers. Hardcoded
- * platform constants answer only when no provider is configured at all.
+ * rewriter), or the equivalent pick primed from the catalogue. Subsequent
+ * providers' flagships form the implicit fallback chain. Catalogue presence
+ * alone does not make a provider eligible: the provider must exist in the
+ * config's connection map. Hardcoded platform constants answer only when no
+ * provider is configured at all.
  */
 function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): CompiledChain {
   const providers = cfg.models?.providers ?? {};
-  const catalogFirst = primedCatalog?.firstModelByProvider;
-  // The operator's order is explicit intent: it may name catalogue-only
-  // providers (no models.providers entry) -- those are first-class here.
-  const operatorOrder = (providerOrder ?? []).filter(
-    (id) => id in providers || catalogFirst?.has(id),
-  );
+  // The operator's order is explicit intent only for connected providers. A
+  // stale order entry or a catalogue-only provider must not become routable.
+  const operatorOrder = (providerOrder ?? []).filter((id) => id in providers);
   const remaining = (id: string) => !operatorOrder.includes(id);
   const orderedIds = [
     ...operatorOrder,
-    // `id in providers || catalogFirst?.has(id)`: a curated provider whose
-    // connection row has left openclaw.json (after the model-system v2 scrub)
-    // is still a first-class implicit default -- its flagship resolves from the
-    // primed catalogue (flagshipForProvider falls back to firstModelByProvider).
-    // While the boot injector still writes the rows this is a no-op.
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
-      (id) => (id in providers || Boolean(catalogFirst?.has(id))) && remaining(id),
-    ),
+    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => id in providers && remaining(id)),
     ...Object.keys(providers).filter(
       (id) =>
         remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),

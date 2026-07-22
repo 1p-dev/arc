@@ -11,7 +11,12 @@ import {
   migrateLegacyRoutingIntoStore,
 } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
-import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
+import {
+  _routerInternals,
+  collectRoutedModelKeys,
+  flushRouterCaches,
+  resolveRoute,
+} from "./router.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -453,32 +458,32 @@ describe("routing store", () => {
     expect(`${route.primary.provider}/${route.primary.model}`).toBe("cloud-ollama/glm-5.1");
   });
 
-  it("operator order can lead with a catalogue-only provider (xai, no config rows)", () => {
+  it("ignores a provider that exists only in the catalogue", () => {
     freshStore();
     const cfg = {
       models: {
         providers: {
-          anthropic: { models: [{ id: "claude-opus-4-8" }] },
+          openai: { models: [{ id: "gpt-5.5" }] },
         },
       },
     } as unknown as OpenClawConfig;
-    // xai has NO models.providers entry -- its models arrive via provider
-    // hooks and exist only in the primed catalogue.
+    // Anthropic is known to the catalogue but has no connected-provider config
+    // row. A stale provider-order entry must not make it eligible.
     _routerInternals.primedCatalogForTests = {
-      known: new Set(["xai/grok-4.3", "xai/grok-build-0.1", "anthropic/claude-opus-4-8"]),
+      known: new Set(["anthropic/claude-opus-4-8", "openai/gpt-5.5"]),
       capabilities: new Map(),
       firstModelByProvider: new Map([
-        ["xai", "grok-4.3"],
         ["anthropic", "claude-opus-4-8"],
+        ["openai", "gpt-5.5"],
       ]),
       signature: "test",
     };
     try {
-      writeRoutingTable({ providerOrder: ["xai", "anthropic"] });
+      writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
       const route = resolveRoute({ cfg, context: {} });
       expect(route.source).toBe("platform");
-      expect(`${route.primary.provider}/${route.primary.model}`).toBe("xai/grok-4.3");
-      expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
+      expect(route.fallbacks).toEqual([]);
     } finally {
       _routerInternals.primedCatalogForTests = null;
     }
@@ -927,7 +932,12 @@ describe("collectRoutedModelKeys (#181)", () => {
       lists: { main: { models: [SONNET, GPT] } },
       rules: [
         { id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } },
-        { id: "off", enabled: false, when: [{ provider: "agent", value: "x" }], use: { models: [HAIKU] } },
+        {
+          id: "off",
+          enabled: false,
+          when: [{ provider: "agent", value: "x" }],
+          use: { models: [HAIKU] },
+        },
       ],
       default: { models: [CODEX_GPT] },
     });
