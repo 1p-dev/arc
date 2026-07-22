@@ -191,10 +191,12 @@ export function createTaskSpawnWorkerTool(
     label: "Spawn Task Worker",
     description:
       "Atomically claim a task (delegated to a worker agent) and spawn the worker subagent in one server-side call. " +
-      "Use this INSTEAD of oc_sessions_spawn + task_claim for dispatching task work -- it eliminates the spawn-then-check " +
+      "Use this instead of oc_sessions_spawn + task_claim for dispatching task work. It eliminates the spawn-then-check " +
       "race where the coordinator sees a still-`pending` task in the seconds between spawn and the worker's own claim, " +
       "and accidentally spawns a duplicate worker. By the time this tool returns, the task is already claimed; a " +
-      "concurrent claim attempt will fail with invalid_status.",
+      "concurrent claim attempt will fail with invalid_status. Before using this tool to replace a prior worker, call " +
+      "worker_list with includeTerminal=true and prefer continuing or waking the existing session with oc_agent_chat. Spawn a replacement " +
+      "only when no reusable worker session exists.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, taskId, agentId, brief, label, taskType } = params as {

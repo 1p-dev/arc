@@ -1276,7 +1276,7 @@ async function startupRecovery(log: TaggedLogger): Promise<void> {
       ...(needsCoordinatorResume
         ? {
             needsResume: true,
-            needsResumeReason: `Gateway restart: ${toReset.length} task(s) need re-assignment`,
+            needsResumeReason: `Gateway restart: ${toReset.length} task(s) need coordinator recovery`,
             needsResumeSince: nowIso,
             resumeAttempts: 0,
             operatorAlertedAt: undefined,

@@ -480,30 +480,14 @@ orchestrator's 15-minute server-side window.
 
 ### Monitor and steer a running worker
 
-Your spawned workers sit in your session tree -- you can watch them and correct
-them WITHOUT killing and re-dispatching. Do this at phase boundaries and on
-trouble signals (a `task_log` that flags a problem, a missing output from the
-gate below), NOT turn-by-turn -- busy-polling burns your own context.
+Your spawned workers sit in your session tree. Monitor them at phase boundaries and on trouble signals, rather than polling every turn.
 
-- **See what a worker actually did:** `oc_sessions_history({ sessionKey,
-  includeTools: true })` shows its real tool calls -- e.g. a raw `write` to a
-  `workspaces/<uuid>/...` path (wrong; the id is a handle, see § Workspace) or
-  no workspace write at all. `oc_sessions_list` / `oc_session_status` give the
-  lighter alive / busy / ended view; `worker_list({ jobId, runId })` is the
-  job-scoped ledger.
-- **Correct a worker that is going wrong WHILE it runs:** `oc_agent_chat({
-  action: "send", sessionKey, message: "<the correction>", wait: false })` injects guidance into the running
-  session and keeps its context -- far cheaper than a fresh re-dispatch that
-  re-reads every skill. Use it the moment you see a worker heading for a wrong
-  path or a misplaced output: tell it the exact
-  `workspace_write_file(workspaceId, basePath, path)` call to make before it
-  finishes.
-- **Re-dispatch only once the worker has ended** (`oc_session_status` shows it
-  closed) -- `task_retry`. Sending into an ended session does nothing.
+- **See what a worker actually did:** `oc_sessions_history({ sessionKey, includeTools: true })` shows its real tool calls. `oc_sessions_list` and `oc_session_status` give the lighter alive, busy, or ended view. `worker_list({ jobId, runId, includeTerminal: true })` is the restart-safe job ledger.
+- **Correct or resume the same worker first:** `oc_agent_chat({ action: "send", sessionKey, jobId, taskId, message: "<the correction or continuation>" })` wakes or queues a turn in that exact session, including when its previous run has ended. It preserves the worker's context and is the default recovery path.
+- **Make a reset task claimable:** when a failed task needs another attempt, use `task_retry` to reset its state, then wake the prior worker session and tell it to call `task_claim` before continuing. A pending or approved task can be claimed directly by the resumed worker.
+- **Spawn a fresh worker only as a last resort:** inspect `worker_status`, `oc_session_status`, and `session_digest` first. A terminal ledger row describes the previous run, not whether its session can be reused. A fresh spawn is justified only when there is no prior session, the prior agent or context is unsuitable, the session was deleted or access is forbidden, or the resume call fails. Record that reason before `task_spawn_worker`.
 
-Keep it light: a single `oc_sessions_history` at the phase boundary catches a
-misplaced output before the synthesis step inherits it. Mechanism detail:
-`easyclaw/docs/concepts/session-tool.md`.
+Keep it light: one history check at a phase boundary can catch a misplaced output before the synthesis step inherits it.
 
 ### Operator-engaged tasks: hands off
 
@@ -541,7 +525,7 @@ the operator tells it to).
 
 | Type | Signal | Action |
 |---|---|---|
-| Infrastructure | Timeout, gateway restart, rate limit, model error | Retry same agent. |
+| Infrastructure | Timeout, gateway restart, rate limit, model error | Resume the same worker session; use a fresh retry only if that session is unusable. |
 | Capability | Agent lacks domain skills | Reassign to specialist. |
 | Task | Unclear instructions, missing inputs | Break down, clarify, or escalate. |
 | Size | Agent died mid-task; output truncated; ran out of context | Decompose (see Task size). |
@@ -680,9 +664,7 @@ Read its `attention` block before acting:
   use `job_resume(jobId, reason)` once you have a concrete reason it is safe
   to continue, or `job_cancel` / `job_close` if the operator chose that.
 
-`worker_list({jobId, runId})` is the canonical spawned-worker ledger. Use it
-after gateway restarts, ambiguous internal-completion events, or any moment
-where you are unsure whether a worker is already running.
+`worker_list({ jobId, runId, includeTerminal: true })` is the canonical spawned-worker ledger. Use it after gateway restarts, ambiguous internal-completion events, and before replacing any worker. Terminal rows matter because the gateway can restart an ended session with its existing context.
 
 If you are diagnosing rather than coordinating, reach for the `job-debug`
 toolset.
@@ -704,18 +686,18 @@ The plan and the task board must agree.
 
 ## Restart recovery (short version)
 
-The orchestrator already handles most of this server-side. If you wake into
-a job that was already in flight:
+Task state and worker chat state recover independently. A task may be reset to pending while its worker session remains reusable. Recovery order is fixed: continue a live worker, wake or restart its existing session, then spawn a fresh worker only as a last resort.
 
-- `job_status` is your truth. Do NOT recreate tasks that already exist; do
-  NOT respawn workers for `claimed` tasks.
-- If a previous session key is included in your spawn brief,
-  `session_digest(sessionKey: "<old-key>")` once to recover prior decisions,
-  then reconcile with plan.md and job_status.
-- Long-running coordinator sessions are compacted automatically; older
-  messages get summarised. **plan.md in the workspace is the only thing that
-  survives compaction reliably.** Record every operator decision there
-  immediately -- chat history is not durable.
+1. Read `job_status(jobId)` and `worker_list({ jobId, runId, includeTerminal: true })` before `task_retry` or `task_spawn_worker`.
+2. For every recovered task, locate its latest prior worker row and inspect `worker_status`, `oc_session_status`, and `session_digest`.
+3. If that session is alive or busy, leave it running. Steer it only when it needs a correction or continuation instruction.
+4. If its previous run ended but the agent and context remain suitable, use `oc_agent_chat({ action: "send", sessionKey, jobId, taskId, message })` to resume that exact session. Tell it to call `task_claim` first when the task is pending or approved.
+5. Use `task_retry` only when the task state must be reset. This does not require a new worker: resume the previous session after the reset.
+6. Use `task_spawn_worker` only when no previous worker exists or the previous session is confirmed unusable. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
+
+If a previous coordinator session key is included in the spawn brief, call `session_digest(sessionKey: "<old-key>")` once to recover prior decisions, then reconcile with plan.md and job status.
+
+Long-running coordinator sessions are compacted automatically. **plan.md in the workspace is the durable record.** Record every operator decision there immediately.
 
 **Never call `sessions_delete`.** Deleting a session destroys chat history
 permanently. If a session has a label conflict, use a different label.

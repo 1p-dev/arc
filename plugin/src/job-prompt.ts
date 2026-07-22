@@ -308,7 +308,7 @@ export async function buildJobResumePrompt(
     "",
     taskLines || "No pending tasks.",
     "",
-    "Check `job_status` first to see the full picture before acting.",
+    "Check `job_status` and `worker_list({ jobId, runId, includeTerminal: true })` before acting. Prefer resuming an existing worker session over spawning a replacement.",
   );
 
   if (previousSessionKey) {
