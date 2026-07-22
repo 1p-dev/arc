@@ -33,6 +33,39 @@ describe("assertSessionFitsCandidateModel", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("uses the fresh prompt snapshot instead of cumulative input usage", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: {
+        ...entry(455_804),
+        totalTokens: 240_223,
+        totalTokensFresh: true,
+      },
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.6-terra",
+      candidateContextWindow: 372_000,
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("falls back to cumulative input usage when the prompt snapshot is stale", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: {
+        ...entry(180_000),
+        totalTokens: 40_000,
+        totalTokensFresh: false,
+      },
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.refusal.required).toBe(180_000);
+    }
+  });
+
   it("refuses when required * margin >= candidate window", () => {
     const required = 180_000;
     const result = assertSessionFitsCandidateModel({
@@ -108,9 +141,9 @@ describe("candidateModelFitsThread", () => {
   it("does not fit at the margin boundary", () => {
     const window = 128_000;
     const required = Math.ceil(window / MODEL_FIT_MARGIN);
-    expect(candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: window })).toBe(
-      false,
-    );
+    expect(
+      candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: window }),
+    ).toBe(false);
   });
 
   it("fits when the window is unknown (cache miss, lenient)", () => {

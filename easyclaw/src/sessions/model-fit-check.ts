@@ -9,7 +9,7 @@
 // in agency-agent/agency-agent#66. Guarding the entry door prevents most of
 // the recovery work from ever being needed (see #67).
 
-import type { SessionEntry } from "../config/sessions.js";
+import { resolveFreshSessionTotalTokens, type SessionEntry } from "../config/sessions/types.js";
 
 /**
  * Safety multiplier on the candidate model's window. Refuse the switch when
@@ -27,7 +27,7 @@ export interface ModelFitRefusal {
   candidate: string;
   /** Candidate's published context window in tokens, or 0 if unknown. */
   candidateContextWindow: number;
-  /** Current thread's input-token usage at refusal time. */
+  /** Current thread's prompt/context usage at refusal time. */
   required: number;
 }
 
@@ -74,7 +74,7 @@ export function formatContextFit(requiredTokens: number, candidateContextWindow:
  * Decide whether a session can safely switch to a candidate model.
  *
  * Returns `ok: true` when:
- *  - The session has no recorded input-token usage (fresh / no prior run), OR
+ *  - The session has no recorded prompt/context usage (fresh / no prior run), OR
  *  - The candidate's context window is known and large enough to hold the
  *    current thread with `MODEL_FIT_MARGIN` headroom.
  *
@@ -90,7 +90,12 @@ export function assertSessionFitsCandidateModel(params: {
   candidateModel: string;
   candidateContextWindow: number | undefined;
 }): ModelFitResult {
-  const required = params.entry.inputTokens ?? 0;
+  // totalTokens is deliberately the latest prompt/context snapshot. inputTokens
+  // can be accumulated across every model call in a tool-heavy run, so using it
+  // when a fresh snapshot exists falsely rejects models that can hold the thread.
+  // Keep inputTokens only as a compatibility fallback for legacy sessions that
+  // predate fresh context snapshots.
+  const required = resolveFreshSessionTotalTokens(params.entry) ?? params.entry.inputTokens ?? 0;
   const ctx = params.candidateContextWindow ?? 0;
   if (candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: ctx })) {
     return { ok: true };

@@ -667,11 +667,13 @@ describe("gateway server sessions", () => {
           updatedAt: Date.now(),
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-8",
-          inputTokens: 180_000,
+          inputTokens: 455_804,
+          totalTokens: 180_000,
+          totalTokensFresh: true,
         },
       },
     });
-    expect(loadSessionStore(storePath)["agent:main:main"]?.inputTokens).toBe(180_000);
+    expect(loadSessionStore(storePath)["agent:main:main"]?.inputTokens).toBe(455_804);
     const respond = vi.fn();
     const sessionsHandlers = await getSessionsHandlers();
     await sessionsHandlers["sessions.patch"]({
