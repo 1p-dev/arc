@@ -1,6 +1,6 @@
 ---
 name: audio-respond
-description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider (ElevenLabs / OpenAI) has a credential configured; if none, ask the operator for a key via `user_prompt` (secret), save with `voice_setup save_credential`, then retry. NEVER use `oc_tts` for inline webchat audio; that tool is for live voice calls and silently produces nothing visible in chat."
+description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider has a credential configured; if none, load `voice-setup`, complete its provider and credential flow, then retry. NEVER use `oc_tts` for inline webchat audio; that tool is for live voice calls and silently produces nothing visible in chat."
 metadata:
   openclaw:
     emoji: "🔊"
@@ -92,49 +92,9 @@ The player has no separate title or caption.
 
 ### 2. Handle `no_credential`
 
-If the tool returns `error: no_credential`, no TTS provider key is
-configured. Don't fall back to shell hacks (espeak, festival, python urllib
-to ElevenLabs). Instead:
+If the tool returns `error: no_credential`, no TTS provider key is configured. Don't fall back to shell hacks (espeak, festival, python urllib to ElevenLabs). Load `voice-setup` and follow its setup or repair flow. That skill owns provider choice, the ElevenLabs recommendation, permanent secure collection, validation, and recovery from an expired reference.
 
-1. **Ask the operator** which provider the key belongs to and collect it with
-   `user_prompt` of type `secret` in the same form.
-
-   ```
-   user_prompt({
-     title: "Connect speech",
-     fields: [
-       {
-         type: "choice",
-         id: "provider",
-         label: "Provider",
-         options: [
-           { value: "openai", label: "OpenAI" },
-           { value: "elevenlabs", label: "ElevenLabs" }
-         ],
-         required: true
-       },
-       {
-         type: "secret",
-         id: "api_key",
-         label: "TTS API key",
-         description: "Paste the API key for the provider selected above."
-       }
-     ],
-     skippable: true
-   })
-   ```
-
-2. Stop after `user_prompt`. On the next turn, pass its native vault reference directly to `voice_setup`. Do not inspect or resolve the value.
-
-3. **Save and validate the credential** with the selected provider:
-   ```
-   voice_setup({ action: "save_credential", provider: "<provider>", credentialRef: "<vault reference>" })
-   ```
-
-4. Continue only when the result includes `validated: true`, then retry `audio_say` with the same text. Validation does not consume the native reference. If it expired first, issue the same secure prompt again. If provider validation fails, show its actionable error. Release any separate broker session you opened for diagnostics when finished.
-
-Never repeat the API key back to the operator -- `voice_setup` returns a
-masked preview which is what you confirm against.
+Once `voice_setup` reports `validated: true`, retry `audio_say` with the original text.
 
 ### 3. Voice selection (when it matters)
 
