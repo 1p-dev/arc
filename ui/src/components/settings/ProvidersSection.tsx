@@ -313,16 +313,14 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Signing a provider in (OAuth or API key) is interactive in the browser -- the assistant can " +
-      "read provider and account status, set the provider order, and fix stale model lists, but " +
-      "cannot complete the sign-in for the operator.",
+      "OAuth and subscription sign-in or sign-out is interactive in the browser. The assistant can inspect status, " +
+      "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
-    "Settings → Providers: the connected AI services. One card per provider shows how it is signed " +
-    "in (a subscription account or an API key), its default model, the signed-in account and plan, " +
-    "and test/refresh/remove controls. The card order sets which provider's model everything falls " +
-    "back to. The assistant can report provider and account status, set the provider order, and " +
-    "clear stale model caches; sign-in is interactive on the page.",
+    "Settings → Providers shows one card per connected account, with same-provider accounts grouped together. " +
+    "Each card shows its sign-in type, default model, account and plan, plus test, refresh and remove controls. " +
+    "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
+    "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
   panel: {
     title: "Providers",

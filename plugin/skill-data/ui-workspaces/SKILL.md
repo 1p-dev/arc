@@ -1,6 +1,6 @@
 ---
 name: ui-workspaces
-description: "The Workspaces area (/workspaces and a workspace's files): the file spaces agents read and write, plus cloud folders synced in from a connected drive. The list page creates workspaces and connects cloud storage; a workspace opens on Files, Cloud sync, and Knowledge tabs. The workspace tools do the file work; the workspace_cloud_* tools connect and sync the OAuth cloud drives (WebDAV/S3/SFTP connect on the page). The git-workspace skill covers tracked (git) workspaces."
+description: "The Workspaces area (/workspaces and a workspace's Files, Cloud sync, Knowledge and Projects tabs): file work, OAuth cloud-drive tools, page-only WebDAV/S3/SFTP setup, Fold indexing and project Use / Use and update connections. The git-workspace skill covers tracked workspaces."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -13,7 +13,7 @@ disable-model-invocation: true
 The file spaces agents work in -- somewhere to keep documents, data, and the outputs of a job. Two surfaces:
 
 - **The list** (`/workspaces`) -- every workspace, with create, pin, delete, and a **Connect storage** button for cloud drives. Connected drives show as chips along the top; a workspace is typed Default, Manual, Agent, or Job.
-- **A workspace** (`/workspaces/<id>`) -- opens on three tabs: **Files** (browse, upload, download, preview, search), **Cloud sync** (the cloud folders synced into this space, with their status), and **Knowledge** (a Fold semantic index over the space).
+- **A workspace** (`/workspaces/<id>`) -- opens on four tabs: **Files** (browse, upload, download, preview, search), **Cloud sync** (connected cloud folders and status), **Knowledge** (a Fold semantic index), and **Projects** (Use / Use and update connections, when Projects is enabled).
 
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
 
@@ -25,13 +25,19 @@ The file work runs through tools. Use the `workspace_list` tool first -- every o
 
 ## Cloud folders (the Cloud sync tab)
 
-A workspace can have folders from a cloud drive **synced into it** -- OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, or SFTP. Connecting and syncing is the operator's job, on the page:
+A workspace can have folders from a cloud drive **synced into it**: OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3 or SFTP.
 
 1. **Connect a drive** with the **Connect storage** button -- OAuth sign-in for the big providers, or a credential form for WebDAV, S3, and SFTP. Only the providers this instance has set up are offered.
 2. **Choose which folders** sync in, and a direction -- **two-way**, **download** (cloud into the workspace), or **upload** (workspace out to the cloud).
 3. Each synced folder then shows its state on the **Cloud sync** tab -- when it last synced, live progress with an ETA while a sync runs, and buttons for **sync now** (incremental), **full resync** (re-baseline both sides, slow), and **detach** (unlinks the folder but keeps the local copy).
 
-You can drive all of this for the OAuth drives (Google Drive, Dropbox, OneDrive, Box) with the `workspace_cloud_*` tools -- load the `cloud-drives` skill for the flow (connect sends the operator a browser link to approve; never collect credentials in chat). WebDAV, S3, and SFTP connect on the page only -- their setup takes a credential form. Once a folder is synced in, its contents are just workspace files: read, write, and search them with the file tools above. If a folder is failing to sync, the `cloud-drives` skill explains what each error kind means and what to do.
+The `workspace_cloud_*` tools drive the OAuth providers: connect returns a browser approval link, then the tools list folders, attach one with a direction, sync, resync or detach it. The operator completes the provider approval in the browser; never collect OAuth credentials in chat. WebDAV, S3 and SFTP connect on the page because their setup uses a credential form. Once a folder is synced in, its contents are ordinary Workspace files for the file tools. The `cloud-drives` skill holds the flow and sync-error meanings.
+
+## Knowledge and Projects
+
+Knowledge attaches a Fold source to the Workspace so its files can be found through semantic search. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The operator confirms a new or replacement binding on this tab; the `context_search` tool searches an attached source.
+
+Projects controls which projects can use a standalone Workspace and whether each may only **Use** its files or **Use and update** them. The `context_connections` tool inspects and manages these links when the agent has operator access. Agent-owned and Memory-Space-owned Workspaces follow their owner and are not linked independently here.
 
 ## Related places
 
@@ -47,4 +53,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 - The `git-workspace` skill -- workspaces that are git repositories (branch, status, clone), for when the operator's space is a tracked repo rather than a plain folder.
 
-Coverage is partial: creating, reading, writing, and searching files are fully supported through the tools, and connecting / attaching / syncing the OAuth cloud drives works through the `workspace_cloud_*` tools; uploading from the operator's machine, connecting a WebDAV/S3/SFTP drive, and attaching a Fold index are done on the page.
+Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync and project context connections have tools. Upload/download with the operator's device, WebDAV/S3/SFTP credentials and Fold binding confirmation are handled on the page.

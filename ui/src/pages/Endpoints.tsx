@@ -157,24 +157,72 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   id: "endpoints",
   title: "LLM Endpoints",
   coverage: {
-    level: "partial",
+    level: "info",
     notes:
-      "The assistant can explain the endpoints, quickstarts and keys. Creating and revoking keys is an " +
-      "operator-only security action -- no agent tool is wired for it.",
+      "The assistant can explain the endpoints, quickstarts and keys. Creating and revoking keys is an operator-only security action; no agent action tool is wired for this page.",
   },
   summary:
     "The LLM Endpoints page: OpenAI-compatible HTTP endpoints that give external apps direct access to every model " +
     "connected to this instance, plus the access keys those apps authenticate with. These are raw model streams, " +
     "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
-  context:
-    "The `models-providers` skill covers how the endpoint maps qualified models to Pi transports and what the " +
-    "completions access grants. Key creation and revocation are deliberate operator security actions; " +
-    "explain and guide, but leave the clicks to the operator.",
+  skills: ["ui-endpoints"],
   panel: {
     title: "LLM Endpoints",
     placeholder: "Ask about endpoints and API keys…",
   },
+  prompts: [
+    {
+      id: "configure-endpoint-client",
+      label: "Connect an external app",
+      mode: "draft",
+      prompt: "Help me connect this external app to the Easy LLM endpoint: ",
+    },
+    {
+      id: "explain-endpoint-keys",
+      label: "Explain endpoint keys",
+      prompt: "Explain how endpoint keys, expiry and revocation work, including what I need to save when creating one.",
+    },
+  ],
+});
+
+const ENDPOINT_KEY_CREATE_ASSIST_DEF = defineAssist({
+  id: "endpoints-create-key",
+  title: "Create endpoint key",
+  coverage: {
+    level: "info",
+    notes: "Creating the key is an operator-only security action in this dialog.",
+  },
+  summary:
+    "This dialog creates an access key for an external app. Give it a recognisable name and the shortest useful " +
+    "expiry. The full key is shown once after creation.",
+  skills: ["ui-endpoints"],
+});
+
+const ENDPOINT_KEY_CREATED_ASSIST_DEF = defineAssist({
+  id: "endpoints-key-created",
+  title: "Endpoint key created",
+  coverage: {
+    level: "info",
+    notes: "Only the operator can copy and store the one-time key shown in this dialog.",
+  },
+  summary:
+    "The new endpoint key is visible exactly once. Copy it into the external app's secure credential store before " +
+    "closing this dialog; Easy keeps only the safe prefix and cannot show the full key again.",
+  skills: ["ui-endpoints"],
+});
+
+const ENDPOINT_KEY_REVOKE_ASSIST_DEF = defineAssist({
+  id: "endpoints-revoke-key",
+  title: "Revoke endpoint key",
+  coverage: {
+    level: "info",
+    notes: "Revocation is an operator-only security action in this confirmation dialog.",
+  },
+  summary:
+    "Revoking this endpoint key immediately stops external apps that use it. The action cannot be undone; create " +
+    "a replacement key if access is needed again.",
+  skills: ["ui-endpoints"],
 });
 
 // ---------------------------------------------------------------------------
@@ -200,6 +248,9 @@ export default function Endpoints() {
   const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
+  useAssistDefinition(createOpen ? ENDPOINT_KEY_CREATE_ASSIST_DEF : null, "modal");
+  useAssistDefinition(createdKey ? ENDPOINT_KEY_CREATED_ASSIST_DEF : null, "modal");
+  useAssistDefinition(revokeTarget ? ENDPOINT_KEY_REVOKE_ASSIST_DEF : null, "modal");
 
   const origin = gw.httpBaseUrl || "";
 
@@ -301,7 +352,7 @@ export default function Endpoints() {
 
   return (
     <PageShell maxWidth="full" padding="p-0">
-      <div className="flex flex-col gap-6 p-4 md:p-6">
+      <div className="flex flex-col gap-6 p-4 md:p-6" data-assist-surface="LLM Endpoints">
         <PageHeader
           icon={KeyRound}
           title="LLM Endpoints"
@@ -587,7 +638,7 @@ export default function Endpoints() {
 
       {/* Revoke confirm */}
       <AlertDialog open={revokeTarget !== null} onOpenChange={(open) => { if (!open && !revoking) setRevokeTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent data-assist-surface="LLM Endpoints > Revoke API key">
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke {revokeTarget?.name}?</AlertDialogTitle>
             <AlertDialogDescription>

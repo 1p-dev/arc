@@ -1,0 +1,37 @@
+---
+name: ui-trash
+description: "The Trash page (/trash): deleted chats grouped by project, project scope, preview, individual and bulk restore, permanent deletion, linked child-chat handling and immutable generation safety. The session recovery tools can restore or delete an exact known chat; selection and bulk controls stay on the page."
+parent: ui-assistant
+metadata:
+  openclaw:
+    emoji: "🗑️"
+disable-model-invocation: true
+---
+
+# Trash (/trash)
+
+Trash holds deleted chats until they are restored or permanently removed. It opens across **All projects** and can narrow to the project selected in the global header. Rows are grouped by project, with search-free infinite loading, counted selection and project-wide actions.
+
+Deleting a parent chat moves its complete linked child-chat tree with it. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work.
+
+## Acting on this page
+
+- The `oc_sessions_restore_from_trash` tool restores an exact known chat and every linked child, verifies their generations and parent links, then clears the complete Trash group.
+- The `oc_sessions_delete` tool with permanent mode can irreversibly remove an exact trashed chat group after the operator explicitly confirms that consequence. Treat any unverified probe or generation conflict as a refusal, not success.
+- The page owns preview, row selection, project grouping and bulk actions. Ask which chat the operator means when an exact key is not available; do not infer one from a title alone.
+
+The operator may restore or permanently delete one row, a selection, or every matching chat in a project group. Broad actions use the complete filtered group, including rows not yet loaded. The progress dialog runs the queue sequentially; Cancel stops the remaining items after the current action finishes and does not roll completed work back.
+
+## Related places
+
+- Dashboard -- `/dashboard`
+- Active agents -- `/manage/active-agents/by-project`
+
+The `page.navigate` panel command can take the operator to these places when asked. The `web-ui-pages` skill is the authority for any route not listed here.
+
+## Deep material
+
+- The `heal-chat-history` skill holds the chat-generation, parent-child and Trash proof invariants for recovery or deletion faults.
+- The `heal-chat-recovery` skill chooses the narrowest safe repair when a restore is incomplete or a chat's transcript identity is broken.
+
+Coverage is partial: exact restore and confirmed permanent deletion have tools; browsing, previewing, selecting and project or selection bulk actions are driven on the page.

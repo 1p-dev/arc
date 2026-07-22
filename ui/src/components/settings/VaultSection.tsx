@@ -76,43 +76,77 @@ import {
   type VaultRuntimeStatus,
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition, type AssistSurface } from "@/site-assist/SiteAssistContext";
+import { useAssistDefinitions, type AssistSurface } from "@/site-assist/SiteAssistContext";
 
-const VAULT_ASSIST_DEF = defineAssist({
-  id: "settings-vault",
-  title: "Vault",
-  coverage: {
-    level: "partial",
-    notes:
-      "The page manages encrypted items, access and migration metadata. It deliberately cannot reveal stored values.",
-  },
-  summary:
-    "Settings → Vault: encrypted credentials and secure notes (Items tab), pending operator access requests (Requests tab), sharing history and redacted audit (Activity tab), plus legacy migration import. Stored values are never returned to this page.",
-  skills: ["ui-vault"],
-  panel: {
-    title: "Vault",
-    placeholder: "Ask about credentials or vault migration…",
-  },
-  prompts: [
-    {
-      id: "vault-add",
-      label: "Help me add a credential",
-      prompt: "Help me add a new credential to the vault",
-      mode: "draft",
+const VAULT_ASSIST_DEFS = [
+  defineAssist({
+    id: "manage-vault-items",
+    title: "Vault: Items",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can find safe metadata and work with vault references. Secret entry, value replacement, deletion and legacy migration confirmation stay in the UI.",
     },
-    {
-      id: "vault-approvals",
-      label: "What needs my approval?",
-      prompt: "Which vault sharing requests are waiting for my approval, and what would each one allow?",
+    summary:
+      "Items is the searchable inventory of encrypted credentials and secure notes. It shows safe metadata, " +
+      "access, rotation and status, never stored values. Add secure item creates a native encrypted item, while " +
+      "the migration panel inventories older credentials and moves them only after review.",
+    skills: ["ui-vault"],
+    panel: {
+      title: "Vault items",
+      placeholder: "Ask about credentials or secure notes…",
     },
-    {
-      id: "vault-import",
-      label: "Import existing credentials",
-      prompt: "Walk me through importing my existing credentials into the vault",
-      mode: "draft",
+    prompts: [
+      {
+        id: "vault-find-item",
+        label: "Find a secure item",
+        prompt: "Help me find the right secure item without revealing its stored value.",
+      },
+      {
+        id: "vault-migration",
+        label: "Check older credentials",
+        prompt: "Check whether older credentials need moving into the Easy vault, and explain the safe next step.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "manage-vault-requests",
+    title: "Vault: Requests",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can explain a request; approving or denying an operator-owned sharing decision is done here.",
     },
-  ],
-});
+    summary:
+      "Requests holds secure-item sharing changes waiting for an operator, including cross-project shares, blocks " +
+      "and changes to operator-controlled items. Each decision applies in place and remains in the audit history.",
+    skills: ["ui-vault"],
+    prompts: [
+      {
+        id: "vault-review-request",
+        label: "Explain a sharing request",
+        mode: "draft",
+        prompt: "Explain this vault sharing request and the effect of approving or denying it: ",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "manage-vault-activity",
+    title: "Vault: Activity",
+    coverage: { level: "info" },
+    summary:
+      "Activity shows append-only sharing history and the redacted vault audit log. It records decisions and use " +
+      "without recording secret values.",
+    skills: ["ui-vault"],
+    prompts: [
+      {
+        id: "vault-explain-activity",
+        label: "Explain vault activity",
+        prompt: "Explain how to read the sharing history and redacted audit information on this page.",
+      },
+    ],
+  }),
+] as const;
 
 const KIND_LABELS: Record<VaultItemKind, string> = {
   "api-key": "API key",
@@ -597,7 +631,7 @@ export function VaultSection({
   assistSurface?: AssistSurface;
   tab: "items" | "requests" | "activity";
 }) {
-  useAssistDefinition(VAULT_ASSIST_DEF, assistSurface);
+  useAssistDefinitions(VAULT_ASSIST_DEFS, `manage-vault-${tab}`, assistSurface);
   const gateway = useGateway();
   const navigate = useNavigate();
   const { projects, selectedProjectId } = useProject();

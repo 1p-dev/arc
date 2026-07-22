@@ -33,6 +33,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useSiteAssist: () => ({ openWithPrompt: state.openWithPrompt }),
+  useAssistDefinitions: vi.fn(),
 }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: vi.fn(),

@@ -20,7 +20,7 @@ import CloudFoldersDialog from "@/components/workspace/CloudFoldersDialog";
 import CloudMountsPanel from "@/components/workspace/CloudMountsPanel";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -38,45 +38,105 @@ function isWorkspaceTab(v: string | null): v is WorkspaceTab {
   return v === "files" || v === "cloud" || v === "knowledge" || v === "projects";
 }
 
-const WORKSPACE_FILES_ASSIST_DEF = defineAssist({
-  id: "workspace-files",
-  title: "Workspace files",
-  coverage: {
-    level: "partial",
-    notes:
-      "Reading, writing, editing, and searching files is fully supported through the workspace tools; " +
-      "uploading and downloading from the operator's machine, and connecting or syncing a cloud folder, " +
-      "are done on the page.",
-  },
-  summary:
-    "One workspace's file manager. The Files tab browses, uploads, downloads, previews, and searches the " +
-    "space; the Cloud sync tab lists the cloud folders synced into it and their status (sync now, full " +
-    "resync, detach); the Knowledge tab attaches a Fold semantic index. The assistant reads, writes, " +
-    "edits, and searches files here with the workspace tools; connecting and syncing a cloud drive are " +
-    "done on the page.",
-  skills: ["ui-workspaces"],
-  panel: {
-    title: "Workspace",
-    placeholder: "Ask about the files in this workspace…",
-    greeting: "I can read, edit, or search the files in this workspace.",
-  },
-  prompts: [
-    {
-      id: "search-this-workspace",
-      label: "Search these files",
-      mode: "draft",
-      prompt: "Search this workspace for: ",
+const WORKSPACE_ASSIST_DEFS = [
+  defineAssist({
+    id: "workspace-files",
+    title: "Workspace: Files",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can read, write, edit, search and preview workspace files. Uploading from or downloading to the operator's device is done on the page.",
     },
-    {
-      id: "summarise-workspace",
-      label: "What's in here?",
-      prompt: "List what's in this workspace and give me a short summary of it.",
+    summary:
+      "Files browses this Workspace, previews and searches its contents, and supports upload, download, folders " +
+      "and file editing. The assistant can do the file work directly with the workspace tools.",
+    skills: ["ui-workspaces"],
+    panel: {
+      title: "Workspace files",
+      placeholder: "Ask about the files in this workspace…",
     },
-  ],
-});
+    prompts: [
+      {
+        id: "search-this-workspace",
+        label: "Search these files",
+        mode: "draft",
+        prompt: "Search this workspace for: ",
+      },
+      {
+        id: "summarise-workspace",
+        label: "What's in here?",
+        prompt: "List what's in this workspace and give me a short summary of it.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "workspace-cloud",
+    title: "Workspace: Cloud sync",
+    coverage: {
+      level: "partial",
+      notes:
+        "OAuth cloud drives can be connected and synced through the workspace cloud tools. WebDAV, S3 and SFTP credentials are entered on the page.",
+    },
+    summary:
+      "Cloud sync shows the cloud folders mounted into this Workspace, their direction, last result and live " +
+      "progress. It can sync now, run a full resync, attach another folder or detach one while keeping local files.",
+    skills: ["ui-workspaces"],
+    prompts: [
+      {
+        id: "check-cloud-sync",
+        label: "Check cloud sync",
+        prompt: "Check this Workspace's cloud folders and help fix anything that is not syncing.",
+      },
+      {
+        id: "connect-cloud-folder",
+        label: "Connect a cloud folder",
+        prompt: "Help me connect a cloud folder to this Workspace.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "workspace-knowledge",
+    title: "Workspace: Knowledge",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can inspect and search an attached Fold source; attaching or replacing the Workspace binding is confirmed on the page.",
+    },
+    summary:
+      "Knowledge controls the Fold semantic index over this Workspace. The binding makes file content available to " +
+      "semantic search and shows source health, indexed content and matching results.",
+    skills: ["ui-workspaces"],
+    prompts: [
+      {
+        id: "check-workspace-knowledge",
+        label: "Check the knowledge index",
+        prompt: "Check this Workspace's knowledge index and explain anything that needs attention.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "workspace-projects",
+    title: "Workspace: Projects",
+    coverage: {
+      level: "partial",
+      notes:
+        "Project connections can be inspected and managed with the project context tools when this agent has operator access.",
+    },
+    summary:
+      "Projects controls which projects can use this standalone Workspace and whether each project may only use " +
+      "its files or may also update them. Agent-owned and Memory-Space-owned Workspaces follow their owner.",
+    skills: ["ui-workspaces"],
+    prompts: [
+      {
+        id: "explain-workspace-projects",
+        label: "Explain project access",
+        prompt: "Explain which projects use this Workspace and what each project is allowed to do.",
+      },
+    ],
+  }),
+] as const;
 
 export default function WorkspaceFiles() {
-  useAssistDefinition(WORKSPACE_FILES_ASSIST_DEF, "page");
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
@@ -97,6 +157,7 @@ export default function WorkspaceFiles() {
   })();
   const tabParam = searchParams.get("tab");
   const tab: WorkspaceTab = initialFile ? "files" : isWorkspaceTab(tabParam) ? tabParam : "files";
+  useAssistDefinitions(WORKSPACE_ASSIST_DEFS, `workspace-${tab}`, "tab");
   const setTab = (key: WorkspaceTab) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -277,7 +338,10 @@ export default function WorkspaceFiles() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="space-y-4">
+      <div
+        className="space-y-4"
+        data-assist-surface={`Workspace > ${WORKSPACE_TABS.find((item) => item.key === tab)?.label ?? "Files"}`}
+      >
         {/* Header — title + git status + workspace-level actions */}
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">

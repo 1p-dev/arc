@@ -10,16 +10,16 @@ const PROJECTS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Listing projects, reading what a project contains, and switching this chat's project are fully " +
-      "supported through the project tools; creating, renaming, and editing membership are operator actions. " +
+      "Project tools can inspect and manage projects when this agent has operator access. The selected UI project " +
+      "and this chat's project are separate scopes, so changing one must never be presented as changing the other. " +
       "The Advanced tab starts a logged assistant review for project deletion and requires an itemised plan " +
       "and explicit confirmation before any destructive action. " +
       "Projects can be switched off on a gateway, in which case the page and tools are unavailable.",
   },
   summary:
     "Manage the currently selected project: review recent chats and metrics, manage its details, update " +
-    "agents, workspaces, memory spaces, jobs, flows, scheduled tasks, and contact lists. The sidebar project " +
-    "selector switches the active project and scopes the whole app; its menu can also create a project. " +
+    "agents, workspaces, memory spaces, jobs, flows, scheduled tasks, contact lists and project-owned skills. " +
+    "The global header project selector switches the active UI project and scopes the whole app. " +
     "Advanced starts a logged, confirmation-gated assistant workflow for deleting the current project.",
   skills: ["ui-projects"],
   panel: {

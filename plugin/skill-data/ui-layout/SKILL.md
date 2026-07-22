@@ -14,7 +14,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 | Region | Skill | What it holds |
 |---|---|---|
-| Top bar | the `ui-header` skill | project identity and selector, search, usage and account chips, notes/inbox shortcuts |
+| Top bar | the `ui-header` skill | project identity and selector, search, provider status, live resources, notes and inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
 
@@ -31,8 +31,8 @@ The **agent scope switcher** by the chat list is a finer filter nested inside th
 The left navigation, grouped:
 
 - **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
-- **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active agents, Alerts, Webhooks, Communications, Skills, Usage, Resources, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is not the recent-chat history below the navigation.
-- **Advanced / Development** (behind the operator's dev toggles) -- the diagnostic pages System Logs, Voice and Observe.
+- **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
+- **Advanced** -- LLM Endpoints is always available here. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
 
 Only one section opens at a time -- opening one collapses the rest.
 
@@ -43,7 +43,7 @@ Below the nav sits the **recent-chats list** (pin, rename, fork, delete a chat),
 - Opening an agent -- its card in the gallery, or its detail page -- scopes the sidebar to that agent the same way, so its recent chats and the New-chat target follow you there.
 - The picker follows the one-open-menu rule: opening it closes any open nav section, and a nav click closes it.
 
-The account footer sits at the bottom. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
+The account footer sits at the bottom. Trash sits beside it with the deleted-chat count; its menu can empty Trash after confirmation. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
 
 ## Coverage
 

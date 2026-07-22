@@ -44,36 +44,70 @@ import {
   type VaultUsePolicy,
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 
-const VAULT_ITEM_ASSIST_DEF = defineAssist({
-  id: "settings-vault-item",
-  title: "Vault item details",
-  coverage: {
-    level: "partial",
-    notes: "This page manages metadata and grants, but cannot reveal the stored value.",
-  },
-  summary:
-    "Vault item details: metadata and project ownership (Overview tab), sharing with projects and agents via grants, pending operator access requests (Requests tab) and append-only sharing history (Activity tab). Trusted agents can discover names and descriptions; use still requires a matching grant. Sandboxed and passthrough agents remain excluded.",
-  skills: ["ui-vault"],
-  panel: {
-    title: "Vault access",
-    placeholder: "Ask about this item or its access…",
-  },
-  prompts: [
-    {
-      id: "vault-item-access",
-      label: "Who can use this item?",
-      prompt: "Who and what can currently find or use this vault item?",
+const VAULT_ITEM_ASSIST_DEFS = [
+  defineAssist({
+    id: "manage-vault-item-overview",
+    title: "Vault item: Overview",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can explain safe metadata and grants. Sharing changes, value replacement and deletion require deliberate operator action, and the stored value is never revealed.",
     },
-    {
-      id: "vault-item-share",
-      label: "Share this item",
-      prompt: "Help me share this item with the right project or agents",
-      mode: "draft",
+    summary:
+      "Overview shows one secure item's safe metadata, project ownership, sharing and approved access. Sharing lets " +
+      "a project or trusted agent find the item; using or reading its value still needs the matching grant. Stored " +
+      "values are never shown.",
+    skills: ["ui-vault"],
+    panel: {
+      title: "Vault item access",
+      placeholder: "Ask about this item or its access…",
     },
-  ],
-});
+    prompts: [
+      {
+        id: "vault-item-access",
+        label: "Who can use this item?",
+        prompt: "Explain who and what can currently find, use or read this vault item.",
+      },
+      {
+        id: "vault-item-share",
+        label: "Share this item",
+        prompt: "Help me choose the right project or agents to share this item with.",
+        mode: "draft",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "manage-vault-item-requests",
+    title: "Vault item: Requests",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can explain each request; approving or denying it is an operator decision on the page.",
+    },
+    summary:
+      "Requests shows pending sharing decisions for this secure item. A highlighted request can be opened directly " +
+      "from a notification, then approved or denied in place.",
+    skills: ["ui-vault"],
+    prompts: [
+      {
+        id: "vault-item-review-request",
+        label: "Explain this request",
+        mode: "draft",
+        prompt: "Explain this vault request and what approving or denying it would change: ",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "manage-vault-item-activity",
+    title: "Vault item: Activity",
+    coverage: { level: "info" },
+    summary:
+      "Activity shows this secure item's append-only sharing history and redacted audit records. It records access " +
+      "and decisions without storing secret values in the log.",
+    skills: ["ui-vault"],
+  }),
+] as const;
 
 function vaultRef(id: string): VaultRef {
   return { source: "vault", provider: "easy", id };
@@ -184,7 +218,7 @@ export function VaultItemDetails({
   itemId: string;
   tab: "overview" | "requests" | "activity";
 }) {
-  useAssistDefinition(VAULT_ITEM_ASSIST_DEF, "page");
+  useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
   const gateway = useGateway();
   const { projects, selectedProjectId } = useProject();

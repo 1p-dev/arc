@@ -33,6 +33,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/` | New chat | Start a fresh chat with the main agent. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). |
 | `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. |
+| `/trash` | Trash | Deleted chats across all projects or the project selected in the global header. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. |
 | `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
@@ -67,7 +68,10 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Page | What the user does here |
 |-------|------|------------------------|
 | `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
-| `/workspaces/<workspaceId>` | Workspace files | One workspace on three tabs — **Files** (drag-and-drop manager + viewer), **Cloud sync** (cloud folders synced into it, with status), and **Knowledge** (Fold index). |
+| `/workspaces/<workspaceId>` | Workspace: Files | One workspace's default Files tab: browse, preview, search, upload, download and edit. A `?path=<dir>` deep-link opens a directory; add `&file=<workspace-relative-path>` to preview a file and optional `&line=<start>-<end>` to reveal a line range. |
+| `/workspaces/<workspaceId>?tab=cloud` | Workspace: Cloud sync | Connected cloud folders, direction, last result, live progress, sync, full resync and detach. |
+| `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Attach and inspect the Fold semantic index over this Workspace. |
+| `/workspaces/<workspaceId>?tab=projects` | Workspace: Projects | Connect this standalone Workspace to projects as Use or Use and update. Present only when Projects is enabled. |
 
 > For linking to a file **inside** a workspace, do not build a `/workspaces/<id>/<path>` URL — use a `workspace://` link instead (see `channel-webchat`). The `/workspaces/<id>` route opens the browser at the workspace root.
 
@@ -84,13 +88,20 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/flows/configs` | Flow configs | Per-flow config. |
 | `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
-| `/manage/memories/<slug>` | Memory system | Opens one memory system directly — its README, entries, and per-agent access/search toggles. Prefer this over the bare list when you know which system the operator wants. |
+| `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its in-page tabs are Readme, Read, Write, Files, Search, Access, Sleep and, when enabled, Projects. These tabs do not have separate URLs. Prefer this route over the bare list when you know which Space the operator wants. |
 | `/manage/alerts` | Alerts | Alert rules. |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/manage/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
 | `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
-| `/manage/vault` | Vault | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. The endless list shows safe metadata and dates, with access, rotation, status and permanent deletion controls. Stored values are never displayed. |
+| `/manage/vault` | Vault | Redirects to the canonical Items tab at `/manage/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
+| `/manage/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
+| `/manage/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
+| `/manage/vault/activity` | Vault: Activity | Append-only sharing history and redacted audit records. |
+| `/manage/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and approved access; stored values remain hidden. |
+| `/manage/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
+| `/manage/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
+| `/manage/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
 | `/manage/system` | Resources | Live resource monitor — memory used vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with event markers, and the top processes by memory. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/manage/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/manage/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
@@ -104,7 +115,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Page | What the user does here |
 |-------|------|------------------------|
 | `/devices` | Devices | Paired devices — pair a new one or revoke access. |
-| `/backups` | Backups | Snapshot / restore platform state. |
+| `/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
 | `/manage/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
 | `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
 | `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |

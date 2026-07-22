@@ -92,7 +92,11 @@ import {
   type ProjectAvatar,
   type ProjectEntityType,
 } from "@/monitors/projects";
-import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { defineAssist } from "@/site-assist/schema";
+import {
+  useAssistDefinitions,
+  useSiteAssist,
+} from "@/site-assist/SiteAssistContext";
 
 import ProjectKnowledgeStickyHeader, {
   PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
@@ -224,6 +228,171 @@ function automationSectionFromRoute(
   return "job";
 }
 
+const PROJECT_ASSIST_DEFS = [
+  defineAssist({
+    id: "project-overview",
+    title: "Manage Project: Overview",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can inspect and update the project through operator tools; the avatar picker and recent-chat controls are used on the page.",
+    },
+    summary:
+      "Overview shows the selected project's editable name, description and avatar, headline counts, recent chats " +
+      "and a summary of the agents, automations, knowledge and resources it contains.",
+    skills: ["ui-projects"],
+    prompts: [
+      {
+        id: "summarise-project",
+        label: "Summarise this project",
+        prompt: "Summarise this project, what it contains and anything that needs attention.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "project-agents",
+    title: "Manage Project: Agents",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can manage ordinary agent membership; required main and System agents stay locked.",
+    },
+    summary:
+      "Agents manages the team attached to this project. Adding an ordinary agent also brings its primary " +
+      "Memory Space and canonical Workspace; required main and System agents cannot be removed.",
+    skills: ["ui-projects"],
+    prompts: [
+      {
+        id: "review-project-agents",
+        label: "Review this project's agents",
+        prompt: "Review the agents in this project and help me make the requested membership changes.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "project-automations-jobs",
+    title: "Manage Project: Jobs",
+    coverage: {
+      level: "partial",
+      notes: "Operator tools can move Jobs between projects; the page also supports search and bulk selection.",
+    },
+    summary:
+      "The Jobs section lists Jobs assigned to this project. A Job belongs to one project at a time, so adding it " +
+      "here moves it from its previous project.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-automations-flows",
+    title: "Manage Project: Flows",
+    coverage: {
+      level: "partial",
+      notes: "Operator tools can add or remove Flow membership; the page also supports search and bulk selection.",
+    },
+    summary:
+      "The Flows section controls which reusable automations are available in this project. Flows may be linked " +
+      "to more than one project.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-automations-scheduled-tasks",
+    title: "Manage Project: Scheduled Tasks",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can move Scheduled Tasks between projects; the page also supports search and bulk selection.",
+    },
+    summary:
+      "The Scheduled Tasks section lists recurring tasks assigned to this project. A task belongs to one project " +
+      "at a time, so adding it here moves it from its previous project.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-resources-contact-lists",
+    title: "Manage Project: Contact Lists",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can add or remove Contact List membership; the page also supports search and bulk selection.",
+    },
+    summary:
+      "Contact Lists controls which address books are available to this project. A list may be linked to more than " +
+      "one project.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-resources-skills",
+    title: "Manage Project: Skills",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can explain and work with project skills through the skill tools; visibility and previews are also controlled on the page.",
+    },
+    summary:
+      "Project Skills are owned by this project and override shared skills with the same name. This section previews " +
+      "them and sets whether each skill is always loaded, hinted, searchable or routed only.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-knowledge-memory-spaces",
+    title: "Manage Project: Memory Spaces",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can inspect and manage context connections; global access and broad changes need deliberate confirmation.",
+    },
+    summary:
+      "Memory Spaces connects shared durable knowledge to this project as Use or Use and update. Agent-owned Spaces " +
+      "follow their agent rather than being linked independently here.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-knowledge-workspaces",
+    title: "Manage Project: Workspaces",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can inspect and manage context connections; semantic search still needs an intentional Fold attachment.",
+    },
+    summary:
+      "Workspaces connects standalone file spaces to this project as Use or Use and update. Agent-owned and " +
+      "Memory-Space-owned Workspaces follow their owner.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-knowledge-fold-sources",
+    title: "Manage Project: Fold Sources",
+    coverage: {
+      level: "partial",
+      notes:
+        "Operator tools can inspect and manage context connections when this agent has access; source onboarding may still be interactive.",
+    },
+    summary:
+      "Fold Sources connects an existing standalone semantic source directly to this project. This is for sources " +
+      "that are not already represented by a Memory Space or Workspace connection.",
+    skills: ["ui-projects"],
+  }),
+  defineAssist({
+    id: "project-advanced",
+    title: "Manage Project: Advanced",
+    coverage: {
+      level: "partial",
+      notes:
+        "Deletion requires a logged, itemised review and explicit confirmation. The assistant must not collapse it into an immediate delete call.",
+    },
+    summary:
+      "Advanced reviews the impact of deleting the selected project. It chooses a migration destination and starts " +
+      "a logged assistant review of every chat and resource before the project itself can be deleted.",
+    skills: ["ui-projects"],
+    prompts: [
+      {
+        id: "review-project-deletion",
+        label: "Review project deletion",
+        prompt: "Review the safe deletion plan for this project. Do not change anything until I confirm the itemised plan.",
+      },
+    ],
+  }),
+] as const;
+
 export function ProjectDashboard({ project }: { project: Project }) {
   const navigate = useNavigate();
   const { projects } = useProject();
@@ -269,6 +438,45 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const activeSection: ProjectManageSection = isProjectManageSection(typeSegment)
     ? typeSegment
     : "contact_list";
+  const assistDefinitionId = activeTab === "automations"
+    ? `project-automations-${
+        activeAutomationSection === "job"
+          ? "jobs"
+          : activeAutomationSection === "flow"
+            ? "flows"
+            : "scheduled-tasks"
+      }`
+    : activeTab === "manage"
+      ? `project-resources-${activeSection === "skills" ? "skills" : "contact-lists"}`
+      : activeTab === "knowledge"
+        ? `project-knowledge-${activeKnowledgeSection}`
+        : `project-${activeTab}`;
+  useAssistDefinitions(PROJECT_ASSIST_DEFS, assistDefinitionId, "tab");
+  const assistSurfaceLabel = activeTab === "automations"
+    ? `Manage Project > Automations > ${
+        activeAutomationSection === "job"
+          ? "Jobs"
+          : activeAutomationSection === "flow"
+            ? "Flows"
+            : "Scheduled Tasks"
+      }`
+    : activeTab === "manage"
+      ? `Manage Project > Resources > ${activeSection === "skills" ? "Skills" : "Contact Lists"}`
+      : activeTab === "knowledge"
+        ? `Manage Project > Knowledge > ${
+            activeKnowledgeSection === "memory-spaces"
+              ? "Memory Spaces"
+              : activeKnowledgeSection === "workspaces"
+                ? "Workspaces"
+                : "Fold Sources"
+          }`
+        : `Manage Project > ${
+            activeTab === "overview"
+              ? "Overview"
+              : activeTab === "agents"
+                ? "Agents"
+                : "Advanced"
+          }`;
   const canonicalRoute =
     activeTab === "overview"
       ? ""
@@ -469,7 +677,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
 
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
-      <div className="space-y-6">
+      <div className="space-y-6" data-assist-surface={assistSurfaceLabel}>
         {activeTab === "overview" ? (
           <ProjectHeaderEditor
             project={project}

@@ -19,12 +19,12 @@ The project model itself -- what a project groups, why jobs and scheduled tasks 
 - **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.
 - **Agents**: pick agents within a project scope. Configuration always travels; private skills, workspace files and secrets are options.
 - **Workspaces**: export workspace records and optionally their working files. Memory Spaces are not workspace exports.
-- **Memory Spaces**: export registered systems with their contracts, settings, access rules and durable content. Their required workspace definitions are added automatically. Caches and Fold credentials never travel, and an imported external binding needs reconnecting.
+- **Memory Spaces**: export registered systems with their contracts, settings, access rules and durable content. Their required workspace definitions are added automatically. Fold credentials never travel. A project Knowledge connection to a standalone Fold source is restored only when the target has one unambiguous matching local source.
 - **Flows & Jobs**: choose project flows and jobs. Required workspaces, agents and flow providers are added as dependencies.
 - **Scheduled Tasks**: export durable task definitions without instance delivery accounts or next-run timing state. A task needing a delivery account is restored disabled until reconnected.
 - **Contacts**: export a whole contact list with its contacts and channel addresses. Provider credentials and channel account authentication do not travel.
 - **Skills**: the only global export surface. It contains the shared skill library and the operator's notes on built-in skills, with no project selector.
-- **Import**: upload every archive part, choose a logical subset, map source projects and compatible dependencies, resolve clashes, review the exact server-generated plan, then apply it.
+- **Import**: upload every archive part, choose a logical subset, map source projects and compatible dependencies, resolve clashes, review the exact server-generated plan, including project links and knowledge-source connections, then apply it.
 - **Audit log**: a record of every export and import. A Details link opens the full entry.
 
 ## The parts operators get wrong (explain these)
@@ -34,6 +34,7 @@ The project model itself -- what a project groups, why jobs and scheduled tasks 
 - **Import keeps existing items by default.** New items are created, clashes keep the target copy unless overwrite is chosen, and keeping an existing item does not silently add it to a project. Required dependencies are added to the plan, mapped to a compatible live target or shown as blockers. Fake placeholders and generic Clone choices are not offered.
 - **Project mapping happens before writes.** Source Default always maps to target Default. Exact IDs map automatically, same-name matches require confirmation, and unmatched projects propose creation. Project memberships are written last, after the resources exist.
 - **Paths and credentials are target-owned.** Imported workspaces and Memory Spaces receive safe target paths. Secrets only leave when explicitly included; Fold tokens, provider credentials and delivery account authentication never travel.
+- **Standalone Fold sources are matched, not recreated.** Import restores a project's knowledge-source connection only when the archived source has one clear local match by durable identity or safe legacy identity. Missing or ambiguous matches are skipped and named in the reviewed plan; the operator reconnects the intended target source afterwards.
 - **Every declared archive part is still required.** Partial import selects logical resources from a complete archive. Private download links expire, and multipart exports must be fully uploaded before preview.
 - **An older archive asks for one target project.** An archive exported before project scope existed carries no project graph, so import places all of its project-linked resources into a single target project you pick. A legacy whole-Projects snapshot from that era is not replayed through the plan; import flags it as a legacy archive instead of overwriting your projects.
 

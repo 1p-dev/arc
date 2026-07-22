@@ -43,7 +43,10 @@ import {
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import {
+  useAssistDefinition,
+  useAssistDefinitions,
+} from "@/site-assist/SiteAssistContext";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
@@ -83,13 +86,13 @@ const MEMORIES_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Saving a memory and inspecting what an agent remembers are supported; browsing and hand-editing " +
-      "individual entries are done on the page.",
+      "Saving, searching and inspecting memories are supported; browsing, hand-editing, restoring and removing " +
+      "individual entries or Spaces are done on the page.",
   },
   summary:
-    "The Memories page: the durable things agents remember, grouped by memory system (one per agent). " +
-    "The assistant can save a new memory and inspect what a given agent remembers, and the page updates " +
-    "live. Editing or deleting individual entries is done on the page.",
+    "The Memories page lists agent-owned and shared Memory Spaces in the selected project, with audience filters, " +
+    "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, semantic search, " +
+    "access, sleep settings and project connections. The page updates live as memories and Spaces change.",
   skills: ["ui-memories"],
   panel: {
     title: "Memories",
@@ -111,6 +114,185 @@ const MEMORIES_ASSIST_DEF = defineAssist({
     },
   ],
 });
+
+type MemoryDetailTab =
+  | "readme"
+  | "read"
+  | "write"
+  | "files"
+  | "search"
+  | "access"
+  | "sleep"
+  | "projects";
+
+const MEMORY_DETAIL_TAB_LABELS: Record<MemoryDetailTab, string> = {
+  readme: "Readme",
+  read: "Read",
+  write: "Write",
+  files: "Files",
+  search: "Search",
+  access: "Access",
+  sleep: "Sleep",
+  projects: "Projects",
+};
+
+const MEMORY_DETAIL_ASSIST_DEFS = [
+  defineAssist({
+    id: "memory-space-readme",
+    title: "Memory Space: Readme",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can explain and inspect the Space; editing this contract is done on the page.",
+    },
+    summary:
+      "The Readme tab is the identity and purpose of this Memory Space. Its first heading is the display title. " +
+      "The page can edit the contract when the Space has a registered backing Workspace.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "explain-memory-space",
+        label: "Explain this Memory Space",
+        prompt: "Explain this Memory Space's purpose and flag anything unclear or out of date.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-read",
+    title: "Memory Space: Read policy",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can explain the recall policy; editing the contract is done on the page.",
+    },
+    summary:
+      "The Read tab shows the Space's recall contract: what agents should retrieve, what to prioritise and how " +
+      "material from this Space should be used.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "review-read-policy",
+        label: "Review the recall policy",
+        prompt: "Review this Memory Space's read policy and suggest any useful corrections.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-write",
+    title: "Memory Space: Write policy",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can follow and explain the filing policy; editing the contract is done on the page.",
+    },
+    summary:
+      "The Write tab shows the Space's filing contract: what belongs here, where new notes or retained sources " +
+      "land, and what must stay out.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "review-write-policy",
+        label: "Review the filing policy",
+        prompt: "Review this Memory Space's write policy and suggest any useful corrections.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-files",
+    title: "Memory Space: Files",
+    coverage: {
+      level: "partial",
+      notes: "The assistant can save and search memories; browsing and hand-editing individual files is done here.",
+    },
+    summary:
+      "The Files tab browses the durable content behind this Memory Space, including inbox entries, retained " +
+      "sources, concepts and dated records. It shows the files, while normal new memories follow the Space's " +
+      "write contract and are consolidated by Engram sleep.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "find-memory-file",
+        label: "Find something in these files",
+        mode: "draft",
+        prompt: "Find the material in this Memory Space about: ",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-search",
+    title: "Memory Space: Search",
+    coverage: { level: "full" },
+    summary:
+      "The Search tab runs the same semantic recall agents use, scoped to this Memory Space. Results can be " +
+      "opened at their source file and line range.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "search-memory-space",
+        label: "Search this Memory Space",
+        mode: "draft",
+        prompt: "Search this Memory Space for: ",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-access",
+    title: "Memory Space: Access",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can explain and inspect access. Operator-only or global changes still require deliberate confirmation.",
+    },
+    summary:
+      "The Access tab controls who can use or update this Memory Space, including audience, agent ownership and " +
+      "global access. Access to the Space and access to its backing Workspace are related but distinct.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "explain-memory-access",
+        label: "Who can use this memory?",
+        prompt: "Explain who can currently use or update this Memory Space and any important limits.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-sleep",
+    title: "Memory Space: Sleep",
+    coverage: {
+      level: "partial",
+      notes:
+        "The assistant can inspect and change ordinary sleep settings; active runs and operator-only safety recovery have their own controls.",
+    },
+    summary:
+      "The Sleep tab controls how this Memory Space consolidates its inbox into durable knowledge. It shows the " +
+      "inbox count, last run, schedule and thresholds, and can start or follow a sleep run.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "check-memory-sleep",
+        label: "Check memory sleep",
+        prompt: "Check this Memory Space's sleep health and settings, and explain anything that needs attention.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "memory-space-projects",
+    title: "Memory Space: Projects",
+    coverage: {
+      level: "partial",
+      notes:
+        "Project connections can be inspected and managed with the project context tools when this agent has operator access.",
+    },
+    summary:
+      "The Projects tab controls which projects can use this shared Memory Space and whether each project may only " +
+      "use it or may also update it. Agent-owned Spaces follow their owner.",
+    skills: ["ui-memories"],
+    prompts: [
+      {
+        id: "explain-memory-projects",
+        label: "Explain project access",
+        prompt: "Explain which projects use this Memory Space and what each project is allowed to do.",
+      },
+    ],
+  }),
+] as const;
 
 export default function Memories() {
   useAssistDefinition(MEMORIES_ASSIST_DEF, "page");
@@ -1198,6 +1380,12 @@ function MemoryDetailContent({
   const gw = useContext(GatewayContext);
   const { enabled: projectsEnabled } = useProject();
   const api = useJobsApi();
+  const [activeTab, setActiveTab] = useState<MemoryDetailTab>("readme");
+  useAssistDefinitions(
+    MEMORY_DETAIL_ASSIST_DEFS,
+    `memory-space-${activeTab}`,
+    "tab",
+  );
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeFiles, setRemoveFiles] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -1279,7 +1467,7 @@ function MemoryDetailContent({
   }
 
   return (
-    <>
+    <div data-assist-surface={`Memory Space > ${MEMORY_DETAIL_TAB_LABELS[activeTab]}`}>
       <Card className="rounded-2xl border-border shadow-sm p-5 mb-5">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
@@ -1412,7 +1600,10 @@ function MemoryDetailContent({
         </DialogContent>
       </Dialog>
 
-      <Tabs defaultValue="readme">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as MemoryDetailTab)}
+      >
         <TabsList className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />Readme</TabsTrigger>
           <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />Read</TabsTrigger>
@@ -1470,7 +1661,7 @@ function MemoryDetailContent({
           </TabsContent>
         ) : null}
       </Tabs>
-    </>
+    </div>
   );
 }
 

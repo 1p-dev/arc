@@ -59,6 +59,10 @@ vi.mock("@/contexts/SessionContext", () => ({
   useSession: () => ({ continueSession: state.continueSession }),
 }));
 
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+}));
+
 vi.mock("@/lib/chat-trash", () => ({
   isChatTrashLifecycleAction: (action: unknown) => action === "trash" || action === "restore" || action === "purge",
   listTrashedChats: (...args: unknown[]) => state.listTrashedChats(...args),

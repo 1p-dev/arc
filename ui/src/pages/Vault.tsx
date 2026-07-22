@@ -56,7 +56,7 @@ export default function Vault() {
 
   return (
     <PageShell maxWidth="wide" padding="p-4 sm:p-6">
-      <VaultSection assistSurface="page" tab={listTab} />
+      <VaultSection tab={listTab} />
     </PageShell>
   );
 }

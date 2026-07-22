@@ -1,6 +1,6 @@
 ---
 name: ui-assistant-sitemap
-description: "Map of the Easy web UI: every main area (Agents, Settings, Workspaces, Jobs, Skills, Manage, Usage, Dashboard, Search, Backups, Devices) on one line with its route, what it does, and which ui-* skill covers it -- plus the page chrome (top bar, sidebar). Load it to find where a feature lives, decide which page to send the operator to, or check whether a surface has dedicated assist coverage. The web-ui-pages skill is the full route-to-page map; this is the coverage index over it."
+description: "Coverage map of the Easy web UI, including page chrome, Projects, Workspaces, Memories, Vault, Engram, LLM Endpoints and Trash. Each row names the route, purpose, honest coverage and ui-* skill. The web-ui-pages skill is the full URL directory."
 metadata:
   openclaw:
     emoji: "\U0001F5FA"
@@ -23,15 +23,17 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Automations (`/automations`) | One feed of everything running by itself -- jobs, flows, scheduled tasks; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
 | Manage and System (`/manage/*`, `/cron`) | Operational pages including messaging, memories, contacts and scheduled jobs, plus Active agents, flows, webhooks, alerts and the Resources monitor | partial | `ui-manage` |
+| Memories (`/manage/memories`) | Project-scoped Memory Spaces with contracts, files, semantic search, access, sleep settings, project connections, creation, rescan and recoverable trash | partial | `ui-memories` |
 | Engram (`/manage/engram`) | Global Memory Space sleep queue, run history, health checks, scheduling and operator-only safety recovery | partial | `ui-engram` |
 | Vault (`/manage/vault`) | Encrypted credentials and secure notes: the Items inventory with tag search, pending operator access requests (Requests tab), sharing history and audit (Activity tab); per-item sharing as chips with project scopes including all projects. Stored values are never shown | partial | `ui-vault` |
-| LLM Endpoints (`/manage/endpoints`) | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a quickstart and tenant API-key table; the assistant can explain the endpoint and keys and link the page, but key creation/revocation is operator-only in the UI | partial | -- |
+| LLM Endpoints (`/manage/endpoints`) | One OpenAI-compatible endpoint for calling every Easy model from external apps, with quickstarts and tenant API keys. Key creation, one-time copying and revocation are operator-only | info | `ui-endpoints` |
 | Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |
-| Dashboard (`/dashboard`) | The operator overview / launchpad: active work, recent agents and quick actions; its live Agents figure opens Active agents | info | -- |
+| Dashboard (`/dashboard`) | The operator overview and launchpad: active work, recent agents, Memory Space health and quick actions. The live Agents figure opens Active agents, and memory warnings can start guided repair | partial | -- |
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
 | Search (`/search`) | Manual cross-index search (chats, agents, sessions, files); the assistant searches the same content with its tool | info | -- |
-| Backups (`/backups`) | Export / import agents, the shared skill library, and flows & jobs as zip archives; import merges with a pre-flight; audit log | info | `ui-backups` |
+| Backups (`/backups`) | Project-aware export/import of project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log | info | `ui-backups` |
 | Devices (`/devices`) | Devices paired to this instance; pairing/revoking is operator-managed | info | -- |
+| Trash (`/trash`) | Deleted chats across projects: preview, restore, counted selection, project-wide actions and permanent deletion with linked-child and generation safety | partial | `ui-trash` |
 
 Not every surface is a page. The chrome that rides every page -- the top bar, the sidebar, the mobile bar -- is covered by the `ui-layout` skill (which leads to the `ui-header` skill for the top bar). Reach for it when the operator asks about something on screen everywhere, not part of the page itself.
 
