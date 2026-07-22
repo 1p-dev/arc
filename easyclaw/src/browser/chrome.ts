@@ -24,6 +24,7 @@ import {
   fetchCdpChecked,
   isWebSocketUrl,
   openCdpWebSocket,
+  withCdpSocket,
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
 import {
@@ -31,7 +32,9 @@ import {
   resolveBrowserExecutableForPlatform,
 } from "./chrome.executables.js";
 import {
+  isChromiumProcessAlive,
   purgeStaleChromiumProcessSingleton,
+  readLiveChromiumProcessSingletonOwner,
   removeOwnedChromiumProcessSingleton,
 } from "./chrome.process-singleton.js";
 import {
@@ -340,6 +343,7 @@ export async function launchOpenClawChrome(
     // the tuple overload resolution varies across @types/node versions.
     const proc = spawn(exe.path, args, {
       stdio: ["ignore", "ignore", "pipe"],
+      detached: process.platform !== "win32",
       env: {
         ...process.env,
         // Reduce accidental sharing with the user's env.
@@ -378,18 +382,17 @@ export async function launchOpenClawChrome(
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    try {
-      bootstrap.kill("SIGTERM");
-    } catch {
-      // ignore
-    }
-    const exitDeadline = Date.now() + CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS;
-    while (Date.now() < exitDeadline) {
-      if (bootstrap.exitCode != null) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    await stopOpenClawChrome(
+      {
+        pid: bootstrap.pid ?? -1,
+        exe,
+        userDataDir,
+        cdpPort: profile.cdpPort,
+        startedAt,
+        proc: bootstrap,
+      },
+      CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS,
+    );
   }
 
   if (needsDecorate) {
@@ -439,11 +442,17 @@ export async function launchOpenClawChrome(
       process.platform === "linux" && !resolved.noSandbox
         ? "\nHint: If running in a container or as root, try setting browser.noSandbox: true in config."
         : "";
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      // ignore
-    }
+    await stopOpenClawChrome(
+      {
+        pid: proc.pid ?? -1,
+        exe,
+        userDataDir,
+        cdpPort: profile.cdpPort,
+        startedAt,
+        proc,
+      },
+      CHROME_STOP_TIMEOUT_MS,
+    ).catch(() => {});
     throw new Error(
       `Failed to start Chrome CDP on port ${profile.cdpPort} for profile "${profile.name}".${sandboxHint}${stderrHint}`,
     );
@@ -472,35 +481,267 @@ export async function stopOpenClawChrome(
   running: RunningChrome,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ) {
+  const cdpUrl = cdpUrlForPort(running.cdpPort);
+  if (
+    await closeOwnedChromeByCdp({
+      cdpUrl,
+      cdpPort: running.cdpPort,
+      userDataDir: running.userDataDir,
+      timeoutMs,
+    })
+  ) {
+    return;
+  }
+
   const proc = running.proc;
   if (proc.exitCode != null || proc.signalCode != null) {
     return;
   }
-  if (!proc.killed) {
-    try {
-      proc.kill("SIGTERM");
-    } catch {
-      // ignore
-    }
-  }
+  signalRunningChrome(running, "SIGTERM");
 
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    if (proc.exitCode != null || proc.signalCode != null) {
-      return;
-    }
-    if (!(await isChromeReachable(cdpUrlForPort(running.cdpPort), CHROME_STOP_PROBE_TIMEOUT_MS))) {
+    if (hasRunningChromeExited(running)) {
       return;
     }
     await new Promise((r) => setTimeout(r, 100));
   }
 
-  if (proc.exitCode != null || proc.signalCode != null) {
+  if (hasRunningChromeExited(running)) {
     return;
   }
-  try {
-    proc.kill("SIGKILL");
-  } catch {
-    // ignore
+  signalRunningChrome(running, "SIGKILL");
+  const forceDeadline = Date.now() + Math.min(500, Math.max(50, timeoutMs));
+  while (Date.now() < forceDeadline) {
+    if (hasRunningChromeExited(running)) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
+  throw new Error(`Failed to stop Chromium process tree rooted at pid ${running.pid}.`);
+}
+
+type CdpProcessInfo = {
+  id?: unknown;
+  type?: unknown;
+};
+
+function hasRunningChromeExited(running: RunningChrome): boolean {
+  if (process.platform !== "win32" && running.pid > 0) {
+    try {
+      process.kill(-running.pid, 0);
+      return false;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EPERM") {
+        return false;
+      }
+      if (code !== "ESRCH") {
+        // Fall back to direct child liveness when this browser predates
+        // process-group isolation or the platform rejects group probes.
+      }
+    }
+  }
+  if (running.proc.exitCode != null || running.proc.signalCode != null) {
+    return true;
+  }
+  return running.pid > 0 && !isChromiumProcessAlive(running.pid);
+}
+
+function signalRunningChrome(running: RunningChrome, signal: NodeJS.Signals): void {
+  if (process.platform !== "win32" && running.pid > 0) {
+    try {
+      process.kill(-running.pid, signal);
+      return;
+    } catch {
+      // Fall back to the direct child handle for browsers launched before
+      // process-group isolation was introduced.
+    }
+  }
+  try {
+    running.proc.kill(signal);
+  } catch {
+    // The process may have exited between the liveness check and the signal.
+  }
+}
+
+function normalizeCommandLineValue(value: string): string {
+  const normalized = value.replaceAll("\\", "/");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function commandLineMatchesManagedProfile(params: {
+  commandLine: string;
+  cdpPort: number;
+  userDataDir: string;
+}): boolean {
+  const commandLine = normalizeCommandLineValue(params.commandLine);
+  const userDataDir = normalizeCommandLineValue(params.userDataDir);
+  return (
+    commandLine.includes("--user-data-dir") &&
+    commandLine.includes(userDataDir) &&
+    commandLine.includes(`--remote-debugging-port=${params.cdpPort}`)
+  );
+}
+
+async function withCommandTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("CDP ownership command timed out")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function liveProcessIds(processIds: readonly number[]): number[] {
+  return processIds.filter((pid) => isChromiumProcessAlive(pid));
+}
+
+async function waitForProcessIdsToExit(
+  processIds: readonly number[],
+  deadline: number,
+): Promise<boolean> {
+  while (Date.now() < deadline) {
+    if (liveProcessIds(processIds).length === 0) {
+      return true;
+    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(1, Math.min(50, deadline - Date.now()))),
+    );
+  }
+  return liveProcessIds(processIds).length === 0;
+}
+
+function signalProcessIds(processIds: readonly number[], signal: NodeJS.Signals): void {
+  for (const pid of liveProcessIds(processIds)) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // The process may have exited between the liveness check and the signal.
+    }
+  }
+}
+
+export async function closeOwnedChromeByCdp(params: {
+  cdpUrl: string;
+  cdpPort: number;
+  userDataDir: string;
+  timeoutMs?: number;
+  ssrfPolicy?: SsrFPolicy;
+}): Promise<boolean> {
+  const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
+  const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
+  if (!owner) {
+    return false;
+  }
+  const deadline = Date.now() + Math.max(1, timeoutMs);
+  const probeTimeoutMs = Math.max(
+    1,
+    Math.min(CHROME_REACHABILITY_TIMEOUT_MS, deadline - Date.now()),
+  );
+  const wsUrl = await getChromeWebSocketUrl(params.cdpUrl, probeTimeoutMs, params.ssrfPolicy).catch(
+    () => null,
+  );
+  if (!wsUrl) {
+    return false;
+  }
+
+  let closeSent = false;
+  let processIds: number[] = [];
+  const commandTimeoutMs = Math.max(1, Math.min(CHROME_WS_READY_TIMEOUT_MS, deadline - Date.now()));
+  try {
+    await withCdpSocket(
+      wsUrl,
+      async (send) => {
+        const [systemInfo, processInfo] = await withCommandTimeout(
+          Promise.all([send("SystemInfo.getInfo"), send("SystemInfo.getProcessInfo")]),
+          commandTimeoutMs,
+        );
+        const commandLine =
+          typeof (systemInfo as { commandLine?: unknown })?.commandLine === "string"
+            ? (systemInfo as { commandLine: string }).commandLine
+            : "";
+        const rows = Array.isArray((processInfo as { processInfo?: unknown })?.processInfo)
+          ? ((processInfo as { processInfo: CdpProcessInfo[] }).processInfo ?? [])
+          : [];
+        const browserPids = rows
+          .filter((row) => row.type === "browser")
+          .map((row) => row.id)
+          .filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0);
+        const currentOwner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
+        if (
+          browserPids.length !== 1 ||
+          browserPids[0] !== owner.pid ||
+          currentOwner?.pid !== owner.pid ||
+          currentOwner.hostname !== owner.hostname ||
+          !commandLineMatchesManagedProfile({
+            commandLine,
+            cdpPort: params.cdpPort,
+            userDataDir: params.userDataDir,
+          })
+        ) {
+          return;
+        }
+        processIds = Array.from(
+          new Set(
+            rows
+              .map((row) => row.id)
+              .filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
+          ),
+        );
+        closeSent = true;
+        await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
+      },
+      { handshakeTimeoutMs: commandTimeoutMs },
+    );
+  } catch {
+    // Browser.close commonly tears down the socket before returning its response.
+    // Once ownership was proved and the command was sent, process identity below
+    // is the authoritative result.
+  }
+  if (!closeSent || processIds.length === 0) {
+    return false;
+  }
+
+  const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
+  if (!(await waitForProcessIdsToExit(processIds, gracefulDeadline))) {
+    signalProcessIds(processIds, "SIGTERM");
+    const terminateDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 4));
+    if (!(await waitForProcessIdsToExit(processIds, terminateDeadline))) {
+      signalProcessIds(processIds, "SIGKILL");
+      await waitForProcessIdsToExit(processIds, deadline);
+    }
+  }
+
+  const processesGone = liveProcessIds(processIds).length === 0;
+  const cdpGone = !(await isChromeReachable(
+    params.cdpUrl,
+    CHROME_STOP_PROBE_TIMEOUT_MS,
+    params.ssrfPolicy,
+  ));
+  return processesGone && cdpGone;
+}
+
+export async function stopUntrackedOpenClawChrome(
+  resolved: ResolvedBrowserConfig,
+  profile: ResolvedBrowserProfile,
+  timeoutMs = CHROME_STOP_TIMEOUT_MS,
+): Promise<boolean> {
+  if (profile.driver !== "openclaw" || profile.attachOnly || !profile.cdpIsLoopback) {
+    return false;
+  }
+  return await closeOwnedChromeByCdp({
+    cdpUrl: profile.cdpUrl,
+    cdpPort: profile.cdpPort,
+    userDataDir: resolveOpenClawUserDataDir(profile.name),
+    timeoutMs,
+    ssrfPolicy: resolved.ssrfPolicy,
+  });
 }

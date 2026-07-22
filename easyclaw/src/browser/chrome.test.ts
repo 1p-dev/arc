@@ -15,6 +15,7 @@ import {
   isChromeReachable,
   resolveBrowserExecutableForPlatform,
   stopOpenClawChrome,
+  stopUntrackedOpenClawChrome,
 } from "./chrome.js";
 import {
   DEFAULT_OPENCLAW_BROWSER_COLOR,
@@ -39,11 +40,12 @@ async function readDefaultProfileFromLocalState(
 
 async function withMockChromeCdpServer(params: {
   wsPath: string;
+  versionAvailable?: () => boolean;
   onConnection?: (wss: WebSocketServer) => void;
   run: (baseUrl: string) => Promise<void>;
 }) {
   const server = createServer((req, res) => {
-    if (req.url === "/json/version") {
+    if (req.url === "/json/version" && (params.versionAvailable?.() ?? true)) {
       const addr = server.address() as AddressInfo;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
@@ -80,11 +82,17 @@ async function withMockChromeCdpServer(params: {
   }
 }
 
-async function stopChromeWithProc(proc: ReturnType<typeof makeChromeTestProc>, timeoutMs: number) {
+async function stopChromeWithProc(
+  proc: ReturnType<typeof makeChromeTestProc>,
+  timeoutMs: number,
+  pid = -1,
+) {
   await stopOpenClawChrome(
     {
+      pid,
       proc,
       cdpPort: 12345,
+      userDataDir: "/tmp/openclaw-stop-test",
     } as unknown as StopChromeTarget,
     timeoutMs,
   );
@@ -397,6 +405,7 @@ describe("browser chrome helpers", () => {
     const proc = makeChromeTestProc();
     proc.kill.mockImplementation(() => {
       proc.killed = true;
+      proc.exitCode = 0;
       return true;
     });
     await stopChromeWithProc(proc, 10);
@@ -413,8 +422,82 @@ describe("browser chrome helpers", () => {
       } as unknown as Response),
     );
     const proc = makeChromeTestProc();
+    proc.kill.mockImplementation((signal) => {
+      if (signal === "SIGKILL") {
+        proc.exitCode = 0;
+      }
+      return true;
+    });
     await stopChromeWithProc(proc, 1);
     expect(proc.kill).toHaveBeenNthCalledWith(1, "SIGTERM");
     expect(proc.kill).toHaveBeenNthCalledWith(2, "SIGKILL");
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "stopOpenClawChrome waits for the isolated process group after the root exits",
+    async () => {
+      const pid = 42_424;
+      const proc = makeChromeTestProc();
+      let groupAlive = true;
+      const killSpy = vi.spyOn(process, "kill").mockImplementation(((
+        targetPid: number,
+        signal?: NodeJS.Signals | number,
+      ) => {
+        if (targetPid !== -pid) {
+          return true;
+        }
+        if (signal === "SIGTERM") {
+          proc.exitCode = 0;
+          return true;
+        }
+        if (signal === "SIGKILL") {
+          groupAlive = false;
+          return true;
+        }
+        if (signal === 0 && groupAlive) {
+          return true;
+        }
+        const err = new Error("process group exited") as NodeJS.ErrnoException;
+        err.code = "ESRCH";
+        throw err;
+      }) as typeof process.kill);
+
+      await stopChromeWithProc(proc, 1, pid);
+
+      expect(killSpy).toHaveBeenCalledWith(-pid, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(-pid, "SIGKILL");
+    },
+  );
+
+  it("never closes an untracked attach-only, existing-session, or remote browser", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const resolved = { ssrfPolicy: { dangerouslyAllowPrivateNetwork: true } } as never;
+    const baseProfile = {
+      name: "external",
+      driver: "openclaw",
+      attachOnly: false,
+      cdpIsLoopback: true,
+      cdpUrl: "http://127.0.0.1:18800",
+    } as const;
+
+    await expect(
+      stopUntrackedOpenClawChrome(resolved, { ...baseProfile, attachOnly: true } as never),
+    ).resolves.toBe(false);
+    await expect(
+      stopUntrackedOpenClawChrome(resolved, {
+        ...baseProfile,
+        driver: "existing-session",
+      } as never),
+    ).resolves.toBe(false);
+    await expect(
+      stopUntrackedOpenClawChrome(resolved, {
+        ...baseProfile,
+        cdpIsLoopback: false,
+        cdpUrl: "https://browser.example.test",
+      } as never),
+    ).resolves.toBe(false);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

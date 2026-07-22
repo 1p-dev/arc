@@ -1,0 +1,230 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
+
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
+const processMocks = vi.hoisted(() => ({
+  ownerPid: 42,
+  alivePids: new Set<number>(),
+  methods: [] as string[],
+  readOwner: vi.fn(),
+  isAlive: vi.fn(),
+}));
+
+vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./chrome.process-singleton.js")>();
+  return {
+    ...original,
+    readLiveChromiumProcessSingletonOwner: processMocks.readOwner,
+    isChromiumProcessAlive: processMocks.isAlive,
+  };
+});
+
+let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
+
+async function withOwnedChromeCdpServer(params: {
+  browserPid?: number;
+  commandLine?: (baseUrl: string) => string;
+  onClose?: () => void;
+  run: (baseUrl: string) => Promise<void>;
+}) {
+  let running = true;
+  const server = createServer((req, res) => {
+    if (req.url === "/json/version" && running) {
+      const addr = server.address() as AddressInfo;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/browser/owned`,
+        }),
+      );
+      return;
+    }
+    res.writeHead(503);
+    res.end();
+  });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
+    if (req.url !== "/devtools/browser/owned") {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
+  wss.on("connection", (ws) => {
+    ws.on("message", (raw) => {
+      const message = JSON.parse(raw.toString()) as { id: number; method: string };
+      processMocks.methods.push(message.method);
+      const addr = server.address() as AddressInfo;
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      if (message.method === "SystemInfo.getInfo") {
+        ws.send(
+          JSON.stringify({
+            id: message.id,
+            result: {
+              commandLine:
+                params.commandLine?.(baseUrl) ??
+                `/usr/bin/chromium --remote-debugging-port=${addr.port} --user-data-dir=/tmp/owned-profile`,
+            },
+          }),
+        );
+        return;
+      }
+      if (message.method === "SystemInfo.getProcessInfo") {
+        ws.send(
+          JSON.stringify({
+            id: message.id,
+            result: {
+              processInfo: [
+                { type: "browser", id: params.browserPid ?? processMocks.ownerPid },
+                { type: "renderer", id: 43 },
+              ],
+            },
+          }),
+        );
+        return;
+      }
+      if (message.method === "Browser.close") {
+        params.onClose?.();
+        running = false;
+        ws.send(JSON.stringify({ id: message.id, result: {} }));
+      }
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+    server.once("error", reject);
+  });
+  try {
+    const addr = server.address() as AddressInfo;
+    await params.run(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+beforeEach(async () => {
+  ({ closeOwnedChromeByCdp } = await import("./chrome.js"));
+  processMocks.ownerPid = 42;
+  processMocks.alivePids.clear();
+  processMocks.alivePids.add(42);
+  processMocks.alivePids.add(43);
+  processMocks.methods.length = 0;
+  processMocks.readOwner.mockReset();
+  processMocks.readOwner.mockReturnValue({ hostname: "test-host", pid: 42 });
+  processMocks.isAlive.mockReset();
+  processMocks.isAlive.mockImplementation((pid: number) => processMocks.alivePids.has(pid));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("owned Chromium recovery", () => {
+  it("closes and awaits the exact browser tree proved by lock and CDP PID", async () => {
+    let closeCalls = 0;
+    await withOwnedChromeCdpServer({
+      onClose: () => {
+        closeCalls += 1;
+        processMocks.alivePids.clear();
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        const stopped = await closeOwnedChromeByCdp({
+          cdpUrl: baseUrl,
+          cdpPort,
+          userDataDir: "/tmp/owned-profile",
+          timeoutMs: 500,
+        });
+        expect(processMocks.methods).toEqual([
+          "SystemInfo.getInfo",
+          "SystemInfo.getProcessInfo",
+          "Browser.close",
+        ]);
+        expect(closeCalls).toBe(1);
+        expect(stopped).toBe(true);
+      },
+    });
+
+    expect(closeCalls).toBe(1);
+  });
+
+  it("refuses a CDP browser whose PID does not own the managed profile lock", async () => {
+    let closeCalls = 0;
+    await withOwnedChromeCdpServer({
+      browserPid: 99,
+      onClose: () => {
+        closeCalls += 1;
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await expect(
+          closeOwnedChromeByCdp({
+            cdpUrl: baseUrl,
+            cdpPort,
+            userDataDir: "/tmp/owned-profile",
+            timeoutMs: 100,
+          }),
+        ).resolves.toBe(false);
+      },
+    });
+
+    expect(closeCalls).toBe(0);
+  });
+
+  it("refuses a matching PID when the browser command line uses another profile", async () => {
+    let closeCalls = 0;
+    await withOwnedChromeCdpServer({
+      commandLine: (baseUrl) =>
+        `/usr/bin/chromium --remote-debugging-port=${new URL(baseUrl).port} --user-data-dir=/tmp/not-owned`,
+      onClose: () => {
+        closeCalls += 1;
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await expect(
+          closeOwnedChromeByCdp({
+            cdpUrl: baseUrl,
+            cdpPort,
+            userDataDir: "/tmp/owned-profile",
+            timeoutMs: 100,
+          }),
+        ).resolves.toBe(false);
+      },
+    });
+
+    expect(closeCalls).toBe(0);
+  });
+
+  it("refuses to close when the profile lock owner changes during the proof", async () => {
+    let closeCalls = 0;
+    processMocks.readOwner
+      .mockReturnValueOnce({ hostname: "test-host", pid: 42 })
+      .mockReturnValueOnce({ hostname: "test-host", pid: 88 });
+
+    await withOwnedChromeCdpServer({
+      onClose: () => {
+        closeCalls += 1;
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await expect(
+          closeOwnedChromeByCdp({
+            cdpUrl: baseUrl,
+            cdpPort,
+            userDataDir: "/tmp/owned-profile",
+            timeoutMs: 100,
+          }),
+        ).resolves.toBe(false);
+      },
+    });
+
+    expect(closeCalls).toBe(0);
+  });
+});

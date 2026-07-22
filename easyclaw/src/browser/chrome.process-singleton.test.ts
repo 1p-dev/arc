@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   parseChromiumProcessSingletonLockTarget,
   purgeStaleChromiumProcessSingleton,
+  readLiveChromiumProcessSingletonOwner,
   removeOwnedChromiumProcessSingleton,
   type ChromiumProcessSingletonFileSystem,
 } from "./chrome.process-singleton.js";
@@ -98,6 +99,34 @@ describe("Chromium ProcessSingleton cleanup", () => {
       }),
     ).toEqual({ purged: false });
     expect(liveFileSystem.deleted).toEqual([]);
+  });
+
+  it("returns an owner only for a live same-host process", () => {
+    const liveFileSystem = createFakeFileSystem(userDataDir, {
+      SingletonLock: "current-pod-100",
+    });
+
+    expect(
+      readLiveChromiumProcessSingletonOwner(userDataDir, {
+        hostname: "current-pod",
+        isProcessAlive: () => true,
+        fileSystem: liveFileSystem,
+      }),
+    ).toEqual({ hostname: "current-pod", pid: 100 });
+    expect(
+      readLiveChromiumProcessSingletonOwner(userDataDir, {
+        hostname: "another-pod",
+        isProcessAlive: () => true,
+        fileSystem: liveFileSystem,
+      }),
+    ).toBeNull();
+    expect(
+      readLiveChromiumProcessSingletonOwner(userDataDir, {
+        hostname: "current-pod",
+        isProcessAlive: () => false,
+        fileSystem: liveFileSystem,
+      }),
+    ).toBeNull();
   });
 
   it("does not delete a lock that changes during stale-lock inspection", () => {

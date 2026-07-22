@@ -16,6 +16,7 @@ import {
   isChromeReachable,
   launchOpenClawChrome,
   stopOpenClawChrome,
+  stopUntrackedOpenClawChrome,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserProfileUnavailableError } from "./errors.js";
@@ -277,7 +278,7 @@ export function createProfileAvailability({
     }
     const profileState = getProfileState();
     if (!profileState.running) {
-      return { stopped: false };
+      return { stopped: await stopUntrackedOpenClawChrome(state().resolved, profile) };
     }
     await stopOpenClawChrome(profileState.running);
     setProfileRunning(null);

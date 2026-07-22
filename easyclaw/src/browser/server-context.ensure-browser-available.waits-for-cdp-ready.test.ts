@@ -67,6 +67,7 @@ function setupEnsureBrowserAvailableHarness() {
 
   const launchOpenClawChrome = vi.mocked(chromeModule.launchOpenClawChrome);
   const stopOpenClawChrome = vi.mocked(chromeModule.stopOpenClawChrome);
+  const stopUntrackedOpenClawChrome = vi.mocked(chromeModule.stopUntrackedOpenClawChrome);
   const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
   const isChromeCdpReady = vi.mocked(chromeModule.isChromeCdpReady);
   isChromeReachable.mockResolvedValue(false);
@@ -75,7 +76,13 @@ function setupEnsureBrowserAvailableHarness() {
   const ctx = createBrowserRouteContext({ getState: () => state });
   const profile = ctx.forProfile("openclaw");
 
-  return { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile };
+  return {
+    launchOpenClawChrome,
+    stopOpenClawChrome,
+    stopUntrackedOpenClawChrome,
+    isChromeCdpReady,
+    profile,
+  };
 }
 
 afterEach(() => {
@@ -143,5 +150,22 @@ describe("browser server-context ensureBrowserAvailable", () => {
     );
     expect(launchOpenClawChrome).not.toHaveBeenCalled();
     expect(stopOpenClawChrome).not.toHaveBeenCalled();
+  });
+
+  it("stops a reachable local managed browser after its child handle was lost", async () => {
+    const { profile, stopUntrackedOpenClawChrome } = setupEnsureBrowserAvailableHarness();
+    stopUntrackedOpenClawChrome.mockResolvedValue(true);
+
+    await expect(profile.stopRunningBrowser()).resolves.toEqual({ stopped: true });
+
+    expect(stopUntrackedOpenClawChrome).toHaveBeenCalledWith(
+      expect.objectContaining({ ssrfPolicy: { allowPrivateNetwork: true } }),
+      expect.objectContaining({
+        name: "openclaw",
+        driver: "openclaw",
+        attachOnly: false,
+        cdpIsLoopback: true,
+      }),
+    );
   });
 });

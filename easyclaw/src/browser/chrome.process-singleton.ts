@@ -55,7 +55,7 @@ function readLockTarget(
   }
 }
 
-function isProcessAlive(pid: number): boolean {
+export function isChromiumProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -63,6 +63,29 @@ function isProcessAlive(pid: number): boolean {
     // EPERM still proves that a process owns the PID. Only ESRCH proves it is gone.
     return errorCode(error) !== "ESRCH";
   }
+}
+
+export function readLiveChromiumProcessSingletonOwner(
+  userDataDir: string,
+  options: {
+    hostname?: string;
+    isProcessAlive?: (pid: number) => boolean;
+    fileSystem?: ChromiumProcessSingletonFileSystem;
+  } = {},
+): ChromiumProcessSingletonOwner | null {
+  const fileSystem = options.fileSystem ?? defaultFileSystem;
+  const lockTarget = readLockTarget(userDataDir, fileSystem);
+  if (!lockTarget) {
+    return null;
+  }
+  const owner = parseChromiumProcessSingletonLockTarget(lockTarget);
+  if (!owner || owner.hostname !== (options.hostname ?? os.hostname())) {
+    return null;
+  }
+  if (!(options.isProcessAlive ?? isChromiumProcessAlive)(owner.pid)) {
+    return null;
+  }
+  return owner;
 }
 
 function removeSingletonFilesIfLockMatches(params: {
@@ -134,7 +157,7 @@ export function purgeStaleChromiumProcessSingleton(
     reason = "invalid-lock";
   } else if (owner.hostname !== hostname) {
     reason = "hostname-mismatch";
-  } else if (!(options.isProcessAlive ?? isProcessAlive)(owner.pid)) {
+  } else if (!(options.isProcessAlive ?? isChromiumProcessAlive)(owner.pid)) {
     reason = "dead-pid";
   }
 

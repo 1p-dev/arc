@@ -12,4 +12,5 @@ vi.mock("./chrome.js", () => ({
   }),
   resolveOpenClawUserDataDir: vi.fn(() => chromeUserDataDir.dir),
   stopOpenClawChrome: vi.fn(async () => {}),
+  stopUntrackedOpenClawChrome: vi.fn(async () => false),
 }));
