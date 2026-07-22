@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSessionContextUsageMock } = vi.hoisted(() => ({
+const { getSessionContextUsageMock, getResolvedSessionEffortMock } = vi.hoisted(() => ({
   getSessionContextUsageMock: vi.fn(),
+  getResolvedSessionEffortMock: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/session-context-usage.js", () => ({
   getSessionContextUsage: getSessionContextUsageMock,
+}));
+
+vi.mock("../../plugin/src/tools/session-effort.js", () => ({
+  getResolvedSessionEffort: getResolvedSessionEffortMock,
 }));
 
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
@@ -40,6 +45,11 @@ describe("whoami current-run identity", () => {
   beforeEach(() => {
     getSessionContextUsageMock.mockReset();
     getSessionContextUsageMock.mockResolvedValue(staleSessionUsage);
+    getResolvedSessionEffortMock.mockReset();
+    getResolvedSessionEffortMock.mockResolvedValue({
+      thinkingLevel: "max",
+      isOverride: false,
+    });
   });
 
   it("prefers the model attempt that is executing the tool over stale session state", async () => {
@@ -55,6 +65,8 @@ describe("whoami current-run identity", () => {
       status: "ok",
       model: "gpt-5.6-terra",
       provider: "openai-codex",
+      thinkingLevel: "max",
+      thinkingLevelIsOverride: false,
     });
   });
 

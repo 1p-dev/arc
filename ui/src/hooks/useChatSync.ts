@@ -244,6 +244,8 @@ export interface UseChatSyncResult {
   modelOverride: string | null;
   /** EFFECTIVE session thinking level from the server (override or resolved default). */
   sessionThinkingLevel: string | null;
+  /** Whether the effective thinking level is an explicit session override. */
+  sessionThinkingLevelIsOverride: boolean | null;
   /** Session fast-mode override from the server, if set. */
   sessionFastMode: boolean | null;
   /** Transient fallback in effect: the selected model could not answer and
@@ -347,6 +349,8 @@ interface FetchHistoryResult {
   modelOverride: string | null;
   /** EFFECTIVE session thinking level (override or resolved default); null on old gateways. */
   thinkingLevel: string | null;
+  /** Whether thinkingLevel came from an explicit session override. */
+  thinkingLevelIsOverride: boolean | null;
   /** Session fast-mode override, if set. */
   fastMode: boolean | null;
   /** Transient fallback notice ("selected X, running on Y"); null when none. */
@@ -757,6 +761,7 @@ async function fetchHistory(
     providerOverride?: string;
     modelOverride?: string;
     thinkingLevel?: string;
+    thinkingLevelIsOverride?: boolean;
     fastMode?: boolean;
     modelFallback?: unknown;
     autoContinuationPending?: unknown;
@@ -778,6 +783,8 @@ async function fetchHistory(
   const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const thinkingLevel = typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null;
+  const thinkingLevelIsOverride =
+    typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null;
   const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
   const modelFallback = normalizeModelFallback(act?.modelFallback);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
@@ -791,6 +798,7 @@ async function fetchHistory(
     queuedRunPending,
     modelOverride,
     thinkingLevel,
+    thinkingLevelIsOverride,
     fastMode,
     modelFallback,
     autoContinuationPending,
@@ -821,6 +829,7 @@ async function fetchHistoryLegacy(
       queuedRunPending: false,
       modelOverride: null,
       thinkingLevel: null,
+      thinkingLevelIsOverride: null,
       fastMode: null,
       modelFallback: null,
       autoContinuationPending: null,
@@ -835,6 +844,7 @@ async function fetchHistoryLegacy(
     providerOverride?: string;
     modelOverride?: string;
     thinkingLevel?: string;
+    thinkingLevelIsOverride?: boolean;
     fastMode?: boolean;
     autoContinuationPending?: unknown;
     sessionActivity?: unknown;
@@ -857,6 +867,10 @@ async function fetchHistoryLegacy(
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const thinkingLevel = typeof payload.thinkingLevel === "string" ? payload.thinkingLevel : null;
+  const thinkingLevelIsOverride =
+    typeof payload.thinkingLevelIsOverride === "boolean"
+      ? payload.thinkingLevelIsOverride
+      : null;
   const fastMode = typeof payload.fastMode === "boolean" ? payload.fastMode : null;
   const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity);
@@ -870,6 +884,7 @@ async function fetchHistoryLegacy(
     queuedRunPending,
     modelOverride,
     thinkingLevel,
+    thinkingLevelIsOverride,
     fastMode,
     // Legacy chat.history predates the fallback notice field.
     modelFallback: null,
@@ -1886,6 +1901,9 @@ export function useChatSync(
   // Session-level model override from gateway (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
+  const [sessionThinkingLevelIsOverride, setSessionThinkingLevelIsOverride] = useState<
+    boolean | null
+  >(null);
   const [sessionFastMode, setSessionFastMode] = useState<boolean | null>(null);
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
@@ -2530,6 +2548,7 @@ export function useChatSync(
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
       setSessionThinkingLevel(result.thinkingLevel);
+      setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
       setSessionFastMode(result.fastMode);
       setSessionModelFallback(result.modelFallback);
 
@@ -3815,6 +3834,8 @@ export function useChatSync(
         status?: string;
         reason?: string;
         thinkingLevel?: string;
+        effectiveThinkingLevel?: string;
+        thinkingLevelIsOverride?: boolean;
         fastMode?: boolean;
         error?: unknown;
         session?: { status?: string; error?: unknown };
@@ -3829,7 +3850,20 @@ export function useChatSync(
       // The broadcast carries the raw entry values; the local patch response
       // remains the authoritative correction for changes made here.
       if (evt.reason === "patch") {
-        setSessionThinkingLevel(typeof evt.thinkingLevel === "string" ? evt.thinkingLevel : null);
+        const effectiveThinkingLevel =
+          typeof evt.effectiveThinkingLevel === "string"
+            ? evt.effectiveThinkingLevel
+            : typeof evt.thinkingLevel === "string"
+              ? evt.thinkingLevel
+              : null;
+        setSessionThinkingLevel(effectiveThinkingLevel);
+        setSessionThinkingLevelIsOverride(
+          typeof evt.thinkingLevelIsOverride === "boolean"
+            ? evt.thinkingLevelIsOverride
+            : typeof evt.thinkingLevel === "string"
+              ? true
+              : null,
+        );
         setSessionFastMode(typeof evt.fastMode === "boolean" ? evt.fastMode : null);
         // A manual patch clears the gateway's fallback notice state (a model
         // switch resolves the mismatch); drop the local notice too and let the
@@ -5169,6 +5203,7 @@ export function useChatSync(
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,
+    sessionThinkingLevelIsOverride,
     sessionFastMode,
     sessionModelFallback,
     hasMoreOlder,

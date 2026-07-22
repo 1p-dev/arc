@@ -431,6 +431,9 @@ export interface ModelChoice {
    *  gateway EffortSpec). Absent on uncurated models — treat as a generic
    *  binary surface derived from `reasoning`. */
   effort?: ModelEffortSpec;
+  /** Effective instance default for this model after per-model and global
+   *  configuration, falling back to the catalogue default. */
+  configuredEffort?: string;
   /** From models.list: true when the model router can currently reach this
    *  model (rule chain, catch-all default, or implicit provider-flagship
    *  default). false = manual selection only; the chat picker shows a

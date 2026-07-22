@@ -1,7 +1,12 @@
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
-import { buildAllowedModelSet, modelKey } from "../../agents/model-selection.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import {
+  buildAllowedModelSet,
+  modelKey,
+  resolveThinkingDefault,
+} from "../../agents/model-selection.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
-import { loadConfig } from "../../config/config.js";
+import { type OpenClawConfig, loadConfig } from "../../config/config.js";
 import {
   ErrorCodes,
   errorShape,
@@ -9,6 +14,22 @@ import {
   validateModelsListParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+function withConfiguredEffort(params: {
+  entry: ModelCatalogEntry;
+  cfg: OpenClawConfig;
+  catalog: ModelCatalogEntry[];
+}): ModelCatalogEntry {
+  return {
+    ...params.entry,
+    configuredEffort: resolveThinkingDefault({
+      cfg: params.cfg,
+      provider: params.entry.provider,
+      model: params.entry.id,
+      catalog: params.catalog,
+    }),
+  };
+}
 
 export const modelsHandlers: GatewayRequestHandlers = {
   "models.list": async ({ params, respond, context }) => {
@@ -44,9 +65,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
           return null;
         }
       })();
-      const models = routedKeys
-        ? base.map((entry) => ({ ...entry, routed: routedKeys.has(modelKey(entry.provider, entry.id)) }))
-        : base;
+      const models = base.map((entry) => ({
+        ...withConfiguredEffort({ entry, cfg, catalog }),
+        ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
+      }));
       respond(true, { models }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -73,7 +95,9 @@ export const modelsHandlers: GatewayRequestHandlers = {
     }
     try {
       const catalog = await context.loadGatewayModelCatalog();
-      const model = catalog.find((e) => e.provider === provider && e.id === id) ?? null;
+      const cfg = loadConfig();
+      const entry = catalog.find((e) => e.provider === provider && e.id === id);
+      const model = entry ? withConfiguredEffort({ entry, cfg, catalog }) : null;
       respond(true, { model }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

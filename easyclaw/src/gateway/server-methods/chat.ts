@@ -7,7 +7,6 @@ import {
   describeAbortReason,
 } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import { resolveThinkingDefault } from "../../agents/model-selection.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import {
@@ -78,7 +77,7 @@ import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.
 import { resolveSessionActivity } from "../session-activity.js";
 import {
   loadSessionEntry,
-  resolveSessionModelRef,
+  resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
 import { formatForLog } from "../ws-log.js";
@@ -1081,16 +1080,15 @@ export const chatHandlers: GatewayRequestHandlers = {
       messages: rawMessages.slice(-100),
     });
 
-    // Effort/fast state for the composer chip: entry override, or the resolved
-    // per-model default when unset (same computation as legacy chat.history),
-    // so the client always sees the EFFECTIVE level, never a blank.
-    let activityThinkingLevel = entry?.thinkingLevel;
-    if (!activityThinkingLevel) {
-      const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
-      const { provider, model } = resolveSessionModelRef(cfg, entry, sessionAgentId);
-      const catalog = await context.loadGatewayModelCatalog();
-      activityThinkingLevel = resolveThinkingDefault({ cfg, provider, model, catalog });
-    }
+    // Effort/fast state for the composer chip: the effective level plus its
+    // provenance, so a model switch can distinguish an inherited default from
+    // an explicit chat override.
+    const activityThinking = resolveSessionThinkingState({
+      cfg,
+      entry,
+      agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
+      catalog: await context.loadGatewayModelCatalog(),
+    });
 
     respond(true, {
       sessionKey,
@@ -1107,7 +1105,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       // chat.history.page and run-state + overrides from here).
       providerOverride: entry?.providerOverride ?? null,
       modelOverride: entry?.modelOverride ?? null,
-      thinkingLevel: activityThinkingLevel ?? null,
+      thinkingLevel: activityThinking.level,
+      thinkingLevelIsOverride: activityThinking.isOverride,
       fastMode: entry?.fastMode ?? null,
       // Transient fallback in effect: the SELECTED model could not answer and
       // runs are landing on another one (fallback-state.ts notice fields —
@@ -1176,18 +1175,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         `[chat.history perf] session=${sessionKey} raw=${historyPage?.totalCount ?? 0} returned=${rawMessages.length} readMs=${readMs} totalMs=${totalMs} outKB=${Math.round(outBytes / 1024)}`,
       );
     }
-    let thinkingLevel = entry?.thinkingLevel;
-    if (!thinkingLevel) {
-      const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
-      const { provider, model } = resolveSessionModelRef(cfg, entry, sessionAgentId);
-      const catalog = await context.loadGatewayModelCatalog();
-      thinkingLevel = resolveThinkingDefault({
-        cfg,
-        provider,
-        model,
-        catalog,
-      });
-    }
+    const thinking = resolveSessionThinkingState({
+      cfg,
+      entry,
+      agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
+      catalog: await context.loadGatewayModelCatalog(),
+    });
     const verboseLevel = entry?.verboseLevel ?? cfg.agents?.defaults?.verboseDefault;
 
     // Scan chatAbortControllers for active runs on this session so clients
@@ -1234,7 +1227,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       // typo'd or stale key indistinguishable from a genuinely empty chat.
       found: Boolean(entry),
       messages: rawMessages,
-      thinkingLevel,
+      thinkingLevel: thinking.level,
+      thinkingLevelIsOverride: thinking.isOverride,
       fastMode: entry?.fastMode,
       verboseLevel,
       status,

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   addSubagentRunForTests,
   resetSubagentRegistryForTests,
@@ -24,6 +25,7 @@ import {
   resolveGatewaySessionStoreTarget,
   resolveSessionModelIdentityRef,
   resolveSessionModelRef,
+  resolveSessionThinkingState,
   resolveSessionStoreKey,
 } from "./session-utils.js";
 
@@ -487,6 +489,73 @@ describe("resolveSessionModelRef", () => {
     });
 
     expect(resolved).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
+  });
+});
+
+describe("resolveSessionThinkingState", () => {
+  const catalog: ModelCatalogEntry[] = [
+    {
+      id: "gpt-5.6-terra",
+      name: "GPT-5.6 Terra",
+      provider: "openai-codex",
+      effort: {
+        levels: ["medium", "high", "xhigh", "max"],
+        native: "medium",
+        default: "high",
+      },
+    },
+    {
+      id: "gpt-5.6-sol",
+      name: "GPT-5.6 Sol",
+      provider: "openai-codex",
+      effort: {
+        levels: ["medium", "high", "xhigh", "max"],
+        native: "medium",
+        default: "high",
+      },
+    },
+  ];
+  const cfg = {
+    agents: {
+      defaults: {
+        model: { primary: "openai-codex/gpt-5.6-terra" },
+        models: {
+          "openai-codex/gpt-5.6-terra": { params: { thinking: "max" } },
+          "openai-codex/gpt-5.6-sol": { params: { thinking: "medium" } },
+        },
+      },
+    },
+  } as OpenClawConfig;
+
+  test("resolves the selected model's configured effort when no session override exists", () => {
+    expect(
+      resolveSessionThinkingState({
+        cfg,
+        entry: {
+          sessionId: "sol-session",
+          updatedAt: Date.now(),
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-5.6-sol",
+        },
+        catalog,
+      }),
+    ).toEqual({ level: "medium", isOverride: false });
+  });
+
+  test("preserves an explicit session effort override", () => {
+    expect(
+      resolveSessionThinkingState({
+        cfg,
+        entry: {
+          sessionId: "override-session",
+          updatedAt: Date.now(),
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-5.6-sol",
+          thinkingLevel: "max",
+        },
+        catalog,
+      }),
+    ).toEqual({ level: "max", isOverride: true });
   });
 });
 

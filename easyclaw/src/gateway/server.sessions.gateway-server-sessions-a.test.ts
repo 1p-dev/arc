@@ -800,7 +800,7 @@ describe("gateway server sessions", () => {
       context: {
         broadcastToConnIds,
         getSessionEventSubscriberConnIds: () => new Set(["conn-1"]),
-        loadGatewayModelCatalog: async () => ({ providers: [] }),
+        loadGatewayModelCatalog: async () => [],
       } as never,
       client: null,
       isWebchatConnect: () => false,
@@ -816,6 +816,8 @@ describe("gateway server sessions", () => {
       expect.objectContaining({
         sessionKey: "agent:main:main",
         reason: "patch",
+        effectiveThinkingLevel: expect.any(String),
+        thinkingLevelIsOverride: false,
         totalTokens: 6_643,
         totalTokensFresh: true,
         contextTokens: 123_456,
@@ -956,7 +958,11 @@ describe("gateway server sessions", () => {
     expect(limited.payload?.sessions).toHaveLength(1);
     expect(limited.payload?.sessions[0]?.key).toBe("global");
 
-    const patched = await rpcReq<{ ok: true; key: string }>(ws, "sessions.patch", {
+    const patched = await rpcReq<{
+      ok: true;
+      key: string;
+      resolved?: { thinkingLevel?: string; thinkingLevelIsOverride?: boolean };
+    }>(ws, "sessions.patch", {
       key: "agent:main:main",
       thinkingLevel: "medium",
       verboseLevel: "off",
@@ -964,6 +970,10 @@ describe("gateway server sessions", () => {
     expect(patched.ok).toBe(true);
     expect(patched.payload?.ok).toBe(true);
     expect(patched.payload?.key).toBe("agent:main:main");
+    expect(patched.payload?.resolved).toMatchObject({
+      thinkingLevel: "medium",
+      thinkingLevelIsOverride: true,
+    });
 
     const sendPolicyPatched = await rpcReq<{
       ok: true;
@@ -1088,7 +1098,12 @@ describe("gateway server sessions", () => {
         model?: string;
         modelProvider?: string;
       };
-      resolved?: { model?: string; modelProvider?: string };
+      resolved?: {
+        model?: string;
+        modelProvider?: string;
+        thinkingLevel?: string;
+        thinkingLevelIsOverride?: boolean;
+      };
     }>(ws, "sessions.patch", {
       key: "agent:main:main",
       model: "openai/gpt-test-a",
@@ -1100,6 +1115,8 @@ describe("gateway server sessions", () => {
     expect(modelPatched.payload?.entry.modelProvider).toBeUndefined();
     expect(modelPatched.payload?.resolved?.modelProvider).toBe("openai");
     expect(modelPatched.payload?.resolved?.model).toBe("gpt-test-a");
+    expect(modelPatched.payload?.resolved?.thinkingLevel).toBe("medium");
+    expect(modelPatched.payload?.resolved?.thinkingLevelIsOverride).toBe(true);
 
     const listAfterModelPatch = await rpcReq<{
       sessions: Array<{ key: string; modelProvider?: string; model?: string }>;

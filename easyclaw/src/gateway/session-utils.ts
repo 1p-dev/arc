@@ -3,11 +3,13 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   inferUniqueProviderFromConfiguredModels,
   parseModelRef,
   resolveConfiguredModelRef,
   resolveDefaultModelForAgent,
+  resolveThinkingDefault,
 } from "../agents/model-selection.js";
 import {
   getSubagentRunByChildSessionKey,
@@ -1044,6 +1046,27 @@ export function resolveSessionModelRef(
     }
   }
   return { provider, model };
+}
+
+export function resolveSessionThinkingState(params: {
+  cfg: OpenClawConfig;
+  entry?: SessionEntry;
+  agentId?: string;
+  catalog?: ModelCatalogEntry[];
+}): { level: string; isOverride: boolean } {
+  if (params.entry?.thinkingLevel !== undefined) {
+    return { level: params.entry.thinkingLevel, isOverride: true };
+  }
+  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
+  return {
+    level: resolveThinkingDefault({
+      cfg: params.cfg,
+      provider,
+      model,
+      catalog: params.catalog,
+    }),
+    isOverride: false,
+  };
 }
 
 export function resolveSessionModelIdentityRef(

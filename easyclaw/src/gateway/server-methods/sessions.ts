@@ -92,6 +92,7 @@ import {
   restoreDeletedSessionTranscript,
   resolveGatewaySessionStoreTarget,
   resolveSessionModelRef,
+  resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
   type SessionsPatchResult,
   type SessionsPreviewEntry,
@@ -224,7 +225,13 @@ function shouldAttachPendingMessageSeq(params: { payload: unknown; cached?: bool
 
 function emitSessionsChanged(
   context: Pick<GatewayRequestContext, "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
-  payload: { sessionKey?: string; reason: string; compacted?: boolean },
+  payload: {
+    sessionKey?: string;
+    reason: string;
+    compacted?: boolean;
+    effectiveThinkingLevel?: string;
+    thinkingLevelIsOverride?: boolean;
+  },
 ) {
   const connIds = context.getSessionEventSubscriberConnIds();
   if (connIds.size === 0) {
@@ -1272,6 +1279,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const parsed = parseAgentSessionKey(target.canonicalKey ?? key);
     const agentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
     const resolved = resolveSessionModelRef(cfg, applied.entry, agentId);
+    const thinking = resolveSessionThinkingState({
+      cfg,
+      entry: applied.entry,
+      agentId,
+      catalog: await context.loadGatewayModelCatalog(),
+    });
     const result: SessionsPatchResult = {
       ok: true,
       path: storePath,
@@ -1280,6 +1293,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       resolved: {
         modelProvider: resolved.provider,
         model: resolved.model,
+        thinkingLevel: thinking.level,
+        thinkingLevelIsOverride: thinking.isOverride,
       },
       ...(applied.modelRefused
         ? {
@@ -1325,6 +1340,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     emitSessionsChanged(context, {
       sessionKey: target.canonicalKey,
       reason: "patch",
+      effectiveThinkingLevel: thinking.level,
+      thinkingLevelIsOverride: thinking.isOverride,
     });
   },
   // agency-agent/agency-agent#66 -- atomic recovery primitive. Repoints an

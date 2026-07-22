@@ -24,6 +24,7 @@ import {
 import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
+import { getResolvedSessionEffort } from "./session-effort.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -89,7 +90,10 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
       try {
         const sessionKey =
           (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
-        const usage = sessionKey ? await getSessionContextUsage(sessionKey) : null;
+        const [usage, resolvedEffort] = await Promise.all([
+          sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
+          sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
+        ]);
         const status = await loadProviderStatus();
 
         // The registration context comes from the attempt that constructed this
@@ -171,9 +175,11 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           providerName: display?.name ?? null, // brand, e.g. "ChatGPT" -- matches the UI pickers
           vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
           providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
-          // Session effort surface: the per-session thinking level (null =
-          // running on the agent default) and the fast-mode toggle.
-          thinkingLevel: usage?.thinkingLevel ?? null,
+          // Effective effort plus provenance. The raw session-store value is
+          // retained as a compatibility fallback for older gateways.
+          thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
+          thinkingLevelIsOverride:
+            resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
           fastMode: usage?.fastMode ?? null,
           contextWindow: usage?.contextWindow ?? null,
           contextPct: usage?.pct ?? null,

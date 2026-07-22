@@ -73,7 +73,24 @@ export function hasAdjustableEffort(spec: ModelEffortSpec | undefined): spec is 
 export function landingEffort(
   currentLevel: string | null | undefined,
   spec: ModelEffortSpec | undefined,
+  configuredDefault?: string | null,
 ): string | null {
   if (!hasAdjustableEffort(spec)) return null;
-  return clampEffortToSpec(currentLevel ?? spec.default, spec);
+  return clampEffortToSpec(currentLevel ?? configuredDefault ?? spec.default, spec);
+}
+
+/** Resolve the effort shown for a model. Only an explicit session override is
+ * sticky across model changes; inherited sessions use each model's configured
+ * instance default. */
+export function displayedModelEffort(
+  activeLevel: string | null | undefined,
+  activeLevelIsOverride: boolean | null | undefined,
+  spec: ModelEffortSpec | undefined,
+  configuredDefault?: string | null,
+): string | null {
+  return landingEffort(
+    activeLevelIsOverride === true ? activeLevel : null,
+    spec,
+    configuredDefault,
+  );
 }

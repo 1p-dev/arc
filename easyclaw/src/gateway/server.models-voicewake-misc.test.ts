@@ -90,6 +90,7 @@ type ModelCatalogRpcEntry = {
   name: string;
   provider: string;
   contextWindow?: number;
+  configuredEffort?: string;
 };
 
 type PiCatalogFixtureEntry = {
@@ -312,7 +313,10 @@ describe("gateway server models + voicewake", () => {
     expect(res2.ok).toBe(true);
 
     const models = res1.payload?.models ?? [];
-    expect(models).toEqual(expectedSortedCatalog());
+    expect(models.map(({ configuredEffort: _configuredEffort, ...model }) => model)).toEqual(
+      expectedSortedCatalog(),
+    );
+    expect(models.every((model) => typeof model.configuredEffort === "string")).toBe(true);
 
     expect(piSdkMock.discoverCalls).toBe(1);
   });
@@ -328,6 +332,7 @@ describe("gateway server models + voicewake", () => {
     const refs = new Set(models.map((entry) => `${entry.provider}/${entry.id}`));
     expect(refs.has("openai/gpt-test-z")).toBe(true);
     expect([...refs].some((ref) => ref !== "openai/gpt-test-z")).toBe(true);
+    expect(models.find((entry) => entry.id === "gpt-test-z")?.configuredEffort).toBe("high");
   });
 
   test("models.list adds synthetic entries for configured models absent from catalog", async () => {

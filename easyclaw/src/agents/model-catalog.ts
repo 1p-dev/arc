@@ -39,6 +39,9 @@ export type ModelCatalogEntry = {
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
   effort?: EffortSpec;
+  /** Stamped by models.list/models.get only: the effective instance default
+   *  after per-model and global config, falling back to the catalogue default. */
+  configuredEffort?: EffortSpec["default"];
   /** Stamped by models.list ONLY (never set at catalog assembly): true when
    *  the model router can currently reach this model (an enabled rule chain,
    *  the catch-all default, or the implicit provider-flagship default).

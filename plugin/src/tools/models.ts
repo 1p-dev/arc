@@ -33,6 +33,7 @@ import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
 import { withLoopbackGateway } from "../gateway-loopback.js";
 import { isSubscriptionServed } from "./model-billing.js";
+import { getResolvedSessionEffort } from "./session-effort.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -69,12 +70,19 @@ interface CatalogModel {
     toggles?: { fast?: boolean; verbosity?: boolean };
     note?: string;
   };
+  /** Effective instance default after per-model and global configuration. */
+  configuredEffort?: string;
 }
 
 interface SessionsPatchPayload {
   ok?: boolean;
   entry?: Record<string, unknown>;
-  resolved?: { modelProvider?: string; model?: string };
+  resolved?: {
+    modelProvider?: string;
+    model?: string;
+    thinkingLevel?: string;
+    thinkingLevelIsOverride?: boolean;
+  };
 }
 
 interface ConfigSnapshot {
@@ -193,7 +201,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / switch / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `current` carries this session's thinkingLevel/fastMode), credential state, and the model THIS session is on; narrow with provider and/or search. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `configuredEffort`: this model's resolved instance default; `current` carries this session's effective thinkingLevel, its override provenance, and fastMode), credential state, and the model THIS session is on; narrow with provider and/or search. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
@@ -461,9 +469,10 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   const capabilityFilters = toFilterList(params.capabilities);
   const usageFilters = toFilterList(params.usage);
 
-  const [catalog, usage] = await Promise.all([
+  const [catalog, usage, resolvedEffort] = await Promise.all([
     fetchCatalog(),
     sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
+    sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
   ]);
   const connected = connectedProviderIds();
 
@@ -524,6 +533,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       // Effort surface: the thinking levels this model accepts + its default,
       // so an agent can see what /think-style control is available per model.
       ...(m.effort ? { effort: m.effort } : {}),
+      ...(m.configuredEffort ? { configuredEffort: m.configuredEffort } : {}),
     });
     totalModels += 1;
   }
@@ -549,9 +559,9 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           provider: currentProvider,
           model: currentModel,
           contextPct: usage?.pct ?? null,
-          // The session's effort surface: its thinking level (null = agent
-          // default) and fast-mode toggle, matching whoami.
-          thinkingLevel: usage?.thinkingLevel ?? null,
+          thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
+          thinkingLevelIsOverride:
+            resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
           fastMode: usage?.fastMode ?? null,
         }
       : null,
@@ -633,7 +643,10 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
 
   return ok({
     switched: { provider: resolvedProvider, model: resolvedModel },
-    thinkingLevel: payload?.entry?.thinkingLevel ?? null,
+    thinkingLevel: payload?.resolved?.thinkingLevel ?? payload?.entry?.thinkingLevel ?? null,
+    thinkingLevelIsOverride:
+      payload?.resolved?.thinkingLevelIsOverride ??
+      (payload?.entry?.thinkingLevel !== undefined ? payload.entry.thinkingLevel !== null : null),
     previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
     contextWindow: targetWindow ?? null,
     note: notes.join(" "),

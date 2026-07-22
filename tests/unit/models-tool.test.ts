@@ -9,9 +9,16 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
       request: async (method: string, params: Record<string, unknown>) => {
         requests.push({ method, params });
         if (method === "sessions.patch") {
+          const thinkingLevel =
+            typeof params.thinkingLevel === "string" ? params.thinkingLevel : "medium";
           return {
-            entry: { thinkingLevel: params.thinkingLevel ?? "medium" },
-            resolved: { modelProvider: "anthropic", model: "claude-opus-4-8" },
+            entry: typeof params.thinkingLevel === "string" ? { thinkingLevel } : {},
+            resolved: {
+              modelProvider: "anthropic",
+              model: "claude-opus-4-8",
+              thinkingLevel,
+              thinkingLevelIsOverride: typeof params.thinkingLevel === "string",
+            },
           };
         }
         if (method === "models.list") {
@@ -24,19 +31,25 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
                 contextWindow: 200_000,
                 recommended: true,
                 effort: { levels: ["low", "medium", "high", "max"], default: "high" },
+                configuredEffort: "max",
               },
               {
                 id: "shared-model",
                 provider: "anthropic",
                 effort: { levels: ["low", "high"], default: "high" },
+                configuredEffort: "high",
               },
               {
                 id: "shared-model",
                 provider: "openai",
                 effort: { levels: ["low", "medium", "high"], default: "medium" },
+                configuredEffort: "medium",
               },
             ],
           };
+        }
+        if (method === "chat.activity") {
+          return { thinkingLevel: "max", thinkingLevelIsOverride: false };
         }
         if (method === "config.get") return configSnapshot;
         if (method === "config.patch") return { ok: true };
@@ -99,6 +112,22 @@ describe("models tool switching", () => {
     expect(providers[0]?.models[0]?.effort?.levels).toEqual(["low", "medium", "high", "max"]);
   });
 
+  it("reports configured model defaults and the current effort provenance", async () => {
+    const result = await run({ action: "list" });
+    const providers = result.providers as Array<{
+      models: Array<{ id: string; configuredEffort?: string }>;
+    }>;
+
+    expect(providers[0]?.models[0]).toMatchObject({
+      id: "claude-opus-4-8",
+      configuredEffort: "max",
+    });
+    expect(result.current).toMatchObject({
+      thinkingLevel: "max",
+      thinkingLevelIsOverride: false,
+    });
+  });
+
   it("changes the thinking level without requiring a model change", async () => {
     const result = await run({ action: "switch", thinkingLevel: "high" });
 
@@ -112,6 +141,7 @@ describe("models tool switching", () => {
     });
     expect(result.status).toBe("ok");
     expect(result.thinkingLevel).toBe("high");
+    expect(result.thinkingLevelIsOverride).toBe(true);
   });
 
   it("changes model and thinking level atomically", async () => {

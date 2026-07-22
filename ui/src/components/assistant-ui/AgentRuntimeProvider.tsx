@@ -381,6 +381,7 @@ export function AgentRuntimeProvider({
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,
+    sessionThinkingLevelIsOverride,
     sessionFastMode,
     sessionModelFallback,
     hasMoreOlder,
@@ -529,13 +530,25 @@ export function AgentRuntimeProvider({
   // picker (chat.activity now returns them). Server value is authoritative;
   // optimistic picks are corrected by their own patch responses anyway.
   useEffect(() => {
-    if (sessionThinkingLevel !== null || sessionFastMode !== null) {
+    if (
+      sessionThinkingLevel !== null ||
+      sessionThinkingLevelIsOverride !== null ||
+      sessionFastMode !== null
+    ) {
       restoreSettings({
         ...(sessionThinkingLevel !== null ? { thinkingLevel: sessionThinkingLevel } : {}),
+        ...(sessionThinkingLevelIsOverride !== null
+          ? { thinkingLevelIsOverride: sessionThinkingLevelIsOverride }
+          : {}),
         ...(sessionFastMode !== null ? { fastMode: sessionFastMode } : {}),
       });
     }
-  }, [sessionThinkingLevel, sessionFastMode, restoreSettings]);
+  }, [
+    sessionThinkingLevel,
+    sessionThinkingLevelIsOverride,
+    sessionFastMode,
+    restoreSettings,
+  ]);
 
   // Sync the "selected X, running on Y" fallback notice into the picker chip.
   // Null clears it (fallback resolved / manual switch / session change).

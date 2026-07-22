@@ -50,6 +50,7 @@ vi.mock("@/hooks/useChatSync", () => ({
     isQueuePaused: false,
     modelOverride: null,
     sessionThinkingLevel: null,
+    sessionThinkingLevelIsOverride: null,
     sessionFastMode: null,
     sessionModelFallback: null,
     hasMoreOlder: false,

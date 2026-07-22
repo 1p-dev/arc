@@ -371,6 +371,107 @@ describe("ChatModelProvider voice-first session", () => {
     expect(modelContext?.pendingApply).toBe(true);
   });
 
+  it("adopts the selected model's inherited effort from the patch response", async () => {
+    state.request.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        entry: {
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-5.6-sol",
+        },
+        resolved: {
+          modelProvider: "openai-codex",
+          model: "gpt-5.6-sol",
+          thinkingLevel: "medium",
+          thinkingLevelIsOverride: false,
+        },
+      },
+    });
+
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey="agent:main:aa:live-model" />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.restoreSettings({ thinkingLevel: "max", thinkingLevelIsOverride: false });
+      context.selectModel("openai-codex/gpt-5.6-sol");
+    });
+    await act(async () => {
+      await context.awaitPendingSessionSettings();
+    });
+
+    expect(modelContext?.activeEffort).toBe("medium");
+    expect(modelContext?.activeEffortIsOverride).toBe(false);
+  });
+
+  it("does not let a model patch overwrite a newer explicit effort at the same level", async () => {
+    let resolveModel!: (value: unknown) => void;
+    let resolveEffort!: (value: unknown) => void;
+    state.request
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveModel = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveEffort = resolve;
+          }),
+      );
+
+    render(
+      <ChatModelProvider agentId="main">
+        <Probe liveSessionKey="agent:main:aa:live-model" />
+      </ChatModelProvider>,
+    );
+    const context = modelContext;
+    if (!context) throw new Error("Chat model context did not mount");
+
+    act(() => {
+      context.restoreSettings({ thinkingLevel: "max", thinkingLevelIsOverride: false });
+      context.selectModel("openai-codex/gpt-5.6-sol");
+    });
+    await act(async () => Promise.resolve());
+    act(() => context.selectEffort("max"));
+
+    await act(async () => {
+      resolveModel({
+        ok: true,
+        payload: {
+          entry: {
+            providerOverride: "openai-codex",
+            modelOverride: "gpt-5.6-sol",
+          },
+          resolved: {
+            thinkingLevel: "medium",
+            thinkingLevelIsOverride: false,
+          },
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(modelContext?.activeEffort).toBe("max");
+    expect(modelContext?.activeEffortIsOverride).toBe(true);
+
+    await act(async () => {
+      resolveEffort({
+        ok: true,
+        payload: {
+          entry: { thinkingLevel: "max" },
+          resolved: { thinkingLevel: "max", thinkingLevelIsOverride: true },
+        },
+      });
+      await context.awaitPendingSessionSettings();
+    });
+  });
+
   it("leaves model-fit refusal feedback to the durable transcript entry", async () => {
     const refusalMessage =
       "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k.";

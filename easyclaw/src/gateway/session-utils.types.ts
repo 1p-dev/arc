@@ -97,6 +97,8 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
   resolved?: {
     modelProvider?: string;
     model?: string;
+    thinkingLevel?: string;
+    thinkingLevelIsOverride?: boolean;
   };
   /** Present when a requested model switch was refused by the context-fit
    *  guard: the switch was skipped (the session kept its current model) and
