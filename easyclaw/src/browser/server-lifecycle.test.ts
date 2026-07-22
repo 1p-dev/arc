@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { stopOpenClawChromeMock } = vi.hoisted(() => ({
+const { stopOpenClawChromeMock, stopUntrackedOpenClawChromeMock } = vi.hoisted(() => ({
   stopOpenClawChromeMock: vi.fn(async () => {}),
+  stopUntrackedOpenClawChromeMock: vi.fn(async () => false),
 }));
 
 const { createBrowserRouteContextMock, listKnownProfileNamesMock } = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const { createBrowserRouteContextMock, listKnownProfileNamesMock } = vi.hoisted(
 
 vi.mock("./chrome.js", () => ({
   stopOpenClawChrome: stopOpenClawChromeMock,
+  stopUntrackedOpenClawChrome: stopUntrackedOpenClawChromeMock,
 }));
 
 vi.mock("./server-context.js", () => ({
@@ -19,15 +21,70 @@ vi.mock("./server-context.js", () => ({
 }));
 
 let ensureExtensionRelayForProfiles: typeof import("./server-lifecycle.js").ensureExtensionRelayForProfiles;
+let reapUntrackedBrowserProfiles: typeof import("./server-lifecycle.js").reapUntrackedBrowserProfiles;
 let stopKnownBrowserProfiles: typeof import("./server-lifecycle.js").stopKnownBrowserProfiles;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ ensureExtensionRelayForProfiles, stopKnownBrowserProfiles } =
+  ({ ensureExtensionRelayForProfiles, reapUntrackedBrowserProfiles, stopKnownBrowserProfiles } =
     await import("./server-lifecycle.js"));
   createBrowserRouteContextMock.mockClear();
   listKnownProfileNamesMock.mockClear();
   stopOpenClawChromeMock.mockClear();
+  stopUntrackedOpenClawChromeMock.mockClear();
+});
+
+describe("reapUntrackedBrowserProfiles", () => {
+  it("checks every configured profile through the ownership-safe stop path", async () => {
+    const resolved = {
+      profiles: {
+        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        external: {
+          cdpUrl: "https://browser.example.test",
+          color: "#0066CC",
+        },
+      },
+      cdpProtocol: "http",
+      cdpHost: "127.0.0.1",
+      attachOnly: false,
+      ssrfPolicy: { dangerouslyAllowPrivateNetwork: true },
+    } as never;
+
+    await reapUntrackedBrowserProfiles({ resolved, onWarn: vi.fn() });
+
+    expect(stopUntrackedOpenClawChromeMock).toHaveBeenCalledTimes(2);
+    expect(stopUntrackedOpenClawChromeMock).toHaveBeenCalledWith(
+      resolved,
+      expect.objectContaining({ name: "openclaw", cdpIsLoopback: true }),
+    );
+    expect(stopUntrackedOpenClawChromeMock).toHaveBeenCalledWith(
+      resolved,
+      expect.objectContaining({ name: "external", cdpIsLoopback: false }),
+    );
+  });
+
+  it("warns and continues when one recovered profile cannot be reaped", async () => {
+    const onWarn = vi.fn();
+    const resolved = {
+      profiles: {
+        first: { cdpPort: 18800, color: "#FF4500" },
+        second: { cdpPort: 18801, color: "#0066CC" },
+      },
+      cdpProtocol: "http",
+      cdpHost: "127.0.0.1",
+      attachOnly: false,
+    } as never;
+    stopUntrackedOpenClawChromeMock
+      .mockRejectedValueOnce(new Error("residual pid 42"))
+      .mockResolvedValueOnce(false);
+
+    await reapUntrackedBrowserProfiles({ resolved, onWarn });
+
+    expect(stopUntrackedOpenClawChromeMock).toHaveBeenCalledTimes(2);
+    expect(onWarn).toHaveBeenCalledWith(
+      'openclaw browser recovery failed for profile "first": Error: residual pid 42',
+    );
+  });
 });
 
 describe("ensureExtensionRelayForProfiles", () => {
@@ -42,7 +99,7 @@ describe("ensureExtensionRelayForProfiles", () => {
 });
 
 describe("stopKnownBrowserProfiles", () => {
-  it("stops all known profiles and ignores per-profile failures", async () => {
+  it("stops all known profiles and reports per-profile failures", async () => {
     listKnownProfileNamesMock.mockReturnValue(["openclaw", "user"]);
     const stopMap: Record<string, ReturnType<typeof vi.fn>> = {
       openclaw: vi.fn(async () => {}),
@@ -65,7 +122,9 @@ describe("stopKnownBrowserProfiles", () => {
 
     expect(stopMap.openclaw).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
-    expect(onWarn).not.toHaveBeenCalled();
+    expect(onWarn).toHaveBeenCalledWith(
+      'openclaw browser stop failed for profile "user": Error: profile stop failed',
+    );
   });
 
   it("stops tracked runtime browsers even when the profile no longer resolves", async () => {

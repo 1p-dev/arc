@@ -1,5 +1,5 @@
-import { stopOpenClawChrome } from "./chrome.js";
-import type { ResolvedBrowserConfig } from "./config.js";
+import { stopOpenClawChrome, stopUntrackedOpenClawChrome } from "./chrome.js";
+import { type ResolvedBrowserConfig, resolveProfile } from "./config.js";
 import {
   type BrowserServerState,
   createBrowserRouteContext,
@@ -13,6 +13,23 @@ export async function ensureExtensionRelayForProfiles(_params: {
   // Intentional no-op: the Chrome extension relay path has been removed.
   // runtime-lifecycle still calls this helper, so keep the stub until the next
   // breaking cleanup rather than changing the call graph in a patch release.
+}
+
+export async function reapUntrackedBrowserProfiles(params: {
+  resolved: ResolvedBrowserConfig;
+  onWarn: (message: string) => void;
+}) {
+  for (const name of Object.keys(params.resolved.profiles)) {
+    const profile = resolveProfile(params.resolved, name);
+    if (!profile) {
+      continue;
+    }
+    try {
+      await stopUntrackedOpenClawChrome(params.resolved, profile);
+    } catch (err) {
+      params.onWarn(`openclaw browser recovery failed for profile "${name}": ${String(err)}`);
+    }
+  }
 }
 
 export async function stopKnownBrowserProfiles(params: {
@@ -37,8 +54,8 @@ export async function stopKnownBrowserProfiles(params: {
           continue;
         }
         await ctx.forProfile(name).stopRunningBrowser();
-      } catch {
-        // ignore
+      } catch (err) {
+        params.onWarn(`openclaw browser stop failed for profile "${name}": ${String(err)}`);
       }
     }
   } catch (err) {

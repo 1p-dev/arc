@@ -1,7 +1,11 @@
 import type { Server } from "node:http";
 import { isPwAiLoaded } from "./pw-ai-state.js";
 import type { BrowserServerState } from "./server-context.js";
-import { ensureExtensionRelayForProfiles, stopKnownBrowserProfiles } from "./server-lifecycle.js";
+import {
+  ensureExtensionRelayForProfiles,
+  reapUntrackedBrowserProfiles,
+  stopKnownBrowserProfiles,
+} from "./server-lifecycle.js";
 
 export async function createBrowserRuntimeState(params: {
   resolved: BrowserServerState["resolved"];
@@ -17,6 +21,10 @@ export async function createBrowserRuntimeState(params: {
   };
 
   await ensureExtensionRelayForProfiles({
+    resolved: params.resolved,
+    onWarn: params.onWarn,
+  });
+  await reapUntrackedBrowserProfiles({
     resolved: params.resolved,
     onWarn: params.onWarn,
   });
