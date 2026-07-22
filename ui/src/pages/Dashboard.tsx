@@ -23,16 +23,18 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   id: "dashboard",
   title: "Dashboard",
   coverage: {
-    level: "info",
-    notes: "A launchpad -- the actions it points to live on their own pages and tools.",
+    level: "partial",
+    notes:
+      "A launchpad whose Memory sleep warning can start a guided repair; its other actions live on their own pages and tools.",
   },
   summary:
-    "The Dashboard: the operator's overview and starting point -- active jobs, recently used agents, " +
-    "and quick actions. A jumping-off page rather than a place work is done.",
+    "The Dashboard is the operator's overview and starting point for active jobs, recently used agents, " +
+    "Memory Space health warnings and quick actions.",
   context:
-    "This is a launchpad. When the operator wants to act on something they see here, do it with the " +
-    "tool for that thing or send them to the right page (the `web-ui-pages` skill has the routes) -- " +
-    "the dashboard itself has no actions of its own. The Agents figure under Live work opens the " +
+    "This is primarily a launchpad. When the operator wants to act on something they see here, do it with the " +
+    "tool for that thing or send them to the right page (the `web-ui-pages` skill has the routes). " +
+    "The Memory sleep warning can open this panel with the affected spaces and a request to use the " +
+    "`heal-engram` skill. The Agents figure under Live work opens the " +
     "Active agents page, where each genuinely running conversation can be watched or stopped.",
   panel: {
     title: "Dashboard",
