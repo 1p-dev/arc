@@ -76,7 +76,7 @@ In one atomic step it records completion, removes this `BOOTSTRAP.md`, and sets 
 - **Success** returns `{ ok: true, sessionKey, ... }`. Keep the `sessionKey` for Step 2.
 - **Failure** returns `{ ok: false, reason }`. Do NOT open the site. Tell them plainly that something didn't save and you'll try again (never show the raw reason), then call it again.
 
-### Step 2: open the site, then offer to configure model routing
+### Step 2: open the site, then continue the welcome
 
 Only after success, in this order, same turn:
 
@@ -86,14 +86,12 @@ Only after success, in this order, same turn:
    panel_command(command: "page.navigate", path: "<that chat URL>")
    ```
    Navigate to **this session's `/chat/...` URL and nothing else**: never `/dashboard`, `/`, or the home page. The whole point is that *this* conversation gains the full app around it. If you somehow can't form the URL, don't guess another page, just send the opener and ask them to refresh.
-3. **Prepare the routing hand-off, send the opener, then stop.** Once navigation succeeds, silently call `skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`, then `tools_load` the **`models-providers`** toolset. The routing workflow and first-run guidance now stay attached to this retained chat. Then send:
-   > "Right, you're in. We can carry on getting acquainted here, or I can show you how chats and Projects fit together, when agents and Jobs are useful, or how Easy remembers things and uses Workspaces.
-   >
-   > It's a good idea to assign certain models to certain tasks. It speeds things up and saves tokens. Would you like me to do that now?
+3. **Prepare the welcome hand-off, ask the operator choice, then stop.** Once navigation succeeds, silently call `skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`. Do not load model tools yet: `tools_load` yields into another turn and can leave the newly opened chat waiting before the operator has seen a question. Then send:
+   > "Right, you're in. Would you like to tell me a bit about yourself first, or about your business?
    >
    > (When you've got an actual task in mind, it's best to start a [new chat](/), keeps everything tidy.)"
 
-   Ask the routing offer as the standalone final question. Do not begin changing routes until they answer. The pinned `first-run-guide` owns what happens after their answer, including returning to a gentle orientation once routing is finished. Their yes starts the `config-routing` workflow; it is not permission for unapproved per-token spending or unreviewed route changes. **Do not** list every capability, ask "so what shall we start with", or invite a task here. If they describe a task, steer it to a [new chat](/) and pick it up there; if they talk about themselves, stay and take it in, that's what this chat is for.
+   Ask the self-or-business choice as the standalone final question. The pinned `first-run-guide` owns the reply: it offers model routing next, loads the model tools only if the operator accepts, then returns to the personal or business welcome they chose. **Do not** list every capability, ask "so what shall we start with", or invite a task here. If they describe a task, steer it to a [new chat](/) and pick it up there; if they talk about themselves or their business, stay and take it in, that's what this chat is for.
 
 ### If the full app doesn't appear
 
