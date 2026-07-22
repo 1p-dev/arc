@@ -386,7 +386,7 @@ describe("Trash page", () => {
     expect(screen.getByRole("button", { name: "Delete all" })).toBeInTheDocument();
   });
 
-  it("offers an explicit force delete for a broken Trash record", async () => {
+  it("uses the permanent delete action with an explicit force-delete checkbox", async () => {
     const broken = trashedChat(0);
     state.listTrashedChats.mockResolvedValue({
       sessions: [broken],
@@ -399,7 +399,12 @@ describe("Trash page", () => {
     fireEvent.click(await screen.findByRole("button", {
       name: `Delete ${broken.title} permanently`,
     }));
-    fireEvent.click(screen.getByRole("button", { name: "Force delete broken chat" }));
+    const forceDelete = screen.getByRole("checkbox", { name: "Force delete broken chats" });
+    expect(forceDelete).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: /force delete broken chat/i })).not.toBeInTheDocument();
+
+    fireEvent.click(forceDelete);
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
 
     await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledWith(
       state.gateway,
@@ -504,6 +509,38 @@ describe("Trash page", () => {
     expect(state.listAllTrashedChats).not.toHaveBeenCalled();
   });
 
+  it("applies force deletion to the selected chats through the permanent delete action", async () => {
+    const first = trashedChat(0);
+    const second = trashedChat(1);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [first, second],
+      total: 2,
+      projectCounts,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Alpha chat 0" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection (2)" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Force delete broken chats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selection permanently" }));
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(2));
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(
+      1,
+      state.gateway,
+      first,
+      { forceTrashGeneration: true },
+    );
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(
+      2,
+      state.gateway,
+      second,
+      { forceTrashGeneration: true },
+    );
+  });
+
   it("shows determinate progress for bulk actions with more than two chat roots", async () => {
     const targets = [trashedChat(0), trashedChat(1), trashedChat(2)];
     const completions: Array<(value: number) => void> = [];
@@ -522,9 +559,9 @@ describe("Trash page", () => {
       fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${target.title}` }));
     }
     fireEvent.click(screen.getByRole("button", { name: "Delete selection (3)" }));
-    const forceDeleteButton = screen.getByRole("button", { name: "Force delete broken chats" });
+    const forceDeleteCheckbox = screen.getByRole("checkbox", { name: "Force delete broken chats" });
     const deleteButton = screen.getByRole("button", { name: "Delete selection permanently" });
-    expect(forceDeleteButton).toHaveClass("max-w-full", "whitespace-normal");
+    expect(forceDeleteCheckbox).not.toBeChecked();
     expect(deleteButton).toHaveClass("max-w-full", "whitespace-normal");
     expect(deleteButton.parentElement).toHaveClass("sm:flex-wrap", "sm:space-x-0");
     fireEvent.click(deleteButton);

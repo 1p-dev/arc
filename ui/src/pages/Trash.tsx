@@ -65,18 +65,23 @@ type BulkTarget = {
   projectId: string;
   name: string;
   count: number;
+  forceTrashGeneration: boolean;
 };
 
 type SelectionTarget = {
   action: "restore" | "purge";
   chats: TrashedChat[];
+  forceTrashGeneration: boolean;
+};
+
+type PurgeTarget = {
+  chat: TrashedChat;
+  forceTrashGeneration: boolean;
 };
 
 const PAGE_SIZE = 30;
 const PRELOAD_MARGIN_PX = 500;
 const RESPONSIVE_ACTION_FOOTER_CLASS = "sm:flex-wrap sm:gap-2 sm:space-x-0";
-const SECONDARY_DESTRUCTIVE_ACTION_CLASS =
-  "max-w-full whitespace-normal border-destructive/40 text-center text-destructive hover:bg-destructive/10 hover:text-destructive";
 const PRIMARY_DESTRUCTIVE_ACTION_CLASS =
   "max-w-full whitespace-normal bg-destructive text-center text-destructive-foreground hover:bg-destructive/90";
 
@@ -137,6 +142,35 @@ function chatCountLabel(count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? "chat" : "chats"}`;
 }
 
+function ForceDeleteBrokenChatsOption({
+  id,
+  checked,
+  onCheckedChange,
+}: {
+  id: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg bg-muted/40 p-3">
+      <Checkbox
+        id={id}
+        checked={checked}
+        className="mt-0.5"
+        onCheckedChange={(value) => onCheckedChange(value === true)}
+      />
+      <div className="min-w-0">
+        <label htmlFor={id} className="cursor-pointer text-sm font-medium text-foreground">
+          Force delete broken chats
+        </label>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Use only when Trash details are broken. This removes captured trashed versions while preserving different current chats at reused keys.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function Trash() {
   useAssistDefinition(TRASH_ASSIST_DEF, "page");
   const gateway = useGateway();
@@ -162,7 +196,7 @@ export default function Trash() {
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
   const [busyProjectAction, setBusyProjectAction] = useState<BulkTarget["action"] | null>(null);
   const [selectionBusyAction, setSelectionBusyAction] = useState<SelectionTarget["action"] | null>(null);
-  const [purgeTarget, setPurgeTarget] = useState<TrashedChat | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<PurgeTarget | null>(null);
   const [bulkTarget, setBulkTarget] = useState<BulkTarget | null>(null);
   const [selectionTarget, setSelectionTarget] = useState<SelectionTarget | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
@@ -492,9 +526,9 @@ export default function Trash() {
     }
   }, [gateway, loadFirstPage]);
 
-  const purge = useCallback(async (forceTrashGeneration = false) => {
+  const purge = useCallback(async () => {
     if (!purgeTarget) return;
-    const chat = purgeTarget;
+    const { chat, forceTrashGeneration } = purgeTarget;
     setPurgeTarget(null);
     actionInProgressRef.current = true;
     setBusyKey(chat.sessionKey);
@@ -513,7 +547,7 @@ export default function Trash() {
     }
   }, [gateway, loadFirstPage, purgeTarget]);
 
-  const runBulkAction = useCallback(async (forceTrashGeneration = false) => {
+  const runBulkAction = useCallback(async () => {
     if (!bulkTarget) return;
     const target = bulkTarget;
     setBulkTarget(null);
@@ -522,7 +556,7 @@ export default function Trash() {
     setBusyProjectAction(target.action);
     try {
       const completeGroup = await listAllTrashedChats(gateway, { projectId: target.projectId });
-      await (forceTrashGeneration
+      await (target.forceTrashGeneration
         ? runTrashAction(target.action, completeGroup.sessions, { forceTrashGeneration: true })
         : runTrashAction(target.action, completeGroup.sessions));
     } catch (bulkError) {
@@ -537,14 +571,14 @@ export default function Trash() {
     }
   }, [bulkTarget, gateway, loadFirstPage, runTrashAction]);
 
-  const runSelectionAction = useCallback(async (forceTrashGeneration = false) => {
+  const runSelectionAction = useCallback(async () => {
     if (!selectionTarget) return;
     const target = selectionTarget;
     setSelectionTarget(null);
     actionInProgressRef.current = true;
     setSelectionBusyAction(target.action);
     try {
-      await (forceTrashGeneration
+      await (target.forceTrashGeneration
         ? runTrashAction(target.action, target.chats, { forceTrashGeneration: true })
         : runTrashAction(target.action, target.chats));
     } catch (selectionError) {
@@ -577,7 +611,11 @@ export default function Trash() {
                 variant="ghost"
                 className="h-11 px-2.5 text-xs sm:h-8"
                 disabled={actionInProgress}
-                onClick={() => setSelectionTarget({ action: "restore", chats: selectedChats })}
+                onClick={() => setSelectionTarget({
+                  action: "restore",
+                  chats: selectedChats,
+                  forceTrashGeneration: false,
+                })}
               >
                 {selectionBusyAction === "restore"
                   ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -590,7 +628,11 @@ export default function Trash() {
                 variant="ghost"
                 className="h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
                 disabled={actionInProgress}
-                onClick={() => setSelectionTarget({ action: "purge", chats: selectedChats })}
+                onClick={() => setSelectionTarget({
+                  action: "purge",
+                  chats: selectedChats,
+                  forceTrashGeneration: false,
+                })}
               >
                 {selectionBusyAction === "purge"
                   ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -689,6 +731,7 @@ export default function Trash() {
                           projectId,
                           name: projectName,
                           count: projectCount,
+                          forceTrashGeneration: false,
                         })}
                       >
                         {projectBusy && busyProjectAction === "restore"
@@ -707,6 +750,7 @@ export default function Trash() {
                           projectId,
                           name: projectName,
                           count: projectCount,
+                          forceTrashGeneration: false,
                         })}
                       >
                         {projectBusy && busyProjectAction === "purge"
@@ -804,7 +848,10 @@ export default function Trash() {
                                 aria-label={`Delete ${chat.title?.trim() || "untitled chat"} permanently`}
                                 title="Delete permanently"
                                 disabled={actionInProgress}
-                                onClick={() => setPurgeTarget(chat)}
+                                onClick={() => setPurgeTarget({
+                                  chat,
+                                  forceTrashGeneration: false,
+                                })}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -851,23 +898,18 @@ export default function Trash() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete chat permanently?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes “{purgeTarget?.title?.trim() || "Untitled chat"}”, every linked child chat, their session records and transcript files. This cannot be undone.
-              <span className="mt-2 block">
-                If its Trash metadata is broken, force deletion removes only the captured trashed generations and preserves any different current chat at the same key.
-              </span>
+              This permanently deletes “{purgeTarget?.chat.title?.trim() || "Untitled chat"}”, every linked child chat, their session records and transcript files. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <ForceDeleteBrokenChatsOption
+            id="force-delete-chat"
+            checked={purgeTarget?.forceTrashGeneration === true}
+            onCheckedChange={(checked) => setPurgeTarget((current) => current
+              ? { ...current, forceTrashGeneration: checked }
+              : current)}
+          />
           <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
-              onClick={() => void purge(true)}
-            >
-              Force delete broken chat
-            </Button>
             <AlertDialogAction
               onClick={() => void purge()}
               className={PRIMARY_DESTRUCTIVE_ACTION_CLASS}
@@ -888,26 +930,19 @@ export default function Trash() {
               {bulkTarget?.action === "purge"
                 ? `Permanently delete all ${chatCountLabel(bulkTarget?.count ?? 0)} in ${bulkTarget?.name ?? "this project"}, including linked child chats, session records and transcript files. This cannot be undone.`
                 : `Restore all ${chatCountLabel(bulkTarget?.count ?? 0)} in ${bulkTarget?.name ?? "this project"}. They will return to the chat list and search index.`}
-              {bulkTarget?.action === "purge" ? (
-                <span className="mt-2 block">
-                  Force deletion is for broken Trash metadata. It removes only captured trashed generations and preserves different current chats at reused keys.
-                </span>
-              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {bulkTarget?.action === "purge" ? (
+            <ForceDeleteBrokenChatsOption
+              id="force-delete-project-chats"
+              checked={bulkTarget.forceTrashGeneration}
+              onCheckedChange={(checked) => setBulkTarget((current) => current
+                ? { ...current, forceTrashGeneration: checked }
+                : current)}
+            />
+          ) : null}
           <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            {bulkTarget?.action === "purge" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
-                onClick={() => void runBulkAction(true)}
-              >
-                Force delete broken chats
-              </Button>
-            ) : null}
             <AlertDialogAction
               onClick={() => void runBulkAction()}
               className={bulkTarget?.action === "purge"
@@ -935,26 +970,19 @@ export default function Trash() {
               {selectionTarget?.action === "purge"
                 ? `Permanently delete ${chatCountLabel(selectionTarget?.chats.length ?? 0)} and any linked child chats, including their session records and transcript files. This cannot be undone.`
                 : `Restore ${chatCountLabel(selectionTarget?.chats.length ?? 0)} and any linked child chats. They will return to the chat list and search index.`}
-              {selectionTarget?.action === "purge" ? (
-                <span className="mt-2 block">
-                  Force deletion is for broken Trash metadata. It removes only captured trashed generations and preserves different current chats at reused keys.
-                </span>
-              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {selectionTarget?.action === "purge" ? (
+            <ForceDeleteBrokenChatsOption
+              id="force-delete-selected-chats"
+              checked={selectionTarget.forceTrashGeneration}
+              onCheckedChange={(checked) => setSelectionTarget((current) => current
+                ? { ...current, forceTrashGeneration: checked }
+                : current)}
+            />
+          ) : null}
           <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            {selectionTarget?.action === "purge" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={SECONDARY_DESTRUCTIVE_ACTION_CLASS}
-                onClick={() => void runSelectionAction(true)}
-              >
-                Force delete broken chats
-              </Button>
-            ) : null}
             <AlertDialogAction
               onClick={() => void runSelectionAction()}
               className={selectionTarget?.action === "purge"
