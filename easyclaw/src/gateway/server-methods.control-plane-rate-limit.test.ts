@@ -77,7 +77,7 @@ describe("gateway control-plane write rate limit", () => {
     return respond;
   }
 
-  it("allows 3 control-plane writes and blocks the 4th in the same minute", async () => {
+  it("allows 10 control-plane writes and blocks the 11th in the same minute", async () => {
     const handlerCalls = vi.fn();
     const handler: GatewayRequestHandler = (opts) => {
       handlerCalls(opts);
@@ -87,18 +87,22 @@ describe("gateway control-plane write rate limit", () => {
     const context = buildContext(logWarn);
     const client = buildClient();
 
-    await runRequest({ method: "config.patch", context, client, handler });
-    await runRequest({ method: "config.patch", context, client, handler });
-    await runRequest({ method: "config.patch", context, client, handler });
+    for (let request = 0; request < 10; request += 1) {
+      await runRequest({ method: "config.patch", context, client, handler });
+    }
     const blocked = await runRequest({ method: "config.patch", context, client, handler });
 
-    expect(handlerCalls).toHaveBeenCalledTimes(3);
+    expect(handlerCalls).toHaveBeenCalledTimes(10);
     expect(blocked).toHaveBeenCalledWith(
       false,
       undefined,
       expect.objectContaining({
         code: "UNAVAILABLE",
         retryable: true,
+        details: {
+          method: "config.patch",
+          limit: "10 per 60s",
+        },
       }),
     );
     expect(logWarn).toHaveBeenCalledTimes(1);
@@ -113,9 +117,9 @@ describe("gateway control-plane write rate limit", () => {
     const context = buildContext();
     const client = buildClient();
 
-    await runRequest({ method: "update.run", context, client, handler });
-    await runRequest({ method: "update.run", context, client, handler });
-    await runRequest({ method: "update.run", context, client, handler });
+    for (let request = 0; request < 10; request += 1) {
+      await runRequest({ method: "update.run", context, client, handler });
+    }
 
     const blocked = await runRequest({ method: "update.run", context, client, handler });
     expect(blocked).toHaveBeenCalledWith(
@@ -127,8 +131,8 @@ describe("gateway control-plane write rate limit", () => {
     vi.advanceTimersByTime(60_001);
 
     const allowed = await runRequest({ method: "update.run", context, client, handler });
-    expect(allowed).toHaveBeenCalledWith(true, undefined, undefined);
-    expect(handlerCalls).toHaveBeenCalledTimes(4);
+    expect(allowed).toHaveBeenCalledWith(true, undefined, undefined, undefined);
+    expect(handlerCalls).toHaveBeenCalledTimes(11);
   });
 
   it("uses connId fallback when both device and client IP are unknown", () => {

@@ -1,7 +1,9 @@
 import type { GatewayClient } from "./server-methods/types.js";
 
-const CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS = 3;
-const CONTROL_PLANE_RATE_LIMIT_WINDOW_MS = 60_000;
+export const CONTROL_PLANE_WRITE_RATE_LIMIT = Object.freeze({
+  maxRequests: 10,
+  windowMs: 60_000,
+});
 
 type Bucket = {
   count: number;
@@ -44,7 +46,7 @@ export function consumeControlPlaneWriteBudget(params: {
   const key = resolveControlPlaneRateLimitKey(params.client);
   const bucket = controlPlaneBuckets.get(key);
 
-  if (!bucket || nowMs - bucket.windowStartMs >= CONTROL_PLANE_RATE_LIMIT_WINDOW_MS) {
+  if (!bucket || nowMs - bucket.windowStartMs >= CONTROL_PLANE_WRITE_RATE_LIMIT.windowMs) {
     controlPlaneBuckets.set(key, {
       count: 1,
       windowStartMs: nowMs,
@@ -52,15 +54,15 @@ export function consumeControlPlaneWriteBudget(params: {
     return {
       allowed: true,
       retryAfterMs: 0,
-      remaining: CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS - 1,
+      remaining: CONTROL_PLANE_WRITE_RATE_LIMIT.maxRequests - 1,
       key,
     };
   }
 
-  if (bucket.count >= CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS) {
+  if (bucket.count >= CONTROL_PLANE_WRITE_RATE_LIMIT.maxRequests) {
     const retryAfterMs = Math.max(
       0,
-      bucket.windowStartMs + CONTROL_PLANE_RATE_LIMIT_WINDOW_MS - nowMs,
+      bucket.windowStartMs + CONTROL_PLANE_WRITE_RATE_LIMIT.windowMs - nowMs,
     );
     return {
       allowed: false,
@@ -74,7 +76,7 @@ export function consumeControlPlaneWriteBudget(params: {
   return {
     allowed: true,
     retryAfterMs: 0,
-    remaining: Math.max(0, CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS - bucket.count),
+    remaining: Math.max(0, CONTROL_PLANE_WRITE_RATE_LIMIT.maxRequests - bucket.count),
     key,
   };
 }

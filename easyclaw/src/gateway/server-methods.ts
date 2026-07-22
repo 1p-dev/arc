@@ -6,7 +6,10 @@ import {
   persistChatRequestFailureInSessionLane,
 } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
-import { consumeControlPlaneWriteBudget } from "./control-plane-rate-limit.js";
+import {
+  consumeControlPlaneWriteBudget,
+  CONTROL_PLANE_WRITE_RATE_LIMIT,
+} from "./control-plane-rate-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -165,7 +168,9 @@ export async function handleGatewayRequest(
             retryAfterMs: budget.retryAfterMs,
             details: {
               method: req.method,
-              limit: "3 per 60s",
+              limit: `${CONTROL_PLANE_WRITE_RATE_LIMIT.maxRequests} per ${
+                CONTROL_PLANE_WRITE_RATE_LIMIT.windowMs / 1000
+              }s`,
             },
           },
         ),
