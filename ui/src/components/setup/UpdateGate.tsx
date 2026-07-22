@@ -5,6 +5,8 @@ import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { createChatKickoffSessionKey } from "@/lib/chatKickoff";
+import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 // ---------------------------------------------------------------------------
 // UpdateGate -- blocks the app until the platform-update walkthrough is done.
@@ -229,9 +231,32 @@ function UpdateChat({
   snapshot: UpdateStatus | null;
   autoSendMessage?: string;
 }) {
+  const gw = useContext(GatewayContext);
   const [providersOpen, setProvidersOpen] = useState(false);
+  const [sessionKey] = useState(() => createChatKickoffSessionKey("main"));
+  const [preparationAttempt, setPreparationAttempt] = useState(0);
+  const [sessionState, setSessionState] = useState<"preparing" | "ready" | "error">("preparing");
   const from = snapshot?.lastVersion ?? "?";
   const to = snapshot?.currentVersion ?? "?";
+
+  // Update walkthroughs are system-wide maintenance conversations. Prepare a
+  // fixed session in Default Project before mounting the chat so its automatic
+  // first message cannot race the operator's currently selected Project.
+  useEffect(() => {
+    let cancelled = false;
+    setSessionState("preparing");
+    void assignInitialSessionProject(gw, sessionKey, DEFAULT_PROJECT_ID).then(
+      () => {
+        if (!cancelled) setSessionState("ready");
+      },
+      () => {
+        if (!cancelled) setSessionState("error");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [gw, preparationAttempt, sessionKey]);
 
   return (
     <BrowserRouter>
@@ -241,32 +266,76 @@ function UpdateChat({
           to={to}
           onManageProviders={() => setProvidersOpen(true)}
         />
-        <ChatArtifactWorkspace
-          agentName="main"
-          autoSendMessage={autoSendMessage}
-          placeholder="Type a message..."
-          centerOnEmpty
-          hideAttachments
-          hideVoiceCall
-          welcomeMessage={
-            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-              <h2 className="text-lg font-semibold text-foreground">
-                Let&apos;s get you up to date
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
-                <span>A new version of Easy is ready.</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
-                  {from} <span aria-hidden="true">→</span> {to}
-                </span>
-              </p>
-            </div>
-          }
-        />
+        {sessionState === "ready" ? (
+          <ChatArtifactWorkspace
+            agentName="main"
+            sessionKey={sessionKey}
+            autoSendMessage={autoSendMessage}
+            placeholder="Type a message..."
+            centerOnEmpty
+            hideAttachments
+            hideVoiceCall
+            welcomeMessage={
+              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+                <h2 className="text-lg font-semibold text-foreground">
+                  Let&apos;s get you up to date
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
+                  <span>A new version of Easy is ready.</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+                    {from} <span aria-hidden="true">→</span> {to}
+                  </span>
+                </p>
+              </div>
+            }
+          />
+        ) : (
+          <UpdateSessionPreparation
+            failed={sessionState === "error"}
+            onRetry={() => setPreparationAttempt((attempt) => attempt + 1)}
+          />
+        )}
         {providersOpen && (
           <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
         )}
       </div>
     </BrowserRouter>
+  );
+}
+
+function UpdateSessionPreparation({
+  failed,
+  onRetry,
+}: {
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-4">
+      <div className="max-w-sm text-center">
+        {failed ? (
+          <>
+            <p className="text-sm font-medium text-foreground">
+              Easy could not prepare the update conversation in Default Project.
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 inline-flex items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          <>
+            <RefreshCw className="mx-auto h-6 w-6 animate-spin text-primary [animation-duration:2.5s]" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              Preparing the update conversation...
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
