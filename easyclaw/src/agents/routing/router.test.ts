@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import {
   buildMigratedRoutingTable,
   hasLegacyModelConfig,
@@ -48,11 +49,17 @@ const HAIKU = "anthropic/claude-haiku-4-5-20251001";
 function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-router-test-"));
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
   flushRouterCaches();
+}
+
+function connectProvider(id: string): void {
+  upsertProvider({ id, type: id, enabled: true, discovery: false });
 }
 
 afterEach(() => {
   setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
   flushRouterCaches();
   resetVoiceRoutingSessionsForTests();
 });
@@ -364,6 +371,8 @@ describe("routing store", () => {
   // the same resolveRoute.
   it("implicit default picks the first provider's first model per operator order", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     const cfg = {
       models: {
         providers: {
@@ -391,6 +400,7 @@ describe("routing store", () => {
 
   it("implicit default prefers the provider's recommended row over position", () => {
     freshStore();
+    connectProvider("anthropic");
     const cfg = {
       models: {
         providers: {
@@ -413,6 +423,7 @@ describe("routing store", () => {
 
   it("implicit default skips non-agentic models (agentic:limited)", () => {
     freshStore();
+    connectProvider("anthropic");
     const cfg = {
       models: {
         providers: {
@@ -458,17 +469,18 @@ describe("routing store", () => {
     expect(`${route.primary.provider}/${route.primary.model}`).toBe("cloud-ollama/glm-5.1");
   });
 
-  it("ignores a provider that exists only in the catalogue", () => {
+  it("ignores catalogue-only providers and uses the enabled provider-store connection", () => {
     freshStore();
     const cfg = {
       models: {
         providers: {
-          openai: { models: [{ id: "gpt-5.5" }] },
+          anthropic: { models: [{ id: "claude-opus-4-8" }] },
         },
       },
     } as unknown as OpenClawConfig;
-    // Anthropic is known to the catalogue but has no connected-provider config
-    // row. A stale provider-order entry must not make it eligible.
+    connectProvider("openai");
+    // Anthropic has a keyless catalogue-injection row but no connection.
+    // OpenAI's connection lives only in providers.db after the config scrub.
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-opus-4-8", "openai/gpt-5.5"]),
       capabilities: new Map(),
@@ -483,6 +495,34 @@ describe("routing store", () => {
       const route = resolveRoute({ cfg, context: {} });
       expect(route.source).toBe("platform");
       expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
+      expect(route.fallbacks).toEqual([]);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("uses a registered OAuth provider when no connection config row exists", () => {
+    freshStore();
+    const cfg = {
+      auth: {
+        profiles: {
+          "openai-codex:operator": { provider: "openai-codex", mode: "oauth" },
+        },
+      },
+    } as OpenClawConfig;
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.6-luna"]),
+      capabilities: new Map(),
+      firstModelByProvider: new Map([
+        ["anthropic", "claude-opus-4-8"],
+        ["openai-codex", "gpt-5.6-luna"],
+      ]),
+      signature: "test",
+    };
+    try {
+      writeRoutingTable({ providerOrder: ["anthropic", "openai-codex"] });
+      const route = resolveRoute({ cfg, context: {} });
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai-codex/gpt-5.6-luna");
       expect(route.fallbacks).toEqual([]);
     } finally {
       _routerInternals.primedCatalogForTests = null;
@@ -607,6 +647,7 @@ describe("routing store", () => {
 
   it("a fully collapsed default chain falls to platform but keeps the dropped report", () => {
     freshStore();
+    connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
     } as unknown as OpenClawConfig;

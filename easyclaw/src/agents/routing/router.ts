@@ -13,8 +13,10 @@ import {
   type ModelAliasIndex,
   type ModelRef,
   modelKey,
+  normalizeProviderIdForAuth,
   resolveModelRefFromString,
 } from "../model-selection.js";
+import { readProviders } from "../providers/store.js";
 import { emitRouteEvent } from "./events.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import {
@@ -523,7 +525,28 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
  * implicitly preferring an arbitrary API-key provider caused a billing leak.)
  */
 const IMPLICIT_DEFAULT_PREFERRED_PROVIDERS = ["anthropic", "openai-codex"] as const;
+const KEYLESS_CURATED_PROVIDER_IDS = new Set(["anthropic", "openai", "openai-codex"]);
 const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
+
+function isConnectedConfigProvider(providerId: string, entry: unknown): boolean {
+  if (!KEYLESS_CURATED_PROVIDER_IDS.has(providerId)) {
+    return true;
+  }
+  if (!entry || typeof entry !== "object") {
+    return false;
+  }
+  const provider = entry as {
+    apiKey?: unknown;
+    apiKeyRef?: unknown;
+    secretRef?: unknown;
+  };
+  return (
+    (typeof provider.apiKey === "string" && provider.apiKey.trim().length > 0) ||
+    (provider.apiKey !== null && typeof provider.apiKey === "object") ||
+    Boolean(provider.apiKeyRef) ||
+    Boolean(provider.secretRef)
+  );
+}
 
 /**
  * THE RULE (first-class, also what routing.test/the simulator reports): with
@@ -537,20 +560,35 @@ const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
  * first, the established convention also relied on by the stale-pin
  * rewriter), or the equivalent pick primed from the catalogue. Subsequent
  * providers' flagships form the implicit fallback chain. Catalogue presence
- * alone does not make a provider eligible: the provider must exist in the
- * config's connection map. Hardcoded platform constants answer only when no
- * provider is configured at all.
+ * alone does not make a provider eligible: the provider must have a config
+ * connection, an enabled providers-store row, or registered auth-profile
+ * metadata. Hardcoded platform constants answer only when none of those
+ * connected providers has a flagship model.
  */
 function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): CompiledChain {
   const providers = cfg.models?.providers ?? {};
+  const connectedProviderIds = [
+    ...Object.entries(providers)
+      .filter(([id, entry]) => isConnectedConfigProvider(id, entry))
+      .map(([id]) => id),
+    ...readProviders()
+      .filter((provider) => provider.enabled)
+      .map((provider) => provider.id),
+    ...Object.values(cfg.auth?.profiles ?? {}).map((profile) =>
+      normalizeProviderIdForAuth(profile.provider),
+    ),
+  ].filter((id, index, ids) => id && ids.indexOf(id) === index);
+  const connectedProviders = new Set(connectedProviderIds);
   // The operator's order is explicit intent only for connected providers. A
   // stale order entry or a catalogue-only provider must not become routable.
-  const operatorOrder = (providerOrder ?? []).filter((id) => id in providers);
+  const operatorOrder = (providerOrder ?? []).filter((id) => connectedProviders.has(id));
   const remaining = (id: string) => !operatorOrder.includes(id);
   const orderedIds = [
     ...operatorOrder,
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => id in providers && remaining(id)),
-    ...Object.keys(providers).filter(
+    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
+      (id) => connectedProviders.has(id) && remaining(id),
+    ),
+    ...connectedProviderIds.filter(
       (id) =>
         remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
     ),

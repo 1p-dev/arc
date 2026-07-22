@@ -156,6 +156,24 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     );
   });
 
+  it("does not treat an infrastructure-managed Groq profile as a chat provider", () => {
+    writeConfig({ models: {} });
+    writeAuthProfiles({
+      "groq:easy-infrastructure": {
+        type: "api_key",
+        provider: "groq",
+        keyRef: { source: "vault", provider: "easy", id: "managed-groq-item" },
+        metadata: { vaultManaged: "managed-infrastructure-groq-v1" },
+      },
+    });
+
+    const status = checkOnboardStatus(dir);
+
+    expect(status.hasCredentials).toBe(false);
+    expect(status.sources).toEqual([]);
+    expect(status.providers).toEqual([]);
+  });
+
   it("counts a scrubbed keyless-local provider that now lives only in the store", () => {
     // ollama's connection was migrated to the store and removed from config.
     writeConfig({ models: {} });
