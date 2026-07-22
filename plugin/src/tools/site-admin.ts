@@ -734,9 +734,13 @@ export function createSiteAdminTool(sessionKey?: string) {
             });
           }
           try {
+            const targetVersion =
+              ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
+              getBuildInfo().version;
             const result = await beginUpdateWalkthrough({
               mainWorkspace: mainWs,
               sessionKey,
+              targetVersion,
               force: params.force === true,
             });
             if (!result.acquired) {
@@ -752,6 +756,8 @@ export function createSiteAdminTool(sessionKey?: string) {
             const note =
               result.tookOver === "stale"
                 ? " A previous walkthrough went quiet without finishing — some steps may already be applied; verify current state before redoing anything."
+                : result.tookOver === "superseded"
+                  ? " A claim from an earlier platform version was replaced — verify current state before applying the new release notes."
                 : result.tookOver === "forced"
                   ? " Taken over from a live walkthrough at the operator's request — the other conversation will be told to stand down."
                   : "";

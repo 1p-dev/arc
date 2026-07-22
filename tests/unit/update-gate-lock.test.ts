@@ -56,23 +56,37 @@ function isoAgo(ms: number): string {
 
 const SESSION_A = "agent:main:aa:aaaaaaaa-0000-0000-0000-000000000001";
 const SESSION_B = "agent:main:aa:bbbbbbbb-0000-0000-0000-000000000002";
+const TARGET_VERSION = "0.2.18";
 
 describe("beginUpdateWalkthrough", () => {
   it("acquires a free lock and preserves the rest of the db", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0), clearedReason: "prior-run" });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
     if (res.acquired) expect(res.tookOver).toBe("none");
     const db = readDb();
     expect(db.lastVersion).toBe("0.1.4");
     expect(db.clearedReason).toBe("prior-run");
     expect(db.inProgress.sessionKey).toBe(SESSION_A);
+    expect(db.inProgress.targetVersion).toBe(TARGET_VERSION);
   });
 
   it("refuses a second session while the holder is fresh", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(false);
     if (!res.acquired) {
       expect(res.heldBySessionKey).toBe(SESSION_A);
@@ -83,8 +97,16 @@ describe("beginUpdateWalkthrough", () => {
 
   it("re-acquiring your own lock keeps startedAt (tookOver: own)", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    const first = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
-    const again = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
+    const first = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
+    const again = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     expect(again.acquired).toBe(true);
     if (again.acquired && first.acquired) {
       expect(again.tookOver).toBe("own");
@@ -94,11 +116,46 @@ describe("beginUpdateWalkthrough", () => {
 
   it("force takes over a live walkthrough (tookOver: forced)", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B, force: true });
+    await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+      force: true,
+    });
     expect(res.acquired).toBe(true);
     if (res.acquired) expect(res.tookOver).toBe("forced");
     expect(readDb().inProgress.sessionKey).toBe(SESSION_B);
+  });
+
+  it("supersedes a fresh claim belonging to an earlier platform version", async () => {
+    writeDb({
+      lastVersion: "0.1.4",
+      updatedAt: isoAgo(0),
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: "0.2.17",
+        startedAt: isoAgo(5 * 60_000),
+        lastSeenAt: isoAgo(0),
+      },
+    });
+
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
+
+    expect(res.acquired).toBe(true);
+    if (res.acquired) expect(res.tookOver).toBe("superseded");
+    expect(readDb().inProgress).toMatchObject({
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
   });
 
   it("a quiet holder expires: stale lock is taken over without force", async () => {
@@ -107,11 +164,16 @@ describe("beginUpdateWalkthrough", () => {
       updatedAt: isoAgo(0),
       inProgress: {
         sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
         startedAt: isoAgo(60 * 60_000),
         lastSeenAt: isoAgo(UPDATE_LOCK_STALE_MS + 60_000),
       },
     });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
     if (res.acquired) expect(res.tookOver).toBe("stale");
     expect(readDb().inProgress.sessionKey).toBe(SESSION_B);
@@ -119,7 +181,11 @@ describe("beginUpdateWalkthrough", () => {
 
   it("a malformed lock is ignored (degrade open)", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0), inProgress: { bogus: true } });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
     if (res.acquired) expect(res.tookOver).toBe("none");
   });
@@ -130,17 +196,26 @@ describe("beginUpdateWalkthrough", () => {
       updatedAt: isoAgo(0),
       inProgress: {
         sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
         startedAt: isoAgo(0),
         lastSeenAt: new Date(Date.now() + 60 * 60_000).toISOString(),
       },
     });
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
     if (res.acquired) expect(res.tookOver).toBe("stale");
   });
 
   it("a missing update-db acquires without inventing state (degrade open)", async () => {
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
     expect(fs.existsSync(updateDbPath(tmpDir))).toBe(false);
   });
@@ -148,18 +223,34 @@ describe("beginUpdateWalkthrough", () => {
   it("two simultaneous claims resolve to exactly one holder", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
     const [a, b] = await Promise.all([
-      beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A }),
-      beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B }),
+      beginUpdateWalkthrough({
+        mainWorkspace: tmpDir,
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+      }),
+      beginUpdateWalkthrough({
+        mainWorkspace: tmpDir,
+        sessionKey: SESSION_B,
+        targetVersion: TARGET_VERSION,
+      }),
     ]);
     expect([a.acquired, b.acquired].filter(Boolean)).toHaveLength(1);
   });
 
   it("clearUpdateGate releases the lock and the next claim succeeds", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
+    await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     await clearUpdateGate({ mainWorkspace: tmpDir, currentVersion: "0.2.19" });
     expect(readDb().inProgress).toBeUndefined();
-    const res = await beginUpdateWalkthrough({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    const res = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
     expect(res.acquired).toBe(true);
   });
 });
@@ -170,9 +261,18 @@ describe("refreshUpdateLockIfMine", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: old, lastSeenAt: old },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: old,
+        lastSeenAt: old,
+      },
     });
-    await refreshUpdateLockIfMine({ mainWorkspace: tmpDir, sessionKey: SESSION_A });
+    await refreshUpdateLockIfMine({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     expect(readDb().inProgress.lastSeenAt).not.toBe(old);
     expect(readDb().inProgress.startedAt).toBe(old);
   });
@@ -182,9 +282,38 @@ describe("refreshUpdateLockIfMine", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: old, lastSeenAt: old },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: old,
+        lastSeenAt: old,
+      },
     });
-    await refreshUpdateLockIfMine({ mainWorkspace: tmpDir, sessionKey: SESSION_B });
+    await refreshUpdateLockIfMine({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_B,
+      targetVersion: TARGET_VERSION,
+    });
+    expect(readDb().inProgress.lastSeenAt).toBe(old);
+  });
+
+  it("never carries the holder's heartbeat into a later platform version", async () => {
+    const old = isoAgo(2 * 60_000);
+    writeDb({
+      lastVersion: "0.1.4",
+      updatedAt: isoAgo(0),
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: "0.2.17",
+        startedAt: old,
+        lastSeenAt: old,
+      },
+    });
+    await refreshUpdateLockIfMine({
+      mainWorkspace: tmpDir,
+      sessionKey: SESSION_A,
+      targetVersion: TARGET_VERSION,
+    });
     expect(readDb().inProgress.lastSeenAt).toBe(old);
   });
 });
@@ -208,7 +337,12 @@ describe("buildMainUpdateDirective with the lock", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: isoAgo(5 * 60_000), lastSeenAt: isoAgo(60_000) },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: isoAgo(5 * 60_000),
+        lastSeenAt: isoAgo(60_000),
+      },
     });
     const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_B });
     expect(d).toContain("already being handled in another chat");
@@ -222,11 +356,42 @@ describe("buildMainUpdateDirective with the lock", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: old, lastSeenAt: old },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: old,
+        lastSeenAt: old,
+      },
     });
     const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_A });
     expect(d).toContain("## Platform update pending");
     expect(readDb().inProgress.lastSeenAt).not.toBe(old);
+  });
+
+  it("does not let an earlier-version holder suppress or heartbeat the new release", async () => {
+    arrangePending();
+    const old = isoAgo(5 * 60_000);
+    writeDb({
+      lastVersion: "0.1.4",
+      updatedAt: isoAgo(0),
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: "0.2.17",
+        startedAt: old,
+        lastSeenAt: old,
+      },
+    });
+
+    const d = await buildMainUpdateDirective({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+      sessionKey: SESSION_A,
+    });
+
+    expect(d).toContain("## Platform update pending");
+    expect(d).toContain("earlier platform version was ignored");
+    expect(d).not.toContain("already being handled in another chat");
+    expect(readDb().inProgress.lastSeenAt).toBe(old);
   });
 
   it("fires with a went-quiet hint over a stale lock", async () => {
@@ -236,6 +401,7 @@ describe("buildMainUpdateDirective with the lock", () => {
       updatedAt: isoAgo(0),
       inProgress: {
         sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
         startedAt: isoAgo(60 * 60_000),
         lastSeenAt: isoAgo(UPDATE_LOCK_STALE_MS + 60_000),
       },
@@ -250,7 +416,12 @@ describe("buildMainUpdateDirective with the lock", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: isoAgo(60_000), lastSeenAt: isoAgo(0) },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: isoAgo(60_000),
+        lastSeenAt: isoAgo(0),
+      },
     });
     const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
     expect(d).toContain("## Platform update pending");
@@ -261,7 +432,12 @@ describe("buildMainUpdateDirective with the lock", () => {
     writeDb({
       lastVersion: "0.2.18",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: isoAgo(60_000), lastSeenAt: isoAgo(0) },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: isoAgo(60_000),
+        lastSeenAt: isoAgo(0),
+      },
     });
     const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_B });
     expect(d).toBe("");
@@ -273,7 +449,12 @@ describe("readUpdateStatus inProgress", () => {
     writeDb({
       lastVersion: "0.1.4",
       updatedAt: isoAgo(0),
-      inProgress: { sessionKey: SESSION_A, startedAt: isoAgo(60_000), lastSeenAt: isoAgo(0) },
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
+        startedAt: isoAgo(60_000),
+        lastSeenAt: isoAgo(0),
+      },
     });
     let status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
     expect(status.inProgress?.sessionKey).toBe(SESSION_A);
@@ -283,11 +464,51 @@ describe("readUpdateStatus inProgress", () => {
       updatedAt: isoAgo(0),
       inProgress: {
         sessionKey: SESSION_A,
+        targetVersion: TARGET_VERSION,
         startedAt: isoAgo(60 * 60_000),
         lastSeenAt: isoAgo(UPDATE_LOCK_STALE_MS + 60_000),
       },
     });
     status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
+    expect(status.inProgress).toBeNull();
+  });
+
+  it("hides a fresh lock belonging to an earlier platform version", async () => {
+    writeDb({
+      lastVersion: "0.1.4",
+      updatedAt: isoAgo(0),
+      inProgress: {
+        sessionKey: SESSION_A,
+        targetVersion: "0.2.17",
+        startedAt: isoAgo(60_000),
+        lastSeenAt: isoAgo(0),
+      },
+    });
+
+    const status = await readUpdateStatus({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+    });
+
+    expect(status.inProgress).toBeNull();
+  });
+
+  it("hides a legacy fresh lock that predates version-scoped claims", async () => {
+    writeDb({
+      lastVersion: "0.1.4",
+      updatedAt: isoAgo(0),
+      inProgress: {
+        sessionKey: SESSION_A,
+        startedAt: isoAgo(60_000),
+        lastSeenAt: isoAgo(0),
+      },
+    });
+
+    const status = await readUpdateStatus({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+    });
+
     expect(status.inProgress).toBeNull();
   });
 });
