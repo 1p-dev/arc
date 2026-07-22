@@ -61,6 +61,8 @@ export type EngramDispatchPause = {
   code:
     | "disabled"
     | "operator_paused"
+    | "startup_grace"
+    | "provider_unavailable"
     | "cooldown"
     | "circuit_disabled"
     | "resource_pressure"

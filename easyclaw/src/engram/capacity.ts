@@ -1,3 +1,6 @@
+import { resolveAgentDir } from "../agents/agent-scope.js";
+import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
+import { parseModelRef } from "../agents/model-selection.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { loadConfig } from "../config/config.js";
 import { loadProviderUsageSummaryCached } from "../infra/provider-usage.js";
@@ -10,11 +13,54 @@ export type EngramCapacityDecision = {
   reason: string | null;
 };
 
+export type EngramProviderReadinessDecision = {
+  ready: boolean;
+  provider: string | null;
+  reason: string | null;
+};
+
 export type EngramCapacityDependencies = {
   loadConfig?: typeof loadConfig;
   resolveRoute?: typeof resolveRoute;
   loadProviderUsageSummaryCached?: typeof loadProviderUsageSummaryCached;
 };
+
+export type EngramProviderReadinessDependencies = {
+  loadConfig?: typeof loadConfig;
+  resolveRoute?: typeof resolveRoute;
+  resolveAgentDir?: typeof resolveAgentDir;
+  hasAvailableAuthForProvider?: typeof hasAvailableAuthForProvider;
+};
+
+const PROVIDER_WAIT_REASON = "Engram is waiting for a connected model provider.";
+
+export async function getEngramProviderReadinessDecision(
+  dependencies: EngramProviderReadinessDependencies = {},
+): Promise<EngramProviderReadinessDecision> {
+  try {
+    const cfg = (dependencies.loadConfig ?? loadConfig)();
+    const route = (dependencies.resolveRoute ?? resolveRoute)({
+      cfg,
+      context: { agentId: "engram", scope: "sleep" },
+    });
+    const providers = new Set([route.primary.provider]);
+    for (const fallback of route.fallbacks) {
+      const parsed = parseModelRef(fallback, route.primary.provider);
+      if (parsed) providers.add(parsed.provider);
+    }
+    const agentDir = (dependencies.resolveAgentDir ?? resolveAgentDir)(cfg, "engram");
+    const hasAuth = dependencies.hasAvailableAuthForProvider ?? hasAvailableAuthForProvider;
+    for (const provider of providers) {
+      if (await hasAuth({ provider, cfg, agentDir })) {
+        return { ready: true, provider, reason: null };
+      }
+    }
+  } catch {
+    // Admission is deliberately fail-closed. A later coordinator tick retries
+    // after provider setup or routing state becomes available.
+  }
+  return { ready: false, provider: null, reason: PROVIDER_WAIT_REASON };
+}
 
 export function evaluateEngramCapacity(params: {
   provider: string;

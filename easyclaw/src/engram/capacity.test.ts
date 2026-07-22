@@ -2,15 +2,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({ marker: "config" })),
-  resolveRoute: vi.fn(() => ({ primary: { provider: "anthropic", model: "test-model" } })),
+  resolveRoute: vi.fn(() => ({
+    primary: { provider: "anthropic", model: "test-model" },
+    fallbacks: [] as string[],
+    source: "platform",
+  })),
+  resolveAgentDir: vi.fn(() => "/state/agents/engram/agent"),
+  hasAvailableAuthForProvider: vi.fn(async (_params: { provider: string }) => false),
   loadProviderUsageSummaryCached: vi.fn(async () => ({ updatedAt: 1, providers: [] })),
 }));
 
-import { evaluateEngramCapacity, getEngramCapacityDecision } from "./capacity.js";
+vi.mock("../agents/agent-scope.js", () => ({ resolveAgentDir: mocks.resolveAgentDir }));
+vi.mock("../agents/model-auth.js", () => ({
+  hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider,
+}));
+
+import {
+  evaluateEngramCapacity,
+  getEngramCapacityDecision,
+  getEngramProviderReadinessDecision,
+} from "./capacity.js";
 
 beforeEach(() => {
   mocks.loadConfig.mockClear();
   mocks.resolveRoute.mockClear();
+  mocks.resolveAgentDir.mockClear();
+  mocks.hasAvailableAuthForProvider.mockReset().mockResolvedValue(false);
   mocks.loadProviderUsageSummaryCached.mockClear();
 });
 
@@ -70,11 +87,13 @@ describe("Engram provider capacity", () => {
   });
 
   it("checks capacity against the same agent and scope used by Engram runs", async () => {
-    await expect(getEngramCapacityDecision(10, {
-      loadConfig: mocks.loadConfig as never,
-      resolveRoute: mocks.resolveRoute as never,
-      loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached as never,
-    })).resolves.toEqual({
+    await expect(
+      getEngramCapacityDecision(10, {
+        loadConfig: mocks.loadConfig as never,
+        resolveRoute: mocks.resolveRoute as never,
+        loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached as never,
+      }),
+    ).resolves.toEqual({
       paused: false,
       provider: "anthropic",
       reason: null,
@@ -83,5 +102,53 @@ describe("Engram provider capacity", () => {
       cfg: { marker: "config" },
       context: { agentId: "engram", scope: "sleep" },
     });
+  });
+
+  it("waits when the resolved route has no usable provider authentication", async () => {
+    await expect(
+      getEngramProviderReadinessDecision({
+        loadConfig: mocks.loadConfig as never,
+        resolveRoute: mocks.resolveRoute as never,
+        resolveAgentDir: mocks.resolveAgentDir as never,
+        hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider as never,
+      }),
+    ).resolves.toEqual({
+      ready: false,
+      provider: null,
+      reason: "Engram is waiting for a connected model provider.",
+    });
+    expect(mocks.resolveRoute).toHaveBeenCalledWith({
+      cfg: { marker: "config" },
+      context: { agentId: "engram", scope: "sleep" },
+    });
+    expect(mocks.hasAvailableAuthForProvider).toHaveBeenCalledWith({
+      provider: "anthropic",
+      cfg: { marker: "config" },
+      agentDir: "/state/agents/engram/agent",
+    });
+  });
+
+  it("accepts the first authenticated fallback in the normal Engram route", async () => {
+    mocks.resolveRoute.mockReturnValueOnce({
+      primary: { provider: "anthropic", model: "test-model" },
+      fallbacks: ["openai-codex/gpt-5.3-codex"],
+      source: "default",
+    });
+    mocks.hasAvailableAuthForProvider.mockImplementation(
+      async ({ provider }) => provider === "openai-codex",
+    );
+
+    await expect(
+      getEngramProviderReadinessDecision({
+        loadConfig: mocks.loadConfig as never,
+        resolveRoute: mocks.resolveRoute as never,
+        resolveAgentDir: mocks.resolveAgentDir as never,
+        hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider as never,
+      }),
+    ).resolves.toEqual({ ready: true, provider: "openai-codex", reason: null });
+    expect(mocks.hasAvailableAuthForProvider.mock.calls.map(([call]) => call.provider)).toEqual([
+      "anthropic",
+      "openai-codex",
+    ]);
   });
 });

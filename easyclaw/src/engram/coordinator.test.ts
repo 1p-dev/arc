@@ -46,6 +46,11 @@ vi.mock("../logging/subsystem.js", () => ({
 }));
 vi.mock("./capacity.js", () => ({
   getEngramCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
+  getEngramProviderReadinessDecision: async () => ({
+    ready: true,
+    provider: "test",
+    reason: null,
+  }),
 }));
 
 const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");
@@ -187,6 +192,97 @@ afterEach(() => {
 });
 
 describe("Engram coordinator safety loop", () => {
+  it("does not dispatch during the first five minutes after coordinator startup", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:legal-memory.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["legal-memory"],
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      getProviderReadinessDecision: async () => ({
+        ready: true,
+        provider: "openai-codex",
+        reason: null,
+      }),
+    });
+
+    await coordinator.start();
+    await flushMicrotasks();
+
+    expect(adapter.launch).not.toHaveBeenCalled();
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: true, code: "startup_grace" },
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+    });
+
+    vi.setSystemTime(BASE_TIME + 5 * 60_000);
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: false, code: null },
+    });
+    expect(adapter.launch).not.toHaveBeenCalled();
+    await coordinator.stop();
+  });
+
+  it("keeps work queued without a failure until routed provider authentication is ready", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    let providerReady = false;
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:legal-memory.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["legal-memory"],
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      startupGraceMs: 0,
+      getProviderReadinessDecision: async () => ({
+        ready: providerReady,
+        provider: providerReady ? "openai-codex" : null,
+        reason: providerReady ? null : "Engram is waiting for a connected model provider.",
+      }),
+    });
+
+    await coordinator.start();
+    await flushMicrotasks();
+
+    expect(adapter.launch).not.toHaveBeenCalled();
+    expect(listEngramQueue({}, db).items).toEqual([
+      expect.objectContaining({ slug: "legal-memory", status: "queued" }),
+    ]);
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: true, code: "provider_unavailable" },
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+    });
+
+    providerReady = true;
+    vi.setSystemTime(BASE_TIME + 30_000);
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: false, code: null },
+    });
+    await coordinator.stop();
+  });
+
   it("does not admit Engram tools while a launch is only prepared", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
@@ -2526,6 +2622,7 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
+      startupGraceMs: 0,
       getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
       abortAllEngramSessions: abortAll,
     });
@@ -2578,6 +2675,7 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
+      startupGraceMs: 0,
       getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
       abortAllEngramSessions: abortAll,
     });
@@ -2625,6 +2723,7 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
+      startupGraceMs: 0,
       getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
       abortAllEngramSessions: abortAll,
     });
@@ -2670,6 +2769,7 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
+      startupGraceMs: 0,
       getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
       abortAllEngramSessions: abortAll,
     });

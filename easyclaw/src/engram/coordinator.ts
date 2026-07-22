@@ -13,7 +13,12 @@ import {
   createEngramHealthAdmission,
   createEngramLaunchAdmission,
 } from "./admission.js";
-import { getEngramCapacityDecision, type EngramCapacityDecision } from "./capacity.js";
+import {
+  getEngramCapacityDecision,
+  getEngramProviderReadinessDecision,
+  type EngramCapacityDecision,
+  type EngramProviderReadinessDecision,
+} from "./capacity.js";
 import {
   isPermanentMemorySpaceFailure,
   parseEngramFailureClassification,
@@ -94,6 +99,8 @@ const LAUNCH_LEASE_MS = 5 * 60_000;
 const RUN_WATCH_POLL_MS = 30_000;
 const CONTINUATION_ADOPTION_GRACE_MS = 250;
 const CAPACITY_CACHE_MS = 30_000;
+const PROVIDER_READINESS_CACHE_MS = 30_000;
+const STARTUP_GRACE_MS = 5 * 60_000;
 const HEALTH_CHECK_INJECTION_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_RETRY_MS = 60 * 60_000;
@@ -141,6 +148,9 @@ export type EngramCoordinatorDependencies = {
   now?: () => number;
   getRuntimeAdapter?: () => EngramRuntimeAdapter;
   getCapacityDecision?: (reservePercent: number) => Promise<EngramCapacityDecision>;
+  getProviderReadinessDecision?: () => Promise<EngramProviderReadinessDecision>;
+  /** Test seam. Production always uses the five-minute default. */
+  startupGraceMs?: number;
   getGovernorStatus?: () => GovernorStatus;
   isDiskSafeguardActive?: () => boolean;
   broadcast?: GatewayBroadcastFn;
@@ -186,6 +196,8 @@ export class EngramCoordinator {
   private readonly now: () => number;
   private readonly runtimeAdapter: () => EngramRuntimeAdapter;
   private readonly capacityDecision: (reservePercent: number) => Promise<EngramCapacityDecision>;
+  private readonly providerReadinessDecision: () => Promise<EngramProviderReadinessDecision>;
+  private readonly startupGraceMs: number;
   private readonly governorStatus: () => GovernorStatus;
   private readonly diskSafeguardActive: () => boolean;
   private readonly broadcast?: GatewayBroadcastFn;
@@ -201,6 +213,7 @@ export class EngramCoordinator {
   private healthTimer: Timer | null = null;
   private unregisterCoreBridge: (() => void) | null = null;
   private started = false;
+  private startedAt: number | null = null;
   private stopping = false;
   private ticking = false;
   private kickPending = false;
@@ -221,6 +234,10 @@ export class EngramCoordinator {
   private lastScanAt: number | null = null;
   private nextScanAt: number | null = null;
   private cachedCapacity: { at: number; value: EngramCapacityDecision } | null = null;
+  private cachedProviderReadiness: {
+    at: number;
+    value: EngramProviderReadinessDecision;
+  } | null = null;
   private lastPause: EngramDispatchPause = unavailablePause("Engram coordinator is starting.");
   private updateBroadcastPending = false;
   private lastBroadcastFingerprint: string | null = null;
@@ -234,6 +251,9 @@ export class EngramCoordinator {
         throw new Error("engram_gateway_runtime_not_configured");
       });
     this.capacityDecision = deps.getCapacityDecision ?? getEngramCapacityDecision;
+    this.providerReadinessDecision =
+      deps.getProviderReadinessDecision ?? getEngramProviderReadinessDecision;
+    this.startupGraceMs = Math.max(0, deps.startupGraceMs ?? STARTUP_GRACE_MS);
     this.governorStatus = deps.getGovernorStatus ?? getResourceGovernorStatus;
     this.diskSafeguardActive =
       deps.isDiskSafeguardActive ?? (() => getDiskSafeguardStatus().active);
@@ -247,6 +267,7 @@ export class EngramCoordinator {
   async start(): Promise<void> {
     if (this.started) return;
     this.stopping = false;
+    this.startedAt = this.now();
     this.unregisterCoreBridge = registerEngramCoreBridge(this.buildCoreBridge());
     this.started = true;
 
@@ -277,6 +298,7 @@ export class EngramCoordinator {
     if (!this.started) return;
     this.stopping = true;
     this.started = false;
+    this.startedAt = null;
     const shutdownReason = "Gateway stopped before Engram produced a verified completion.";
     this.invalidateActiveLaunches(shutdownReason);
     if (this.tickTimer) {
@@ -1082,6 +1104,44 @@ export class EngramCoordinator {
           paused: true,
           code: "cooldown",
           reason: `Engram is in its safety cooldown until ${new Date(settings.cooldownUntil).toISOString()}.`,
+        },
+        maxConcurrent: 1,
+      };
+    }
+    if (this.startedAt !== null && now < this.startedAt + this.startupGraceMs) {
+      return {
+        pause: {
+          paused: true,
+          code: "startup_grace",
+          reason: "Engram waits five minutes after gateway startup before starting sleep runs.",
+        },
+        maxConcurrent: 1,
+      };
+    }
+    if (
+      !this.cachedProviderReadiness ||
+      now - this.cachedProviderReadiness.at >= PROVIDER_READINESS_CACHE_MS
+    ) {
+      let value: EngramProviderReadinessDecision;
+      try {
+        value = await this.providerReadinessDecision();
+      } catch {
+        value = {
+          ready: false,
+          provider: null,
+          reason: "Engram is waiting for a connected model provider.",
+        };
+      }
+      this.cachedProviderReadiness = { at: now, value };
+    }
+    if (!this.cachedProviderReadiness.value.ready) {
+      return {
+        pause: {
+          paused: true,
+          code: "provider_unavailable",
+          reason:
+            this.cachedProviderReadiness.value.reason ??
+            "Engram is waiting for a connected model provider.",
         },
         maxConcurrent: 1,
       };
@@ -1968,10 +2028,7 @@ export class EngramCoordinator {
     const admittedOrdinaryKeys = active.pendingSnapshot.filter((key) => !isCleanupKey(key));
     const pendingOrdinaryKeys = pending.pendingKeys.filter((key) => !isCleanupKey(key));
     if (cleanupRequired) {
-      if (
-        periodicCleanupRequired &&
-        admittedOrdinaryKeys.length === 0
-      ) {
+      if (periodicCleanupRequired && admittedOrdinaryKeys.length === 0) {
         return accept({
           status: "faulted",
           pendingAfter,
@@ -1994,10 +2051,7 @@ export class EngramCoordinator {
         });
       }
     }
-    if (
-      !cleanupRequired &&
-      !verifiedEngramProgress(active.pendingSnapshot, pending.pendingKeys)
-    ) {
+    if (!cleanupRequired && !verifiedEngramProgress(active.pendingSnapshot, pending.pendingKeys)) {
       const reason = "Engram reported completion without a verified reduction in pending work.";
       return accept({
         status: "faulted",
@@ -2207,6 +2261,7 @@ export class EngramCoordinator {
       }
     }
     this.cachedCapacity = null;
+    this.cachedProviderReadiness = null;
     this.nextScanAt = this.now();
     this.emitUpdate();
     this.kick();
@@ -2277,9 +2332,7 @@ export class EngramCoordinator {
     return cancelled;
   }
 
-  listRuns(
-    params: { limit?: number; offset?: number; slug?: string } = {},
-  ): EngramRunHistoryPage {
+  listRuns(params: { limit?: number; offset?: number; slug?: string } = {}): EngramRunHistoryPage {
     return listEngramRuns(params, this.db);
   }
 
