@@ -402,7 +402,7 @@ describe("model-selection", () => {
   });
 
   describe("buildAllowedModelSet", () => {
-    it("keeps explicitly allowlisted models even when missing from bundled catalog", () => {
+    it("keeps catalogue models and adds explicitly configured models missing from it", () => {
       const result = buildAllowedModelSet({
         cfg: EXPLICIT_ALLOWLIST_CONFIG,
         catalog: BUNDLED_ALLOWLIST_CATALOG,
@@ -412,8 +412,42 @@ describe("model-selection", () => {
       expect(result.allowAny).toBe(false);
       expect(result.allowedKeys.has("anthropic/claude-sonnet-4-6")).toBe(true);
       expect(result.allowedCatalog).toEqual([
+        ...BUNDLED_ALLOWLIST_CATALOG,
         { provider: "anthropic", id: "claude-sonnet-4-6", name: "claude-sonnet-4-6" },
       ]);
+    });
+
+    it("does not let per-model settings narrow the gateway catalogue", () => {
+      const catalog = [
+        { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+        { provider: "openai-codex", id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+        { provider: "openai-codex", id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
+      ];
+      const cfg = {
+        agents: {
+          defaults: {
+            models: {
+              "openai-codex/gpt-5.6-terra": { params: { thinking: "high" } },
+            },
+          },
+        },
+      } as OpenClawConfig;
+
+      const result = buildAllowedModelSet({
+        cfg,
+        catalog,
+        defaultProvider: "openai-codex",
+      });
+
+      expect(result.allowAny).toBe(false);
+      expect(result.allowedCatalog).toEqual(catalog);
+      expect(result.allowedKeys).toEqual(
+        new Set([
+          "openai-codex/gpt-5.6-sol",
+          "openai-codex/gpt-5.6-terra",
+          "openai-codex/gpt-5.6-luna",
+        ]),
+      );
     });
 
     it("includes fallback models in allowed set", () => {
@@ -483,6 +517,33 @@ describe("model-selection", () => {
         key: "anthropic/claude-sonnet-4-6",
         ref: { provider: "anthropic", model: "claude-sonnet-4-6" },
       });
+    });
+
+    it("accepts catalogue refs that have no agents.defaults.models entry", () => {
+      const result = resolveAllowedModelRef({
+        cfg: EXPLICIT_ALLOWLIST_CONFIG,
+        catalog: BUNDLED_ALLOWLIST_CATALOG,
+        raw: "anthropic/claude-sonnet-4-5",
+        defaultProvider: "openai",
+        defaultModel: "gpt-5.2",
+      });
+
+      expect(result).toEqual({
+        key: "anthropic/claude-sonnet-4-5",
+        ref: { provider: "anthropic", model: "claude-sonnet-4-5" },
+      });
+    });
+
+    it("still rejects unknown refs when configured model entries exist", () => {
+      const result = resolveAllowedModelRef({
+        cfg: EXPLICIT_ALLOWLIST_CONFIG,
+        catalog: BUNDLED_ALLOWLIST_CATALOG,
+        raw: "openai/not-in-catalog",
+        defaultProvider: "openai",
+        defaultModel: "gpt-5.2",
+      });
+
+      expect(result).toEqual({ error: "model not allowed: openai/not-in-catalog" });
     });
 
     it("strips trailing auth profile suffix before allowlist matching", () => {

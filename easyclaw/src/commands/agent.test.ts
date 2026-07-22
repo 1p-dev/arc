@@ -1639,21 +1639,15 @@ describe("agentCommand", () => {
     });
   });
 
-  it("persists cleared model and auth override fields when stored override falls back to default", async () => {
+  it("keeps a stored catalogue model override when config carries a different model entry", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       writeSessionStoreSeed(store, {
-        "agent:main:subagent:clear-overrides": {
-          sessionId: "session-clear-overrides",
+        "agent:main:subagent:catalog-override": {
+          sessionId: "session-catalog-override",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-5",
-          authProfileOverride: "profile-legacy",
-          authProfileOverrideSource: "user",
-          authProfileOverrideCompactionCount: 2,
-          fallbackNoticeSelectedModel: "anthropic/claude-opus-4-5",
-          fallbackNoticeActiveModel: "openai/gpt-4.1-mini",
-          fallbackNoticeReason: "fallback",
         },
       });
 
@@ -1669,15 +1663,58 @@ describe("agentCommand", () => {
         { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
       ]);
 
+      await runAgentWithSessionKey("agent:main:subagent:catalog-override");
+
+      expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
+
+      const saved = loadSessionStore(store) as unknown as Record<
+        string,
+        { providerOverride?: string; modelOverride?: string }
+      >;
+      expect(saved["agent:main:subagent:catalog-override"]?.providerOverride).toBe("anthropic");
+      expect(saved["agent:main:subagent:catalog-override"]?.modelOverride).toBe("claude-opus-4-5");
+    });
+  });
+
+  it("persists cleared model and auth override fields when a stored model leaves the catalogue", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      writeSessionStoreSeed(store, {
+        "agent:main:subagent:clear-overrides": {
+          sessionId: "session-clear-overrides",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-retired",
+          authProfileOverride: "profile-legacy",
+          authProfileOverrideSource: "user",
+          authProfileOverrideCompactionCount: 2,
+          fallbackNoticeSelectedModel: "anthropic/claude-retired",
+          fallbackNoticeActiveModel: "openai/gpt-4.1-mini",
+          fallbackNoticeReason: "fallback",
+        },
+      });
+
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+      mockConfig(home, store, {
+        models: {
+          "openai/gpt-4.1-mini": {},
+        },
+      });
+
+      vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+        { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+      ]);
+
       await runAgentWithSessionKey("agent:main:subagent:clear-overrides");
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
         fromProvider: "anthropic",
-        fromModel: "claude-opus-4-5",
+        fromModel: "claude-retired",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
-        reason: "not allowed for this agent",
+        reason: "not in the model catalogue",
         attempt: 1,
       });
 

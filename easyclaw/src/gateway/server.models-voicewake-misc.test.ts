@@ -194,12 +194,11 @@ describe("gateway server models + voicewake", () => {
     }
   };
 
-  const expectAllowlistedModels = async (options: {
+  const listModelsWithConfig = async (options: {
     primary: string;
     models: Record<string, object>;
-    expected: ModelCatalogRpcEntry[];
-  }): Promise<void> => {
-    await withModelsConfig(
+  }): Promise<ModelCatalogRpcEntry[]> =>
+    withModelsConfig(
       {
         agents: {
           defaults: {
@@ -212,10 +211,9 @@ describe("gateway server models + voicewake", () => {
         seedPiCatalog();
         const res = await listModels();
         expect(res.ok).toBe(true);
-        expect(res.payload?.models).toEqual(options.expected);
+        return res.payload?.models ?? [];
       },
     );
-  };
 
   test(
     "voicewake.get returns defaults and voicewake.set broadcasts",
@@ -319,43 +317,37 @@ describe("gateway server models + voicewake", () => {
     expect(piSdkMock.discoverCalls).toBe(1);
   });
 
-  test("models.list filters to allowlisted configured models by default", async () => {
-    await expectAllowlistedModels({
+  test("models.list is not narrowed by agents.defaults.models entries", async () => {
+    const models = await listModelsWithConfig({
       primary: "openai/gpt-test-z",
       models: {
-        "openai/gpt-test-z": {},
-        "anthropic/claude-test-a": {},
+        "openai/gpt-test-z": { params: { thinking: "high" } },
       },
-      expected: [
-        {
-          id: "claude-test-a",
-          name: "A-Model",
-          provider: "anthropic",
-          contextWindow: 200_000,
-        },
-        {
-          id: "gpt-test-z",
-          name: "gpt-test-z",
-          provider: "openai",
-        },
-      ],
     });
+
+    const refs = new Set(models.map((entry) => `${entry.provider}/${entry.id}`));
+    expect(refs.has("openai/gpt-test-z")).toBe(true);
+    expect([...refs].some((ref) => ref !== "openai/gpt-test-z")).toBe(true);
   });
 
-  test("models.list includes synthetic entries for allowlist models absent from catalog", async () => {
-    await expectAllowlistedModels({
+  test("models.list adds synthetic entries for configured models absent from catalog", async () => {
+    const models = await listModelsWithConfig({
       primary: "openai/not-in-catalog",
       models: {
         "openai/not-in-catalog": {},
       },
-      expected: [
-        {
+    });
+
+    expect(models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
           id: "not-in-catalog",
           name: "not-in-catalog",
           provider: "openai",
-        },
-      ],
-    });
+        }),
+      ]),
+    );
+    expect(models.length).toBeGreaterThan(1);
   });
 
   test("models.list rejects unknown params", async () => {

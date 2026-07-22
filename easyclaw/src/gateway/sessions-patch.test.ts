@@ -348,6 +348,32 @@ describe("gateway sessions patch", () => {
     expect(entry.modelOverride).toBe("claude-sonnet-4-6");
   });
 
+  test("accepts a catalogue model when another model carries per-model settings", async () => {
+    const cfg = {
+      agents: {
+        defaults: {
+          models: {
+            "openai-codex/gpt-5.6-terra": { params: { thinking: "high" } },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg,
+        patch: { key: MAIN_SESSION_KEY, model: "openai-codex/gpt-5.6-sol" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+          { provider: "openai-codex", id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+        ],
+      }),
+    );
+
+    expect(entry.providerOverride).toBe("openai-codex");
+    expect(entry.modelOverride).toBe("gpt-5.6-sol");
+  });
+
   test("sets spawnDepth for subagent sessions", async () => {
     const entry = expectPatchOk(
       await runPatch({

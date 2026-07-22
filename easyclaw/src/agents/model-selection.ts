@@ -341,6 +341,14 @@ export function resolveSubagentSpawnModelSelection(params: {
   );
 }
 
+/**
+ * Build the selectable model set from the gateway catalogue plus explicit
+ * config-only references.
+ *
+ * `agents.defaults.models` is a legacy allowlist, but it also carries aliases
+ * and per-model settings. Provider setup may seed only its recommended model.
+ * Those entries can extend the gateway catalogue, but must never narrow it.
+ */
 export function buildAllowedModelSet(params: {
   cfg: OpenClawConfig;
   catalog: ModelCatalogEntry[];
@@ -376,7 +384,10 @@ export function buildAllowedModelSet(params: {
     };
   }
 
-  const allowedKeys = new Set<string>();
+  // The gateway catalogue is the platform-owned availability boundary. Keep
+  // every catalogue row selectable even when agents.defaults.models contains
+  // only a default, alias, or effort setting for one model.
+  const allowedKeys = new Set(catalogKeys);
   const syntheticCatalogEntries = new Map<string, ModelCatalogEntry>();
   for (const raw of rawAllowlist) {
     const parsed = parseModelRef(String(raw), params.defaultProvider);
@@ -420,10 +431,7 @@ export function buildAllowedModelSet(params: {
     allowedKeys.add(defaultKey);
   }
 
-  const allowedCatalog = [
-    ...params.catalog.filter((entry) => allowedKeys.has(modelKey(entry.provider, entry.id))),
-    ...syntheticCatalogEntries.values(),
-  ];
+  const allowedCatalog = [...params.catalog, ...syntheticCatalogEntries.values()];
 
   if (allowedCatalog.length === 0 && allowedKeys.size === 0) {
     if (defaultKey) {
