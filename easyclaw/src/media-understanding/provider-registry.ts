@@ -1,6 +1,6 @@
 import type { OpenClawConfig } from "../config/config.js";
 import { loadOpenClawPlugins } from "../plugins/loader.js";
-import { getActivePluginRegistry } from "../plugins/runtime.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "./bundled-providers.js";
 import { normalizeMediaProviderId } from "./provider-id.js";
 import type { MediaUnderstandingProvider } from "./types.js";
@@ -33,9 +33,14 @@ export function buildMediaUnderstandingRegistry(
   }
   const active = getActivePluginRegistry();
   const pluginRegistry =
-    (active?.mediaUnderstandingProviders?.length ?? 0) > 0
+    (active?.mediaUnderstandingProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
       ? active
-      : loadOpenClawPlugins({ config: cfg });
+      : loadOpenClawPlugins({
+          config: cfg,
+          activate: false,
+          cache: false,
+          cacheProviderSnapshot: true,
+        });
   for (const entry of pluginRegistry?.mediaUnderstandingProviders ?? []) {
     mergeProviderIntoRegistry(registry, entry.provider);
   }

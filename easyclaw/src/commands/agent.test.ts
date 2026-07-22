@@ -687,6 +687,25 @@ describe("agentCommand", () => {
     });
   });
 
+  it("threads gateway plugin binding through the live ingress runner", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      await agentCommandFromIngress(
+        {
+          message: "hi",
+          to: "+1555",
+          senderIsOwner: false,
+          allowModelOverride: false,
+          allowGatewaySubagentBinding: true,
+        },
+        runtime,
+      );
+
+      expect(getLastEmbeddedCall()?.allowGatewaySubagentBinding).toBe(true);
+    });
+  });
+
   it("threads team-chat reply context through the live ingress runner", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

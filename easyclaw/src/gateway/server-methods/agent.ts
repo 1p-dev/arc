@@ -1187,6 +1187,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         allowModelOverride,
+        // Agent RPC runs execute inside the gateway and must use its pinned
+        // plugin tool registry, even if provider discovery ran more recently.
+        allowGatewaySubagentBinding: true,
       },
       runId,
       idempotencyKey: idem,

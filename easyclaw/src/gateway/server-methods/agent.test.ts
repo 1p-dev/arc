@@ -1311,6 +1311,22 @@ describe("gateway agent handler", () => {
     expect(callArgs.bestEffortDeliver).toBe(false);
   });
 
+  it("uses the gateway-pinned plugin registry for agent RPC runs", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent({
+      message: "spawn a worker",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "gateway-plugin-binding",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ allowGatewaySubagentBinding: true }),
+    );
+  });
+
   it("rejects public spawned-run metadata fields", async () => {
     primeMainAgentRun();
     mocks.agentCommand.mockClear();

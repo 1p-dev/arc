@@ -127,6 +127,8 @@ export type AgentCommandOpts = {
   workspaceDir?: SpawnedRunMetadata["workspaceDir"];
   /** In-process only. Opaque coordinator authority for the reserved Engram agent. */
   engramAdmission?: object;
+  /** In-process only. Select the gateway-pinned plugin registry for this run. */
+  allowGatewaySubagentBinding?: boolean;
 };
 
 export type AgentCommandIngressOpts = Omit<

@@ -727,6 +727,7 @@ function runAgentAttempt(params: {
     teamChat: params.opts.teamChat,
     streamParams: params.opts.streamParams,
     agentDir: params.agentDir,
+    allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
     onAgentEvent: params.onAgentEvent,
     bootstrapPromptWarningSignaturesSeen,

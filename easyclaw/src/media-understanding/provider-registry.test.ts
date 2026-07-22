@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
-import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/runtime.js";
 import {
   buildMediaUnderstandingRegistry,
   getMediaUnderstandingProvider,
@@ -20,6 +20,15 @@ describe("media-understanding provider registry", () => {
     expect(groqProvider?.capabilities).toEqual(["audio"]);
     expect(deepgramProvider?.id).toBe("deepgram");
     expect(deepgramProvider?.capabilities).toEqual(["audio"]);
+  });
+
+  it("does not replace the active plugin registry during provider discovery", () => {
+    const active = createEmptyPluginRegistry();
+    setActivePluginRegistry(active);
+
+    buildMediaUnderstandingRegistry(undefined, {});
+
+    expect(getActivePluginRegistry()).toBe(active);
   });
 
   it("registers bundled image-capable providers without any plugin load", () => {
