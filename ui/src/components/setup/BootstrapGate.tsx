@@ -325,7 +325,7 @@ function ProviderFixModal({ onClose }: { onClose: () => void }) {
       className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 overflow-y-auto py-8"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-background border border-border rounded-xl w-full max-w-lg mx-4 shadow-lg">
+      <div className="bg-background border border-border rounded-xl w-full max-w-3xl mx-4 shadow-lg">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-border">
           <h3 className="text-base font-semibold text-foreground">
