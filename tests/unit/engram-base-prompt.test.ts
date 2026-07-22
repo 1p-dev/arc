@@ -43,6 +43,9 @@ describe("Engram base prompt contract", () => {
     );
     expect(prompt).toContain("Never discard a memory because it appears irrelevant");
     expect(prompt).toContain("Every Memory Space must maintain a durable `unclassified/` folder");
+    expect(prompt).toContain("Use `memory/unclassified/` when the wildcard");
+    expect(prompt).toContain("inside an existing writable curated zone instead");
+    expect(prompt).toContain("`memory/concepts/unclassified/`");
     expect(prompt).toContain("`unclassified/` is a valid durable classification");
     expect(prompt).toContain("the owner's role or tasks change");
     expect(prompt).toContain("Distinguish uncertain placement from uncertain truth.");
@@ -136,6 +139,8 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("the owner agent's `ROLE.md`");
     expect(prompt).toContain("the target's `READ.md` and `WRITE.md`");
     expect(prompt).toContain("and its `NOTES.md` when it exists");
+    expect(prompt).toContain("the Fold-indexed root, every configured zone root");
+    expect(prompt).toContain("mounted zones appear as `untouched`");
     expect(prompt).toContain(
       "It gives each target-root file and admitted item its scoped workspace tool path",
     );
@@ -181,6 +186,8 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("rewrite the complete valid JSON with `workspace_write_file`");
     expect(prompt).toContain("A plain-text reply does not acknowledge the health check.");
     expect(prompt).toContain("There is no fixed runtime limit.");
+    expect(prompt).toContain("A policy refusal for an optional cleanup candidate");
+    expect(prompt).toContain("If a required inbox, contract or persistence operation fails");
     expect(prompt.indexOf("`untouched` or unknown")).toBeLessThan(
       prompt.indexOf("When updating an organize-once `.organized.json`"),
     );

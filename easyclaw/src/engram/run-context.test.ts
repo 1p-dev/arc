@@ -101,6 +101,7 @@ function injectedFiles(entry: ReturnType<typeof buildEngramSessionContextEntry>)
 describe("Engram session context", () => {
   it("carries exact files, target authority and admitted work as the sole turn", () => {
     const target = snapshot();
+    target.zones.push({ path: "mounted-reference", policy: "curated", mount: "source-archive" });
     target.contracts.read =
       "# Read\nBefore marker.\n<!-- site-context: valid source-file comment -->\nAfter marker.\n";
     const entry = buildEntry(target, "# Travel agent\nPlan carefully.\n");
@@ -147,7 +148,14 @@ describe("Engram session context", () => {
       ),
     ).toBe(true);
     expect(entry.text).not.toContain("## Target identity");
-    expect(entry.text).not.toContain("## Zone policies");
+    expect(entry.text).toContain("## Writable zone policy");
+    expect(entry.text).toContain("- Fold-indexed root: `memory/`.");
+    expect(entry.text).toContain("mounted zones already appear as `untouched`");
+    expect(entry.text).toContain("Configured zone roots are permanent boundaries");
+    expect(entry.text).toContain("- `memory/inbox/`: `curated`");
+    expect(entry.text).toContain("- `memory/trips/`: `curated`");
+    expect(entry.text).toContain("- `memory/drop/`: `organize-once`");
+    expect(entry.text).toContain("- `memory/mounted-reference/`: `untouched`");
     expect(entry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(entry.text).toContain("This file is read-only in this run.");
     expect(entry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");

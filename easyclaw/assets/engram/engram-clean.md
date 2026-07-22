@@ -19,9 +19,10 @@ On the first successful cleanup, remove the marker once both contracts accuratel
 
 ## Small cleanup
 
-- Place loose files already outside the sensible structure in an obvious durable home, or in `memory/unclassified/` when no confident home exists.
+- Place loose files already outside the sensible structure in an obvious durable home. When no confident home exists, use the exact unclassified route named in `WRITE.md`, or create one inside an existing writable curated zone and record its path in `WRITE.md`. Use `memory/unclassified/` only when the wildcard or top-level indexed-root policy permits it; an explicit-zone space may instead use a route such as `memory/concepts/unclassified/`.
 - Never reorganize settled library contents. Newly admitted large sources still follow the base prompt's deposit rule.
-- Delete only empty, unprotected directories, one exact directory at a time. After each deletion, check its parent and continue upwards while each parent is empty and unprotected. Stop at the first non-empty or protected parent, and before the Memory Space root, Fold-indexed root or a configured zone root.
+- Configured zone roots are permanent boundaries, even when empty. Never probe or delete one. For example, retain `memory/user/`; an empty descendant such as `memory/user/obsolete/` may be deleted when policy permits it.
+- Delete only empty, unprotected descendant directories, one exact directory at a time. After each deletion, check its parent and continue upwards while each parent is empty and unprotected. Stop at the first non-empty or protected parent, and before the Memory Space root, Fold-indexed root or a configured zone root.
 - Tidy `NOTES.md`, your own memory for maintaining the space. Preserve durable knowledge, retain useful guidance, trim stale items, and add brief dated decisions, unresolved placement or future work. Do not log routine actions.
 - Check `SUMMARY.md`, creating it if missing and correcting it when stale. Keep it to one or two accurate sentences describing the Memory Space and what it contains; this complete text is shown with agent search results.
 

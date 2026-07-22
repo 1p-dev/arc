@@ -484,6 +484,9 @@ describe("easy.db Projects store", () => {
         (link) => link.entityId === "passthrough",
       ),
     ).toBe(false);
+    expect(listLinksForProject(DEFAULT_PROJECT_ID, "agent")).toContainEqual(
+      expect.objectContaining({ entityId: "engram", mutable: false }),
+    );
     expect(getProject(one.id)?.counts.agent).toBe(4);
     expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(5);
 

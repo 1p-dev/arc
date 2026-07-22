@@ -42,6 +42,7 @@ function memorySnapshot(): MemorySpaceSnapshot {
       { path: "inbox", policy: "curated", mount: null },
       { path: "cases", policy: "curated", mount: null },
       { path: "drop", policy: "organize-once", mount: null },
+      { path: "mounted-reference", policy: "curated", mount: "source-archive" },
     ],
     contracts: {
       readme: "# Legal memory\n\nLegal research for the owner.\n",
@@ -308,7 +309,12 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextData.inboxItems).toEqual([{ name: "admitted.md", sizeBytes: 333 }]);
     expect(contextData.organizeOnceItems).toEqual([{ name: "admitted.txt" }]);
     expect(contextEntry.text).not.toContain("## Target identity");
-    expect(contextEntry.text).not.toContain("## Zone policies");
+    expect(contextEntry.text).toContain("## Writable zone policy");
+    expect(contextEntry.text).toContain("- Fold-indexed root: `memory/`.");
+    expect(contextEntry.text).toContain("- `memory/inbox/`: `curated`");
+    expect(contextEntry.text).toContain("- `memory/cases/`: `curated`");
+    expect(contextEntry.text).toContain("- `memory/drop/`: `organize-once`");
+    expect(contextEntry.text).toContain("- `memory/mounted-reference/`: `untouched`");
     expect(contextEntry.text).toContain("## Admitted inbox items (1)");
     expect(contextEntry.text).toContain('"admitted.md" (333 bytes at launch)');
     expect(contextEntry.text).not.toContain("100 bytes at launch");
@@ -378,10 +384,7 @@ describe("gateway Engram runtime adapter", () => {
 
     await expect(
       adapter.launch(
-        launchRequest(snapshot, {}, [
-          "inbox:admitted.md",
-          ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
-        ]),
+        launchRequest(snapshot, {}, ["inbox:admitted.md", ENGRAM_PERIODIC_CLEANUP_PENDING_KEY]),
       ),
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 

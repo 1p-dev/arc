@@ -61,6 +61,9 @@ describe("Engram cleanup instructions", () => {
 
   it("cleans safely, reconciles contracts and completes once", () => {
     expect(cleanup).toContain("Never reorganize settled library contents");
+    expect(cleanup).toContain("Configured zone roots are permanent boundaries, even when empty");
+    expect(cleanup).toContain("retain `memory/user/`");
+    expect(cleanup).toContain("`memory/user/obsolete/` may be deleted");
     expect(cleanup).toContain("After each deletion, check its parent");
     expect(cleanup).toContain("continue upwards while each parent is empty and unprotected");
     expect(cleanup).toContain("before the Memory Space root, Fold-indexed root");
@@ -73,6 +76,13 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("Do not call `memory_system_sleep_complete` after cleanup alone");
     expect(cleanup).toContain("call it exactly once after both finish");
     expect(cleanup).toContain("`cleanup_completed` to `true`");
+  });
+
+  it("chooses an unclassified route permitted by the supplied zone policy", () => {
+    expect(cleanup).toContain("the exact unclassified route named in `WRITE.md`");
+    expect(cleanup).toContain("inside an existing writable curated zone");
+    expect(cleanup).toContain("Use `memory/unclassified/` only when the wildcard");
+    expect(cleanup).toContain("`memory/concepts/unclassified/`");
   });
 
   it("applies marker retention only to first-sleep cleanup", () => {

@@ -67,6 +67,10 @@ function friendlyName(path: string): string {
   return normalised.split("/").at(-1) || normalised;
 }
 
+function displayDirectory(path: string): string {
+  return path === "." ? "." : `${path.replace(/\/+$/g, "")}/`;
+}
+
 function contextFiles(params: {
   snapshot: Pick<MemorySpaceSnapshot, "kind" | "contracts">;
   ownerRole: EngramOwnerRole | null;
@@ -167,6 +171,20 @@ export function buildEngramSessionContextEntry(params: {
             `- ${JSON.stringify(friendlyName(entry.name))} (${entry.sizeBytes} bytes at launch): scoped workspace tool path \`${inboxPath}${entry.name.replaceAll("\\", "/")}\``,
         )
       : ["(empty)"]),
+  ].join("\n");
+
+  text += [
+    "",
+    "",
+    "## Writable zone policy",
+    "",
+    `- Fold-indexed root: \`${displayDirectory(binding.indexedRoot)}\`.`,
+    "- These are the effective policies for this run; mounted zones already appear as `untouched`.",
+    "- Configured zone roots are permanent boundaries. Never probe or delete a zone root, even when it is empty.",
+    ...binding.zones.map((zone) => {
+      const zonePath = targetRelativePath(binding.indexedRoot, zone.path);
+      return `- \`${zone.path === "*" ? zonePath : displayDirectory(zonePath)}\`: \`${zone.policy}\``;
+    }),
   ].join("\n");
 
   if (snapshot.pending.organizeOnce.length > 0) {

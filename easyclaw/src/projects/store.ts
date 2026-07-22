@@ -1093,6 +1093,19 @@ export function listLinksForProject(
         mutable: false,
       });
     }
+    if (
+      projectId === DEFAULT_PROJECT_ID &&
+      !links.some((link) => link.entityId === ENGRAM_AGENT_ID)
+    ) {
+      links.push({
+        projectId,
+        entityType: "agent",
+        entityId: ENGRAM_AGENT_ID,
+        access: "use",
+        createdAt: project.createdAt,
+        mutable: false,
+      });
+    }
   }
   return links.sort(
     (a, b) =>
