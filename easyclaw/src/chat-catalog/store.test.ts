@@ -14,6 +14,7 @@ import {
   getChatCatalogDb,
   importChats,
   listChats,
+  recordEngramSessionContextChat,
   reconcileChatProjectMirror,
   setChatCatalogDbPathForTests,
   updateChat,
@@ -77,6 +78,97 @@ function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"
 }
 
 describe("gateway chat catalogue", () => {
+  it("records safe Engram activity and preserves existing catalogue metadata", () => {
+    const sessionKey = "agent:engram:sleep:legal-memory:run-1";
+    const firstActivity = Date.parse("2026-07-22T10:00:00.000Z");
+    const first = recordEngramSessionContextChat({
+      sessionKey,
+      sessionId: "generation-one",
+      memorySlug: "legal-memory",
+      activityAtMs: firstActivity,
+    });
+
+    expect(first).toMatchObject({
+      sessionKey,
+      sessionId: "generation-one",
+      agentId: "engram",
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Engram sleep: legal-memory",
+      titleSource: "system",
+      messageCount: 1,
+      lastTextAt: "2026-07-22T10:00:00.000Z",
+      firstText: null,
+      lastText: null,
+    });
+
+    updateChat(sessionKey, {
+      title: "Operator title",
+      titleSource: "user",
+      isPinned: true,
+      pinLabel: "Pinned",
+      messageCount: 4,
+      inputTokens: 100,
+      outputTokens: 20,
+      totalTokens: 120,
+      currentPreview: JSON.stringify({ kind: "forge" }),
+    });
+
+    const refreshed = recordEngramSessionContextChat({
+      sessionKey,
+      sessionId: "generation-two",
+      memorySlug: "legal-memory",
+      activityAtMs: Date.parse("2026-07-22T11:00:00.000Z"),
+    });
+    expect(refreshed).toMatchObject({
+      sessionId: "generation-two",
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Operator title",
+      titleSource: "user",
+      isPinned: true,
+      pinLabel: "Pinned",
+      messageCount: 4,
+      inputTokens: 100,
+      outputTokens: 20,
+      totalTokens: 120,
+      currentPreview: JSON.stringify({ kind: "forge" }),
+      lastTextAt: "2026-07-22T11:00:00.000Z",
+      firstText: null,
+      lastText: null,
+    });
+    expect(() =>
+      recordEngramSessionContextChat({
+        sessionKey: "agent:main:chat-1",
+        sessionId: "generation-one",
+        memorySlug: "legal-memory",
+        activityAtMs: firstActivity,
+      }),
+    ).toThrow("engram_chat_session_key_invalid");
+    expect(() =>
+      recordEngramSessionContextChat({
+        sessionKey: "agent:engram:sleep:Legal Memory:run-1",
+        sessionId: "generation-one",
+        memorySlug: "Legal Memory",
+        activityAtMs: firstActivity,
+      }),
+    ).toThrow("engram_chat_memory_slug_invalid");
+    expect(() =>
+      recordEngramSessionContextChat({
+        sessionKey: "agent:engram:sleep:travel-memory:run-1",
+        sessionId: "generation-one",
+        memorySlug: "legal-memory",
+        activityAtMs: firstActivity,
+      }),
+    ).toThrow("engram_chat_memory_identity_mismatch");
+    expect(() =>
+      recordEngramSessionContextChat({
+        sessionKey: "agent:engram:sleep:legal-memory:",
+        sessionId: "generation-one",
+        memorySlug: "legal-memory",
+        activityAtMs: firstActivity,
+      }),
+    ).toThrow("engram_chat_memory_identity_mismatch");
+  });
+
   it("imports full metadata, updates rows, and derives compatibility fields", () => {
     const result = importChats([
       chat("agent:general:alpha", "generation-alpha", {

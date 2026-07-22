@@ -32,7 +32,10 @@ import {
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "openclaw/plugin-sdk/memory-spaces";
+import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MEMORY_SPACE_SLUG_RE,
+} from "openclaw/plugin-sdk/memory-spaces";
 import { getDb, sqlParams } from "./db.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
@@ -45,7 +48,7 @@ import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
 
 export type Audience = "internal" | "public";
 
-export const MEMORY_SYSTEM_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export const MEMORY_SYSTEM_SLUG_RE = MEMORY_SPACE_SLUG_RE;
 
 export interface AccessJsonAgentEntry {
   r: boolean;

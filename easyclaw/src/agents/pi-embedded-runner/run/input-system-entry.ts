@@ -58,13 +58,16 @@ export type InputSystemEntryTurnResult =
 
 /**
  * Append a canonical typed entry through the live writer and continue it as
- * the turn input. A duplicate is a complete no-op, including no provider call.
+ * the turn input. A duplicate skips the append and provider call but still
+ * invokes the canonical-entry observer so a failed catalogue write can repair.
  */
 export async function runInputSystemEntryTurn(params: {
   session: AgentSession;
   sessionManager: SessionManager;
   input: InputSystemEntry;
   now?: number;
+  /** Runs once the canonical entry exists, including duplicate-repair attempts. */
+  onCanonicalEntry?: (entry: { timestamp: number }) => void;
 }): Promise<InputSystemEntryTurnResult> {
   const existing = findExistingEntry({
     session: params.session,
@@ -72,6 +75,7 @@ export async function runInputSystemEntryTurn(params: {
     idempotencyKey: params.input.idempotencyKey,
   });
   if (existing) {
+    params.onCanonicalEntry?.(existing);
     return { status: "duplicate", entry: existing };
   }
 
@@ -80,6 +84,7 @@ export async function runInputSystemEntryTurn(params: {
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
   params.sessionManager.appendMessage(entry);
+  params.onCanonicalEntry?.(entry);
   params.session.agent.appendMessage(entry);
 
   await params.session.agent.continue();

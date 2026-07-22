@@ -20,3 +20,15 @@ export function isSidebarSessionVisible(
   if (indexedAgentId && SIDEBAR_HIDDEN_AGENTS.includes(indexedAgentId)) return false;
   return isSidebarSessionKeyVisible(sessionKey);
 }
+
+export function isEngramTerminalSessionChange(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const event = value as { sessionKey?: unknown; phase?: unknown };
+  const engramSleepPrefix = "agent:engram:sleep:";
+  return (
+    typeof event.sessionKey === "string" &&
+    event.sessionKey.startsWith(engramSleepPrefix) &&
+    event.sessionKey.length > engramSleepPrefix.length &&
+    (event.phase === "end" || event.phase === "error")
+  );
+}

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
+import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import {
   CHAT_TITLE_SOURCES,
@@ -431,6 +432,81 @@ export function getChat(sessionKeyValue: string): ChatRecord | null {
     .prepare(`${selectChatsSql()} WHERE chat.sessionKey = ?`)
     .get(sessionKey) as ChatRow | undefined;
   return row ? rowToChat(row) : null;
+}
+
+export type EngramSessionContextChatInput = {
+  sessionKey: string;
+  sessionId: string;
+  memorySlug: string;
+  activityAtMs: number;
+};
+
+/**
+ * Make one admitted Engram system-entry turn discoverable without copying its
+ * injected Memory Space content into catalogue previews. This is intentionally
+ * narrower than the plugin's general transcript observers.
+ */
+export function recordEngramSessionContextChat(
+  input: EngramSessionContextChatInput,
+): ChatRecord {
+  const sessionKey = requiredText(input.sessionKey, "engram_chat_session_key_required");
+  if (!sessionKey.startsWith(`agent:${ENGRAM_AGENT_ID}:sleep:`)) {
+    throw new Error("engram_chat_session_key_invalid");
+  }
+  const sessionId = requiredText(input.sessionId, "engram_chat_session_id_required");
+  const memorySlug = requiredText(input.memorySlug, "engram_chat_memory_slug_required");
+  if (!MEMORY_SPACE_SLUG_RE.test(memorySlug)) {
+    throw new Error("engram_chat_memory_slug_invalid");
+  }
+  const identityPrefix = `agent:${ENGRAM_AGENT_ID}:sleep:${memorySlug}:`;
+  if (!sessionKey.startsWith(identityPrefix) || sessionKey.length === identityPrefix.length) {
+    throw new Error("engram_chat_memory_identity_mismatch");
+  }
+  if (!Number.isFinite(input.activityAtMs) || input.activityAtMs < 0) {
+    throw new Error("engram_chat_activity_time_invalid");
+  }
+  const activityAt = new Date(input.activityAtMs).toISOString();
+  const title = `Engram sleep: ${memorySlug}`;
+
+  getChatCatalogDb()
+    .prepare(
+      `INSERT INTO session_index
+         (sessionKey, sessionId, agentId, projectId, title, titleSource,
+          messageCount, lastTextAt, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 'system', 1, ?, ?, ?)
+       ON CONFLICT(sessionKey) DO UPDATE SET
+         sessionId = excluded.sessionId,
+         agentId = excluded.agentId,
+         title = COALESCE(session_index.title, excluded.title),
+         titleSource = CASE
+           WHEN session_index.title IS NULL THEN excluded.titleSource
+           ELSE session_index.titleSource END,
+         messageCount = CASE
+           WHEN session_index.messageCount < 1 THEN 1
+           ELSE session_index.messageCount END,
+         lastTextAt = CASE
+           WHEN session_index.lastTextAt IS NULL OR session_index.lastTextAt < excluded.lastTextAt
+             THEN excluded.lastTextAt
+           ELSE session_index.lastTextAt END,
+         updatedAt = CASE
+           WHEN session_index.updatedAt < excluded.updatedAt THEN excluded.updatedAt
+           ELSE session_index.updatedAt END,
+         deletedAt = NULL`,
+    )
+    .run(
+      sessionKey,
+      sessionId,
+      ENGRAM_AGENT_ID,
+      DEFAULT_PROJECT_ID,
+      title,
+      activityAt,
+      activityAt,
+      activityAt,
+    );
+
+  const recorded = getChat(sessionKey);
+  if (!recorded) throw new Error("engram_chat_record_missing_after_write");
+  return recorded;
 }
 
 /** Stable newest-first page, with sessionKey as the deterministic tie-breaker. */

@@ -7,6 +7,9 @@ import {
 
 export type Awaitable<T> = T | PromiseLike<T>;
 
+/** Canonical Memory Space slug contract shared with provider implementations. */
+export const MEMORY_SPACE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 /** Durable pending-work identity for a new Memory Space whose first cleanup
  * contract marker has not yet been cleared. */
 export const MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY = "cleanup:new-space";

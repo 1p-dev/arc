@@ -41,6 +41,7 @@ import {
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
   SIDEBAR_HIDDEN_AGENTS,
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+  isEngramTerminalSessionChange,
 } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
@@ -424,6 +425,15 @@ function useSidebarSessions(
   useOrchestrationEvents(useCallback((event) => {
     if (event.type === "session_index.updated" || event.type === "session_index.read") doFetch();
   }, [doFetch]));
+
+  // Engram deliberately bypasses generic plugin hooks and their index events.
+  // Its terminal gateway lifecycle event follows the native catalogue write.
+  useEffect(
+    () => gw.on("sessions.changed", (event) => {
+      if (isEngramTerminalSessionChange(event)) doFetch();
+    }),
+    [gw, doFetch],
+  );
 
   // initialLoading: nothing has EVER loaded this mount and no cache seeded any
   // rows -- the only case where the whole list area (incl. the agent switcher)

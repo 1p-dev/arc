@@ -25,6 +25,10 @@ describe("runInputSystemEntryTurn", () => {
   it("appends through the live manager, mirrors state, and continues without a prompt", async () => {
     const sessionManager = SessionManager.inMemory();
     const { session, appendMessage, prompt, continueTurn, waitForRetry } = createSession();
+    const onCanonicalEntry = vi.fn(() => {
+      expect(sessionManager.getEntries()).toHaveLength(1);
+      expect(continueTurn).not.toHaveBeenCalled();
+    });
 
     const result = await runInputSystemEntryTurn({
       session,
@@ -35,6 +39,7 @@ describe("runInputSystemEntryTurn", () => {
         idempotencyKey: "voice:start:1",
       },
       now: 123,
+      onCanonicalEntry,
     });
 
     expect(result.status).toBe("continued");
@@ -42,6 +47,7 @@ describe("runInputSystemEntryTurn", () => {
     expect(prompt).not.toHaveBeenCalled();
     expect(continueTurn).toHaveBeenCalledOnce();
     expect(waitForRetry).toHaveBeenCalledOnce();
+    expect(onCanonicalEntry).toHaveBeenCalledOnce();
     expect(sessionManager.getEntries().at(-1)).toMatchObject({
       type: "message",
       message: {
@@ -67,6 +73,7 @@ describe("runInputSystemEntryTurn", () => {
       }),
     );
     const { session, appendMessage, continueTurn, waitForRetry } = createSession();
+    const onCanonicalEntry = vi.fn();
 
     const result = await runInputSystemEntryTurn({
       session,
@@ -76,6 +83,7 @@ describe("runInputSystemEntryTurn", () => {
         text: "Voice call started.",
         idempotencyKey: "voice:start:1",
       },
+      onCanonicalEntry,
     });
 
     expect(result.status).toBe("duplicate");
@@ -83,5 +91,48 @@ describe("runInputSystemEntryTurn", () => {
     expect(appendMessage).not.toHaveBeenCalled();
     expect(continueTurn).not.toHaveBeenCalled();
     expect(waitForRetry).not.toHaveBeenCalled();
+    expect(onCanonicalEntry).toHaveBeenCalledOnce();
+  });
+
+  it("stops before the provider call and repairs when the canonical-entry observer fails", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const { session, appendMessage, continueTurn, waitForRetry } = createSession();
+
+    await expect(
+      runInputSystemEntryTurn({
+        session,
+        sessionManager,
+        input: {
+          type: "engram-session-context",
+          text: "Engram context",
+          data: { memorySlug: "legal-memory" },
+          idempotencyKey: "engram:context:1",
+        },
+        onCanonicalEntry: () => {
+          throw new Error("catalogue unavailable");
+        },
+      }),
+    ).rejects.toThrow("catalogue unavailable");
+
+    expect(sessionManager.getEntries()).toHaveLength(1);
+    expect(appendMessage).not.toHaveBeenCalled();
+    expect(continueTurn).not.toHaveBeenCalled();
+    expect(waitForRetry).not.toHaveBeenCalled();
+
+    const repair = vi.fn();
+    const retried = await runInputSystemEntryTurn({
+      session,
+      sessionManager,
+      input: {
+        type: "engram-session-context",
+        text: "Engram context",
+        data: { memorySlug: "legal-memory" },
+        idempotencyKey: "engram:context:1",
+      },
+      onCanonicalEntry: repair,
+    });
+    expect(retried.status).toBe("duplicate");
+    expect(repair).toHaveBeenCalledOnce();
+    expect(continueTurn).not.toHaveBeenCalled();
   });
 });

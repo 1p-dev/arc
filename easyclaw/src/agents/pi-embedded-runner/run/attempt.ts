@@ -8,6 +8,7 @@ import {
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
+import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
@@ -197,6 +198,7 @@ import {
 import { continueFailedTurn, prepareFallbackTransitionContext } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
+import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
@@ -3378,11 +3380,29 @@ export async function runEmbeddedAttempt(
             }
             await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));
           } else if (params.inputSystemEntry) {
+            // runEmbeddedPiAgent has already enforced the active Engram
+            // admission. Record only its canonical context entry, after the
+            // append succeeds and before the privileged model call begins.
+            const engramCatalogIdentity = resolveEngramSessionContextCatalogIdentity({
+              agentId: sessionAgentId,
+              sessionKey: params.sessionKey,
+              sessionId: params.sessionId,
+              input: params.inputSystemEntry,
+            });
+            const onEngramCanonicalEntry = engramCatalogIdentity
+              ? (entry: { timestamp: number }) => {
+                  recordEngramSessionContextChat({
+                    ...engramCatalogIdentity,
+                    activityAtMs: entry.timestamp,
+                  });
+                }
+              : undefined;
             await abortable(
               runInputSystemEntryTurn({
                 session: activeSession,
                 sessionManager,
                 input: params.inputSystemEntry,
+                onCanonicalEntry: onEngramCanonicalEntry,
               }),
             );
           } else if (imageResult.images.length > 0) {

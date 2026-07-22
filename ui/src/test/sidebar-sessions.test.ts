@@ -6,6 +6,7 @@ import {
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
   SIDEBAR_HIDDEN_AGENTS,
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+  isEngramTerminalSessionChange,
 } from "@/lib/sidebarSessions";
 
 describe("sidebar session visibility", () => {
@@ -33,5 +34,37 @@ describe("sidebar session visibility", () => {
   it("keeps the client guard aligned with the session-index query exceptions", () => {
     expect(SIDEBAR_HIDDEN_KEY_FRAGMENTS).toContain(":subagent:");
     expect(SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS).toEqual([":subagent:a2a-", ":subagent:job-"]);
+  });
+});
+
+describe("Engram sidebar refresh events", () => {
+  it("accepts only terminal Engram lifecycle changes", () => {
+    expect(
+      isEngramTerminalSessionChange({
+        sessionKey: "agent:engram:sleep:legal-memory:run-1",
+        phase: "end",
+      }),
+    ).toBe(true);
+    expect(
+      isEngramTerminalSessionChange({
+        sessionKey: "agent:engram:sleep:legal-memory:run-1",
+        phase: "error",
+      }),
+    ).toBe(true);
+    expect(
+      isEngramTerminalSessionChange({
+        sessionKey: "agent:engram:sleep:legal-memory:run-1",
+        phase: "start",
+      }),
+    ).toBe(false);
+    expect(
+      isEngramTerminalSessionChange({ sessionKey: "agent:main:chat-1", phase: "end" }),
+    ).toBe(false);
+    expect(
+      isEngramTerminalSessionChange({ sessionKey: "agent:engram:other:run-1", phase: "end" }),
+    ).toBe(false);
+    expect(
+      isEngramTerminalSessionChange({ sessionKey: "agent:engram:sleep:", phase: "end" }),
+    ).toBe(false);
   });
 });
