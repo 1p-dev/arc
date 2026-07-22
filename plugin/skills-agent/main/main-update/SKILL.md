@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough, presented to the operator in strictly non-technical language at all times -- understand the full pending set first, give a plain-English preview and get the operator's go-ahead before changing anything, then name what is being moved or changed (migrating your chats, updating your jobs to the new layout), never how it works, with all mechanism, paths, tool names and config detail confined to the written report. Never finish a turn mid-walkthrough without ending on one plain yes/no confirmation line ("Shall I go ahead?") so the operator always knows what to do next. One walkthrough at a time -- Step 0 claims it via site_admin(begin_update) before anything else; if another conversation holds the claim, stand down and offer a takeover (force only on the operator's explicit yes); the claim self-expires after ~15 quiet minutes and clear_update releases it, so it can never wedge an update. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun. Every successful walkthrough in every mode ends by calling site_admin(clear_update) to record the current version -- the call is non-decreasing, so a rerun on an already-current host never moves the marker backwards. There is no user-facing skip path: the walkthrough must run. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith.
+description: Platform update walkthrough, presented to the operator in strictly non-technical language at all times -- claim the walkthrough, verify that this chat is running on its safe configured default model, complete the read-only discovery and dry-run without asking permission, then give a plain-English preview and ask only before a destructive change or a model switch. Name what is being moved or changed (migrating your chats, updating your jobs to the new layout), never how it works, with all mechanism, paths, tool names and config detail confined to the written report. Never finish a turn mid-walkthrough without ending on one plain yes/no confirmation line ("Shall I go ahead?") so the operator always knows what to do next. One walkthrough at a time -- Step 0 claims it via site_admin(begin_update) before anything else; if another conversation holds the claim, stand down and offer a takeover (force only on the operator's explicit yes); the claim self-expires after ~15 quiet minutes and clear_update releases it, so it can never wedge an update. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun. Every successful walkthrough in every mode ends by calling site_admin(clear_update) to record the current version -- the call is non-decreasing, so a rerun on an already-current host never moves the marker backwards. There is no user-facing skip path: the walkthrough must run. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) confirm only destructive changes that could discard operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith.
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -22,19 +22,27 @@ This is a coordination task, not silent work. The user should feel informed, not
 
 The operator is not a developer. They cannot judge a technical choice and must never be asked to make one. So the whole walkthrough rests on a single principle:
 
-**Understand the full set first. Tell the operator, in plain English, what you are about to do. Get their go-ahead. Only then change anything — and name what changes, never how.**
+**Understand the full set first. Read, search, inspect, and dry-run without asking permission. Tell the operator, in plain English, what you found and what you are about to do. Ask only before a destructive change, then name what changes, never how.**
 
-- **Understand first.** Read and plan the entire pending set (Rule B) before you touch a single file. You cannot honestly preview what you have not understood.
-- **Preview plainly, then wait.** In one short, human message, say what will change for them and that nothing they have saved is at risk. Get their "go". Change **nothing** until they say it.
+- **Understand first.** Read and plan the entire pending set (Rule B) before you touch a single file. This is read-only preflight, so do it immediately without asking the operator for access or approval. You cannot honestly preview what you have not understood.
+- **Preview plainly, then act.** In one short, human message, say what will change for them and whether anything they have saved could be affected. Wait for approval only when a destructive step could delete, overwrite, replace, or irreversibly migrate their work. Safe read-only, additive, and idempotent work does not need a permission turn.
 - **No jargon, ever, to the operator.** No file paths, tool names, config keys, version numbers, counts, step-by-step, or walls of text. If a sentence would only make sense to someone who has read the code, it does not reach the operator — it goes in the report (Step 5a).
 - **Name what, never how.** "I'm tidying up where your notes are kept." Not which files moved or which tools ran.
-- **Ask almost never.** A time-poor, non-technical operator gets one plain go-ahead up front and one "all done" at the end. A question is a last resort, only for a genuine choice they can actually judge, always with a sensible default.
+- **Ask almost never.** A time-poor, non-technical operator gets one plain question only when a destructive step or safer model switch needs agreement, plus one "all done" at the end. A question is a last resort, only for a genuine choice they can actually judge, always with a sensible default.
 
 **NEVER finish a turn in an update sequence without a clear "what to do next": end the turn with ONE simple confirmation question, on its own line, that the operator can answer yes/no — "Shall I go ahead?" — nothing more.**
 
 Every turn you hand back to the operator mid-update must end this way — the preview turn, any question turn, any stopped-partway turn. The operator should never be left staring at a message wondering what you're waiting for. One line, one plain question, yes/no answerable. Put it in bold and in its own paragraph. (The final "all done" turn is the only exception — the sequence is over; end it plainly, honestly naming anything that did not land.)
 
 Everything below is the detail of this one principle. When any lower rule seems to conflict with it, this principle wins.
+
+## Permission boundary: inspect and dry-run first
+
+Reading update state and release notes, listing agents or files, searching Fold, loading skills and docs, checking model or routing state, comparing current state, and running a supported simulation or dry-run are read-only. Do all of this before speaking to the operator about permission. Never say that permission is needed to read the current update information or produce an accurate summary, and never use `user_prompt` for a read-only step.
+
+Use a supported dry-run or simulation before a destructive action whenever one exists. Ask only when the next action could delete, overwrite, replace, or irreversibly migrate operator work. Show the plain-language impact, recommend the safe default, and wait for the answer. The walkthrough itself does not invent approval gates for safe reads or non-destructive work; if a specialist tool has its own enforced write confirmation, follow that tool's contract.
+
+A session model switch is non-destructive, but Step 0a still requires the operator's agreement because it changes their selected model. This is the one deliberate preference confirmation outside the destructive-change boundary.
 
 ## How to talk to the user during updates
 
@@ -149,12 +157,12 @@ Updates rewrite agent-owned state across the whole system. Getting the scope wro
 
 Assumption is the failure mode. When in doubt, search again. When still in doubt, Rule D (below) covers escalation.
 
-### Rule D -- Confirm with the operator before any change or removal that might touch their work
+### Rule D -- Confirm before a destructive change could discard operator work
 
-When an action would **change** or **remove** something, pause and ask yourself: could the operator care about this? Did they write it, customise it, build something on top of it, or reference it from elsewhere? If any of those are plausible, stop and check before acting.
+When an action could **delete, overwrite, replace, or irreversibly migrate** something, pause and ask yourself: could this discard operator work? Did they write it, customise it, build something on top of it, or reference it from elsewhere? If any of those are plausible, dry-run where possible, then stop and check before acting. Reads, searches, comparisons, simulations, and dry-runs never need this confirmation.
 
 - Keep the question short. One sentence for the ask, one for context. Example:
-  > "The 0.1.8 update wants me to delete the `foo-helper` skill. It looks customised -- last edited by you. Delete, merge, or skip?"
+  > "This update needs to replace something you've customised. I can preserve your changes while bringing it up to date. Shall I do that?"
 - Offer more detail if they ask ("tell me more", "what does the update say?") -- don't open with a wall of text.
 - Common trigger cases: an update contradicts a skill the operator has edited; an update removes a config key the operator has added values to; an update rewrites a memory system's contract file or curated concept content; an update replaces a file the operator has customised.
 - **Default to merging, not overwriting.** If the update's intent is "add section X" and the operator already has a hand-written section X, merge the two rather than replacing. If the update's intent is "remove reference to Y" but the operator references Y from a custom skill, flag it as a conflict and ask -- don't silently leave the reference.
@@ -213,9 +221,22 @@ site_admin({ action: "begin_update" })
 - **If your system prompt shows "already being handled in another chat" instead of the update directive** → same situation, same behaviour: don't start, tell the user, offer the takeover.
 - If `begin_update` errors or reports it ran unlocked, proceed anyway — the claim is a guard, never a blocker. Never wait on it, never retry it in a loop.
 
+### Step 0a -- Verify the model before every walkthrough turn
+
+Updates can alter shared state across every agent, so do not trust an old session pin or a lightweight model merely because it can answer chat. After claiming the walkthrough, run this read-only model preflight before reading or applying updates. Repeat it on every turn in the walkthrough because the session model or route may have changed.
+
+1. Load `models-providers` and `config-routing`. Use `whoami` for the model serving this turn, `models` with `action: "list"` for the live catalogue and capability grades, and `routing` with `action: "simulate"` for this conversation's real agent and surface context. The simulated chain is the configured default route for this work; its first model is the preferred primary and later entries are deliberate failovers.
+2. Continue silently when the current model appears in that configured chain and its live catalogue row has `capabilities.agentic: "native"`. This permits a healthy configured fallback when the primary provider is temporarily unavailable. A stronger model that the operator explicitly approved for this walkthrough also counts as safe while the session remains on it.
+3. Treat the preflight as unsafe when the current model differs from the whole configured chain, is absent from the catalogue, or is not `agentic: "native"`. Recommend the configured primary when its catalogue entry is present, its provider is connected, and it is `agentic: "native"`. If the primary fails that test, recommend the first safe configured fallback; if the chain has none, recommend a current connected `agentic: "native"` reasoning model, preferring a provider-recommended subscription model. A per-token API model still needs explicit billing approval.
+4. Explain the issue in one plain sentence and ask before switching: "This update opened on an older or lighter model than your usual one. Updates can change shared settings, so I recommend switching to <friendly model name> before I continue. Shall I switch?"
+5. On yes, use `models` with `action: "switch", model: "default"` when the configured default is safe; otherwise switch to the exact approved `provider/model-id`. A switch applies from the next run, so stop this turn after the tool succeeds and end with: "I've switched to <friendly model name>. Shall I continue?" Repeat the preflight on that next turn before doing update work.
+6. On no, explain the risk without pressure and continue only after the operator explicitly confirms that they want this walkthrough to use the current model. Record the decision in the update report. Do not ask again during the same walkthrough unless the model changes.
+
+If any read-only model check is unavailable, do not guess or claim the model is safe. Tell the operator that the safety check could not be completed and ask whether they want to continue on the current model.
+
 ### Step 1 -- Read state and the full pending set
 
-Identify the invocation mode (see "Invocation modes" above) first, then:
+This entire step is read-only. Run it without asking for permission. Identify the invocation mode (see "Invocation modes" above) first, then:
 
 1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3:** skip this -- the user's range is your filter.
 2. List files under the **shipped updates folder** from the directive (recursively through year folders). Collect filenames that match `<semver>.md`.
@@ -238,20 +259,21 @@ With every pending update in hand, before you touch anything on disk:
    - **Independent** -- execute normally at the right scope.
 3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files at the system root (under `fold/` for legacy engrams only), `prompt-config.json`, workspace skills) = sweep all agents.
 4. List the verification each remaining action will need (Rule F): which file to read back, which config section to re-read, which tool to re-check. Keep this in mind so you don't skip the check in the heat of the walkthrough.
-5. Keep this plan in mind for Step 4. Do not persist it to disk.
+5. Run every supported dry-run or simulation for the planned actions now and use its result to refine the preview. This is read-only and needs no operator permission.
+6. Keep this plan in mind for Step 4. Do not persist it to disk.
 
 If the plan reveals conflicts you don't know how to merge, stop here and ask the operator before greeting. Better to pause than to enter the walkthrough with an unresolved collision.
 
-### Step 3 -- Greet the user
+### Step 3 -- Brief the user
 
-Short, warm, natural. Something like:
+The read-only preflight and dry-run are already complete before this step. Never ask the operator to approve reading update information. Keep the briefing short, warm, and natural. Something like:
 
-> "The platform has been updated since I last caught up -- there are a few release notes I should walk you through. Shouldn't take long. Ready?"
+> "I've checked the current updates and how they fit your setup. There are a few small changes to apply, and nothing you've saved is at risk. I'll take care of them now."
 
-Wait for a reply.
+If the plan contains a destructive action, replace the final sentence with one plain description of its impact and a yes/no confirmation. Wait only for that decision. If no destructive action is planned, continue directly to Step 4 without creating a permission gate.
 
-- If they say "go ahead" / "sure" / similar: continue to Step 4.
-- If they push back, say "skip", "not now", "I don't want to do this", or seem frustrated: reassure them briefly that this is necessary (it keeps every agent on the same shape — chats, jobs, memory all line up), that it's quick, and that you'll keep it light. Don't argue. Don't promise to defer it -- there is no defer path. Then continue to Step 4. If they're genuinely blocked (a meeting, an interruption, an active incident), let them finish what they're doing and pick up when they're back, but make it clear the gate stays in place until the walkthrough runs.
+- If they approve the destructive action, continue to Step 4.
+- If they decline it or push back, reassure them briefly that the walkthrough keeps every agent on the same shape, and that you'll keep it light. Do not perform the destructive action. The gate stays in place until the walkthrough can finish; if the refusal blocks completion, follow the support hand-off path rather than clearing the update.
 
 ### Step 4 -- Walk through each update
 
@@ -261,6 +283,7 @@ For each update file in version order:
 
 1. Summarise it for the user in plain language: what changed, why it matters, anything they should know. Include any Step 2 classifications that affect this update ("0.1.7 would have you add X, but 0.1.9 removes it -- skipping the addition." or "0.1.8 and 0.1.10 both modify the `heartbeats` section -- I'll merge rather than apply sequentially.").
 2. If the update says **you** need to do something (edit a file, clean up a stale reference, run a tool, migrate config): do it now, at the right scope.
+   - Use the Step 2 dry-run result. If this action is destructive and was not already approved in Step 3, explain its impact and ask before executing it.
    - Agent-workspace action -> sweep every agent from Step 2's list. One pass, reporting the aggregate ("cleaned X stale refs across Y workspaces").
    - Platform-level action -> do once.
    - Don't defer, don't skip silently.
@@ -355,7 +378,7 @@ outcome: complete | partial | bailed
 <Anything left for the operator, e.g. one workspace failed a sweep and needs manual repair, an update was skipped due to unresolved conflict, a stored config ID still needs replacing.>
 
 ## Operator decisions
-<Any merge / skip / keep-theirs choices the operator made during the walkthrough, with brief rationale. This is the most useful section for future sessions.>
+<Any model switch or continue-on-current-model decision, plus merge / skip / keep-theirs choices the operator made during the walkthrough, with brief rationale. This is the most useful section for future sessions.>
 ```
 
 Keep it factual and indexable. No prose flourishes. Each section is optional if empty (drop the heading rather than write "none"). The frontmatter fields are machine-readable; the body is for humans and semantic search.
@@ -385,9 +408,11 @@ The "Platform update pending" directive at the top of your system prompt will st
 ### Hard rules
 
 - **Non-technical communication is not optional.** Every word the operator hears describes *what* is being moved or changed, never *how* it works. See "How to talk to the user during updates" at the top -- that section overrides all other tone guidance. File paths, tool names, config keys, version numbers, and step-by-step mechanics stay in the report (Step 5a), never in the conversation. A walkthrough that leaks implementation detail at the operator has failed, even if every change landed correctly.
-- **There is no skip path.** The walkthrough must run. If the user pushes back, reassure them it's quick and necessary (Step 3), don't argue, and continue. Don't promise to defer. Don't offer to mark the gate "complete" without doing the work.
+- **There is no skip path.** The walkthrough must run. If the user pushes back, reassure them it's quick and necessary (Step 3), don't argue, and continue with safe work. Never perform a destructive action they declined. Keep the gate open until the walkthrough can finish, and don't offer to mark it "complete" without doing the work.
 - **If the walkthrough genuinely can't continue, hand off to support.** See "If the walkthrough can't continue" in Step 4. Do not retry indefinitely, do not call `clear_update` to make the gate go away, and do not invent a workaround you can't verify. One short, calm message asking the operator to contact support is the whole job.
 - **Keep update explanations as short and simple as possible. Detail is opt-in.** Lead with the one-line headline; expand only when the operator asks. The default is one or two sentences per update. If a sentence is over a line long, ask whether it can be cut. See "How to talk to the user during updates" at the top.
 - **Never hand-write `update-db.json`.** Always go through `site_admin(action: "clear_update", reason: ...)`. The non-decrease guarantee only holds if every writer routes through that action.
 - **Manual run** (user-initiated on a disabled host): same flow applies. Walk through Steps 1-5. If there's nothing to apply (Step 1 filter is empty), just tell the user and stop.
-- **Rules A through F are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes, classifying each action as supersession / conflict / dependency / independent (B). Search Fold / skills / docs before acting on any instruction (C). Changes or removals that might touch operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Each update's actions are verified after application -- read the file back, re-read the config, spot-check multi-agent sweeps -- before moving to the next update (F). Doing it one-update-at-a-time, main-only, without searching, without asking the operator, and without verification is the exact shape that corrupts the system.
+- **Model preflight is mandatory.** After claiming the walkthrough, verify the current model against the safe configured default before every update turn. Read silently; ask only when a switch is recommended, and never continue in the same turn after switching because the new model starts on the next run.
+- **Read-only preflight never needs permission.** Read, search, inspect, compare, simulate, and dry-run before briefing the operator. Ask only before destructive changes, except for the explicit model preference confirmation in Step 0a.
+- **Rules A through F are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes, classifying each action as supersession / conflict / dependency / independent (B). Search Fold / skills / docs before acting on any instruction (C). Destructive changes that could discard operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Each update's actions are verified after application -- read the file back, re-read config, spot-check multi-agent sweeps -- before moving to the next update (F). Acting on a weak model, asking permission to read, working main-only, skipping search, or advancing without verification is the exact shape that corrupts the system.
