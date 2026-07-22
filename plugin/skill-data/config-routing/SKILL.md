@@ -204,6 +204,8 @@ Non-recommended, small-tier, limited, or specialist-only models belong only on d
 
 Model quality and effort are separate controls. Higher effort cannot make a weak or non-agentic model eligible as a driver, while too little effort can make a capable model miss constraints, retry work, and consume more total tokens and time. Choose a driver that clears the quality floor first, then choose enough supported effort for the work.
 
+Within models that are genuinely eligible for the same lane, bias effort slightly upwards as capability falls. Give the less capable model about one meaningful supported step more than a stronger peer for equivalent work, for example `medium` to `high` or `high` to `xhigh`; use live capability grades and catalogue evidence rather than price or model-name intuition. Apply this after the workload's effort floor, and keep bounded utilities within their sensible range. This is compensation, not rescue: extra effort never admits a non-recommended or non-agentic model into an autonomous chain, and a model already at its highest level should be replaced when it still cannot do the work reliably.
+
 Route rules contain model chains only. Effort defaults are separate instance settings and follow this precedence: explicit chat/session override, per-model default, global default, agent-specific default, then catalogue default. Use `models` action `list` to read each candidate's supported `effort.levels`, catalogue default, and resolved `configuredEffort`; use action `effort_defaults` to distinguish the raw global and per-model settings. Never infer support from another model in the same family.
 
 Apply these effort lanes when designing or auditing routes:
