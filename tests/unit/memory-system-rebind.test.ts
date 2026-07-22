@@ -2,7 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, DEFAULT_PROJECT_ID } from "../../plugin/src/db.js";
+import { closeDb, DEFAULT_PROJECT_ID, getDb } from "../../plugin/src/db.js";
+import {
+  readSettingsForSleep,
+  zonePolicyForPath,
+} from "../../plugin/src/memory-systems.js";
 import { bulkMembership } from "../../plugin/src/projects.js";
 
 // The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
@@ -89,9 +93,14 @@ const CREATE_BODY = {
   link_policy: "use",
   title: "Test system",
   readme: "# Test system\n\nPurpose line.",
+  // Legacy callers may still send their old guessed shape. New creation must
+  // ignore it and let Engram derive the real taxonomy from admitted material.
   read: "read rules",
   write: "write rules",
   categories: ["general"],
+  extra_folders: ["events"],
+  style_skill: "memory-style-wiki",
+  include_suggestions: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -123,7 +132,223 @@ describe("memory_system_create re-create semantics", () => {
     expect(created.status).toBe("ok");
     const row = getMemorySystem("kb-titled") as any;
     expect(row?.title).toBe("Acme Support KB");
+    expect(row?.summary).toBe("remembers support answers.");
     expect(bulkMembership("memory")["kb-titled"]).toEqual([DEFAULT_PROJECT_ID]);
+
+    const root = path.join(wsT, "memories", "kb-titled");
+    expect(fs.readdirSync(path.join(root, "memory")).sort()).toEqual(["inbox", "library"]);
+    expect(fs.existsSync(path.join(root, "memory", "concepts"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "memory", "events"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "memory", "user"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "suggestions"))).toBe(false);
+    expect(fs.readFileSync(path.join(root, "WRITE.md"), "utf8").split(/\r?\n/, 1)[0]).toBe(
+      "new engram space, not slept yet",
+    );
+    expect(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8")).toBe(
+      "remembers support answers.\n",
+    );
+    expect(fs.readFileSync(path.join(root, "READ.md"), "utf8")).not.toContain("general");
+
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
+    );
+    expect(settings.memory_write_skill).toBeNull();
+    expect(settings.zones).toEqual([
+      { path: "*", policy: "curated" },
+      { path: "inbox", policy: "curated" },
+      { path: "library", policy: "sharded" },
+    ]);
+    const parsedSettings = readSettingsForSleep(root);
+    expect(parsedSettings.zones).toEqual(settings.zones);
+    expect(zonePolicyForPath(parsedSettings, "new-taxonomy/first-note.md")).toBe("curated");
+    expect(zonePolicyForPath(parsedSettings, "library/source.pdf")).toBe("sharded");
+  });
+
+  it("refreshes a healthy registered space without repairing or reshaping its files", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-refresh-bytes");
+    const root = path.join(workspace, "memories", "refresh-bytes");
+
+    const first = await tool.execute("t", {
+      slug: "refresh-bytes",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+    expect(first.status).toBe("ok");
+
+    fs.rmSync(path.join(root, "memory", "library"), { recursive: true, force: true });
+    fs.writeFileSync(path.join(root, "WRITE.md"), "operator-owned contract\n");
+    const second = await tool.execute("t", {
+      slug: "refresh-bytes",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+
+    expect(second.status).toBe("ok");
+    expect(second.refreshed_existing).toBe(true);
+    expect(fs.existsSync(path.join(root, "memory", "library"))).toBe(false);
+    expect(fs.readFileSync(path.join(root, "WRITE.md"), "utf8")).toBe(
+      "operator-owned contract\n",
+    );
+  });
+
+  it("keeps the complete SUMMARY.md text for agent-search consumers", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-full-summary");
+    const fullSummary = `This Space remembers ${"detailed project context ".repeat(12)}without clipping.`;
+
+    const created = await tool.execute("t", {
+      slug: "full-summary",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+      summary: fullSummary,
+    }) as any;
+    expect(created.status).toBe("ok");
+    expect(getMemorySystem("full-summary")?.summary).toBe(fullSummary);
+    expect(fs.readFileSync(
+      path.join(workspace, "memories", "full-summary", "SUMMARY.md"),
+      "utf8",
+    )).toBe(`${fullSummary}\n`);
+  });
+
+  it("pins a registered partial space before repairing its missing contracts", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const originalWorkspace = path.join(stateDir, "ws-partial-original");
+    const otherWorkspace = path.join(stateDir, "ws-partial-other");
+    const originalRoot = path.join(originalWorkspace, "memories", "partial-space");
+
+    expect((await tool.execute("t", {
+      slug: "partial-space",
+      workspace_path: originalWorkspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    fs.rmSync(path.join(originalRoot, "WRITE.md"));
+
+    const refusedMove = await tool.execute("t", {
+      slug: "partial-space",
+      workspace_path: otherWorkspace,
+      ...CREATE_BODY,
+    }) as any;
+    expect(refusedMove).toMatchObject({ status: "error", error: "exists_elsewhere" });
+    expect(getMemorySystem("partial-space")?.system_root).toBe(originalRoot);
+    expect(fs.existsSync(path.join(otherWorkspace, "memories", "partial-space"))).toBe(false);
+
+    const repaired = await tool.execute("t", {
+      slug: "partial-space",
+      workspace_path: originalWorkspace,
+      ...CREATE_BODY,
+    }) as any;
+    expect(repaired.status).toBe("ok");
+    expect(getMemorySystem("partial-space")?.system_root).toBe(originalRoot);
+    expect(fs.readFileSync(path.join(originalRoot, "WRITE.md"), "utf8")).toMatch(
+      /^new engram space, not slept yet\n/,
+    );
+    expect(repaired).toMatchObject({
+      created: false,
+      refreshed_existing: true,
+      repaired_files: ["WRITE.md"],
+    });
+  });
+
+  it("repairs a missing READ honestly and marks the next admitted pass for cleanup", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-read-repair");
+    const root = path.join(workspace, "memories", "read-repair");
+
+    expect((await tool.execute("t", {
+      slug: "read-repair",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    fs.rmSync(path.join(root, "READ.md"));
+    fs.writeFileSync(path.join(root, "WRITE.md"), "# Established filing rules\n\nKeep this rule.\n");
+
+    const repaired = await tool.execute("t", {
+      slug: "read-repair",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+    const read = fs.readFileSync(path.join(root, "READ.md"), "utf8");
+    const write = fs.readFileSync(path.join(root, "WRITE.md"), "utf8");
+    expect(repaired).toMatchObject({ status: "ok", created: false, refreshed_existing: true });
+    expect(repaired.repaired_files).toEqual(expect.arrayContaining([
+      "WRITE.md (cleanup marker)",
+      "READ.md",
+    ]));
+    expect(read).toContain("was restored because `READ.md` was missing");
+    expect(read).not.toContain("sleep has not run yet");
+    expect(write).toMatch(/^new engram space, not slept yet\n/);
+    expect(write).toContain("Keep this rule.");
+  });
+
+  it("repairs missing settings without demoting an existing agent primary", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const {
+      getMemorySystem,
+      registerMemorySystem,
+      writeSettings,
+    } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-settings-primary");
+    const root = path.join(workspace, "memories", "settings-primary");
+
+    expect((await tool.execute("t", {
+      slug: "settings-primary",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    writeSettings(root, {
+      sleep: { threshold_files: 17, threshold_minutes: 90, enabled: true },
+      memory_write_skill: null,
+      zones: null,
+      space_kind: "agent",
+      owner_agent_id: "worker",
+    });
+    registerMemorySystem({
+      slug: "settings-primary",
+      workspace_path: workspace,
+      system_root: root,
+    });
+    fs.rmSync(path.join(root, "system", "settings.json"));
+
+    const repaired = await tool.execute("t", {
+      slug: "settings-primary",
+      title: "Settings primary",
+      audience: "internal",
+      readme: "# Settings primary\n\nAgent-owned repair test.",
+      workspace_path: workspace,
+      owner_agent: "worker",
+    }) as any;
+
+    expect(repaired).toMatchObject({
+      status: "ok",
+      created: false,
+      refreshed_existing: true,
+      repaired_files: ["system/settings.json"],
+    });
+    expect(getMemorySystem("settings-primary")).toMatchObject({
+      space_kind: "agent",
+      owner_agent_id: "worker",
+      threshold_files: 17,
+      threshold_minutes: 90,
+    });
+    expect(JSON.parse(
+      fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
+    )).toMatchObject({
+      space_kind: "agent",
+      owner_agent_id: "worker",
+      zones: [
+        { path: "*", policy: "curated" },
+        { path: "inbox", policy: "curated" },
+        { path: "library", policy: "sharded" },
+      ],
+    });
   });
 
   it("re-create preserves an existing Fold binding and never re-derives the home", async () => {
@@ -171,6 +396,72 @@ describe("memory_system_create re-create semantics", () => {
     expect(third.status).toBe("ok");
     expect(getMemorySystem("kb-one")?.system_root).toBe(rootA);
     expect(getMemorySystem("kb-one")?.fold_project_id).toBe("11111111-aaaa-bbbb-cccc-222222222222");
+  });
+
+  it("preserves a grandfathered legacy layout flag during refresh", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem, registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-legacy-refresh");
+    const root = path.join(workspace, "memories", "legacy-refresh");
+
+    expect((await tool.execute("t", {
+      slug: "legacy-refresh",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    registerMemorySystem({
+      slug: "legacy-refresh",
+      workspace_path: workspace,
+      system_root: root,
+      is_legacy_engram: true,
+    });
+
+    const refreshed = await tool.execute("t", {
+      slug: "legacy-refresh",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+    expect(refreshed.status).toBe("ok");
+    expect(getMemorySystem("legacy-refresh")?.is_legacy_engram).toBe(true);
+  });
+
+  it("repairs a partial wrapped legacy Space without creating a modern memory tree", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-legacy-partial");
+    const root = path.join(workspace, "memories", "legacy-partial");
+
+    expect((await tool.execute("t", {
+      slug: "legacy-partial",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any).status).toBe("ok");
+    fs.rmSync(path.join(root, "memory"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, "engram", "inbox"), { recursive: true });
+    fs.writeFileSync(path.join(root, "engram", "inbox", "kept.md"), "legacy note\n");
+    fs.rmSync(path.join(root, "READ.md"));
+    fs.rmSync(path.join(root, "system", "settings.json"));
+    getDb().prepare("UPDATE memory_systems SET is_legacy_engram = 1 WHERE slug = ?")
+      .run("legacy-partial");
+
+    const repaired = await tool.execute("t", {
+      slug: "legacy-partial",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+
+    expect(repaired).toMatchObject({ status: "ok", created: false, refreshed_existing: true });
+    expect(getMemorySystem("legacy-partial")?.is_legacy_engram).toBe(true);
+    expect(fs.existsSync(path.join(root, "memory"))).toBe(false);
+    expect(fs.readFileSync(path.join(root, "engram", "inbox", "kept.md"), "utf8")).toBe("legacy note\n");
+    expect(JSON.parse(
+      fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
+    ).zones).toBeNull();
+    expect(fs.readFileSync(path.join(root, "WRITE.md"), "utf8")).toMatch(
+      /^new engram space, not slept yet\n/,
+    );
   });
 
   it("re-create with Fold unreachable leaves an existing binding untouched", async () => {

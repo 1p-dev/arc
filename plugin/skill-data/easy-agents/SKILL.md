@@ -83,14 +83,11 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 ## Agent memory
 
-**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. This first in-workspace Memory becomes canonical and follows only that owner across projects, without a materialised project link. If the operator wants the agent stateless, they can say "skip memory". Check `fold_indexing`; a failed verification means recall needs `memory_system_attach_fold` repair.
+**New agents get a Memory Space as part of the create flow.** Right after `agent_create` succeeds, the Forge directive confirms that the agent should retain durable context, then calls `memory_system_create` with `owner_agent: "<agentId>"`. This first in-workspace Memory becomes canonical and follows only that owner across projects, without a materialised project link. If the operator wants the agent stateless, they can say "skip memory". Check `fold_indexing`; a failed verification means recall needs `memory_system_attach_fold` repair.
 
-Default styles by agent kind (used by the Forge directive's auto-pick):
+The role determines what agents save, not the starting folder tree. Every new Memory Space begins with the same neutral `memory/inbox/`, `memory/library/` and `system/` skeleton. Its provisional `WRITE.md` says `new engram space, not slept yet`. Ordinary notes go to the inbox; retained source files go to the library. Engram uses the first eligible sleep to derive a useful role-aware structure from real material and then updates READ and WRITE. Forge must not choose a `memory-style-*` skill, categories or a fake map in advance.
 
-- **Worker** (coder / writer / researcher / sysadmin / general) — `memory-style-coding-agent` for code-focused roles, `memory-style-agent-history` for general workers. Engram-shaped: fast inbox capture + concept files + dated events.
-- **Coordinator** — `memory-style-agent-history`. Project decisions, worker observations, common problems.
-- **Sandboxed / customer-facing** — `memory-style-support-kb`. Public knowledge base the bot READS to answer customers; bot observations go to a separate `suggestions/` folder for operator review, never into the indexed memory itself.
-- **Personal / single-human** — `memory-style-personal-notebook`.
+For sandboxed/customer-facing agents, the Memory audience is public and hydration must contain only customer-safe knowledge. Bot observations continue through the sandbox suggestion mechanism; creation does not add a `suggestions/` folder to the Memory Space.
 
 An agent's primary memory system lives **inside the agent's own workspace** at `<agent-ws>/memory/` (Fold-indexed content at `<agent-ws>/memory/memory/`) — that's where the three core agents (main, coordinator, general) get their defaults provisioned on first boot, and where a forged agent's first memory lands. Non-agent and extra systems go to the shared, pinned **"Memory systems"** workspace, under `memories/<slug>`. Legacy standalone workspaces from the old layout (e.g. `~/.openclaw/workspaces/coordinator-mem/`) persist only until migrated — the registry is path-based, so old and new homes coexist. Engram (legacy v0.2.2 in-place upgrade) is the special case — it lives inside the main workspace at `<main-ws>/engram/` and stays where it is.
 
@@ -99,7 +96,7 @@ An agent's primary memory system lives **inside the agent's own workspace** at `
 - **Memories page in the UI** (`/manage/memories`) — list every registered Memory Space with audience, purpose, sleep state, inbox depth and global status. Project Knowledge manages shared project connections; the legacy Access editor maintains existing ACL rows.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
-- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), plus two zones: `<root>/system/` (operator config — `access.json` per-agent r/w/s ACL, settings.json, changelog; never indexed) and `<root>/memory/` (all Fold-indexed, including `memory/inbox/` — pending entries are recallable as soon as Fold syncs).
+- **On disk** — `<root>/README.md` (identity and purpose), `<root>/SUMMARY.md` (short agent-search description), `<root>/READ.md` (recall routing), `<root>/WRITE.md` (filing contract), `<root>/system/` (operator config; never indexed) and `<root>/memory/` (Fold-indexed). A fresh space contains only `memory/inbox/` and `memory/library/`; any later taxonomy is owned by Engram and documented in READ/WRITE.
 
 ### How sleep works
 

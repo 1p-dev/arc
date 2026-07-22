@@ -574,7 +574,10 @@ describe("Workspace project access", () => {
       projectIds: [parent.id],
     });
     const memoryRoot = join(workspace.localPath, "inherited-memory");
-    mkdirSync(memoryRoot, { recursive: true });
+    mkdirSync(join(memoryRoot, "memory", "inbox"), { recursive: true });
+    mkdirSync(join(memoryRoot, "memory", "library"), { recursive: true });
+    writeFileSync(join(memoryRoot, "READ.md"), "# Recall\n", "utf8");
+    writeFileSync(join(memoryRoot, "WRITE.md"), "# Capture\n\nUse the inbox.\n", "utf8");
     writeFileSync(join(memoryRoot, "existing.md"), "inherited knowledge", "utf8");
     insertSharedMemory({
       slug: "inherited-memory",

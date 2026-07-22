@@ -1,7 +1,9 @@
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +27,7 @@ let directory: string;
 function createContracts(systemRoot: string): void {
   mkdirSync(join(systemRoot, "system"), { recursive: true });
   mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
+  mkdirSync(join(systemRoot, "memory", "library"), { recursive: true });
   writeFileSync(join(systemRoot, "README.md"), "# Test Memory\n", "utf8");
   writeFileSync(
     join(systemRoot, "READ.md"),
@@ -84,6 +87,15 @@ function firstJsonBlock(value: string): Record<string, string> {
   return JSON.parse(match[1]) as Record<string, string>;
 }
 
+function createDirectoryLink(target: string, link: string): boolean {
+  try {
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "save-memory-workspace-target-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
@@ -122,7 +134,7 @@ describe("save_memory guarded Workspace targets", () => {
     expect(target).toEqual({
       workspaceId: workspace.id,
       basePath: "memories/research",
-      path: "memory/<path-from-WRITE.md>.md",
+      path: "memory/inbox/YYYY-MM-DD-short-slug.md",
     });
 
     const write = await createWorkspaceWriteFileTool(context).execute("write", {
@@ -133,6 +145,128 @@ describe("save_memory guarded Workspace targets", () => {
     expect(JSON.parse(write.content[0]!.text)).toMatchObject({
       message: "File written: memory/inbox/2026-07-16-target-check.md",
     });
+  });
+
+  it("keeps an unslept Memory Space on its guarded inbox path", async () => {
+    const container = join(directory, "new-memory-container");
+    const systemRoot = join(container, "new-memory");
+    await workspaceCreate({
+      name: "New Memory container",
+      localPath: container,
+    });
+    insertWritableMemory({
+      slug: "new-memory",
+      workspacePath: container,
+      systemRoot,
+    });
+    writeFileSync(
+      join(systemRoot, "WRITE.md"),
+      "new engram space, not slept yet\n\n# Writing\n",
+      "utf8",
+    );
+
+    const result = await createSaveMemoryTool(undefined, {
+      agentId: "worker",
+    }).execute("guide", {
+      target_slug: "new-memory",
+    });
+
+    expect(result).toEqual(expect.any(String));
+    const output = result as string;
+    expect(firstJsonBlock(output)).toMatchObject({
+      path: "memory/inbox/YYYY-MM-DD-short-slug.md",
+    });
+    expect(output).toContain(
+      "This Space has not slept yet. Use the inbox for every ordinary note",
+    );
+  });
+
+  it("uses the real inbox and library routes for a wrapped legacy Space", async () => {
+    const container = join(directory, "wrapped-legacy-container");
+    const systemRoot = join(container, "wrapped-legacy");
+    await workspaceCreate({ name: "Wrapped legacy", localPath: container });
+    insertWritableMemory({
+      slug: "wrapped-legacy",
+      workspacePath: container,
+      systemRoot,
+      legacy: true,
+    });
+    rmSync(join(systemRoot, "memory"), { recursive: true, force: true });
+    mkdirSync(join(systemRoot, "engram", "inbox"), { recursive: true });
+    mkdirSync(join(systemRoot, "engram", "library"), { recursive: true });
+
+    const result = await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("guide", {
+      target_slug: "wrapped-legacy",
+    });
+    expect(result).toEqual(expect.any(String));
+    expect(firstJsonBlock(result as string)).toMatchObject({
+      path: "engram/inbox/YYYY-MM-DD-short-slug.md",
+    });
+    expect(result).toContain("`engram/library/`");
+  });
+
+  it("uses the resolved wrapped-legacy inbox when WRITE.md is missing", async () => {
+    const container = join(directory, "wrapped-fallback-container");
+    const systemRoot = join(container, "wrapped-fallback");
+    await workspaceCreate({ name: "Wrapped fallback", localPath: container });
+    insertWritableMemory({
+      slug: "wrapped-fallback",
+      workspacePath: container,
+      systemRoot,
+      legacy: true,
+    });
+    rmSync(join(systemRoot, "memory"), { recursive: true, force: true });
+    rmSync(join(systemRoot, "WRITE.md"));
+    mkdirSync(join(systemRoot, "engram", "inbox"), { recursive: true });
+
+    const result = await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("guide", {
+      target_slug: "wrapped-fallback",
+    });
+    expect(result).toEqual(expect.any(String));
+    expect(result).toContain("put ordinary content in `engram/inbox/`");
+    expect(result).not.toContain("put ordinary content in `inbox/`");
+  });
+
+  it("recognises only the exact first-line unslept marker", async () => {
+    const container = join(directory, "marker-container");
+    const systemRoot = join(container, "marker-memory");
+    await workspaceCreate({ name: "Marker container", localPath: container });
+    insertWritableMemory({ slug: "marker-memory", workspacePath: container, systemRoot });
+    writeFileSync(
+      join(systemRoot, "WRITE.md"),
+      "  new engram space, not slept yet\n\n# Existing rules\n",
+      "utf8",
+    );
+
+    const result = await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("guide", {
+      target_slug: "marker-memory",
+    });
+    expect(result).toEqual(expect.any(String));
+    expect(result).not.toContain("This Space has not slept yet");
+  });
+
+  it("uses an old root inbox without inventing a missing library", async () => {
+    const container = join(directory, "root-legacy-container");
+    const systemRoot = join(container, "root-legacy");
+    await workspaceCreate({ name: "Root legacy", localPath: container });
+    insertWritableMemory({
+      slug: "root-legacy",
+      workspacePath: container,
+      systemRoot,
+      legacy: true,
+    });
+    rmSync(join(systemRoot, "memory"), { recursive: true, force: true });
+    mkdirSync(join(systemRoot, "inbox"), { recursive: true });
+
+    const result = await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("guide", {
+      target_slug: "root-legacy",
+    });
+    expect(result).toEqual(expect.any(String));
+    expect(firstJsonBlock(result as string)).toMatchObject({
+      path: "inbox/YYYY-MM-DD-short-slug.md",
+    });
+    expect(result).toContain("no established library route");
+    expect(result).not.toContain("`library/`");
   });
 
   it("lists exact targets and omits basePath when the Memory root is the Workspace root", async () => {
@@ -257,5 +391,44 @@ describe("save_memory guarded Workspace targets", () => {
       error: "memory_workspace_path_mismatch",
       message: expect.stringContaining("outside its registered Workspace"),
     });
+  });
+
+  it("rejects linked inboxes, keeps healthy discovery available, and blocks the physical write", async () => {
+    const container = join(directory, "linked-container");
+    const workspace = await workspaceCreate({ name: "Linked container", localPath: container });
+    const linkedRoot = join(container, "linked-memory");
+    const healthyRoot = join(container, "healthy-memory");
+    insertWritableMemory({ slug: "linked-memory", workspacePath: container, systemRoot: linkedRoot });
+    insertWritableMemory({ slug: "healthy-memory", workspacePath: container, systemRoot: healthyRoot });
+
+    const outside = join(directory, "outside-inbox");
+    mkdirSync(outside, { recursive: true });
+    rmSync(join(linkedRoot, "memory", "inbox"), { recursive: true, force: true });
+    if (!createDirectoryLink(outside, join(linkedRoot, "memory", "inbox"))) return;
+
+    const tool = createSaveMemoryTool(undefined, { agentId: "worker" });
+    expect(await tool.execute("guide", { target_slug: "linked-memory" })).toMatchObject({
+      status: "error",
+      error: "memory_workspace_path_unsafe",
+      message: expect.stringContaining("linked inbox directory"),
+    });
+
+    const listed = await tool.execute("list", {});
+    expect(listed).toEqual(expect.any(String));
+    expect(listed).toContain("# Writable Memory Systems (1 available, 1 unavailable)");
+    expect(listed).toMatch(/`linked-memory`[\s\S]*Guarded target unavailable/);
+    expect(listed).toMatch(/`healthy-memory`[\s\S]*Guarded Workspace target/);
+
+    const write = await createWorkspaceWriteFileTool({ agentId: "worker" }).execute("write", {
+      workspaceId: workspace.id,
+      basePath: "linked-memory",
+      path: "memory/inbox/escape.md",
+      content: "must not escape",
+    });
+    expect(JSON.parse(write.content[0]!.text)).toMatchObject({
+      error: "workspace_write_file_failed",
+      message: expect.stringMatching(/symlink|physical|workspace_path/i),
+    });
+    expect(existsSync(join(outside, "escape.md"))).toBe(false);
   });
 });

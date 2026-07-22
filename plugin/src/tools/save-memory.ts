@@ -10,8 +10,7 @@
  *      - Multiple writable systems: a project-first list (slug, write scope,
  *        root, audience, purpose), no WRITE.md contents -- the LLM picks one,
  *        then calls again with target_slug.
- *    The LLM then reads WRITE.md, decides the destination path inside the
- *    system root, and writes the file itself via the guarded
+ *    The LLM then reads WRITE.md and normally writes a dated inbox note via the guarded
  *    `workspace_write_file` or `workspace_edit_file` tools. A warning
  *    surfaces in every response: not
  *    reading WRITE.md before saving can destabilise the system.
@@ -33,6 +32,7 @@
  */
 
 import * as path from "path";
+import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "../turn-failures.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { appendProjectSkillNote, getSessionProjectId } from "../projects.js";
@@ -46,9 +46,10 @@ import {
 import {
   getMemorySystem,
   listMemorySystems,
-  readSettings,
+  memorySystemInboxPath,
   type MemorySystemRow,
 } from "../memory-systems.js";
+import { writeContractRequiresEngramCleanup } from "../memory-system-scaffold.js";
 import { resolveMemorySystemAccess } from "../memory-system-access.js";
 import {
   memorySystemScopePolicy,
@@ -64,6 +65,8 @@ function err(code: string, message: string) {
 type MemoryWorkspaceTarget = {
   workspaceId: string;
   basePath?: string;
+  inboxPath: string;
+  libraryPath?: string;
   pathTemplate: string;
 };
 
@@ -71,11 +74,72 @@ class MemoryWorkspaceTargetError extends Error {
   constructor(
     readonly code:
       | "memory_workspace_not_registered"
-      | "memory_workspace_path_mismatch",
+      | "memory_workspace_path_mismatch"
+      | "memory_workspace_path_unsafe"
+      | "memory_inbox_missing",
     message: string,
   ) {
     super(message);
     this.name = "MemoryWorkspaceTargetError";
+  }
+}
+
+type MemoryWorkspaceResolution = {
+  row: MemorySystemRow;
+  target?: MemoryWorkspaceTarget;
+  error?: { code: MemoryWorkspaceTargetError["code"]; message: string };
+};
+
+function relativePathInside(root: string, target: string): string | null {
+  const relative = path.relative(path.resolve(root), path.resolve(target));
+  if (
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) return null;
+  return relative;
+}
+
+function assertDirectoryHasNoLinkedComponents(params: {
+  row: MemorySystemRow;
+  baseRoot: string;
+  directory: string;
+  label: string;
+  missingCode: MemoryWorkspaceTargetError["code"];
+}): string {
+  const relative = relativePathInside(params.baseRoot, params.directory);
+  if (relative === null) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_path_mismatch",
+      `Memory Space "${params.row.slug}" has ${params.label} outside its registered boundary. Ask the operator to repair its paths before saving.`,
+    );
+  }
+  try {
+    let current = path.resolve(params.baseRoot);
+    for (const segment of relative.split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      if (lstatSync(current).isSymbolicLink()) {
+        throw new MemoryWorkspaceTargetError(
+          "memory_workspace_path_unsafe",
+          `Memory Space "${params.row.slug}" has a linked ${params.label} path. Saving is disabled until the operator repairs that path.`,
+        );
+      }
+    }
+    const stat = lstatSync(params.directory);
+    if (stat.isSymbolicLink()) {
+      throw new MemoryWorkspaceTargetError(
+        "memory_workspace_path_unsafe",
+        `Memory Space "${params.row.slug}" has a linked ${params.label} path. Saving is disabled until the operator repairs that path.`,
+      );
+    }
+    if (!stat.isDirectory()) throw new Error("not_directory");
+    return realpathSync(params.directory);
+  } catch (error) {
+    if (error instanceof MemoryWorkspaceTargetError) throw error;
+    throw new MemoryWorkspaceTargetError(
+      params.missingCode,
+      `Memory Space "${params.row.slug}" has no usable ${params.label}. Ask the operator to repair its Memory Space paths before saving.`,
+    );
   }
 }
 
@@ -97,38 +161,119 @@ async function resolveMemoryWorkspaceTarget(
 
   const workspaceRoot = path.resolve(workspace.localPath);
   const memoryRoot = path.resolve(row.system_root);
-  const relativeRoot = path.relative(workspaceRoot, memoryRoot);
-  if (
-    relativeRoot === ".." ||
-    relativeRoot.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relativeRoot)
-  ) {
+  const relativeRoot = relativePathInside(workspaceRoot, memoryRoot);
+  if (relativeRoot === null) {
     throw new MemoryWorkspaceTargetError(
       "memory_workspace_path_mismatch",
       `Memory Space "${row.slug}" is outside its registered Workspace. Ask the operator to repair the Memory Space paths before saving.`,
     );
   }
 
+  let realWorkspaceRoot: string;
+  try {
+    realWorkspaceRoot = realpathSync(workspaceRoot);
+    if (!statSync(realWorkspaceRoot).isDirectory()) throw new Error("not_directory");
+  } catch {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_not_registered",
+      `Memory Space "${row.slug}" has no usable registered Workspace root. Ask the operator to repair its registration before saving.`,
+    );
+  }
+  const realMemoryRoot = relativeRoot
+    ? assertDirectoryHasNoLinkedComponents({
+        row,
+        baseRoot: workspaceRoot,
+        directory: memoryRoot,
+        label: "Memory Space root",
+        missingCode: "memory_workspace_path_mismatch",
+      })
+    : realWorkspaceRoot;
+  if (relativePathInside(realWorkspaceRoot, realMemoryRoot) === null) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_path_unsafe",
+      `Memory Space "${row.slug}" physically escapes its registered Workspace. Saving is disabled until the operator repairs that path.`,
+    );
+  }
+
   const basePath = relativeRoot
     ? relativeRoot.split(path.sep).join("/")
     : undefined;
+  const inboxRoot = memorySystemInboxPath(row);
+  const inboxRelative = relativePathInside(memoryRoot, inboxRoot);
+  if (!inboxRelative) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_path_mismatch",
+      `Memory Space "${row.slug}" has an inbox outside its registered root. Ask the operator to repair the Memory Space paths before saving.`,
+    );
+  }
+  const realInboxRoot = assertDirectoryHasNoLinkedComponents({
+    row,
+    baseRoot: memoryRoot,
+    directory: inboxRoot,
+    label: "inbox directory",
+    missingCode: "memory_inbox_missing",
+  });
+  if (relativePathInside(realMemoryRoot, realInboxRoot) === null) {
+    throw new MemoryWorkspaceTargetError(
+      "memory_workspace_path_unsafe",
+      `Memory Space "${row.slug}" has an inbox which physically escapes its registered root. Saving is disabled until the operator repairs that path.`,
+    );
+  }
+  const inboxPath = inboxRelative.split(path.sep).join("/");
+  const libraryRoot = path.join(path.dirname(inboxRoot), "library");
+  let libraryPath: string | undefined;
+  if (existsSync(libraryRoot)) {
+    const libraryRelative = relativePathInside(memoryRoot, libraryRoot);
+    if (!libraryRelative) {
+      throw new MemoryWorkspaceTargetError(
+        "memory_workspace_path_mismatch",
+        `Memory Space "${row.slug}" has a library outside its registered root. Ask the operator to repair its paths before saving.`,
+      );
+    }
+    const realLibraryRoot = assertDirectoryHasNoLinkedComponents({
+      row,
+      baseRoot: memoryRoot,
+      directory: libraryRoot,
+      label: "library directory",
+      missingCode: "memory_workspace_path_unsafe",
+    });
+    if (relativePathInside(realMemoryRoot, realLibraryRoot) === null) {
+      throw new MemoryWorkspaceTargetError(
+        "memory_workspace_path_unsafe",
+        `Memory Space "${row.slug}" has a library which physically escapes its registered root. Saving is disabled until the operator repairs that path.`,
+      );
+    }
+    libraryPath = libraryRelative.split(path.sep).join("/");
+  }
   return {
     workspaceId: workspace.id,
     ...(basePath ? { basePath } : {}),
-    pathTemplate: row.is_legacy_engram
-      ? "<path-from-WRITE.md>.md"
-      : "memory/<path-from-WRITE.md>.md",
+    inboxPath,
+    ...(libraryPath ? { libraryPath } : {}),
+    pathTemplate: `${inboxPath}/YYYY-MM-DD-short-slug.md`,
   };
 }
 
 async function resolveMemoryWorkspaceTargets(
   rows: MemorySystemRow[],
-): Promise<Array<{ row: MemorySystemRow; target: MemoryWorkspaceTarget }>> {
+): Promise<MemoryWorkspaceResolution[]> {
   return Promise.all(
-    rows.map(async (row) => ({
-      row,
-      target: await resolveMemoryWorkspaceTarget(row),
-    })),
+    rows.map(async (row) => {
+      try {
+        return { row, target: await resolveMemoryWorkspaceTarget(row) };
+      } catch (error) {
+        if (error instanceof MemoryWorkspaceTargetError) {
+          return { row, error: { code: error.code, message: error.message } };
+        }
+        return {
+          row,
+          error: {
+            code: "memory_workspace_path_unsafe" as const,
+            message: `Memory Space "${row.slug}" has no safe guarded write target. Ask the operator to inspect its registration.`,
+          },
+        };
+      }
+    }),
   );
 }
 
@@ -165,7 +310,7 @@ export function createSaveMemoryTool(
     description:
       "Save a learning. Two destinations:\n" +
       "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
-      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then use the guarded `workspace_write_file` or `workspace_edit_file` tools following WRITE.md's filing rules.\n" +
+      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
       "- `{}` — list memory systems you can write to, with current-project Spaces first.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
@@ -383,7 +528,7 @@ export function createSaveMemoryTool(
             );
           }
           const resolved = await resolveMemoryWorkspaceTargets(accessible);
-          if (accessible.length === 1) {
+          if (accessible.length === 1 && resolved[0].target) {
             console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
             return renderSingleSystemGuide(
               resolved[0].row,
@@ -520,29 +665,25 @@ function memoryWriteScopeLabel(
   return labels.join(", ");
 }
 
-/** Read WRITE.md for a system; fallback message if missing. The fallback names
- *  the canonical inbox path, which differs by layout: legacy engrams file at
- *  the root `inbox/`, modern systems under `memory/inbox/`. */
-function readWriteMd(systemRoot: string, isLegacyEngram: boolean): string {
+/** Read WRITE.md for a system; fallback guidance uses the inbox path already
+ * resolved from the registered physical layout. */
+function readWriteMd(systemRoot: string, inboxPath: string): string {
   const writePath = path.join(systemRoot, "WRITE.md");
   try {
     return require("fs").readFileSync(writePath, "utf8") as string;
   } catch {
-    const inbox = isLegacyEngram ? "`inbox/`" : "`memory/inbox/`";
-    return `_(WRITE.md missing from this system. Apply minimal filing: drop content into ${inbox} with a dated filename like \`YYYY-MM-DD-short-slug.md\`. Consider creating WRITE.md to capture the filing rules going forward.)_`;
+    return `_(WRITE.md is missing. Apply safe minimal filing: put ordinary content in \`${inboxPath}/\` with a dated filename such as \`YYYY-MM-DD-short-slug.md\`. Do not invent a taxonomy; Engram maintains the filing contract during sleep.)_`;
   }
 }
 
-/** Read READ.md for a system; fallback message if missing. The guide includes
- *  both READ and WRITE because filing correctly needs the layout context
- *  (which categories exist, where events live) from READ alongside the
- *  filing rules in WRITE. */
+/** Read READ.md for recall context. Missing routing never justifies inventing
+ *  a structure during an ordinary save; the inbox remains safe. */
 function readReadMd(systemRoot: string): string {
   const readPath = path.join(systemRoot, "READ.md");
   try {
     return require("fs").readFileSync(readPath, "utf8") as string;
   } catch {
-    return "_(READ.md missing from this system. Without it you can't see the layout — proceed cautiously and follow WRITE.md alone.)_";
+    return "_(READ.md is missing. Use the inbox for ordinary durable notes and leave structure repair to Engram.)_";
   }
 }
 
@@ -570,8 +711,8 @@ function renderWorkspaceTarget(
     JSON.stringify(parameters, null, 2),
     "```",
     target.basePath
-      ? "  Use this exact `workspaceId` and `basePath`. Replace only the `path` placeholder with the destination selected from WRITE.md."
-      : "  This Memory root is the Workspace root, so omit `basePath`. Replace only the `path` placeholder with the destination selected from WRITE.md.",
+      ? `  Use this exact \`workspaceId\` and \`basePath\`. Replace the dated filename for an ordinary inbox note.${target.libraryPath ? ` Use \`${target.libraryPath}/\` only for an intact source or reference file.` : " This Space has no established library route; admit an intact source through the inbox and do not create a library folder."}`
+      : `  This Memory root is the Workspace root, so omit \`basePath\`. Replace the dated filename for an ordinary inbox note.${target.libraryPath ? ` Use \`${target.libraryPath}/\` only for an intact source or reference file.` : " This Space has no established library route; admit an intact source through the inbox and do not create a library folder."}`,
   ];
 }
 
@@ -582,8 +723,8 @@ function renderSingleSystemGuide(
 ): string {
   const lines: string[] = [];
   const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
-  const settings = readSettings(row.system_root);
-  const styleSkill = settings.memory_write_skill;
+  const writeMd = readWriteMd(row.system_root, target.inboxPath);
+  const isNewEngramSpace = writeContractRequiresEngramCleanup(writeMd);
   lines.push(`# Memory System: ${title}`);
   lines.push("");
   lines.push(WARNING_LINE);
@@ -595,18 +736,14 @@ function renderSingleSystemGuide(
   if (row.categories.length > 0) {
     lines.push(`- **Categories**: ${row.categories.join(", ")}`);
   }
-  if (styleSkill) {
-    lines.push(`- **Write protocol skill**: \`${styleSkill}\` — load with \`skills_load\` for the canonical writer rules. WRITE.md below carries this system's local tweaks (if any).`);
-  }
   // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
   // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
   // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
-  const indexedRoot = row.is_legacy_engram ? row.system_root : `${row.system_root}/memory`;
-  const indexLabel = row.is_legacy_engram ? "root" : "`memory/`";
-  const outsideLabel = row.is_legacy_engram
-    ? "root-level files, `engram/`, `inbox/`"
-    : "`memory/` siblings";
-  lines.push(`- **Fold-indexed zone**: everything under \`${indexedRoot}\` is indexed for semantic search. Anything outside ${indexLabel} (\`system/\`, ${outsideLabel}, \`suggestions/\`) is NOT indexed.`);
+  if (row.is_legacy_engram) {
+    lines.push(`- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`);
+  } else {
+    lines.push(`- **Fold-indexed zone**: everything under \`${row.system_root}/memory\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`);
+  }
   if (row.audience === "public") {
     lines.push("");
     lines.push(PUBLIC_NOTE);
@@ -620,48 +757,26 @@ function renderSingleSystemGuide(
   lines.push("");
   lines.push("---");
   lines.push("");
-  lines.push(
-    styleSkill
-      ? `## WRITE.md (system-specific overrides — the canonical rules live in the \`${styleSkill}\` skill)`
-      : "## WRITE.md (filing rules — read in full before saving)",
-  );
+  lines.push("## WRITE.md (note format and inbox guidance — read before saving)");
   lines.push("");
-  lines.push(readWriteMd(row.system_root, row.is_legacy_engram));
+  lines.push(writeMd);
   lines.push("");
   lines.push("---");
   lines.push("");
   lines.push("## How to save");
   lines.push("");
-  // Legacy engrams keep inbox/concepts at the system root (or under engram/);
-  // modern systems nest everything under memory/. Keep the path guidance in
-  // step "decide the destination" consistent with the Fold-indexed zone above.
-  const destGuidance = row.is_legacy_engram
-    ? "Most entries land in `inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `concepts/<cat>/` or `events/`. Everything under the system root is indexed except `system/` and `suggestions/`."
-    : "Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.";
-  if (styleSkill) {
-    lines.push(
-      `1. If you haven't already, \`skills_load({ name: "${styleSkill}" })\` to get the canonical writer protocol. Then apply any local overrides in WRITE.md above.`,
-    );
-    lines.push(
-      `2. Decide the destination path inside the system root. ${destGuidance}`,
-    );
-    lines.push(
-      "3. Use the guarded `workspace_write_file` tool to create the file, or `workspace_edit_file` to update an existing file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless the skill or WRITE.md says otherwise.",
-    );
-    lines.push(
-      "4. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit WRITE.md to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
-    );
-  } else {
-    lines.push(
-      `1. Decide the destination path inside the system root per WRITE.md. ${destGuidance}`,
-    );
-    lines.push(
-      "2. Use the guarded `workspace_write_file` tool to create the file, or `workspace_edit_file` to update an existing file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
-    );
-    lines.push(
-      "3. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit `WRITE.md` to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
-    );
+  const destGuidance = target.libraryPath
+    ? `Create ordinary durable notes only in \`${target.inboxPath}/\`. Put intact retained source or reference files only in \`${target.libraryPath}/\`.`
+    : `Create ordinary durable notes only in \`${target.inboxPath}/\`. This Space has no established library route, so admit an intact source through that inbox and let Engram file it; do not invent a library folder.`;
+  if (isNewEngramSpace) {
+    lines.push("This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit READ/WRITE; Engram will establish the shape during sleep.");
+    lines.push("");
   }
+  lines.push(`1. Read READ.md and WRITE.md for purpose, audience and note format. They do not authorise another destination for new files.`);
+  lines.push(`2. ${destGuidance}`);
+  lines.push("3. Use guarded `workspace_write_file` to create the file. Use a dated, kebab-case filename such as `YYYY-MM-DD-short-slug.md` for an ordinary note.");
+  lines.push("4. Use `workspace_edit_file` only for a small, clear correction to an existing durable memory file. If the target is uncertain, create an inbox note instead.");
+  lines.push("5. Do not create files elsewhere, move or delete files, edit READ/WRITE/NOTES/system, or reshape the Space. Engram owns that maintenance during sleep.");
   lines.push("");
   lines.push(
     "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",
@@ -670,21 +785,23 @@ function renderSingleSystemGuide(
 }
 
 function renderSystemList(
-  entries: Array<{ row: MemorySystemRow; target: MemoryWorkspaceTarget }>,
+  entries: MemoryWorkspaceResolution[],
   agentId?: string,
   policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
 ): string {
   const lines: string[] = [];
-  lines.push(`# Writable Memory Systems (${entries.length})`);
+  const availableCount = entries.filter((entry) => entry.target).length;
+  const unavailableCount = entries.length - availableCount;
+  lines.push(`# Writable Memory Systems (${availableCount} available${unavailableCount ? `, ${unavailableCount} unavailable` : ""})`);
   lines.push("");
   lines.push(WARNING_LINE);
   lines.push("");
   lines.push(
-    "Each system has its own WRITE.md filing rules. Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` to get its full WRITE.md.",
+    "Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` for its guarded inbox target and library guidance.",
   );
   lines.push("For project-specific knowledge, prefer a **current project** Memory Space. Use **primary agent** for personal, cross-project or role-specific knowledge.");
   lines.push("");
-  entries.forEach(({ row, target }, i) => {
+  entries.forEach(({ row, target, error }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
     lines.push(`## ${i + 1}. \`${row.slug}\``);
     if (row.purpose) {
@@ -693,7 +810,11 @@ function renderSystemList(
     lines.push("");
     lines.push(`- **Writable through**: ${memoryWriteScopeLabel(row, agentId, policies)}`);
     lines.push(`- **Root**: \`${row.system_root}\``);
-    lines.push(...renderWorkspaceTarget(target));
+    if (target) {
+      lines.push(...renderWorkspaceTarget(target));
+    } else {
+      lines.push(`- **Guarded target unavailable**: ${error?.message ?? "Ask the operator to inspect this Memory Space."}`);
+    }
     lines.push(`- **Audience**: ${audienceTag}`);
     if (row.categories.length > 0) {
       lines.push(`- **Categories**: ${row.categories.join(", ")}`);
@@ -708,7 +829,7 @@ function renderSystemList(
   lines.push(
     "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's WRITE.md.",
   );
-  lines.push("3. Read WRITE.md, decide the destination path, then use guarded `workspace_write_file` to create it or `workspace_edit_file` to update an existing file.");
+  lines.push("3. Create ordinary durable notes only in the returned inbox path. Use the library only for an intact retained source/reference file, or make a small clear edit to an existing durable memory file.");
   lines.push("");
   const hasPublic = entries.some(({ row }) => row.audience === "public");
   if (hasPublic) {

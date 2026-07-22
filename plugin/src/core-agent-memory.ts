@@ -4,8 +4,9 @@
  * On a fresh install, each core agent gets its own V2 memory system **inside
  * the agent's own workspace** at `<agent-ws>/memory/` (system_root), with the
  * Fold-indexed content at `<agent-ws>/memory/memory/`. The system follows the
- * standard two-zone layout (`system/` + `memory/`) with the appropriate
- * `memory_write_skill` baked into `system/settings.json`.
+ * neutral skeleton (`system/` + `memory/`). Engram derives the
+ * useful filing structure during the first sleep instead of provisioning a
+ * guessed category map.
  *
  * Idempotent — if a slug is already registered (because an upgraded install
  * already has a memory system for that agent) this module skips it. The
@@ -20,14 +21,21 @@ import * as path from "path";
 import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
 import {
   getMemorySystem,
+  purposeFromReadme,
   registerMemorySystem,
   writeSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
-  DEFAULT_ZONES,
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
+import {
+  ensureNewMemorySpaceDirectories,
+  newMemorySpaceReadContract,
+  newMemorySpaceSummary,
+  newMemorySpaceWriteContract,
+  newMemorySpaceZones,
+} from "./memory-system-scaffold.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
 import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
@@ -44,16 +52,8 @@ interface CoreMemorySpec {
   ownerAgent: string;
   /** Registry slug for this memory system. Matches the workspace folder name. */
   slug: string;
-  /** memory_write_skill stored in settings.json. */
-  styleSkill: string;
-  /** Concept categories scaffolded under memory/concepts/<cat>/. */
-  categories: string[];
   /** Body of README.md. */
   readme: string;
-  /** Body of READ.md. */
-  read: string;
-  /** Body of WRITE.md. Kept short — the style skill is the canonical source. */
-  write: string;
   /** Older slugs previously used by upgraded installs for this owner.
    *  Provisioning skips when ANY of these alternative slugs is registered,
    *  preventing duplicate memory systems on installs that already have one
@@ -64,83 +64,21 @@ interface CoreMemorySpec {
 const CORE_SPECS: CoreMemorySpec[] = [
   {
     ...CORE_PRIMARY_MEMORY_IDENTITIES.main,
-    styleSkill: "memory-style-personal-notebook",
-    categories: ["people", "places", "projects", "preferences", "ideas"],
     readme:
       "# Main's personal notebook\n\n" +
-      "Private memory for the operator's main agent. People, preferences, places, projects, ideas — anything the operator wants their assistant to recall across sessions. Internal only; never customer-facing.\n\n" +
-      "Filing protocol is described by the `memory-style-personal-notebook` skill (loaded by save_memory). Local overrides live in WRITE.md.\n",
-    read:
-      "# READ — main's personal notebook\n\n" +
-      "## Layout\n\n" +
-      "- `memory/inbox/` — fast-capture notes awaiting consolidation.\n" +
-      "- `memory/concepts/people/` — friends, family, contacts.\n" +
-      "- `memory/concepts/places/` — locations, cafes, travel destinations.\n" +
-      "- `memory/concepts/projects/` — what the operator is working on.\n" +
-      "- `memory/concepts/preferences/` — tastes, defaults, biases.\n" +
-      "- `memory/concepts/ideas/` — things to revisit.\n" +
-      "- `memory/events/<YYYY>/<MM>/` — dated entries.\n" +
-      "- `memory/library/` — saved articles, recipes, references.\n\n" +
-      "Only `memory/` is Fold-indexed. `system/` is operator config and is never searched.\n\n" +
-      "## Cross-link convention\n\n" +
-      "`[[name]]` linking by file slug. Broken links are tolerated; sleep cleans them up.\n",
-    write:
-      "# WRITE — main's personal notebook\n\n" +
-      "**Canonical writer protocol:** the `memory-style-personal-notebook` skill. Load it (`skills_load`) before saving — that's where the filing rules, naming conventions, voice and sleep cadence live.\n\n" +
-      "Local overrides for this system: _(none yet — add here if main develops a system-specific convention.)_\n",
+      "Private memory for the operator's main agent. It keeps durable personal, project and working context that the operator wants their assistant to recall across sessions. Internal only; never customer-facing.\n",
   },
   {
     ...CORE_PRIMARY_MEMORY_IDENTITIES.coordinator,
-    styleSkill: "memory-style-agent-history",
-    categories: [
-      "projects",
-      "workers",
-      "decisions",
-      "workflows",
-      "problems",
-    ],
     readme:
       "# Coordinator memory\n\n" +
-      "Orchestration history for the coordinator agent. Tracks active projects, worker observations, common problems, and decisions made while delegating work. Internal only.\n\n" +
-      "Filing protocol comes from the `memory-style-agent-history` skill.\n",
-    read:
-      "# READ — coordinator memory\n\n" +
-      "## Layout\n\n" +
-      "- `memory/inbox/` — fast-capture mid-job observations.\n" +
-      "- `memory/concepts/projects/` — active and past orchestrations.\n" +
-      "- `memory/concepts/workers/` — what each agent is good at, recent performance.\n" +
-      "- `memory/concepts/decisions/` — why a particular delegation was made.\n" +
-      "- `memory/concepts/workflows/` — repeatable orchestration patterns.\n" +
-      "- `memory/concepts/problems/` — recurring failure modes, symptom + fix.\n" +
-      "- `memory/events/<YYYY>/<MM>/` — dated job summaries.\n\n" +
-      "Only `memory/` is Fold-indexed. `system/` is operator config and is never searched.\n",
-    write:
-      "# WRITE — coordinator memory\n\n" +
-      "**Canonical writer protocol:** the `memory-style-agent-history` skill. Load it (`skills_load`) before saving.\n\n" +
-      "Local overrides for this system: _(none yet — add here if coordinator develops a system-specific convention.)_\n",
+      "Private orchestration memory for the coordinator agent. It retains durable project, delegation, worker and problem-solving context across sessions. Internal only.\n",
   },
   {
     ...CORE_PRIMARY_MEMORY_IDENTITIES.general,
-    styleSkill: "memory-style-agent-history",
-    categories: ["tasks", "workflows", "lessons", "problems"],
     readme:
       "# General worker memory\n\n" +
-      "Long-form memory for the general worker. Tracks lessons from routine tasks, common workflows, and problems hit + fixed across throwaway jobs. Internal only.\n\n" +
-      "Filing protocol comes from the `memory-style-agent-history` skill.\n",
-    read:
-      "# READ — general worker memory\n\n" +
-      "## Layout\n\n" +
-      "- `memory/inbox/` — fast-capture observations.\n" +
-      "- `memory/concepts/tasks/` — recurring tasks + how they go.\n" +
-      "- `memory/concepts/workflows/` — repeatable steps for common requests.\n" +
-      "- `memory/concepts/lessons/` — what worked, what didn't.\n" +
-      "- `memory/concepts/problems/` — symptom + fix entries.\n" +
-      "- `memory/events/<YYYY>/<MM>/` — dated job summaries.\n\n" +
-      "Only `memory/` is Fold-indexed. `system/` is operator config and is never searched.\n",
-    write:
-      "# WRITE — general worker memory\n\n" +
-      "**Canonical writer protocol:** the `memory-style-agent-history` skill. Load it (`skills_load`) before saving.\n\n" +
-      "Local overrides for this system: _(none yet — add here if general develops a system-specific convention.)_\n",
+      "Private memory for the general worker. It retains durable task, workflow and problem-solving context learned across jobs. Internal only.\n",
   },
 ];
 
@@ -162,7 +100,7 @@ async function writeIfMissing(p: string, body: string): Promise<boolean> {
 async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const workspace = memWorkspacePath(spec.slug);
   const wsName = `${titleCase(spec.ownerAgent)} Memory`;
-  const wsDescription = `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent (style: ${spec.styleSkill}).`;
+  const wsDescription = `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent.`;
   try {
     const existing = await workspaceFindByLocalPath(workspace);
     if (!existing) return;
@@ -205,30 +143,21 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const workspace = agentWs;                        // already-registered container
   const systemRoot = path.join(agentWs, "memory");  // the memory system root
   const systemDir = path.join(systemRoot, "system");
-  const memoryDir = path.join(systemRoot, "memory");
-  const inboxDir = path.join(memoryDir, "inbox");
-  const conceptsDir = path.join(memoryDir, "concepts");
-  const libraryDir = path.join(memoryDir, "library");
-  const eventsDir = path.join(memoryDir, "events");
-  const userDir = path.join(memoryDir, "user");
-
-  await fs.mkdir(systemDir, { recursive: true });
-  await fs.mkdir(inboxDir, { recursive: true });
-  await fs.mkdir(libraryDir, { recursive: true });
-  await fs.mkdir(eventsDir, { recursive: true });
-  await fs.mkdir(userDir, { recursive: true });
-  if (spec.categories.length > 0) {
-    await fs.mkdir(conceptsDir, { recursive: true });
-    for (const c of spec.categories) {
-      await fs.mkdir(path.join(conceptsDir, c), { recursive: true });
-    }
-  }
+  await ensureNewMemorySpaceDirectories(systemRoot);
 
   // Contract files — never overwrite existing.
   const wrote: string[] = [];
+  const purpose = purposeFromReadme(spec.readme);
+  if (!purpose) throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
   if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) wrote.push("README.md");
-  if (await writeIfMissing(path.join(systemRoot, "READ.md"), spec.read)) wrote.push("READ.md");
-  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), spec.write)) wrote.push("WRITE.md");
+  if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
+    wrote.push("SUMMARY.md");
+  }
+  if (await writeIfMissing(
+    path.join(systemRoot, "READ.md"),
+    newMemorySpaceReadContract(purpose),
+  )) wrote.push("READ.md");
+  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) wrote.push("WRITE.md");
 
   // access.json — owner-only by default. Operator can grant other agents
   // read or search-default later via the Memories UI.
@@ -245,11 +174,11 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     wrote.push("system/access.json");
   }
 
-  // settings.json — sleep defaults + memory_write_skill pointing at the style skill.
+  // settings.json — sleep defaults plus neutral first-run structure authority.
   const settings: MemorySystemSettings = {
     sleep: { ...DEFAULT_SETTINGS.sleep },
-    memory_write_skill: spec.styleSkill,
-    zones: DEFAULT_ZONES.map((z) => ({ ...z })),
+    memory_write_skill: null,
+    zones: newMemorySpaceZones(),
     space_kind: "agent",
     owner_agent_id: spec.ownerAgent,
   };
@@ -275,7 +204,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   applySettingsToRow(spec.slug);
   emitMemorySystemsUpdated(spec.slug, { action: "create" });
   log.info(
-    `[memory-systems] core-memory: provisioned '${spec.slug}' owner=${spec.ownerAgent} style=${spec.styleSkill} files=${wrote.length}`,
+    `[memory-systems] core-memory: provisioned '${spec.slug}' owner=${spec.ownerAgent} files=${wrote.length}`,
   );
 
   // Best-effort: give the new memory its own Fold project so it's searchable

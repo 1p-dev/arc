@@ -11,7 +11,7 @@ export type EngramMutationRequest =
 type ResolvedPathPolicy = {
   relativeToIndex: string | null;
   zone: EngramTargetBinding["zones"][number] | null;
-  contract: "read" | "write" | "notes" | "legacy-index" | null;
+  contract: "summary" | "read" | "write" | "notes" | "legacy-index" | null;
 };
 
 function normaliseTargetPath(raw: unknown): string {
@@ -35,13 +35,27 @@ function indexedRelativePath(binding: EngramTargetBinding, targetPath: string): 
   return targetPath.slice(binding.indexedRoot.length + 1);
 }
 
+function targetPathIsExcluded(binding: EngramTargetBinding, targetPath: string): boolean {
+  const comparableTarget = process.platform === "win32" ? targetPath.toLowerCase() : targetPath;
+  return binding.excludedRoots.some((rootValue) => {
+    const comparableRoot = process.platform === "win32" ? rootValue.toLowerCase() : rootValue;
+    return comparableTarget === comparableRoot || comparableTarget.startsWith(`${comparableRoot}/`);
+  });
+}
+
 function resolvePathPolicy(
   binding: EngramTargetBinding,
   rawPath: unknown,
 ): ResolvedPathPolicy & { targetPath: string } {
   const targetPath = normaliseTargetPath(rawPath);
+  if (targetPathIsExcluded(binding, targetPath)) {
+    return { targetPath, relativeToIndex: null, zone: null, contract: null };
+  }
   if (targetPath === "READ.md") {
     return { targetPath, relativeToIndex: null, zone: null, contract: "read" };
+  }
+  if (targetPath === "SUMMARY.md") {
+    return { targetPath, relativeToIndex: null, zone: null, contract: "summary" };
   }
   if (targetPath === "WRITE.md") {
     return { targetPath, relativeToIndex: null, zone: null, contract: "write" };
@@ -63,9 +77,14 @@ function resolvePathPolicy(
     [...binding.zones]
       .filter(
         (candidate) =>
-          relativeToIndex === candidate.path || relativeToIndex.startsWith(`${candidate.path}/`),
+          candidate.path === "*" ||
+          relativeToIndex === candidate.path ||
+          relativeToIndex.startsWith(`${candidate.path}/`),
       )
-      .sort((left, right) => right.path.length - left.path.length)[0] ?? null;
+      .sort((left, right) =>
+        (right.path === "*" ? -1 : right.path.length) -
+        (left.path === "*" ? -1 : left.path.length),
+      )[0] ?? null;
   return { targetPath, relativeToIndex, zone, contract: null };
 }
 

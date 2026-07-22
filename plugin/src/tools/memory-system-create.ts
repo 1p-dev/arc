@@ -1,7 +1,7 @@
 /**
  * memory_system_create — create a new memory system end-to-end.
  *
- * Writes the two-zone folder shape + the four contract files at
+ * Writes the neutral skeleton and root documents at
  * <workspace_path>/memories/<slug>/, then registers the system in the
  * SQLite memory_systems table. Used by the `memory-system` create skill
  * once the agent has the operator's plain-English description.
@@ -11,9 +11,9 @@
  * systems keep their existing homes — the registry is path-based, so old and
  * new coexist and no migration is required.
  *
- * The agent decides shape (folders, categories, write protocol) from the
- * operator's words. This tool is the commit step — file IO + registration
- * in one call, with idempotency.
+ * The creator records purpose and scope, but does not guess a taxonomy. New
+ * spaces start with inbox/library intake and a provisional WRITE marker;
+ * Engram establishes the useful shape during the first sleep pass.
  *
  * Every create auto-attaches a Fold project and verifies initial indexing.
  * Runtime visibility then follows canonical primary ownership or the explicit
@@ -28,14 +28,25 @@ import {
   getMemorySystem,
   contractFilesPresent,
   parseAccessJson,
+  purposeFromReadme,
+  readSettingsForSleep,
   writeSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
-  DEFAULT_ZONES,
   MEMORY_SYSTEM_SLUG_RE,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
+import {
+  NEW_ENGRAM_SPACE_WRITE_MARKER,
+  ensureNewMemorySpaceDirectories,
+  newMemorySpaceReadContract,
+  newMemorySpaceSummary,
+  newMemorySpaceWriteContract,
+  newMemorySpaceZones,
+  repairedMemorySpaceReadContract,
+  writeContractRequiresEngramCleanup,
+} from "../memory-system-scaffold.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
 import {
@@ -89,10 +100,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
     name: "memory_system_create",
     label: "Create Memory System",
     description:
-      "Commit an agreed Memory Space. A first in-workspace agent Memory becomes that agent's canonical primary and follows only its owner. Every shared Memory Space requires an explicit project or global scope plus use/manage policy; manage is never chosen silently. The tool writes the Memory contracts, registers the space and attaches Fold. Idempotent on slug: refreshes stay in place and never overwrite existing contract files.",
+      "Commit an agreed Memory Space without guessing its eventual filing structure. A new space starts with memory/inbox, memory/library, system metadata and provisional read/write contracts; Engram shapes it during its first sleep. A first in-workspace agent Memory becomes that agent's canonical primary and follows only its owner. Every shared Memory Space requires an explicit project or global scope plus use/manage policy; manage is never chosen silently. Idempotent on slug: refreshes stay in place and never overwrite existing files.",
     parameters: {
       type: "object",
-      required: ["slug", "title", "audience", "readme", "read", "write", "categories"],
+      required: ["slug", "title", "audience", "readme"],
       properties: {
         slug: {
           type: "string",
@@ -113,25 +124,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         readme: {
           type: "string",
           description:
-            "Full body of README.md. Lead with a short paragraph that explains what this memory remembers and for whom — this becomes the routing 'purpose' that memory_save uses to pick a destination.",
+            "Full body of README.md. Lead with a short paragraph that explains what this memory remembers and for whom. This becomes the routing purpose used to select a destination. Do not invent folders or a structure map; Engram will derive those from real material.",
         },
-        read: {
+        summary: {
           type: "string",
           description:
-            "Full body of READ.md — the consumer contract. Cover: structure map (what's in each folder), Fold project slug if attached, category index, cross-link convention, voice expectations.",
-        },
-        write: {
-          type: "string",
-          description:
-            "Body of WRITE.md. **Behaviour depends on `style_skill`:**\n" +
-            "- If `style_skill` IS set: keep this SHORT. WRITE.md should point at the skill as the canonical source and only carry system-specific overrides or notes (e.g. 'in this system we sub-shard `people/` by team' or 'don't save quarterly revenue figures'). The skill is the writer protocol; WRITE.md is local deltas.\n" +
-            "- If `style_skill` is NOT set: pass the full bespoke writer contract — write protocol (inbox-first / direct / hybrid), category catalogue with one-liners, naming, filing decision rules, folder hygiene, dedup. For public systems include a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).",
-        },
-        categories: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Subfolders to scaffold under memory/concepts/. One name per category (e.g. ['features', 'how-to', 'troubleshooting']). Use [] if the system has no concepts folder (e.g. a flat document archive).",
+            "One or two short sentences describing the Memory Space and what it contains. Written verbatim to SUMMARY.md for agent search results. Omit only when README.md already begins with an equally suitable short purpose paragraph.",
         },
         access: {
           type: "object",
@@ -148,26 +146,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           description:
             "Optional. EXISTING Fold project slug to bind instead of the automatic attach. Omit in the normal case: every new system gets its own Fold project attached and index-verified at create — a memory system without Fold is invisible to context_search and near-useless for recall.",
         },
-        extra_folders: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Optional. Extra top-level folders to create under memory/ in addition to the standard inbox/, concepts/, library/. Use for shapes like events/, sessions/, decisions/ etc. that the agreed contract calls for. inbox/ is created automatically and does not need to appear here.",
-        },
         settings: {
           type: "object",
           description:
-            "Optional. Per-system settings.json. Shape: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true }, memory_write_skill: 'memory-style-agent-history' }`. Sleep thresholds default to 10/60/enabled. `memory_write_skill` (optional) names a `memory-style-*` skill that becomes the canonical writer protocol — see the `style_skill` param.",
-        },
-        style_skill: {
-          type: "string",
-          description:
-            "Optional. Name of a `memory-style-*` skill that describes the writer protocol for this system (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook', 'memory-style-support-kb'). When set, the skill is the canonical source of filing rules — save_memory pulls it alongside the system's WRITE.md. Pass this when the system fits one of the standard style shapes; pass a custom WRITE.md without style_skill when the system is bespoke.",
-        },
-        include_suggestions: {
-          type: "boolean",
-          description:
-            "Optional. If true, create a top-level suggestions/ folder (outside Fold-indexed memory/) where sandboxed/customer-facing bots can log observations without their writes appearing in their own context_search. Default: true for audience='public', false for audience='internal'.",
+            "Optional sleep settings. Shape: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true } }`. Thresholds default to 10 files, 60 minutes and enabled. Structure and zone policy are platform-managed during bootstrap.",
         },
         owner_agent: {
           type: "string",
@@ -216,17 +198,28 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           );
         }
         const readmeBody = typeof params.readme === "string" ? params.readme : "";
-        const readMd = typeof params.read === "string" ? params.read : "";
-        const writeMd = typeof params.write === "string" ? params.write : "";
-        if (!readmeBody || !readMd || !writeMd) {
-          return err("missing_files", "readme, read, and write are all required and must be non-empty");
+        if (!readmeBody) {
+          return err("missing_files", "readme is required and must be non-empty");
         }
         // Title is the single source of truth for the display name: write it as the
         // README's LEADING `# ` heading (replacing whatever heading the agent led
         // with) so titleFromReadme can never fall through to a `## Summary` section.
         const readme = withTitleHeading(readmeBody, title);
-        const categories = Array.isArray(params.categories) ? (params.categories as unknown[]).filter((c) => typeof c === "string") as string[] : [];
-        const extraFolders = Array.isArray(params.extra_folders) ? (params.extra_folders as unknown[]).filter((c) => typeof c === "string") as string[] : [];
+        const purpose = purposeFromReadme(readme);
+        const suppliedSummary = typeof params.summary === "string" ? params.summary.trim() : "";
+        const summaryText = suppliedSummary || purpose;
+        if (!summaryText) {
+          return err(
+            "missing_summary",
+            "summary is required when README.md has no short purpose paragraph. Use one or two sentences describing the Memory Space and what it contains.",
+          );
+        }
+        const summaryMd = newMemorySpaceSummary(summaryText);
+        const existingRow = getMemorySystem(slug);
+        const readMd = existingRow
+          ? repairedMemorySpaceReadContract(purpose ?? undefined)
+          : newMemorySpaceReadContract(purpose ?? undefined);
+        const writeMd = newMemorySpaceWriteContract();
 
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
         const ownerAgent = typeof params.owner_agent === "string" && params.owner_agent.trim()
@@ -235,20 +228,31 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
 
         // Placement (migration-free — the registry is path-based, so new and
         // legacy systems coexist):
-        //   1. explicit workspace_path → there, under `memories/<slug>`.
-        //   2. an agent's PRIMARY memory → inside the agent's OWN workspace at
+        //   1. an existing registry row → its current root, unconditionally.
+        //   2. explicit workspace_path → there, under `memories/<slug>`.
+        //   3. an agent's PRIMARY memory → inside the agent's OWN workspace at
         //      `<agent-ws>/memory` (resolved from the agent's registered path),
         //      when that agent has no in-workspace memory yet. Same home as
         //      core-agent provisioning — that's where a forge agent's first
         //      memory lands.
-        //   3. otherwise → the shared, pinned "Memory systems" workspace.
+        //   4. otherwise → the shared, pinned "Memory systems" workspace.
         // `owner_agent` drives access/ownership; it only steers LOCATION for the
         // agent's first (primary) memory — extras fall through to the shared home.
         const explicitWs = typeof params.workspace_path === "string" && params.workspace_path ? params.workspace_path : null;
         const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
         let wsPath: string;
         let systemRoot: string;
-        if (explicitWs) {
+        if (existingRow) {
+          const requestedRoot = explicitWs ? path.join(explicitWs, "memories", slug) : null;
+          if (requestedRoot && path.resolve(requestedRoot) !== path.resolve(existingRow.system_root)) {
+            return err(
+              "exists_elsewhere",
+              `memory system "${slug}" already lives at ${existingRow.system_root}; create refreshes in place and never moves a system. To relocate it, move the files and re-point the index (fold_relocate / the migrate-memory-systems path).`,
+            );
+          }
+          wsPath = existingRow.workspace_path;
+          systemRoot = existingRow.system_root;
+        } else if (explicitWs) {
           wsPath = explicitWs;
           systemRoot = path.join(wsPath, "memories", slug);
         } else if (agentWs && !existsSync(path.join(agentWs, "memory"))) {
@@ -262,27 +266,43 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           return err("missing_workspace", "workspace_path is required (no default available in this context)");
         }
 
-        // Re-create semantics: an existing registered system is refreshed IN
-        // PLACE — placement is never re-derived for a live slug. Placement
+        // Re-create semantics: every existing registered system is refreshed
+        // IN PLACE, even if a contract file is missing. Placement
         // depends on transient state (does the owner agent exist yet? does
         // <agent-ws>/memory exist?), so a second create for the same slug can
         // resolve to a DIFFERENT home; honouring that would silently split
         // the system from its Fold index (live incident: easy-support-kb was
         // created once before its agent existed and once after — new files
         // landed in the new home while Fold kept indexing the abandoned one).
-        // An explicit workspace_path that disagrees with the registered home
-        // is a MOVE, which this tool does not do — fail loudly instead.
-        const existingRow = getMemorySystem(slug);
-        if (existingRow && contractFilesPresent(existingRow.system_root)) {
-          if (explicitWs && path.join(explicitWs, "memories", slug) !== existingRow.system_root) {
+        // Contract completeness controls only whether missing scaffold files
+        // may be repaired. It never controls the registered root.
+        const settingsFilePath = path.join(systemRoot, "system", "settings.json");
+        const existingSettingsMissing = Boolean(existingRow && !existsSync(settingsFilePath));
+        if (existingRow && !existingSettingsMissing) {
+          let existingSettings: MemorySystemSettings;
+          try {
+            existingSettings = readSettingsForSleep(systemRoot);
+          } catch (error) {
             return err(
-              "exists_elsewhere",
-              `memory system "${slug}" already lives at ${existingRow.system_root}; create refreshes in place and never moves a system. To relocate it, move the files and re-point the index (fold_relocate / the migrate-memory-systems path).`,
+              "existing_settings_invalid",
+              `Memory Space "${slug}" has an invalid settings file. Create will not overwrite it or refresh the registry: ${error instanceof Error ? error.message : String(error)}`,
             );
           }
-          wsPath = existingRow.workspace_path;
-          systemRoot = existingRow.system_root;
+          if (
+            existingSettings.space_kind !== existingRow.space_kind ||
+            existingSettings.owner_agent_id !== existingRow.owner_agent_id
+          ) {
+            return err(
+              "existing_settings_identity_mismatch",
+              `Memory Space "${slug}" has conflicting ownership metadata in its registry and settings file. Repair that conflict through Memory Space management before refreshing it.`,
+            );
+          }
         }
+        const refreshingExisting = Boolean(
+          existingRow &&
+          contractFilesPresent(existingRow.system_root) &&
+          !existingSettingsMissing,
+        );
         const inferredAgentPrimary = Boolean(
           ownerAgent &&
           agentWs &&
@@ -414,77 +434,29 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         }
 
-        const includeSuggestions = typeof params.include_suggestions === "boolean"
-          ? params.include_suggestions
-          : audience === "public";
-
-        await fs.mkdir(systemRoot, { recursive: true });
-
-        // Layout:
-        //   <root>/system/                — operator internals: access.json,
-        //                                   settings.json, changelog.md,
-        //                                   sleep-log.md. Never searched.
-        //   <root>/memory/                — Fold-indexed, consumer-visible.
-        //     memory/inbox/               — pending entries (Fold-indexed so
-        //                                   they're recallable from save time).
-        //     memory/concepts/<cats>/
-        //     memory/library/
-        //     memory/<extra-folders>/
-        //   <root>/suggestions/ (opt)     — bot-write channel, NOT Fold-indexed.
-        await fs.mkdir(path.join(systemRoot, "system"), { recursive: true });
-        const memoryDir = path.join(systemRoot, "memory");
-        await fs.mkdir(memoryDir, { recursive: true });
-        await fs.mkdir(path.join(memoryDir, "inbox"), { recursive: true });
-        await fs.mkdir(path.join(memoryDir, "library"), { recursive: true });
-        await fs.mkdir(path.join(memoryDir, "events"), { recursive: true });
-        // user/ — the operator's own drop space (organize-once zone; see settings.zones)
-        await fs.mkdir(path.join(memoryDir, "user"), { recursive: true });
-        if (categories.length > 0) {
-          await fs.mkdir(path.join(memoryDir, "concepts"), { recursive: true });
-          for (const c of categories) {
-            await fs.mkdir(path.join(memoryDir, "concepts", c), { recursive: true });
-          }
-        }
-        for (const extra of extraFolders) {
-          await fs.mkdir(path.join(memoryDir, extra), { recursive: true });
-        }
-        if (includeSuggestions) {
-          await fs.mkdir(path.join(systemRoot, "suggestions"), { recursive: true });
-        }
-
-        // settings.json — sleep thresholds + enabled flag + memory_write_skill
-        const styleSkillParam = typeof params.style_skill === "string" && params.style_skill.trim()
-          ? params.style_skill.trim()
-          : null;
-        const settingsStyleSkill = typeof (params.settings as any)?.memory_write_skill === "string" && (params.settings as any).memory_write_skill.trim()
-          ? (params.settings as any).memory_write_skill.trim()
-          : null;
+        // settings.json — sleep controls plus a neutral root policy that lets
+        // Engram establish an evidence-based taxonomy on the first pass.
         const settings: MemorySystemSettings = {
           sleep: {
-            threshold_files: typeof (params.settings as any)?.sleep?.threshold_files === "number" ? (params.settings as any).sleep.threshold_files : DEFAULT_SETTINGS.sleep.threshold_files,
-            threshold_minutes: typeof (params.settings as any)?.sleep?.threshold_minutes === "number" ? (params.settings as any).sleep.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
-            enabled: typeof (params.settings as any)?.sleep?.enabled === "boolean" ? (params.settings as any).sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
+            threshold_files: typeof (params.settings as any)?.sleep?.threshold_files === "number"
+              ? (params.settings as any).sleep.threshold_files
+              : existingRow?.threshold_files ?? DEFAULT_SETTINGS.sleep.threshold_files,
+            threshold_minutes: typeof (params.settings as any)?.sleep?.threshold_minutes === "number"
+              ? (params.settings as any).sleep.threshold_minutes
+              : existingRow?.threshold_minutes ?? DEFAULT_SETTINGS.sleep.threshold_minutes,
+            enabled: typeof (params.settings as any)?.sleep?.enabled === "boolean"
+              ? (params.settings as any).sleep.enabled
+              : existingRow?.sleep_enabled ?? DEFAULT_SETTINGS.sleep.enabled,
           },
-          // style_skill param wins over settings.memory_write_skill (the param
-          // is the dedicated knob; settings is the override slot)
-          memory_write_skill: styleSkillParam ?? settingsStyleSkill,
-          // Zones: honor a caller-supplied set, else the default
-          // (inbox/concepts/events curated, library sharded, user organize-once).
-          zones: Array.isArray((params.settings as any)?.zones)
-            ? (params.settings as any).zones
-            : DEFAULT_ZONES.map((z) => ({ ...z })),
+          memory_write_skill: null,
+          // A missing legacy settings file cannot safely be reinterpreted as a
+          // modern layout. Current/new Spaces use the neutral wildcard policy.
+          zones: existingRow?.is_legacy_engram ? null : newMemorySpaceZones(),
           // Ownership classification is platform-managed. Caller-supplied
           // settings cannot turn an extra/shared space into an agent primary.
           space_kind: isAgentPrimary ? "agent" : "shared",
           owner_agent_id: isAgentPrimary ? primaryOwnerAgentId : null,
         };
-        // Don't overwrite an existing settings.json (idempotency)
-        try {
-          await fs.access(path.join(systemRoot, "system", "settings.json"));
-        } catch {
-          writeSettings(systemRoot, settings);
-        }
-
         // Contract files — never overwrite existing
         const wrote: string[] = [];
         const skipped: string[] = [];
@@ -500,11 +472,59 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         }
 
-        await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
-        await writeIfMissing("READ.md", readMd.endsWith("\n") ? readMd : readMd + "\n");
-        await writeIfMissing("WRITE.md", writeMd.endsWith("\n") ? writeMd : writeMd + "\n");
-        // access.json lives under system/ — operator config, never searched.
-        await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
+        if (!refreshingExisting) {
+          // Layout:
+          //   <root>/system/                — operator internals; never searched.
+          //   <root>/memory/                — Fold-indexed, consumer-visible.
+          //     memory/inbox/               — ordinary durable intake.
+          //     memory/library/             — retained source/reference files.
+          // Engram creates later taxonomy only when real material justifies it.
+          if (existingRow) {
+            let existingRootIsDirectory = false;
+            try {
+              const existingRootStat = await fs.lstat(systemRoot);
+              existingRootIsDirectory = existingRootStat.isDirectory() && !existingRootStat.isSymbolicLink();
+            } catch {
+              existingRootIsDirectory = false;
+            }
+            if (!existingRootIsDirectory) {
+              return err(
+                "existing_root_missing",
+                `Memory Space "${slug}" is registered at ${systemRoot}, but that root is missing or unreadable. Create will not rebuild it; repair the registration or restore the Space first.`,
+              );
+            }
+          } else {
+            await ensureNewMemorySpaceDirectories(systemRoot);
+          }
+
+          // Do not overwrite settings or contracts when adopting a partial
+          // on-disk space. A healthy registered refresh performs no filesystem
+          // writes at all.
+          try {
+            await fs.access(path.join(systemRoot, "system", "settings.json"));
+          } catch {
+            writeSettings(systemRoot, settings);
+            wrote.push("system/settings.json");
+          }
+          const readWasMissing = existingRow && !existsSync(path.join(systemRoot, "READ.md"));
+          const writePath = path.join(systemRoot, "WRITE.md");
+          if (readWasMissing && existsSync(writePath)) {
+            const existingWrite = await fs.readFile(writePath, "utf8");
+            if (!writeContractRequiresEngramCleanup(existingWrite)) {
+              await fs.writeFile(
+                writePath,
+                `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n${existingWrite}`,
+                "utf8",
+              );
+              wrote.push("WRITE.md (cleanup marker)");
+            }
+          }
+          await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
+          await writeIfMissing("SUMMARY.md", summaryMd);
+          await writeIfMissing("READ.md", readMd);
+          await writeIfMissing("WRITE.md", writeMd);
+          await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
+        }
 
         // Register in SQLite. fold_project stays ABSENT unless the operator
         // explicitly named one: registerMemorySystem treats explicit null as
@@ -517,7 +537,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           workspace_path: wsPath,
           system_root: systemRoot,
           ...(foldProject ? { fold_project: foldProject } : {}),
-          is_legacy_engram: false,
+          is_legacy_engram: existingRow?.is_legacy_engram ?? false,
         });
         if (isAgentPrimary) {
           // Primary scope is derived from canonical ownership only. Remove
@@ -547,15 +567,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           audience,
           workspace: wsPath,
           system_root: systemRoot,
-          categories: categories.length,
-          extras: extraFolders.length,
-          suggestions: includeSuggestions,
           wrote: wrote.length,
           skipped: skipped.length,
           sleep_enabled: settings.sleep.enabled,
           threshold_files: settings.sleep.threshold_files,
           threshold_minutes: settings.sleep.threshold_minutes,
-          memory_write_skill: settings.memory_write_skill,
         });
         emitMemorySystemsUpdated(slug, { action: "create" });
 
@@ -595,10 +611,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         }
 
         // `created` must be honest: a re-call on an existing system writes no
-        // files and DROPS the supplied readme/read/write/categories (seed-once
+        // files and DROPS the supplied README (seed-once
         // by design) — reporting created:true there let callers believe their
         // config took effect (live incident: easy-support-kb re-create).
-        const createdNow = wrote.length > 0;
+        const createdNow = !existingRow;
+        const repairedExisting = !!existingRow && wrote.length > 0;
         // A create that leaves the fold project at 0 while source files exist
         // must be loud — the KB pipeline's whole failure mode was "created
         // fine, indexed nothing, nobody told anyone".
@@ -606,6 +623,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         return ok({
           created: createdNow,
           ...(createdNow ? {} : { refreshed_existing: true }),
+          ...(repairedExisting ? { repaired_files: [...wrote] } : {}),
           slug,
           system_root: systemRoot,
           wrote,
@@ -621,7 +639,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
           message: (createdNow
             ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
-            : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`)
+            : repairedExisting
+              ? `Memory system "${slug}" already exists at ${systemRoot}. Its registry row was refreshed and ${wrote.length} missing scaffold files were repaired; existing files were preserved.`
+              : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the README you passed was NOT applied (existing files win). Edit the files on disk (or the Memories page) to change it.`)
             + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : ""),
         });
       } catch (e: any) {

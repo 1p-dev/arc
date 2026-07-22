@@ -27,16 +27,15 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 - **A system that shows in the list but you can't read still exists.** It may be another agent's primary or a shared space outside your project. Report the access mismatch rather than saying it is missing.
 
 ## Create / fill / consolidate a memory system
-- **`memory-system`** — create a new system via a plain-English interview (operator-facing).
-- **`memory-building`** — fill a system with the operator (guided capture).
-- **`engram`** — the background agent that consolidates a system's inbox into its structured store.
-- **`memory-style-*`** — the shapes a system can take (agent-history, support-kb, wiki, personal-notebook, document-archive, entity-profile, coding-agent); the create flow picks one.
+- **`memory-system`** — create a neutral new Space via a plain-English interview. It records purpose and scope without guessing a taxonomy.
+- **`memory-building`** — fill a Space with the operator through guided inbox capture.
+- Engram is the reserved background agent that consolidates the inbox and evolves the Space's structure during sleep. There is no Engram skill to load.
 
 ## The Memories UI
 - **`ui-memories`** — the `/manage/memories` page: the operator browses Memory Spaces and entries, edits/deletes them, and sees global status. Project Knowledge manages shared project/global connections.
 
 ## Keep the registry honest (operator/main)
-- `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title/summary/categories from its README (same sweep as the UI Rescan button) and registers on-disk systems that have no row yet. Bindings and files untouched; cheap, idempotent.
+- `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title and purpose from `README.md`, its search description from `SUMMARY.md` with a legacy README fallback, and its categories from the existing layout (same sweep as the UI Rescan button). It registers on-disk systems that have no row yet. Bindings and files stay untouched; the sweep is cheap and idempotent.
 - `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null) — or whose search finds nothing: it verifies and heals an existing broken/stale/half binding too. Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
 
 ## Fold directly

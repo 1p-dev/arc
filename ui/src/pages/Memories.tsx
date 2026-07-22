@@ -1579,7 +1579,7 @@ export function SleepEditor({
             <Loader2 className="mt-0.5 w-4 h-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
             <div className="min-w-0 text-sm">
               <div className="font-medium text-foreground">Sleeping…</div>
-              <div className="text-xs text-muted-foreground">Reading inbox and organising into concepts via engram-style consolidation.</div>
+              <div className="text-xs text-muted-foreground">Reading the inbox, preserving useful detail and organising the Memory Space through Engram.</div>
             </div>
           </div>
           {sleepSessionPath ? (

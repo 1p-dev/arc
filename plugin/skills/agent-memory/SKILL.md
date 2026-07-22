@@ -29,16 +29,21 @@ Avoid duplicating one fact across destinations unless each copy serves a differe
 
 Your primary Memory Space's `READ.md` is supplied in your prompt. When the knowledge belongs there, the inbox path is clear, and you already have its current guarded Workspace target, create a dated inbox note with `workspace_write_file`. Use `workspace_edit_file` when updating an existing entry.
 
-The inbox is the fast-capture default. File directly into a concept, event or other structured location only when the Memory Space's writer rules clearly allow it.
+For every Memory Space, the write boundary is simple:
 
-If the target, destination or filing rule is uncertain, use the guided route below.
+- Create ordinary durable notes only in the inbox.
+- Put an intact retained source or reference file only in the library.
+- Make a small, contained correction to an existing durable memory file in place only when the target and change are clear.
+- Do not create, move or delete anything elsewhere. Do not edit `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram owns all wider Memory Space maintenance during sleep.
+
+If the target or existing file is uncertain, create an inbox note instead of guessing.
 
 ## `save_memory` contract
 
 `save_memory` has three useful forms:
 
 - `save_memory({})` lists the Memory Spaces you can write to, labels how each one is available, and puts current-project Spaces first. When only one is writable, it returns that Space's full guide instead.
-- `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md`, `WRITE.md`, and any writer-protocol skill. It does not write a memory file.
+- `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md` and `WRITE.md`. It does not write a memory file.
 - `save_memory({ skill: "<name>", lesson: "<clear lesson>" })` writes a skill note immediately. Project-owned skills stay in their project bundle; other skills default to shared notes and may use `scope: "agent"` for a private lesson.
 
 A bare `save_memory({ lesson: "..." })` has no destination and is refused.
@@ -49,24 +54,16 @@ Use discovery when the operator has not named a Memory Space and you do not alre
 
 When `save_memory` returns a guide:
 
-1. Load the writer-protocol skill if the guide names one, then apply the local `WRITE.md` overrides.
-2. Read `READ.md` for the layout and `WRITE.md` for filing, naming and update rules.
-3. Use the exact `workspaceId` and `basePath` returned by the guide. Replace only the path placeholder with the destination selected from the rules.
-4. Use `workspace_write_file` to create an entry or `workspace_edit_file` to update one. Do not use an unscoped raw file tool for Memory Space content.
+1. Read `READ.md` and `WRITE.md` for the Space's purpose, audience and note format. They do not authorise a third destination for new files.
+2. Use the exact `workspaceId` and `basePath` returned by the guide.
+3. For a new ordinary note, replace only the dated filename in the returned inbox path. For an intact source or reference file, use the corresponding library path.
+4. Use `workspace_write_file` to create the file. Use `workspace_edit_file` only for a small, clear update to an existing durable memory file.
+5. Do not move or delete files, create other routes, edit the contracts or reshape the Space. Leave that work to Engram.
 
 For a public Memory Space, remove credentials, personal data, internal infrastructure, security details and unreleased information before writing.
 
 Memory files become available to `context_search` after Fold indexes them. Skill notes surface on the next applicable `skills_load`.
 
-## Evolve a Memory Space when needed
-
-When the current contract no longer describes how the Space should work and you are sure of the change:
-
-- Update `WRITE.md` for filing, naming, voice or deduplication rules.
-- Update `READ.md` for structure, categories or consumer guidance.
-- Update `README.md` for purpose, audience, ownership or lifecycle.
-- Use `memory_system_update_access` for read, write and search access. Do not hand-edit `system/access.json`.
-
-Record a dated line in `system/changelog.md` when changing a contract file. Do not restructure existing content as a side effect of clarifying the contract. If you are unsure, capture the knowledge in the inbox and leave the structural decision for the owner.
+Administrative changes to purpose, access or sleep settings belong in the dedicated Memory Space management flow, not this save flow.
 
 Never claim to have remembered something until a file, skill note or always-on rule was actually written.

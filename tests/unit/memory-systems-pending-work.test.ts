@@ -4,9 +4,12 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../plugin/src/memory-system-scaffold.js";
 import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
 import {
+  __testing,
   memorySystemPendingWork,
+  pendingWorkSnapshot,
   readOptionalMemorySystemSleepNotes,
   readSettings,
   readSettingsForSleep,
@@ -142,6 +145,69 @@ describe("Memory Space nested organize-once zones", () => {
 
     fs.writeFileSync(inbox, "not a directory\n");
     expect(() => memorySystemPendingWork(rowFor(root))).toThrow("engram_pending_inbox_unsafe");
+  });
+
+  it("does not wake a new space for the WRITE marker alone", () => {
+    const root = createSystemRoot();
+    fs.writeFileSync(
+      path.join(root, "WRITE.md"),
+      `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n# Writing\n`,
+    );
+
+    expect(memorySystemPendingWork(rowFor(root))).toMatchObject({
+      hasWork: false,
+      inboxEntries: [],
+      organizeOnce: [],
+    });
+    expect(pendingWorkSnapshot(memorySystemPendingWork(rowFor(root)))).toEqual([]);
+  });
+
+  it("captures exact physical UTF-8 byte sizes without changing name-based pending keys", () => {
+    const root = createSystemRoot();
+    const content = "Résumé and 🧠\n";
+    fs.writeFileSync(path.join(root, "memory", "inbox", "unicode.md"), content, "utf8");
+
+    const pending = memorySystemPendingWork(rowFor(root));
+
+    expect(pending.inboxEntries).toEqual([
+      { name: "unicode.md", sizeBytes: Buffer.byteLength(content, "utf8") },
+    ]);
+    expect(pendingWorkSnapshot(pending)).toEqual(["inbox:unicode.md"]);
+  });
+
+  it("fails closed when final inbox metadata disappears, errors, changes type or is unsafe", () => {
+    const entry = (readStat: Parameters<typeof __testing.snapshotPendingInboxEntry>[2]) =>
+      __testing.snapshotPendingInboxEntry("validated.md", "validated.md", readStat);
+    const regular = {
+      isFile: () => true,
+      isSymbolicLink: () => false,
+      size: 12,
+    };
+
+    expect(() => entry(() => {
+      throw Object.assign(new Error("gone"), { code: "ENOENT" });
+    })).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
+    expect(() => entry(() => {
+      throw Object.assign(new Error("denied"), { code: "EACCES" });
+    })).toThrow("engram_pending_inbox_entry_unreadable:validated.md");
+    expect(() => entry(() => ({ ...regular, isFile: () => false }))).toThrow(
+      "engram_pending_inbox_entry_unsafe:validated.md",
+    );
+    expect(() => entry(() => ({ ...regular, isSymbolicLink: () => true }))).toThrow(
+      "engram_pending_inbox_entry_unsafe:validated.md",
+    );
+    expect(() => entry(() => ({ ...regular, size: Number.MAX_SAFE_INTEGER + 1 }))).toThrow(
+      "engram_pending_inbox_entry_unreadable:validated.md",
+    );
+  });
+
+  it("rejects a direct Markdown directory as an unsafe inbox entry", () => {
+    const root = createSystemRoot();
+    fs.mkdirSync(path.join(root, "memory", "inbox", "directory.md"));
+
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_pending_inbox_entry_unsafe:directory.md",
+    );
   });
 
   it("rejects a symlinked inbox and a symlinked direct Markdown entry", () => {

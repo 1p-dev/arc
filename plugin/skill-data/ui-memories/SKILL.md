@@ -16,7 +16,7 @@ The durable things agents remember -- decisions, preferences, facts -- grouped b
 
 ## Acting on this page
 
-- **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool returns the system's filing guide (its WRITE.md plus any style skill) and you write the entry file yourself, following that guide -- once written, the entry appears on the page without a refresh. This is the common action.
+- **Save a memory.** When the operator wants the assistant to remember something, `save_memory` finds the appropriate writable Space and returns its guarded Workspace target. Write a new ordinary note only to its inbox, or put an intact retained source only in its library; Engram handles classification during sleep. Once written, the entry appears on the page without a refresh. This is the common action.
 - **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour. To send the operator to one specific system, link its `/manage/memories/<slug>` route (per `web-ui-pages`) rather than the bare list.
 - **Reconcile from disk.** If a system's entries on the page look out of step with its files, the `memory_system_rescan` tool re-reads the folder and rebuilds the registry -- the same thing the page's **Rescan** button does.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.

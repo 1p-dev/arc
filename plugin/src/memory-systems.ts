@@ -83,7 +83,7 @@ export interface MemorySystemRow {
   purpose: string | null;
   /** Display title — cache of the README H1 (single source on disk). Null → callers fall back to slug. */
   title: string | null;
-  /** Recall-time summary — cache of the README `## Summary` line. Null → callers fall back to purpose. */
+  /** Recall-time summary from SUMMARY.md, with a legacy README fallback. */
   summary: string | null;
   categories: string[];
   access_json: AccessJson;
@@ -125,7 +125,9 @@ export interface MemorySystemRow {
 export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";
 
 export interface MemoryZone {
-  /** Folder under memory/ (e.g. "inbox", "library", "user", "drive"). */
+  /** Folder under memory/ (e.g. "inbox", "library", "user", "drive").
+   *  `*` is the neutral curated fallback for paths without a more specific
+   *  zone; it grants no authority outside the indexed memory root. */
   path: string;
   policy: ZonePolicy;
   /** Optional external mount backing this zone (e.g. a Google Drive). Implies
@@ -196,15 +198,20 @@ function zoneForPath(
       .filter(
         (candidate): candidate is MemoryZone =>
           !!candidate.path &&
-          (target === candidate.path || target.startsWith(`${candidate.path}/`)),
+          (candidate.path === "*" ||
+            target === candidate.path ||
+            target.startsWith(`${candidate.path}/`)),
       )
-      .sort((left, right) => right.path.length - left.path.length)[0] ?? null
+      .sort((left, right) =>
+        (right.path === "*" ? -1 : right.path.length) -
+        (left.path === "*" ? -1 : left.path.length),
+      )[0] ?? null
   );
 }
 
 /** The policy governing a path under memory/. Nested zones are valid, so the
- *  longest exact path prefix wins. A `mount` forces `untouched`. Returns null
- *  when no configured zone contains the path. */
+ *  longest exact path prefix wins, then a configured `*` fallback. A `mount`
+ *  forces `untouched`. Returns null when no configured zone contains the path. */
 export function zonePolicyForPath(
   settings: MemorySystemSettings,
   relPathUnderMemory: string,
@@ -215,6 +222,7 @@ export function zonePolicyForPath(
 
 export interface MemorySystemDetail extends MemorySystemRow {
   readme_md: string | null;
+  summary_md: string | null;
   read_md: string | null;
   write_md: string | null;
 }
@@ -328,7 +336,7 @@ export function findEngramRoot(workspacePath: string): string | null {
 }
 
 /** List concept-category subdirectories. Checks three shapes in order:
- *  1. `<root>/memory/concepts/` — new canonical (memory_system_create).
+ *  1. `<root>/memory/concepts/` — a modern space after Engram establishes concepts.
  *  2. `<root>/engram/concepts/` — legacy engram with the 0.2.2 fold/ wrapper.
  *  3. `<root>/concepts/` — older legacy (engram folder IS system_root).
  *  Hidden / dot folders skipped. */
@@ -393,22 +401,24 @@ export function parseAccessJson(
   return { ok: true, value: { audience, owners, agents } };
 }
 
-/** Read and parse all four contract files from disk. Throws if access.json is invalid. */
+/** Read the required contracts and optional SUMMARY.md. Throws if access.json is invalid. */
 export function readContractFiles(systemRoot: string): {
   readme_md: string | null;
+  summary_md: string | null;
   read_md: string | null;
   write_md: string | null;
   access: AccessJson | null;
   accessError?: string;
 } {
   const readme_md = readFileOrNull(join(systemRoot, "README.md"));
+  const summary_md = readFileOrNull(join(systemRoot, "SUMMARY.md"));
   const read_md = readFileOrNull(join(systemRoot, "READ.md"));
   const write_md = readFileOrNull(join(systemRoot, "WRITE.md"));
   const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
-  if (!accessRaw) return { readme_md, read_md, write_md, access: null };
+  if (!accessRaw) return { readme_md, summary_md, read_md, write_md, access: null };
   const parsed = parseAccessJson(accessRaw);
-  if (!parsed.ok) return { readme_md, read_md, write_md, access: null, accessError: parsed.error };
-  return { readme_md, read_md, write_md, access: parsed.value };
+  if (!parsed.ok) return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
+  return { readme_md, summary_md, read_md, write_md, access: parsed.value };
 }
 
 /** First paragraph of README.md — the routing purpose. */
@@ -456,12 +466,21 @@ export function summaryFromReadme(readme: string | null): string | null {
         const t = lines[j].trim();
         if (t.length === 0) continue;
         if (t.startsWith("#")) break; // hit the next heading without content
-        return t.replace(/[*_`]/g, "").slice(0, 200);
+        return t.replace(/[*_`]/g, "");
       }
       return null;
     }
   }
   return null;
+}
+
+/** Canonical agent-search description from SUMMARY.md. The source file is
+ * deliberately kept short by its writers, so consumers must not clip or
+ * regenerate it. Only surrounding file whitespace is removed. */
+export function summaryFromSummaryDocument(summary: string | null): string | null {
+  if (summary === null) return null;
+  const content = summary.trim();
+  return content || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -474,16 +493,24 @@ function rowFromDb(row: any): MemorySystemRow {
       ? row.owner_agent_id.trim()
       : null;
   const spaceKind = row.space_kind === "agent" && ownerAgentId ? "agent" : "shared";
+  const systemRoot = String(row.system_root);
+  let liveSummary: string | null = null;
+  try {
+    liveSummary = summaryFromSummaryDocument(readOptionalMemorySystemSleepSummary(systemRoot));
+  } catch {
+    // Registry reads stay available if an out-of-band SUMMARY.md is unsafe or
+    // unreadable. Engram preflight surfaces the exact file error separately.
+  }
   return {
     slug: String(row.slug),
     memory_id: String(row.memory_id),
     binding_version: typeof row.binding_version === "number" ? row.binding_version : 1,
     workspace_path: String(row.workspace_path),
-    system_root: String(row.system_root),
+    system_root: systemRoot,
     audience: row.audience === "public" ? "public" : "internal",
     purpose: row.purpose ?? null,
     title: row.title ?? null,
-    summary: row.summary ?? null,
+    summary: liveSummary ?? row.summary ?? null,
     categories: safeJson(row.categories, []) as string[],
     access_json: safeJson(row.access_json, {
       audience: "internal",
@@ -654,7 +681,13 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
   const row = getMemorySystem(slug);
   if (!row) return null;
   const files = readContractFiles(row.system_root);
-  return { ...row, readme_md: files.readme_md, read_md: files.read_md, write_md: files.write_md };
+  return {
+    ...row,
+    readme_md: files.readme_md,
+    summary_md: readOptionalMemorySystemSleepSummary(row.system_root),
+    read_md: files.read_md,
+    write_md: files.write_md,
+  };
 }
 
 /**
@@ -680,7 +713,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   const now = new Date().toISOString();
   const purpose = purposeFromReadme(files.readme_md);
   const title = titleFromReadme(files.readme_md);
-  const summary = summaryFromReadme(files.readme_md);
+  const summary =
+    summaryFromSummaryDocument(readOptionalMemorySystemSleepSummary(system_root)) ??
+    summaryFromReadme(files.readme_md);
   const categories = listCategoryDirs(system_root);
   const settings = readSettings(system_root);
   const db = getDb();
@@ -961,7 +996,11 @@ function parseZones(raw: unknown): MemoryZone[] | null {
     if (!z || typeof z !== "object") continue;
     const path = normalizeZonePath((z as any).path);
     const policy = (z as any).policy;
-    if (!path || !ZONE_POLICIES.includes(policy)) continue;
+    if (
+      !path ||
+      !ZONE_POLICIES.includes(policy) ||
+      (path === "*" && (policy !== "curated" || (z as any).mount !== undefined))
+    ) continue;
     const mountRaw = (z as any).mount;
     const mount = typeof mountRaw === "string" && mountRaw.trim() ? mountRaw.trim() : undefined;
     out.push(mount ? { path, policy, mount } : { path, policy });
@@ -983,7 +1022,11 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     const value = candidate as Record<string, unknown>;
     const path = normalizeZonePath(value.path);
     const policy = value.policy;
-    if (!path || !ZONE_POLICIES.includes(policy as ZonePolicy)) {
+    if (
+      !path ||
+      !ZONE_POLICIES.includes(policy as ZonePolicy) ||
+      (path === "*" && (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
+    ) {
       throw new Error("engram_sleep_zones_invalid");
     }
     const identity = path.toLowerCase();
@@ -1312,7 +1355,7 @@ export function memorySystemInboxPath(
 
 export function readMemorySystemSleepContract(
   systemRoot: string,
-  fileName: "READ.md" | "WRITE.md",
+  fileName: "README.md" | "READ.md" | "WRITE.md",
 ): string {
   const physicalPath = resolveSafeExistingPath(
     systemRoot,
@@ -1322,6 +1365,25 @@ export function readMemorySystemSleepContract(
     `engram_sleep_contract_unreadable:${fileName}`,
   );
   if (!physicalPath) throw new Error(`engram_sleep_contract_missing:${fileName}`);
+  try {
+    return readFileSync(physicalPath, "utf8");
+  } catch {
+    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
+  }
+}
+
+/** Read the optional canonical agent-search description. The raw document is
+ * returned without clipping so every consumer receives the complete source. */
+export function readOptionalMemorySystemSleepSummary(systemRoot: string): string | null {
+  const fileName = "SUMMARY.md";
+  const physicalPath = resolveSafeExistingPath(
+    systemRoot,
+    join(systemRoot, fileName),
+    "file",
+    `engram_sleep_contract_unsafe:${fileName}`,
+    `engram_sleep_contract_unreadable:${fileName}`,
+  );
+  if (!physicalPath) return null;
   try {
     return readFileSync(physicalPath, "utf8");
   } catch {
@@ -1542,16 +1604,51 @@ export interface ZonePendingWork {
   newFiles: string[];
 }
 
+export interface PendingInboxEntry {
+  /** Path-free direct child filename. */
+  name: string;
+  /** Exact physical file size captured by this pending-work scan. */
+  sizeBytes: number;
+}
+
 export interface PendingWork {
   inboxFiles: number;
   /** Direct Markdown entries in the resolved inbox, sorted by filename. */
-  inboxEntries: string[];
+  inboxEntries: PendingInboxEntry[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];
   /** True when the engram agent has anything to do — the pre-spawn guard, so
    *  we never wake the sleep agent for a system with nothing pending. */
   hasWork: boolean;
 }
+
+type PendingInboxEntryStat = {
+  isFile(): boolean;
+  isSymbolicLink(): boolean;
+  size: number;
+};
+
+function snapshotPendingInboxEntry(
+  safeEntry: string,
+  name: string,
+  readStat: (path: string) => PendingInboxEntryStat = lstatSync,
+): PendingInboxEntry {
+  const unsafeCode = `engram_pending_inbox_entry_unsafe:${name}`;
+  const unreadableCode = `engram_pending_inbox_entry_unreadable:${name}`;
+  let stat: PendingInboxEntryStat;
+  try {
+    stat = readStat(safeEntry);
+  } catch {
+    throw new Error(unreadableCode);
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(unsafeCode);
+  if (!Number.isSafeInteger(stat.size) || stat.size < 0) throw new Error(unreadableCode);
+  return { name, sizeBytes: stat.size };
+}
+
+export const __testing = {
+  snapshotPendingInboxEntry,
+};
 
 function normaliseTargetRelativePath(value: string): string | null {
   const normalized = value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
@@ -1587,7 +1684,7 @@ function targetRelativeMemoryPath(
 function pendingInboxEntries(
   row: MemorySystemRow,
   excludedRoots: readonly string[],
-): string[] {
+): PendingInboxEntry[] {
   const inbox = memorySystemInboxPath(row);
   const inboxRelative = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
   if (targetPathIsExcluded(inboxRelative, excludedRoots)) return [];
@@ -1617,9 +1714,9 @@ function pendingInboxEntries(
         `engram_pending_inbox_entry_unreadable:${entry.name}`,
       );
       if (!safeEntry) throw new Error(`engram_pending_inbox_entry_unreadable:${entry.name}`);
-      return entry.name;
+      return snapshotPendingInboxEntry(safeEntry, entry.name);
     })
-    .sort();
+    .sort((left, right) => left.name.localeCompare(right.name));
 }
 
 /**
@@ -1677,7 +1774,7 @@ export function memorySystemPendingWork(
 /** Stable keys used to prove whether a sleep pass actually consumed work. */
 export function pendingWorkSnapshot(pending: PendingWork): string[] {
   return [
-    ...pending.inboxEntries.map((name) => `inbox:${name}`),
+    ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
     ...pending.organizeOnce.flatMap((zone) =>
       zone.newFiles.map((name) => `zone:${zone.zone}:${name}`),
     ),

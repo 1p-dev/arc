@@ -58,6 +58,44 @@ function expectDenied(active: NativeEngramActiveTarget, request: EngramMutationR
 }
 
 describe("Engram mutation policy", () => {
+  it("lets a neutral new space establish taxonomy through its curated wildcard", () => {
+    const active = target({
+      excludedRoots: ["memory/nested-space"],
+      zones: [
+        { path: "*", policy: "curated" },
+        { path: "inbox", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "private", policy: "untouched" },
+      ],
+    });
+
+    expectAllowed(active, { kind: "write", path: "memory/unclassified/first-note.md" });
+    expectAllowed(active, {
+      kind: "move",
+      path: "memory/inbox/first-note.md",
+      destinationPath: "memory/people/first-note.md",
+    });
+    expectAllowed(active, { kind: "write", path: "memory/library/2026/source.md" });
+    expectDenied(active, { kind: "write", path: "memory/private/secret.md" });
+    expectDenied(active, { kind: "write", path: "memory/nested-space/private-note.md" });
+    expectDenied(active, { kind: "delete", path: "memory/nested-space" });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/inbox/first-note.md",
+      destinationPath: "memory/nested-space/first-note.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/nested-space/first-note.md",
+      destinationPath: "memory/people/first-note.md",
+    });
+    expectDenied(active, { kind: "write", path: "system/settings.json" });
+    expectAllowed(active, { kind: "write", path: "SUMMARY.md" });
+    expectAllowed(active, { kind: "edit", path: "SUMMARY.md" });
+    expectDenied(active, { kind: "delete", path: "SUMMARY.md" });
+    expectDenied(active, { kind: "write", path: "README.md" });
+  });
+
   it("permits normal curation and mechanical sharding", () => {
     const active = target();
 

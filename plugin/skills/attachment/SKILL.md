@@ -60,11 +60,11 @@ Keep it light and plain. You're helping a person decide, not running a form.
 
 This is the headline path. The platform already has the tools -- don't hand-roll it.
 
-1. **A fresh space, or one they already have?** Don't assume create. Check what exists with `memory_system_list`, then ask plainly: *a new memory space just for this, or add it into one you already keep?* For a big or self-contained dump a dedicated space is usually cleaner — its own search scope, its own home — whereas files that extend something they already track belong in the existing one. (Especially worth asking on a large dump; a pile of someone's own files often wants its **own** space with a tidy-once-then-leave-alone `user/` area, which `memory-system` sets up.)
-   - **New** → load the `memory-system` skill (the create router — it designs READ.md / WRITE.md, picks a style, registers the system and its Fold binding) and set it up first.
+1. **A fresh space, or one they already have?** Don't assume create. Check what exists with `memory_system_list`, then ask plainly: *a new memory space just for this, or add it into one you already keep?* For a big or self-contained dump a dedicated space is usually cleaner — its own search scope and home — whereas files that extend something they already track belong in the existing one.
+   - **New** → load the `memory-system` skill. The creating agent writes the Space's concise `README.md` identity, and the create tool registers a neutral inbox/library skeleton with its Fold binding. Engram derives the useful taxonomy later from real material.
    - **Existing** → take its slug from `memory_system_list` and skip straight to filling.
-2. **Then fill it from their files.** Load the `memory-building` skill -- it runs the guided capture session: it reads the system's WRITE.md, takes the uploaded files (and any paste / chat answers), and files each into the inbox per the contract. The engram agent consolidates them later on its own schedule.
-3. You don't summarise or invent content -- you file what they gave you, the way WRITE.md directs.
+2. **Then fill it from their files.** Load the `memory-building` skill. Put intact retained source files in the Space's library and new ordinary notes derived from pasted material or chat answers in its inbox. Engram consolidates the inbox later on its own schedule.
+3. Do not pre-classify the material, invent folders or build a taxonomy during intake.
 
 So the chain is: confirm intent -> new-or-existing -> `memory-system` (create, if new) -> `memory-building` (fill from the upload).
 

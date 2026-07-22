@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
 import {
@@ -44,6 +45,10 @@ import {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
+/** Selecting the guarded commit path makes every mutation revalidate physical
+ * containment and reject linked path components immediately before the write. */
+function revalidateWorkspaceCommit(): void {}
+
 async function resolveAccessibleRef(
   workspaceId: string,
   basePath: string | undefined,
@@ -74,6 +79,29 @@ async function resolveAccessibleRef(
   const uri = access.basePath
     ? path.join(access.workspace.localPath, access.basePath)
     : access.workspace.localPath;
+  if (access.basePath) {
+    let current = path.resolve(access.workspace.localPath);
+    try {
+      for (const segment of access.basePath.split("/")) {
+        current = path.join(current, segment);
+        if (lstatSync(current).isSymbolicLink()) {
+          throw new Error("workspace_base_path_symlink_not_allowed");
+        }
+      }
+      const workspaceReal = realpathSync(access.workspace.localPath);
+      const baseReal = realpathSync(uri);
+      if (!isPathWithinWorkspace(workspaceReal, baseReal)) {
+        throw new Error("workspace_base_path_outside");
+      }
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.message === "workspace_base_path_symlink_not_allowed" ||
+          error.message === "workspace_base_path_outside")
+      ) throw error;
+      throw new Error("workspace_base_path_unreadable");
+    }
+  }
   return {
     workspaceId: access.workspace.id,
     workspaceRoot: access.workspace.localPath,
@@ -504,12 +532,24 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         if (sourcePath) {
           const raw = await fs.readFile(sourcePath);
           result = await workspaceFileLock(lockKey, () =>
-            writeWorkspaceFileFromBuffer(ref, relPath, Buffer.from(raw), true),
+            writeWorkspaceFileFromBuffer(
+              ref,
+              relPath,
+              Buffer.from(raw),
+              true,
+              revalidateWorkspaceCommit,
+            ),
           );
         } else {
           const contentBase64 = Buffer.from(content!, "utf-8").toString("base64");
           result = await workspaceFileLock(lockKey, () =>
-            writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true),
+            writeWorkspaceFileFromBase64(
+              ref,
+              relPath,
+              contentBase64,
+              true,
+              revalidateWorkspaceCommit,
+            ),
           );
         }
 
@@ -675,7 +715,13 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           const replacements = replaceAll ? count : 1;
 
           const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
-          const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+          const result = await writeWorkspaceFileFromBase64(
+            ref,
+            relPath,
+            contentBase64,
+            true,
+            revalidateWorkspaceCommit,
+          );
 
           const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
           emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
@@ -736,7 +782,12 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         }
         const result = await withWorkspaceFileLocks(
           [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
-          () => moveWorkspaceFile(source.ref, relPath, destinationPath),
+          () => moveWorkspaceFile(
+            source.ref,
+            relPath,
+            destinationPath,
+            revalidateWorkspaceCommit,
+          ),
         );
         const from = source.basePath ? `${source.basePath}/${result.from}` : result.from;
         const movedTo = source.basePath ? `${source.basePath}/${result.path}` : result.path;
@@ -784,7 +835,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           relPath,
         );
         const result = await workspaceFileLock(lockKeyFor(resolved.ref, relPath), () =>
-          deleteWorkspaceFile(resolved.ref, relPath),
+          deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
         );
         const deletedPath = resolved.basePath
           ? `${resolved.basePath}/${result.path}`

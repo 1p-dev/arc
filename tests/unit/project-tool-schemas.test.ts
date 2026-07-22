@@ -32,4 +32,20 @@ describe("project-aware creation tool schemas", () => {
       expect(schema.required ?? []).not.toContain("project_id");
     }
   });
+
+  it("keeps new Memory Space creation neutral", () => {
+    const schema = createMemorySystemCreateTool().parameters;
+    expect(schema.required).toEqual(["slug", "title", "audience", "readme"]);
+    expect(schema.properties).toHaveProperty("summary");
+    for (const retiredShapeField of [
+      "read",
+      "write",
+      "categories",
+      "extra_folders",
+      "style_skill",
+      "include_suggestions",
+    ]) {
+      expect(schema.properties).not.toHaveProperty(retiredShapeField);
+    }
+  });
 });

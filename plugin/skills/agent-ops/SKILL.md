@@ -67,17 +67,17 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — load `agent-memory` and follow it. Don't guess a path or a slug.
 
-`save_memory` is a guide tool for memory systems: it returns the target's READ.md (layout) + WRITE.md (filing rules), then you save through guarded `workspace_write_file` or `workspace_edit_file`. Those tools enforce the Memory's effective access policy.
+`save_memory` is a guide tool for Memory Spaces: it returns the target's contracts and guarded Workspace target, then you save through `workspace_write_file` or `workspace_edit_file`. Create ordinary durable notes only in the returned inbox path and retain intact source/reference files only in the library. Small, clear edits to an existing durable memory file are allowed; Engram handles everything else.
 
 ```
 save_memory({})                                  # discover: returns the memory systems writable by you
-save_memory({ target_slug: "<slug>" })           # returns that system's READ.md + WRITE.md + root path
+save_memory({ target_slug: "<slug>" })           # returns READ.md + WRITE.md + guarded inbox/library target
 save_memory({ skill: "<name>", lesson: "..." })  # writes to a skill's NOTES.md (the only direct-write route)
 ```
 
 Start with `save_memory({})` unless the operator named the system explicitly. Don't assume `engram` — that's main's slug; other agents have their own.
 
-For the full memory surface — recall, save, creating/deleting systems, sleep cadence, access — load the `memory-router` skill: the hub that names the detail skill for each lane (`memory-system` to create, `memory-building` to fill, `memory-style-*` shapes, the `memory_system_*` tools to inspect/manage). The `agent-memory` skill is the save-side rule on its own — load it whenever a save trigger fires.
+For the full memory surface — recall, save, creating/deleting systems, sleep cadence and access — load the `memory-router` skill. It routes creation to `memory-system`, guided capture to `memory-building`, and administration to the `memory_system_*` tools. The `agent-memory` skill is the save-side rule on its own; load it whenever a save trigger fires.
 
 When the operator wants to do a **bulk capture session** — sitting down to fill a memory system, accepting paste / file drops / chat answers in a guided loop — load the `memory-building` skill. It runs a small, conversational interview with gap analysis and routes everything through `save_memory`.
 

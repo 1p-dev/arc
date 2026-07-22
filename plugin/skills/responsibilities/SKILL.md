@@ -63,11 +63,11 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Cross-workspace state
 
-- **Memory-system contract edits** (`README.md` / `READ.md` / `WRITE.md` / `system/access.json` of a registered memory system) -- main (or Engram, which main spawns, for consolidation passes).
+- **Memory Space identity, access and settings** (`README.md`, project connections, `system/access.json` and sleep settings) -- main through the Memory Space management flow. The creating agent authors `README.md` when it creates the Space. Engram alone maintains `READ.md`, `WRITE.md`, `NOTES.md` and the taxonomy during sleep.
 - **Edits to another agent's workspace** -- main.
 - **`MEMORY.md` at the root** -- main.
 
-Workers' own memory system is theirs; they save into it via `save_memory` and curate their own concepts. Recall for everyone is `context_search`.
+Workers save new ordinary notes to a permitted Space's inbox and intact retained sources to its library through the `save_memory` route. They may make a small, clear correction to an existing durable memory file, but they do not curate the wider taxonomy. Recall for everyone is `context_search`.
 
 ### Delegation and routing
 
