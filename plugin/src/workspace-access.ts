@@ -35,6 +35,8 @@ export type WorkspaceAccessRequirement = "use" | "manage";
 export type WorkspaceCallerContext = {
   agentId?: string;
   sessionKey?: string;
+  /** Ephemeral conversation UUID, regenerated on /new and /reset. */
+  sessionId?: string;
   projectId?: string;
   inheritedProjectIds?: readonly string[];
 };

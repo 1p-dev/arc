@@ -9,7 +9,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
+
+vi.mock("../../plugin/src/openclaw-paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getCustomSkillsDir: () => testPaths.customSkillsDir,
+}));
 import {
   closeEasyDb,
   setEasyDbPathForTests,
@@ -32,6 +39,7 @@ let previousStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skill-notes-"));
+  testPaths.customSkillsDir = join(directory, "custom-skills");
   previousStateDir = process.env.OPENCLAW_STATE_DIR;
   process.env.OPENCLAW_STATE_DIR = join(directory, "state");
   setEasyDbPathForTests(join(directory, "easy.db"));
@@ -128,5 +136,45 @@ describe("project skill notes", () => {
     });
     expect(readFileSync(join(sharedDirectory, "NOTES.md"), "utf8"))
       .toContain("Shared same-name note.");
+  });
+
+  it("explains that a non-project skill should use its default scope", async () => {
+    const project = createProject({ name: "Shared skill note routing" });
+    const sessionKey = "agent:main:aa:shared-skill-note-routing";
+    const workspace = join(directory, "workspace");
+    const skillName = "workspace-routing-lesson";
+    const skillDirectory = join(workspace, "skills", skillName);
+    mkdirSync(skillDirectory, { recursive: true });
+    writeFileSync(
+      join(skillDirectory, "SKILL.md"),
+      `---\nname: ${skillName}\ndescription: Test shared routing.\n---\n\n# Shared routing\n`,
+      "utf8",
+    );
+    setSessionProjectId(sessionKey, project.id);
+
+    const tool = createSaveMemoryTool(workspace, { sessionKey, agentId: "main" });
+    const refused = await tool.execute("project-scope", {
+      skill: skillName,
+      lesson: "Let resolved skill ownership select the notes destination.",
+      scope: "project",
+    });
+    expect(refused).toMatchObject({
+      status: "error",
+      error: "project_skill_required",
+      message: expect.stringContaining("Omit scope to use shared notes"),
+    });
+
+    const saved = await tool.execute("default-scope", {
+      skill: skillName,
+      lesson: "Let resolved skill ownership select the notes destination.",
+    });
+    expect(saved).toMatchObject({
+      saved: true,
+      target: "skill_notes",
+      skill: skillName,
+      scope: "shared",
+    });
+    expect(readFileSync(join(sharedSkillNotesDir(skillName), "NOTES.md"), "utf8"))
+      .toContain("Let resolved skill ownership select the notes destination.");
   });
 });

@@ -147,6 +147,58 @@ describe("save_memory guarded Workspace targets", () => {
     });
   });
 
+  it("reuses an unchanged guide within one conversation and refreshes safely", async () => {
+    const container = join(directory, "cached-memory-container");
+    const systemRoot = join(container, "cached-memory");
+    await workspaceCreate({ name: "Cached Memory", localPath: container });
+    insertWritableMemory({
+      slug: "cached-memory",
+      workspacePath: container,
+      systemRoot,
+    });
+
+    const conversation = {
+      agentId: "worker",
+      sessionId: "save-memory-cache-conversation",
+    };
+    const tool = createSaveMemoryTool(undefined, conversation);
+    const discovered = await tool.execute("discover", {});
+    expect(discovered).toEqual(expect.any(String));
+    expect(discovered).toContain("## READ.md");
+
+    const repeated = await createSaveMemoryTool(undefined, conversation)
+      .execute("repeat", { target_slug: "cached-memory" });
+    expect(repeated).toMatchObject({
+      status: "unchanged",
+      target_slug: "cached-memory",
+      message: expect.stringContaining("refresh: true"),
+    });
+    expect(JSON.stringify(repeated)).not.toContain("## READ.md");
+
+    writeFileSync(
+      join(systemRoot, "WRITE.md"),
+      "# WRITE\n\nUpdated filing contract.\n",
+      "utf8",
+    );
+    const changed = await tool.execute("changed", { target_slug: "cached-memory" });
+    expect(changed).toEqual(expect.any(String));
+    expect(changed).toContain("Updated filing contract.");
+
+    const refreshed = await tool.execute("refresh", {
+      target_slug: "cached-memory",
+      refresh: true,
+    });
+    expect(refreshed).toEqual(expect.any(String));
+    expect(refreshed).toContain("## READ.md");
+
+    const otherConversation = await createSaveMemoryTool(undefined, {
+      agentId: "worker",
+      sessionId: "save-memory-cache-other-conversation",
+    }).execute("other-conversation", { target_slug: "cached-memory" });
+    expect(otherConversation).toEqual(expect.any(String));
+    expect(otherConversation).toContain("## READ.md");
+  });
+
   it("keeps an unslept Memory Space on its guarded inbox path", async () => {
     const container = join(directory, "new-memory-container");
     const systemRoot = join(container, "new-memory");

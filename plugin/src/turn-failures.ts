@@ -52,12 +52,12 @@ function prune(records: FailureRecord[]): FailureRecord[] {
  * (buildFailuresWarning) picks up from here.
  *
  * Points the agent at the `agent-memory` skill so it gets the decision tree
- * (skill update preferred, engram fallback), not a raw tool-call instruction.
+ * (skill update preferred, memory fallback), not a raw tool-call instruction.
  */
 export const TOOL_FAILURE_INLINE_HINT =
   "⚠ **The tool call below failed.**\n" +
   "\n" +
-  "Read the `agent-memory` skill and save the lesson before your next user-facing message. The best place is almost always a one-line update to the skill that documents this tool or area — that reaches every agent, not just your future sessions. `save_memory` is the project-local fallback. The error output follows this notice.\n" +
+  "Read the `agent-memory` skill and save the lesson before your next user-facing message. The best place is almost always a one-line update to the skill that documents this tool or area; that reaches every agent, not just your future sessions. For a quick skill note, use `save_memory({ skill, lesson })` and omit scope so the resolved skill's ownership selects the destination. The error output follows this notice.\n" +
   "\n---\n";
 
 /**
@@ -70,7 +70,7 @@ export const TOOL_FAILURE_INLINE_HINT =
 export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
   "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround — that IS the learning.\n" +
   "\n" +
-  "Before you respond to the user: read the `agent-memory` skill and save it. A one-line update to the skill that owns this tool / API / area is the most valuable save — it loads automatically for every agent reading that skill. Skip `save_memory` here unless the lesson is genuinely project-local.\n" +
+  "Before you respond to the user: read the `agent-memory` skill and save it. A one-line update to the skill that owns this tool / API / area is the most valuable save because it loads automatically for every agent reading that skill. For a quick skill note, use `save_memory({ skill, lesson })` with scope omitted.\n" +
   "\n---\n";
 
 /**
@@ -405,7 +405,7 @@ export function buildFailuresWarning(sessionKey: string): string {
     "",
     "**First choice: update the skill that owns this tool / API / area.** A one-line hint inside the right SKILL.md loads automatically for every agent that reads that skill -- it reaches the whole fleet, not just your future sessions. For tool failures, the lesson almost always belongs in a skill.",
     "",
-    "Fallbacks: `save_memory({ skill, lesson })` to attach the lesson to a skill's NOTES.md, or `save_memory({})` to file it into a memory system, or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
+    "Fallbacks: `save_memory({ skill, lesson })` with scope omitted to attach the lesson according to the resolved skill's ownership, or `save_memory({})` to file it into a memory system, or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
     "",
     "This warning clears once any save is recorded. Do not skip -- the warning will keep showing until the lesson is persisted.",
   ].join("\n");

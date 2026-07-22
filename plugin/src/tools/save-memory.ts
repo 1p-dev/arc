@@ -6,7 +6,8 @@
  * 1. Memory-system route (target_slug set, or no target with content/empty):
  *    The tool does NOT write. It returns a markdown guide:
  *      - target_slug set OR exactly one writable system: full WRITE.md inline
- *        + system root path + audience + purpose.
+ *        + system root path + audience + purpose. An unchanged repeat in the
+ *        same conversation returns a short reuse notice instead of the guide.
  *      - Multiple writable systems: a project-first list (slug, write scope,
  *        root, audience, purpose), no WRITE.md contents -- the LLM picks one,
  *        then calls again with target_slug.
@@ -31,6 +32,7 @@
  *    engram/memory.md fallback is gone.
  */
 
+import { createHash } from "node:crypto";
 import * as path from "path";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "../turn-failures.js";
@@ -89,6 +91,34 @@ type MemoryWorkspaceResolution = {
   target?: MemoryWorkspaceTarget;
   error?: { code: MemoryWorkspaceTargetError["code"]; message: string };
 };
+
+type MemoryGuideCacheEntry = {
+  fingerprint: string;
+  servedAt: number;
+};
+
+interface MemoryGuideCache {
+  entries: Map<string, MemoryGuideCacheEntry>;
+}
+
+const MEMORY_GUIDE_CACHE_TTL_MS = 30 * 60 * 1000;
+const MEMORY_GUIDE_CACHE_MAX_ENTRIES = 1_000;
+const memoryGuideCache: MemoryGuideCache = ((globalThis as any).__saveMemoryGuideCache ??= {
+  entries: new Map(),
+});
+
+function pruneMemoryGuideCache(now: number): void {
+  for (const [key, entry] of memoryGuideCache.entries) {
+    if (now - entry.servedAt >= MEMORY_GUIDE_CACHE_TTL_MS) {
+      memoryGuideCache.entries.delete(key);
+    }
+  }
+  while (memoryGuideCache.entries.size > MEMORY_GUIDE_CACHE_MAX_ENTRIES) {
+    const oldest = memoryGuideCache.entries.keys().next().value as string | undefined;
+    if (!oldest) break;
+    memoryGuideCache.entries.delete(oldest);
+  }
+}
 
 function relativePathInside(root: string, target: string): string | null {
   const relative = path.relative(path.resolve(root), path.resolve(target));
@@ -309,9 +339,9 @@ export function createSaveMemoryTool(
     label: "Save Memory",
     description:
       "Save a learning. Two destinations:\n" +
-      "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
-      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
-      "- `{}` — list memory systems you can write to, with current-project Spaces first.\n\n" +
+      "- `{ skill, lesson }`: appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
+      "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
+      "- `{}`: list writable memory systems. If only one exists, its full guide is returned; reuse it.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
       type: "object",
@@ -340,7 +370,12 @@ export function createSaveMemoryTool(
           type: "string",
           enum: ["shared", "agent", "project"],
           description:
-            "Optional, skill-notes route only. Project-owned skills require \"project\" and default to it. Other skills default to \"shared\" and may use \"agent\". Explicit \"project\" requires a project-owned skill in this chat's project.",
+            "Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. Project is invalid for a non-project skill.",
+        },
+        refresh: {
+          type: "boolean",
+          description:
+            "Memory systems only. Set true when the earlier full guide is no longer in context.",
         },
       },
     },
@@ -360,6 +395,7 @@ export function createSaveMemoryTool(
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
         const kind = typeof params.kind === "string" ? params.kind : "note";
         const scopeRaw = typeof params.scope === "string" ? params.scope.trim() : "";
+        const refreshGuide = params.refresh === true;
         const now = new Date();
         const projectId = context.projectId?.trim() ||
           (sessionKey ? getSessionProjectId(sessionKey) : undefined);
@@ -427,7 +463,7 @@ export function createSaveMemoryTool(
           if (scope === "project" && !resolved.projectId) {
             return err(
               "project_skill_required",
-              `skill '${skillName}' resolves outside this project. Create or copy it into the project before writing project-scoped notes.`,
+              `skill '${skillName}' resolves outside this project. Omit scope to use shared notes, or use scope: "agent" for a private lesson. Create or copy the skill into the project only if the skill itself should become project-owned.`,
             );
           }
           const workspaceSkillDir = resolved.source === "workspace" ? resolved.dir : undefined;
@@ -508,10 +544,11 @@ export function createSaveMemoryTool(
           }
           const target = await resolveMemoryWorkspaceTarget(row);
           console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`);
-          return renderSingleSystemGuide(
+          return renderSingleSystemGuideForConversation(
             row,
             target,
             memoryWriteScopeLabel(row, agentId, memoryPolicies),
+            { agentId, sessionId: context.sessionId, refresh: refreshGuide },
           );
         }
 
@@ -530,10 +567,11 @@ export function createSaveMemoryTool(
           const resolved = await resolveMemoryWorkspaceTargets(accessible);
           if (accessible.length === 1 && resolved[0].target) {
             console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
-            return renderSingleSystemGuide(
+            return renderSingleSystemGuideForConversation(
               resolved[0].row,
               resolved[0].target,
               memoryWriteScopeLabel(resolved[0].row, agentId, memoryPolicies),
+              { agentId, sessionId: context.sessionId, refresh: refreshGuide },
             );
           }
           console.log(`[memory-systems] save_memory agent=${agentId} list_writable=${accessible.length}`);
@@ -782,6 +820,40 @@ function renderSingleSystemGuide(
     "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",
   );
   return lines.join("\n");
+}
+
+function renderSingleSystemGuideForConversation(
+  row: MemorySystemRow,
+  target: MemoryWorkspaceTarget,
+  writeScopeLabel: string,
+  context: { agentId?: string; sessionId?: string; refresh: boolean },
+): string | Record<string, unknown> {
+  const guide = renderSingleSystemGuide(row, target, writeScopeLabel);
+  const sessionId = context.sessionId?.trim();
+  if (!sessionId) return guide;
+
+  const now = Date.now();
+  pruneMemoryGuideCache(now);
+  const key = JSON.stringify([sessionId, context.agentId ?? "", row.slug]);
+  const fingerprint = createHash("sha256").update(guide, "utf8").digest("hex");
+  const previous = memoryGuideCache.entries.get(key);
+
+  if (
+    !context.refresh &&
+    previous?.fingerprint === fingerprint &&
+    now - previous.servedAt < MEMORY_GUIDE_CACHE_TTL_MS
+  ) {
+    return {
+      status: "unchanged",
+      target_slug: row.slug,
+      message: `The complete guide for '${row.slug}' was already returned in this conversation and is unchanged. Reuse its READ.md, WRITE.md and guarded Workspace target. If it is no longer in context, call save_memory({ target_slug: "${row.slug}", refresh: true }).`,
+    };
+  }
+
+  memoryGuideCache.entries.delete(key);
+  memoryGuideCache.entries.set(key, { fingerprint, servedAt: now });
+  pruneMemoryGuideCache(now);
+  return guide;
 }
 
 function renderSystemList(
