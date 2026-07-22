@@ -82,6 +82,7 @@ import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
 import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
+import { createMemorySystemRebuildFoldTool } from "./tools/memory-system-rebuild-fold.js";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
 import { createContextConnectionsTool } from "./tools/context-connections.js";
@@ -530,6 +531,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemRegisterTool());
   api.registerTool(() => createMemorySystemRescanTool());
   api.registerTool(() => createMemorySystemAttachFoldTool());
+  api.registerTool(() => createMemorySystemRebuildFoldTool());
   api.registerTool(() => createFoldRelocateTool());
 
   // --- Flowdown linting ---

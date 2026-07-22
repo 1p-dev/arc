@@ -4,16 +4,18 @@ import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
-import { readUpdateStatus } from "../update-gate.js";
+import { clearUpdateGate, readUpdateStatus } from "../update-gate.js";
 
 /**
- * Register the three health / readiness / onboarding / update RPCs:
+ * Register the health / readiness / onboarding / update RPCs:
  *   - onboarding.status — has the operator completed first-run setup?
  *     (cached on `globalThis.__onboardingDone` once true; before that,
  *     re-reads workspace-state.json each call so a mid-pod-life
  *     completion is observed without a gateway restart)
  *   - update.status — read update-db.json off disk so the UI can render a
  *     blocking modal. Never mutates.
+ *   - update.clear — explicit operator exit from the reduced update site.
+ *     Records a deferred terminal outcome before releasing the gate.
  *   - health.ready — Kubernetes readiness probe target; kicks the
  *     gateway warmup if idle, then reports current warmup state + uptime
  *
@@ -22,9 +24,9 @@ import { readUpdateStatus } from "../update-gate.js";
  * `__updateGateCurrentVersion`, falling back to ~/.openclaw +
  * `getBuildInfo().version` if the gate didn't run.
  *
- * The gate is cleared only by the agent at the end of a successful
- * walkthrough, via the `clear_update` action on the `site_admin` tool —
- * not via gateway RPC. There is no user-facing skip path.
+ * The agent records every terminal walkthrough through `site_admin`, including
+ * partial results. The UI's explicit Continue action uses `update.clear` so an
+ * operator can always return to the full site while follow-up work remains.
  */
 export function registerStatusRpcs(api: OpenClawPluginApi): void {
   // --- Onboarding status (cached -- instant response) ---
@@ -60,6 +62,28 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       respond(true, status);
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.status failed" });
+    }
+  });
+
+  api.registerGatewayMethod("update.clear", async ({ respond }: any) => {
+    try {
+      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+        ?? nodePath.join(getWorkspacesDir(), "main");
+      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+        ?? getBuildInfo().version;
+      const reason = "operator-continued-to-site";
+      const result = await clearUpdateGate({
+        mainWorkspace: mainWs,
+        currentVersion,
+        clearedReason: reason,
+        outcome: "operator-deferred",
+      });
+      api.logger.info(
+        `[update-gate] operator released reduced site outcome=operator-deferred lastVersion=${result.lastVersion}`,
+      );
+      respond(true, { ...result, clearedReason: reason });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "update.clear failed" });
     }
   });
 

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { CheckCircle2, Plug2, RefreshCw, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, Plug2, RefreshCw, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -16,10 +16,10 @@ import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/proj
 // only reads persistent state (update-db.json) and renders a full-page chat
 // with the main agent when an update is pending.
 //
-// There is no user-facing skip path: the walkthrough must run. The chat path
-// runs the main-update skill which ends by recording the current version via
-// site_admin(clear_update), after which polling flips pending=false and the
-// gate opens.
+// The chat path runs the main-update skill, which records every terminal result
+// before releasing the gate. Operators can also explicitly continue to the
+// full site; update.clear records that deferred outcome so follow-up is not
+// mistaken for a completed repair.
 //
 // The top bar carries a "Manage providers" button that opens the same modal
 // the Settings page uses (list + add + remove + re-auth). Operators sometimes
@@ -40,6 +40,7 @@ interface UpdateStatus {
   lastVersion: string | null;
   currentVersion: string;
   clearedReason: string | null;
+  clearedOutcome?: "complete" | "partial" | "operator-deferred" | null;
   disabledReason: string | null;
   /** Fresh walkthrough lock (another conversation is mid-walkthrough), or
    *  null. Staleness is computed server-side: a quiet/crashed walkthrough
@@ -75,6 +76,7 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // takeover: the operator explicitly clicked "Continue here instead" on the
   // waiting screen — mount the chat with the takeover message.
   const [takeover, setTakeover] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Preview hack: force the gate to render without a real pending update, so the
   // walkthrough UI can be eyeballed. Drives the same render path as a real
@@ -93,6 +95,33 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       // RPC may fail transiently during reconnect -- keep last known state.
     } finally {
       setProbeDone(true);
+    }
+  }, [gw]);
+
+  const continueToSite = useCallback(async () => {
+    const confirmed = window.confirm(
+      "Continue to the full site now?\n\n" +
+        "Easy will record that the update needs follow-up. You can return to this conversation later.",
+    );
+    if (!confirmed) return;
+
+    setReleasing(true);
+    try {
+      const res = await gw.request("update.clear", {});
+      if (!res.ok) {
+        window.alert(
+          "Easy could not save the update follow-up. The site will open now, but this update screen may return after a reload.",
+        );
+      }
+    } catch {
+      window.alert(
+        "Easy could not save the update follow-up. The site will open now, but this update screen may return after a reload.",
+      );
+    } finally {
+      // Explicit operator choice wins even if persistence is temporarily
+      // unavailable. A reload may re-show the gate, but this session opens.
+      setDismissed(true);
+      setReleasing(false);
     }
   }, [gw]);
 
@@ -193,6 +222,8 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       <UpdateInProgressScreen
         snapshot={snapshot}
         onTakeover={() => setTakeover(true)}
+        onContinue={continueToSite}
+        releasing={releasing}
       />
     );
   }
@@ -203,6 +234,8 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       <UpdateChat
         snapshot={snapshot}
         autoSendMessage={takeover ? TAKEOVER_MESSAGE : WALKTHROUGH_MESSAGE}
+        onContinue={continueToSite}
+        releasing={releasing}
       />
     );
   }
@@ -227,9 +260,13 @@ export function UpdateGate({ children }: { children: ReactNode }) {
 function UpdateChat({
   snapshot,
   autoSendMessage = WALKTHROUGH_MESSAGE,
+  onContinue,
+  releasing = false,
 }: {
   snapshot: UpdateStatus | null;
   autoSendMessage?: string;
+  onContinue?: () => void;
+  releasing?: boolean;
 }) {
   const gw = useContext(GatewayContext);
   const [providersOpen, setProvidersOpen] = useState(false);
@@ -265,6 +302,8 @@ function UpdateChat({
           from={from}
           to={to}
           onManageProviders={() => setProvidersOpen(true)}
+          onContinue={onContinue}
+          releasing={releasing}
         />
         {sessionState === "ready" ? (
           <ChatArtifactWorkspace
@@ -343,17 +382,20 @@ function UpdateBanner({
   from,
   to,
   onManageProviders,
+  onContinue,
+  releasing,
 }: {
   from: string;
   to: string;
   onManageProviders: () => void;
+  onContinue?: () => void;
+  releasing: boolean;
 }) {
   return (
-    // Red alert header with white writing -- updates are a required, safety
-    // relevant action, so this bar is deliberately high-visibility rather than
-    // the muted card style.
+    // Red alert header with white writing keeps the pending update visible
+    // without making site access conditional on finishing it now.
     <div className="border-b border-red-700 bg-red-600 px-4 py-3 shrink-0">
-      <div className="max-w-3xl mx-auto flex items-center gap-3">
+      <div className="max-w-3xl mx-auto flex flex-wrap items-center gap-3">
         <RefreshCw className="w-5 h-5 text-white shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold text-white flex items-center gap-2 flex-wrap">
@@ -362,8 +404,8 @@ function UpdateBanner({
               {from} <span aria-hidden="true">→</span> {to}
             </span>
           </p>
-          <p className="text-sm text-white/90 whitespace-nowrap">
-            Updates are crucial to continued safe operation, please follow the instructions carefully.
+          <p className="text-sm text-white/90">
+            Follow the walkthrough now, or continue to the site and finish it later.
           </p>
         </div>
         <button
@@ -374,6 +416,21 @@ function UpdateBanner({
           <Plug2 className="w-3.5 h-3.5" />
           <span>Manage providers</span>
         </button>
+        {onContinue && (
+          <button
+            type="button"
+            onClick={onContinue}
+            disabled={releasing}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl bg-white text-red-700 hover:bg-white/90 disabled:opacity-60 transition-colors"
+          >
+            {releasing ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <ArrowRight className="w-3.5 h-3.5" />
+            )}
+            <span>Continue to site</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -382,9 +439,13 @@ function UpdateBanner({
 function UpdateInProgressScreen({
   snapshot,
   onTakeover,
+  onContinue,
+  releasing,
 }: {
   snapshot: UpdateStatus | null;
   onTakeover: () => void;
+  onContinue: () => void;
+  releasing: boolean;
 }) {
   const to = snapshot?.currentVersion ?? "the latest version";
   return (
@@ -410,16 +471,27 @@ function UpdateInProgressScreen({
             </p>
           </div>
           <div className="space-y-2">
+            <div>
+              <button
+                type="button"
+                onClick={onTakeover}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full border border-border bg-transparent text-foreground hover:bg-accent transition-colors"
+              >
+                Continue here instead
+              </button>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Use this if the other window is closed or stuck.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={onTakeover}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full border border-border bg-transparent text-foreground hover:bg-accent transition-colors"
+              onClick={onContinue}
+              disabled={releasing}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
             >
-              Continue here instead
+              {releasing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+              Continue to site
             </button>
-            <p className="text-xs text-muted-foreground">
-              Only use this if the other window is closed or stuck.
-            </p>
           </div>
         </div>
       </div>
@@ -435,6 +507,7 @@ function UpdateCompleteScreen({
   onDismiss: () => void;
 }) {
   const to = snapshot?.currentVersion ?? "the latest version";
+  const needsFollowUp = snapshot?.clearedOutcome === "partial" || snapshot?.clearedOutcome === "operator-deferred";
   return (
     <div className="fixed inset-0 bg-background z-50 flex items-center justify-center px-4">
       <div className="w-full max-w-md text-center">
@@ -446,14 +519,20 @@ function UpdateCompleteScreen({
           </div>
           <div>
             <h2 className="text-lg font-semibold text-foreground">
-              You&apos;re up to date
+              {needsFollowUp ? "Easy is ready to use" : "You&apos;re up to date"}
             </h2>
-            <p className="text-sm text-muted-foreground mt-2 flex items-center justify-center gap-2 flex-wrap">
-              <span>Easy is now on</span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
-                {to}
-              </span>
-            </p>
+            {needsFollowUp ? (
+              <p className="text-sm text-muted-foreground mt-2">
+                Any remaining update work has been recorded for follow-up.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground mt-2 flex items-center justify-center gap-2 flex-wrap">
+                <span>Easy is now on</span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+                  {to}
+                </span>
+              </p>
+            )}
           </div>
           <button
             type="button"

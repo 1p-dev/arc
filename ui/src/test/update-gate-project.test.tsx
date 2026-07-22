@@ -59,6 +59,34 @@ describe("UpdateGate Project assignment", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("lets the operator release the reduced site and records a deferred outcome", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+      if (method === "update.status") return pendingStatus();
+      if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
+      if (method === "update.clear") {
+        return {
+          ok: true,
+          payload: { ok: true, outcome: "operator-deferred", lastVersion: "1.1.0" },
+        };
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={{ request } as never}>
+        <UpdateGate><div>Application</div></UpdateGate>
+      </GatewayContext.Provider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to site" }));
+
+    expect(await screen.findByText("Application")).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith("update.clear", {});
   });
 
   it("assigns a fresh update session to Default Project before mounting its auto-sending chat", async () => {

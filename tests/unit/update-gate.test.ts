@@ -103,6 +103,29 @@ describe("clearUpdateGate non-decrease", () => {
     expect(result.preservedExisting).toBe(false);
     expect(readDb().lastVersion).toBe("0.2.19");
     expect(readDb().clearedReason).toBe("walkthrough-complete-0.1.4-to-0.2.19");
+    expect(readDb().clearedOutcome).toBe("complete");
+  });
+
+  it("records a partial terminal result while still advancing the gate", async () => {
+    fs.mkdirSync(path.dirname(updateDbPath(tmpDir)), { recursive: true });
+    fs.writeFileSync(
+      updateDbPath(tmpDir),
+      JSON.stringify({ lastVersion: "0.1.4", updatedAt: "2026-05-01T00:00:00.000Z" }),
+    );
+
+    const result = await clearUpdateGate({
+      mainWorkspace: tmpDir,
+      currentVersion: "0.2.19",
+      clearedReason: "auto-partial-0.1.4-to-0.2.19-provider-unavailable",
+      outcome: "partial",
+    });
+
+    expect(result).toMatchObject({ lastVersion: "0.2.19", outcome: "partial" });
+    expect(readDb()).toMatchObject({
+      lastVersion: "0.2.19",
+      clearedOutcome: "partial",
+      clearedReason: "auto-partial-0.1.4-to-0.2.19-provider-unavailable",
+    });
   });
 
   it("advances when existing db is older than the target", async () => {

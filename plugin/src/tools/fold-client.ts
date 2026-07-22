@@ -108,6 +108,21 @@ export type FoldReindexResponse = {
   job_id: string;
   status: string;
   message: string;
+  /** Mode requested by this client call. */
+  requested_force: boolean;
+  /** Mode recorded on the effective job. Null means the server would not let
+   *  us verify it, which callers must not treat as a confirmed full rebuild. */
+  effective_force: boolean | null;
+  /** True when Fold returned an already-active job instead of creating one. */
+  deduplicated: boolean;
+};
+
+export type FoldJobInfo = {
+  id: string;
+  job_type: string;
+  status: string;
+  project_id?: string | null;
+  metadata?: Record<string, unknown>;
 };
 
 export type FoldRelocateResponse = {
@@ -328,6 +343,10 @@ export class FoldClient {
     return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/stats`);
   }
 
+  async getJob(jobId: string): Promise<FoldJobInfo> {
+    return this.request("GET", `/status/jobs/${encodeURIComponent(jobId)}`);
+  }
+
   /**
    * Queue a reindex. By default this is incremental -- the server skips
    * unchanged files (content hash + index-format version), so it's cheap.
@@ -340,11 +359,47 @@ export class FoldClient {
     idOrSlug: string,
     opts?: { force?: boolean },
   ): Promise<FoldReindexResponse> {
-    return this.request(
+    const requestedForce = opts?.force === true;
+    const response = await this.request<{
+      job_id: string;
+      status: string;
+      message: string;
+      requested_force?: boolean;
+      effective_force?: boolean;
+      deduplicated?: boolean;
+    }>(
       "POST",
       `/projects/${encodeURIComponent(idOrSlug)}/reindex`,
-      opts?.force ? { force: true } : undefined,
+      requestedForce ? { force: true } : undefined,
     );
+
+    const deduplicated = response.deduplicated ?? /already (?:queued|in progress)/iu.test(response.message);
+    let effectiveForce = typeof response.effective_force === "boolean"
+      ? response.effective_force
+      : null;
+
+    // Current Fold servers expose the effective mode on the job metadata but
+    // older reindex responses omit it. Force requests are always verified from
+    // the effective job. Deduplicated normal requests are also inspected since
+    // they may have joined an active force pass.
+    if (effectiveForce === null && response.job_id && (requestedForce || deduplicated)) {
+      try {
+        const job = await this.getJob(response.job_id);
+        const jobForce = job.metadata?.force;
+        effectiveForce = typeof jobForce === "boolean" ? jobForce : null;
+      } catch {
+        effectiveForce = null;
+      }
+    } else if (effectiveForce === null) {
+      effectiveForce = false;
+    }
+
+    return {
+      ...response,
+      requested_force: requestedForce,
+      effective_force: effectiveForce,
+      deduplicated,
+    };
   }
 
   /**

@@ -835,7 +835,20 @@ export async function foldReindex(
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
   // force re-summarises every file (full token spend); default stays incremental.
-  return client.reindexProject(row.foldProjectId, { force: opts?.force });
+  // Fold deduplicates active jobs. A force request must never be reported as
+  // accepted when the effective job is an older normal reindex.
+  const result = await client.reindexProject(row.foldProjectId, { force: opts?.force });
+  if (opts?.force && result.effective_force !== true) {
+    if (result.effective_force === false) {
+      throw new Error(
+        `force_reindex_not_effective: the active job is a normal rebuild (job ${result.job_id}). Wait for it to finish, then request the full rebuild again.`,
+      );
+    }
+    throw new Error(
+      `force_reindex_unverified: the effective mode could not be read for job ${result.job_id}. Inspect that job before retrying; do not queue another rebuild while its mode is unknown.`,
+    );
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

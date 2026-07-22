@@ -11,7 +11,12 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { isDeepStrictEqual } from "node:util";
-import { beginUpdateWalkthrough, clearUpdateGate, UPDATE_LOCK_STALE_MS } from "../update-gate.js";
+import {
+  beginUpdateWalkthrough,
+  clearUpdateGate,
+  UPDATE_LOCK_STALE_MS,
+  type UpdateCompletionOutcome,
+} from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
@@ -96,7 +101,7 @@ const SiteAdminInput = {
       type: "string",
       enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update", "begin_update"],
       description:
-        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update, so it can never wedge an update. clear_update: record that the platform update walkthrough has been applied — writes max(existing db.lastVersion, current build version) to update-db.json and releases the walkthrough claim. Non-decreasing by construction: rerunning an older version range never moves the marker backwards. Call this at the end of every walkthrough (Mode 1, 2, or 3) so the gate does not re-prompt next turn. Optional 'reason' field records why it was cleared (e.g. 'walkthrough-complete-0.1.4-to-0.2.19').",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update. clear_update: record the terminal walkthrough result, advance the non-decreasing version marker and release the reduced-site gate. Call it after complete, partial and bailed walkthroughs, and immediately when the operator asks to use the site. Set outcome to complete, partial or operator-deferred and put unresolved work in the report and main AGENTS.md follow-up. Optional 'reason' records the specific result.",
     },
     agentId: {
       type: "string",
@@ -153,6 +158,12 @@ const SiteAdminInput = {
     reason: {
       type: "string",
       description: "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
+    },
+    outcome: {
+      type: "string",
+      enum: ["complete", "partial", "operator-deferred"],
+      description:
+        "clear_update only. Terminal walkthrough result. Use complete only when every action verified, partial when work remains, and operator-deferred when the operator asked to use the site before completion. The gate is released for every outcome.",
     },
     force: {
       type: "boolean",
@@ -785,15 +796,23 @@ export function createSiteAdminTool(sessionKey?: string) {
           const reason = typeof params.reason === "string" && params.reason.length > 0
             ? params.reason
             : "walkthrough-complete";
+          const outcome: UpdateCompletionOutcome =
+            params.outcome === "partial" || params.outcome === "operator-deferred"
+              ? params.outcome
+              : "complete";
           try {
             const result = await clearUpdateGate({
               mainWorkspace: mainWs,
               currentVersion,
               clearedReason: reason,
+              outcome,
             });
+            console.info(
+              `[site_admin] update gate released outcome=${outcome} lastVersion=${result.lastVersion}`,
+            );
             const message = result.preservedExisting
-              ? `Update gate already at ${result.lastVersion} (higher than current build ${currentVersion}); marker preserved, updatedAt refreshed.`
-              : `Update gate recorded at ${result.lastVersion}.`;
+              ? `Update gate already at ${result.lastVersion} (higher than current build ${currentVersion}); marker preserved, terminal outcome ${outcome} recorded and full site released.`
+              : `Update gate recorded at ${result.lastVersion} with terminal outcome ${outcome}; full site released.`;
             return ok({
               ...result,
               clearedReason: reason,

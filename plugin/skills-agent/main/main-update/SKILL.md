@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough, presented to the operator in strictly non-technical language at all times -- claim the walkthrough, verify that this chat is running on its safe configured default model, complete the read-only discovery and dry-run without asking permission, then give a plain-English preview and ask only before a destructive change or a model switch. Name what is being moved or changed (migrating your chats, updating your jobs to the new layout), never how it works, with all mechanism, paths, tool names and config detail confined to the written report. Never finish a turn mid-walkthrough without ending on one plain yes/no confirmation line ("Shall I go ahead?") so the operator always knows what to do next. One walkthrough at a time -- Step 0 claims it via site_admin(begin_update) before anything else; if another conversation holds the claim, stand down and offer a takeover (force only on the operator's explicit yes); the claim self-expires after ~15 quiet minutes and clear_update releases it, so it can never wedge an update. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun. Every successful walkthrough in every mode ends by calling site_admin(clear_update) to record the current version -- the call is non-decreasing, so a rerun on an already-current host never moves the marker backwards. There is no user-facing skip path: the walkthrough must run. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) confirm only destructive changes that could discard operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith.
+description: Platform update walkthrough for automatic, manual and explicit version-range runs. Claim one conversation, verify the safe configured model, inspect and dry-run before speaking, explain changes in plain non-technical language, ask only before destructive work or a model switch, apply every safe action across the correct agent scope, and verify each result. Every terminal run writes an indexable report, records unresolved work in main's AGENTS.md, calls site_admin(clear_update) with a truthful complete, partial or operator-deferred outcome, and releases the reduced update site. If the operator asks to use the site, honour that immediately after recording follow-up. Treat short Fold or provider outages after restart as transient for a bounded recovery window, then finish partial rather than trapping the operator.
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -30,9 +30,9 @@ The operator is not a developer. They cannot judge a technical choice and must n
 - **Name what, never how.** "I'm tidying up where your notes are kept." Not which files moved or which tools ran.
 - **Ask almost never.** A time-poor, non-technical operator gets one plain question only when a destructive step or safer model switch needs agreement, plus one "all done" at the end. A question is a last resort, only for a genuine choice they can actually judge, always with a sensible default.
 
-**NEVER finish a turn in an update sequence without a clear "what to do next": end the turn with ONE simple confirmation question, on its own line, that the operator can answer yes/no — "Shall I go ahead?" — nothing more.**
+**Never finish a non-terminal update turn without a clear next action. When a decision is required, end with one simple yes/no question on its own line. Terminal complete, partial and operator-deferred hand-offs do not ask another question.**
 
-Every turn you hand back to the operator mid-update must end this way — the preview turn, any question turn, any stopped-partway turn. The operator should never be left staring at a message wondering what you're waiting for. One line, one plain question, yes/no answerable. Put it in bold and in its own paragraph. (The final "all done" turn is the only exception — the sequence is over; end it plainly, honestly naming anything that did not land.)
+Every turn you hand back to the operator while the run remains active must end this way: the preview turn, any question turn and any stopped-partway turn. The operator should never be left wondering what you are waiting for. Use one plain yes/no question. The terminal hand-off is the exception: complete, partial and operator-deferred runs end plainly, honestly naming anything that did not land and confirming that Easy is available.
 
 Everything below is the detail of this one principle. When any lower rule seems to conflict with it, this principle wins.
 
@@ -49,6 +49,8 @@ A session model switch is non-destructive, but Step 0a still requires the operat
 **Never technically narrate an update unless the operator has specifically asked for technical detail.** No mechanism, no file paths, tool names, config keys, version numbers, or step-by-step -- not by default, ever. Name what is changing in plain words ("tidying up where your notes are kept"), do it, and move on. Just get on with it: the operator wants it handled, not explained. Technical detail is opt-in only, and lives in the report (Step 5a) regardless.
 
 **This overrides everything else about tone, always.** The operator is not a developer reading a changelog. They are a person who wants to know: what changed, does it affect me, and is there any risk. That's it.
+
+**The operator can always return to the full site.** If they ask to continue, postpone, skip for now, finish onboarding or use Easy, stop starting new update actions. Record the current state as a partial report, add the actionable follow-up to main's `AGENTS.md`, then call `site_admin(clear_update)` with `outcome: "operator-deferred"`. Do not argue, warn repeatedly or keep the reduced site open as leverage. Work already running may finish in the background, but the operator's site access is immediate.
 
 **Default to as short and simple as possible. Detail is opt-in.** Lead with the one-line headline of each update and stop. If the operator asks "what does that actually do?" or "tell me more", expand then — never before. Better that they ask one follow-up question than that you wall-of-text them upfront. A walkthrough where the operator never had to ask "ok, next?" is a walkthrough that talked too much.
 
@@ -68,7 +70,7 @@ Three ways this skill gets called. The flow (Steps 1-6) is the same in all three
 
 ### Mode 1 -- Automatic (directive present)
 
-The "Platform update pending" directive fired from `before_prompt_build`. Filter = shipped files with version strictly greater than `db.lastVersion` and not greater than `currentVersion` (the directive's "from X to Y" values). Default mode on enabled hosts. At the end of Step 5, record completion via `site_admin(clear_update)`.
+The "Platform update pending" directive fired from `before_prompt_build`. Filter = shipped files with version strictly greater than `db.lastVersion` and not greater than `currentVersion` (the directive's "from X to Y" values). Default mode on enabled hosts. At the end of Step 5, record the terminal result via `site_admin(clear_update)`.
 
 ### Mode 2 -- Manual check (no range specified)
 
@@ -84,7 +86,7 @@ User said something like *"run update from 0.1.10 to 0.1.13"*, *"process 0.1.11 
 
 **Override the db filter with the user's range.** Do NOT use `db.lastVersion` in Mode 3 -- the user has told you what to process. If a requested version has no shipped file, tell them and skip it (don't guess). If the range covers versions the db already has applied, that's fine -- this is rerun mode.
 
-**Always record completion, even for reruns.** At the end of Step 5, call `site_admin(clear_update)` like every other mode. The action is **non-decreasing by construction**: if you rerun `0.1.8` on a host already at `0.2.19`, the marker stays at `0.2.19`. You never have to ask the user whether to "bump the db" -- the platform handles that automatically and safely. The reason string in the call should make the rerun nature visible: `"rerun-complete-0.1.10-to-0.1.13"` rather than the auto/manual phrasing.
+**Always record the terminal result, even for reruns.** At the end of Step 5, call `site_admin(clear_update)` like every other mode. The action is **non-decreasing by construction**: if you rerun `0.1.8` on a host already at `0.2.19`, the marker stays at `0.2.19`. You never have to ask the user whether to update the marker. Use a mode-tagged reason and the truthful outcome.
 
 **Ambiguous parsing**: if you're not sure what range the user meant ("run the last few", "redo the recent ones"), ask before proceeding. Do not guess a range.
 
@@ -153,7 +155,7 @@ Updates rewrite agent-owned state across the whole system. Getting the scope wro
 - **Check the docs** (OpenClaw docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
 - **Check the workspaces** before sweeping. Read one or two agent workspaces as samples to confirm the update's premise still holds ("does this file still contain the pattern the update wants me to fix?"). If the premise is stale, the action may be wrong.
 - **Search, then search more.** If one query returns nothing useful, try different phrasing. Two unrelated queries that both come up empty tell you something the instruction didn't: the thing is gone, renamed, or never existed here. That is a decision to escalate to the operator, not to "just do it".
-- **Fold operations (attach / detach / reindex / health / state).** If an update asks you to touch Fold attachment for any workspace, load the `fold-tools` skill (`skills_load({ name: "fold-tools" })`, via the `fold-api` router) before you plan. Two things there save you a long dead end: (1) current Fold state is stored in `~/.openclaw/jobs/orchestration.db` (`workspaces` table, columns `foldProjectId` and `foldSubdir`) -- `workspace_get` does not return those fields; (2) agents don't have a tool to invoke the `fold.*` gateway methods, so you call the Fold HTTP API directly using `FOLD_URL` + `FOLD_TOKEN` from `openclaw.json`'s `env.vars`. The skill walks you through the detach / attach / reindex curl patterns with the exact DB write-back sequence.
+- **Fold operations (attach / detach / reindex / health / state).** Load `fold-tools` through the `fold-api` router before planning. Workspace bindings live in the gateway registry, not in `workspace_get`. Memory Space repair is stricter: read `memory_system_get`, use its registered `fold_project_id`, and call `memory_system_rebuild_fold` for a confirmed full rebuild. Never choose a Fold project from a similar slug, display name or parent folder. Fold routing and credentials may come from the live process environment as well as supported stored configuration; treat a working process-ENV source as configured and never print or copy its value.
 
 Assumption is the failure mode. When in doubt, search again. When still in doubt, Rule D (below) covers escalation.
 
@@ -181,9 +183,11 @@ Some updates are only fully applied after a gateway restart (config changes that
 - If the update explicitly says "no restart needed", trust it -- don't restart defensively.
 - The system-prompt update directive itself never requires a restart (it reads `update-db.json` on every turn). Only restart if the update's content says to.
 
+After a restart, give Fold and provider-backed services a bounded recovery window before calling them broken. Retry health and the exact failed operation with short backoff for up to about two minutes. Do not loop indefinitely and do not restart again merely because the provider is still warming up. If the service remains unavailable, record the provider or Fold error as unresolved, add the continuation note, finish the walkthrough as partial and release the site.
+
 ### Rule F -- Verify each update before moving on
 
-Applying an instruction is not the same as confirming it took effect. Between "I edited the file" and "the change is actually on disk the way the update wanted" there are plenty of failure modes: the wrong match got replaced, a tool returned success but the write didn't persist, a multi-agent sweep completed some agents and silently failed others, a config got overwritten by a concurrent write, a regex replace matched nothing. You do not advance to the next update until the current one is verifiably applied.
+Applying an instruction is not the same as confirming it took effect. Between "I edited the file" and "the change is actually on disk the way the update wanted" there are plenty of failure modes: the wrong match got replaced, a tool returned success but the write didn't persist, a multi-agent sweep completed some agents and silently failed others, a config got overwritten by a concurrent write, a regex replace matched nothing. Never call an unverified action complete. Record it as unresolved, then continue only with later actions that are independent and safe.
 
 **After each action within an update:**
 - **File edits** -- read the file back. Confirm the target text is (or is no longer) present, and confirm you didn't accidentally edit something unrelated. For multi-agent sweeps, spot-check at least two agents, plus the main workspace -- if the sample fails, check all of them.
@@ -195,7 +199,7 @@ Applying an instruction is not the same as confirming it took effect. Between "I
 **At the end of each update** (before moving to the next one):
 - Summarise to the user what was applied and what you verified: "0.1.8 done -- added the Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good."
 - If anything couldn't be verified: say so explicitly. Options: (1) retry (often transient), (2) investigate and fix (different action needed), (3) skip this specific update action and flag to the user for a manual follow-up, (4) if you've exhausted the first three and the walkthrough genuinely can't continue, tell the user to contact support — they'll get them back online quickly. Pick with the user; do not decide silently. See "If the walkthrough can't continue" at the end of Step 4.
-- Never mark an update "done" without the verification line. Never start the next update while the current one is only partially applied.
+- Never mark an update "done" without the verification line. A partial update may be followed only by independent safe actions; dependent actions remain unresolved with it.
 
 **A tool or control the update note names that turns out not to exist on this install is a blocked step, not a skippable one.** (`tools_load` returning it in `unknownTools`, or `unavailable_for_agent` you cannot resolve, is that signal.) Do not silently move on, and do not improvise around it by hand — the note named a control because the by-hand version is the dangerous version. Finish everything else, file the gap via the `bug-report` skill, and make sure it reaches the operator: named as an open item in the report AND in one plain sentence in your closing line ("one part — refreshing your memory labels — needs support's help; everything else is done"). A run with a step that did not happen must never end with a bare "all done". (This exact failure shipped once: a rescan tool was missing, the step silently didn't run, and the operator was told "all tidied up".)
 
@@ -273,7 +277,7 @@ The read-only preflight and dry-run are already complete before this step. Never
 If the plan contains a destructive action, replace the final sentence with one plain description of its impact and a yes/no confirmation. Wait only for that decision. If no destructive action is planned, continue directly to Step 4 without creating a permission gate.
 
 - If they approve the destructive action, continue to Step 4.
-- If they decline it or push back, reassure them briefly that the walkthrough keeps every agent on the same shape, and that you'll keep it light. Do not perform the destructive action. The gate stays in place until the walkthrough can finish; if the refusal blocks completion, follow the support hand-off path rather than clearing the update.
+- If they decline it or push back, do not perform the destructive action. Continue independent safe work, record the declined action as unresolved, then finish partial and release the site. If they ask to use the site now, use the operator-deferred path immediately.
 
 ### Step 4 -- Walk through each update
 
@@ -287,10 +291,10 @@ For each update file in version order:
    - Agent-workspace action -> sweep every agent from Step 2's list. One pass, reporting the aggregate ("cleaned X stale refs across Y workspaces").
    - Platform-level action -> do once.
    - Don't defer, don't skip silently.
-3. **Verify per Rule F**. After each action: read the file back, re-read the config, confirm the tool call's effect. For multi-agent sweeps: spot-check at least two agents plus main. If verification fails, do not proceed -- surface the failure and decide with the user (retry / investigate / skip this update / bail).
+3. **Verify per Rule F**. After each action: read the file back, re-read the config, confirm the tool call's effect. For multi-agent sweeps: spot-check at least two agents plus main. If verification fails, retry or investigate within the bounded limits, record the failure, skip dependent actions and continue independent safe work.
 4. If the update says **the user** needs to do or decide something: ask and wait.
-5. Close the update with a short verification line to the user: "0.1.8 done -- added Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good." Only then move to the next file.
-6. Do not move on until step 5 is satisfied. A half-applied update stays in the current iteration -- either finish it, or stop the walkthrough.
+5. Close the update with a short, truthful verification line to the user: either what passed, or what remains and that it has been recorded. Only then move to the next independent file.
+6. Never run a dependent action on top of an unverified prerequisite. Mark the affected chain unresolved and continue with unrelated safe work.
 
 Tone rules (see also **"How to talk to the user during updates"** at the top -- that section takes priority):
 - Plain language only. No file paths, no tool names, no config keys in what you say to the user. Those go in the report.
@@ -303,23 +307,23 @@ Tone rules (see also **"How to talk to the user during updates"** at the top -- 
 - Don't ask "any questions?" after every item -- once at the end is enough.
 - Keep momentum. This should feel like a quick briefing, not a lecture.
 
-If a step in an update fails (file you're supposed to edit is missing, tool errors, verification comes back wrong, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this specific action, fix and carry on). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end -- but still verify the ones that succeeded.
+If a step fails, continue every independent safe action and verify what did succeed. Retry genuinely transient Fold or provider failures within the bounded recovery window. Do not ask the operator to make a technical decision. Record any remaining failure in the report and continuation note, then finish the run as partial. A failed step changes the outcome; it does not keep the operator trapped in the reduced site.
 
 #### If the walkthrough can't continue
 
-Sometimes a walkthrough hits something you genuinely can't get past — a critical file is corrupted, a tool errors on every retry, an action depends on state that isn't there and can't be reconstructed safely. When that happens:
+Sometimes a walkthrough hits something it cannot safely repair, such as corrupt state, an unavailable provider after bounded retries, or a missing supported control. When that happens:
 
-1. **Stop the walkthrough.** Do not call `site_admin(clear_update)` — leaving the gate open is correct here, because the work really isn't done.
-2. **Tell the user, plainly and without panic.** Something like:
-   > "I've hit something I can't work around on my own — looks like <one-line plain description, no internals>. Could you contact support? They'll get you sorted quickly. I'll keep this conversation open so you can come back to it."
-3. **Write a partial report** at Step 5a (`outcome: bailed`) so support has the audit trail when the operator escalates. Include in "Open issues / follow-ups" exactly what failed, what was tried, and what was left undone — this is what support will read first.
-4. **Do not promise a timeline, do not blame the user, do not retry indefinitely.** One short, calm handoff is the whole job here.
+1. Stop starting dependent actions, but finish any independent safe work already in scope.
+2. Write the partial report at Step 5a. Include exactly what failed, what was tried, what succeeded and what remains.
+3. Add or update the managed continuation section in main's `AGENTS.md` as described in Step 5b. This makes the next main session aware of the unfinished repair even if Fold is temporarily unavailable.
+4. Call `site_admin(clear_update)` with `outcome: "partial"` and a precise mode-tagged reason. This records the terminal result in the system and releases the reduced-site gate.
+5. Tell the operator in one calm sentence that Easy is available and one part still needs support or a later retry. If the issue is a provider error, name the affected service in the report, not in a technical explanation to the operator.
 
-"Contact support" is the only escape hatch. There is no skip path. There is no defer path. If the walkthrough can't run cleanly to the end, support is who unblocks it.
+Do not promise a timeline, blame the user, retry indefinitely or claim the repair is complete. A partial result is an honest terminal result, not a reason to block the site.
 
-### Step 5 -- Record completion
+### Step 5 -- Record the terminal result and release the site
 
-Once you've walked through every new update, do the db bump (if applicable) **and** write an update report so the walkthrough is preserved for future sessions.
+Every run reaches this step, whether complete, partial, bailed or deferred by the operator. Write the durable record first, then release the site. Bookkeeping failures must not leave the reduced-site gate open.
 
 #### 5a -- Write the update report (all modes, always)
 
@@ -351,8 +355,9 @@ versions_superseded: [0.1.9]
 versions_conflicts_merged: [0.1.8, 0.1.10]
 versions_skipped: []
 agents_swept: 18
-db_bumped: true
-outcome: complete | partial | bailed
+gate_released: true
+gate_outcome: complete | partial | operator-deferred
+outcome: complete | partial | operator-deferred
 ---
 
 # Update walkthrough: 0.1.10 -> 0.1.13
@@ -381,25 +386,40 @@ outcome: complete | partial | bailed
 <Any model switch or continue-on-current-model decision, plus merge / skip / keep-theirs choices the operator made during the walkthrough, with brief rationale. This is the most useful section for future sessions.>
 ```
 
-Keep it factual and indexable. No prose flourishes. Each section is optional if empty (drop the heading rather than write "none"). The frontmatter fields are machine-readable; the body is for humans and semantic search.
+Keep it factual and indexable. Never include credential values. Each section is optional if empty. The frontmatter fields are machine-readable; the body is for humans and semantic search.
 
-Report **before** the db bump (5b) -- if the bump fails, the report still exists and tells the operator what was done. A missing report is worse than a missing db bump.
+Write the report before releasing the gate. If the report write fails, continue to the main `AGENTS.md` note and gate release, then include the report-write failure in the clear reason. Access to the full site still wins.
 
-#### 5b -- Record completion via site_admin(clear_update)
+#### 5b -- Persist unresolved work in main's AGENTS.md
 
-Every mode ends the same way: a single call that records the current build version into `update-db.json` so the directive stops appearing next turn.
+When anything remains, maintain this lean section in the main workspace's `AGENTS.md`:
+
+```markdown
+## Platform update follow-up
+- [ ] <version or range>, <UTC date>: <specific unfinished action and safe next check>. Report: <relative report path>.
+```
+
+Merge with an existing section instead of adding duplicates. Do not include secret values, raw provider responses or operator data. Remove an item when a later run verifies it is fixed; remove the heading when no items remain. Complete runs with no earlier open items do not add the section.
+
+This note is the system's durable continuation path when Fold or a provider is unavailable. It is not a reason to keep the gate open.
+
+#### 5c -- Record the terminal result via site_admin(clear_update)
+
+Every mode and every outcome ends with one call that records the current build version and terminal outcome in `update-db.json`, releases the walkthrough claim and opens the full site.
 
 1. Call:
    ```
    site_admin({
      action: "clear_update",
-     reason: "<mode>-complete-<fromVersion>-to-<toVersion>"
+     outcome: "complete | partial | operator-deferred",
+     reason: "<mode>-<outcome>-<fromVersion>-to-<toVersion>"
    })
    ```
-   Use a mode-tagged reason so the audit trail in `update-db.json` reflects what happened: `"auto-complete-0.1.4-to-0.2.19"`, `"manual-complete-0.1.4-to-0.2.19"`, `"rerun-complete-0.1.10-to-0.1.13"`.
+   Use `complete` only when every required action verified. Use `partial` when work remains because a repair failed or a dependency stayed unavailable. Use `operator-deferred` when the operator asked to return to the site. Keep the reason mode-tagged and specific.
 2. The action is **non-decreasing**: it writes `max(existing db.lastVersion, current build version)`. You don't need to read the db first, and you don't need to ask the user whether to "bump" anything. A Mode 3 rerun of `0.1.8` on a host already at `0.2.19` correctly preserves the marker at `0.2.19`. The response payload includes `preservedExisting: true` in that case -- worth noting in the report's verification section but no operator action required.
-3. **Verify:** check the response payload for `ok: true` and a `lastVersion` that is greater than or equal to the highest version you processed. If `preservedExisting` is true and the existing version is higher than what you walked through, that's the right outcome (the platform was already ahead) -- do not retry.
-4. Tell the user you're done in one sentence, and mention the report path so they can read it later.
+3. **Verify:** check the response payload for `ok: true`, the requested `outcome`, and a `lastVersion` greater than or equal to the highest version processed. If `preservedExisting` is true and the existing version is higher, that is correct.
+4. If the call fails, retry once. Then tell the operator to use the visible **Continue to site** control. Never keep them in the reduced site while you debug the gate.
+5. Tell the user in one sentence that Easy is available. Name unfinished work honestly when the outcome is not complete.
 
 The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` that `clear_update` just wrote). No restart required.
 
@@ -408,10 +428,10 @@ The "Platform update pending" directive at the top of your system prompt will st
 ### Hard rules
 
 - **Non-technical communication is not optional.** Every word the operator hears describes *what* is being moved or changed, never *how* it works. See "How to talk to the user during updates" at the top -- that section overrides all other tone guidance. File paths, tool names, config keys, version numbers, and step-by-step mechanics stay in the report (Step 5a), never in the conversation. A walkthrough that leaks implementation detail at the operator has failed, even if every change landed correctly.
-- **There is no skip path.** The walkthrough must run. If the user pushes back, reassure them it's quick and necessary (Step 3), don't argue, and continue with safe work. Never perform a destructive action they declined. Keep the gate open until the walkthrough can finish, and don't offer to mark it "complete" without doing the work.
-- **If the walkthrough genuinely can't continue, hand off to support.** See "If the walkthrough can't continue" in Step 4. Do not retry indefinitely, do not call `clear_update` to make the gate go away, and do not invent a workaround you can't verify. One short, calm message asking the operator to contact support is the whole job.
+- **Site access is never conditional on repair success.** Honour an operator request to use the site immediately through the deferred terminal path. Never mark unfinished work complete; record it as partial or operator-deferred.
+- **Every terminal path releases the gate.** Complete, partial, bailed and operator-deferred runs all write what they can, maintain the continuation note when needed, and call `clear_update`. Provider and Fold failures get bounded retries, not an indefinite gate.
 - **Keep update explanations as short and simple as possible. Detail is opt-in.** Lead with the one-line headline; expand only when the operator asks. The default is one or two sentences per update. If a sentence is over a line long, ask whether it can be cut. See "How to talk to the user during updates" at the top.
-- **Never hand-write `update-db.json`.** Always go through `site_admin(action: "clear_update", reason: ...)`. The non-decrease guarantee only holds if every writer routes through that action.
+- **Never hand-write `update-db.json`.** Always go through `site_admin(action: "clear_update", outcome: ..., reason: ...)`. The non-decrease guarantee only holds if every writer routes through that action.
 - **Manual run** (user-initiated on a disabled host): same flow applies. Walk through Steps 1-5. If there's nothing to apply (Step 1 filter is empty), just tell the user and stop.
 - **Model preflight is mandatory.** After claiming the walkthrough, verify the current model against the safe configured default before every update turn. Read silently; ask only when a switch is recommended, and never continue in the same turn after switching because the new model starts on the next run.
 - **Read-only preflight never needs permission.** Read, search, inspect, compare, simulate, and dry-run before briefing the operator. Ask only before destructive changes, except for the explicit model preference confirmation in Step 0a.

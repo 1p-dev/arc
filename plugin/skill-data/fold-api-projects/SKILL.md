@@ -84,6 +84,8 @@ curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: applica
   -d '{"force": true}' "$FOLD_URL/projects/$PROJECT/reindex"
 ```
 
+The request body is not proof of the effective mode. Fold deduplicates active jobs, so a force request can return an older normal reindex job. Read the returned `job_id`, then inspect `GET /status/jobs/$JOB_ID` and require `metadata.force == true` before reporting a full rebuild. If it is false, the full rebuild was not accepted: let that exact job reach a terminal state, then submit one new force request. If the mode is unavailable, report it as unverified rather than guessing. Easy Memory Spaces should use `memory_system_rebuild_fold`, which enforces this check and resolves the registry's immutable project ID.
+
 `force` IS the heavy hammer -- a **full reindex** that re-summarises every file, so its LLM **token cost scales with the size of the index** (hours, and real money, on a big repo). Don't fire reindex in a loop, and don't reindex to fix an empty search until you've checked `stats` and `fold-api-troubleshooting` first.
 
 **Quantify it before you force, and tell the operator.** `GET /projects/$PROJECT/stats` returns `total_memories` (and `memories_by_source.file`) -- that's how many items a force pass re-summarises, i.e. the order of magnitude of the spend. Show the operator the number ("this re-summarises all 1,079 memories and will cost tokens accordingly") and get an explicit yes before firing `force: true`. A plain incremental reindex needs no such ceremony; only `force` does.
@@ -125,7 +127,7 @@ Two job behaviours worth knowing:
 - **Server restarts are safe.** A deploy or crash mid-job loses only in-flight files; the re-queued job resumes by skipping everything already done. Never assume a restart lost the index.
 - **A restart-resumed job may run penalised** -- the retry path halves indexing concurrency as an OOM backoff (`retry_count` > 0 on the job is the tell). For a long pass that matters: cancel the penalised job and `POST .../reindex` a fresh one.
 
-The reindex endpoint deduplicates: queueing while a job is active returns the existing job (possibly a penalised one) instead of creating a new one -- another reason to cancel first when you want a clean run.
+The reindex endpoint deduplicates: queueing while a job is active returns the existing job, which may be penalised or may have a weaker mode than the request. Always inspect the effective job metadata. Do not cancel an active job merely to upgrade its mode unless the operator has approved that interruption; normally wait for it to finish, then submit one force request.
 
 ## Create a project (only if you have the rights)
 

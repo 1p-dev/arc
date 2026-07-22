@@ -20,7 +20,7 @@ You can only see what the API tells you, so diagnose from the outside in: is it 
 curl -s "$FOLD_URL/health"
 ```
 
-No auth needed. If this fails to connect, the problem is the URL or the server being down, not your token or query. Check `$FOLD_URL` (right host, right port, default `8765`, `http` vs `https`). Everything below assumes `/health` answers.
+No auth needed. If this fails to connect, the problem is the URL or the server being down, not your token or query. Check `$FOLD_URL` (right host, right port, default `8765`, `http` vs `https`). Immediately after an Easy or Fold restart, retry health with short backoff for up to about two minutes before declaring it unavailable. Everything below assumes `/health` answers.
 
 ## Decode the status code
 
