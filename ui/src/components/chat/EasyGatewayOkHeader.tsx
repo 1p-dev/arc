@@ -27,13 +27,17 @@ const GatewayOkSign = ({ className }: { className?: string }) => (
  *  it (same 9x9 icon, same title/description rhythm). The caller decides when to
  *  show it -- only on failures that are genuinely the provider's fault, never an
  *  Easy/session-side fault -- and pairs it with a divider before the error. */
-export const EasyGatewayOkHeader = () => (
+export const EasyGatewayOkHeader = ({
+  description = "This is a problem with your intelligence provider.",
+}: {
+  description?: string;
+}) => (
   <div className="flex items-start gap-3">
     <GatewayOkSign className="w-9 h-9 shrink-0 -mt-1" />
     <div className="min-w-0 flex-1">
       <div className="text-sm font-semibold text-foreground break-words">Easy is working</div>
       <div className="mt-1 text-[12px] text-muted-foreground break-words">
-        This is a problem with your intelligence provider.
+        {description}
       </div>
     </div>
   </div>

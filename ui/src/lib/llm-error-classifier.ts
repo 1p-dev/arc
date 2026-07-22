@@ -24,7 +24,47 @@ export type LLMErrorCategory =
   | { type: "transcript_corrupt"; raw: string }
   | { type: "run_incomplete"; raw: string };
 
+export type ModelFailureAttempt = {
+  provider: string;
+  model: string;
+  error: string;
+};
+
+export type ModelFailureSummary = {
+  count: number;
+  attempts: ModelFailureAttempt[];
+};
+
 const URL_RE = /https?:\/\/[^\s)>"']+/i;
+const ALL_MODELS_FAILED_RE = /^All models failed \((\d+)\):\s*([\s\S]+)$/i;
+const MODEL_FAILURE_SEPARATOR_RE = /\s+\|\s+(?=[a-z0-9][a-z0-9._-]*\/.+?:\s)/i;
+const MODEL_FAILURE_ATTEMPT_RE = /^([^/\s|]+)\/(.+?):\s+([\s\S]+)$/;
+
+/** Parse the gateway's terminal model-fallback summary without flattening its
+ *  attempts into one misleading provider classification. Returns null unless
+ *  the full message matches the known format and declared attempt count. */
+export function parseModelFailureSummary(text: string | undefined | null): ModelFailureSummary | null {
+  if (!text) return null;
+  const match = text.trim().match(ALL_MODELS_FAILED_RE);
+  if (!match) return null;
+
+  const count = Number(match[1]);
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+
+  const attempts: ModelFailureAttempt[] = [];
+  for (const part of match[2].split(MODEL_FAILURE_SEPARATOR_RE)) {
+    const attempt = part.trim().match(MODEL_FAILURE_ATTEMPT_RE);
+    if (!attempt) return null;
+    attempts.push({
+      provider: attempt[1],
+      model: attempt[2],
+      error: attempt[3].trim(),
+    });
+  }
+
+  if (attempts.length !== count) return null;
+  return { count, attempts };
+}
 
 /**
  * Returns a typed category for the message, or `null` if nothing matched.

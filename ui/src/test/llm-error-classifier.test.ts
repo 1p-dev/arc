@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
+import {
+  classifyLLMError,
+  describeLLMError,
+  isProviderSideFailure,
+  parseModelFailureSummary,
+} from "@/lib/llm-error-classifier";
 
 // The exact string the gateway surfaced for the bug this work fixes: a
 // tool_result block with no matching tool_use. It arrives with backticks around
@@ -8,6 +13,48 @@ const TOOL_RESULT_MISMATCH =
   "LLM request rejected: messages.4.content.0: unexpected `tool_use_id` found in " +
   "`tool_result` blocks: toolu01LeqVc3y66AjiNpAbtJ2w11. Each `tool_result` block must " +
   "have a corresponding `tool_use` block in the previous message.";
+
+describe("parseModelFailureSummary", () => {
+  it("preserves every provider and model error in gateway order", () => {
+    const raw =
+      "All models failed (4): " +
+      "openai-codex/gpt-5.6-terra: API Error: server is overloaded (overloaded) | " +
+      "anthropic/claude-opus-4-8: OAuth token refresh failed (auth) | " +
+      "anthropic/claude-opus-4-7: Account is on cooldown (auth) | " +
+      "anthropic/claude-opus-4-6: No working account (auth)";
+
+    expect(parseModelFailureSummary(raw)).toEqual({
+      count: 4,
+      attempts: [
+        {
+          provider: "openai-codex",
+          model: "gpt-5.6-terra",
+          error: "API Error: server is overloaded (overloaded)",
+        },
+        {
+          provider: "anthropic",
+          model: "claude-opus-4-8",
+          error: "OAuth token refresh failed (auth)",
+        },
+        {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          error: "Account is on cooldown (auth)",
+        },
+        {
+          provider: "anthropic",
+          model: "claude-opus-4-6",
+          error: "No working account (auth)",
+        },
+      ],
+    });
+  });
+
+  it("rejects incomplete summaries instead of dropping an attempt", () => {
+    expect(parseModelFailureSummary("All models failed (2): openai/gpt-5: overloaded"))
+      .toBeNull();
+  });
+});
 
 describe("classifyLLMError — transcript corruption", () => {
   it("classifies the tool_result/tool_use mismatch (the screenshot error)", () => {

@@ -22,7 +22,12 @@ import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/h
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compareModelsByRelease } from "@/components/modelProviders";
 import { isModelFresh } from "@/components/ModelPickerModal";
-import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
+import {
+  classifyLLMError,
+  describeLLMError,
+  isProviderSideFailure,
+  parseModelFailureSummary,
+} from "@/lib/llm-error-classifier";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -395,13 +400,13 @@ function failedProviderOf(
  *  (e.g. openai + openai-codex collapse to a single ChatGPT chip). */
 function pickSwitchTargets(
   models: ModelChoice[],
-  failedProvider: string | undefined,
+  failedProviders: string[],
 ): ModelChoice[] {
-  const failedFamily = failedProvider ? resolveProviderFamily(failedProvider).id : undefined;
+  const failedFamilies = new Set(failedProviders.map((provider) => resolveProviderFamily(provider).id));
   const enriched = models.filter(isModelFresh);
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
-    if (failedFamily && family.id === failedFamily) continue;
+    if (failedFamilies.has(family.id)) continue;
     const top = [...famModels].sort(
       family.id === "ollama" ? compareOllamaModels : compareModelsByRelease,
     )[0];
@@ -477,7 +482,11 @@ const ErrorBubbleCard = ({
   const sendRef = useChatModelSendRef();
   const { models: connectedModels } = useConnectedModels();
 
-  const category = useMemo(() => classifyLLMError(message), [message]);
+  const failureSummary = useMemo(() => parseModelFailureSummary(message), [message]);
+  const category = useMemo(
+    () => (failureSummary ? null : classifyLLMError(message)),
+    [failureSummary, message],
+  );
   const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
   const isCorrupt = category?.type === "transcript_corrupt";
   // Detail-less run failure: the durable transcript row is already the useful
@@ -491,22 +500,29 @@ const ErrorBubbleCard = ({
   // Whether to reassure the user that Easy itself is fine and the fault is at
   // their provider. Centralised in the classifier so the policy lives in one
   // place across every error surface that reuses this card.
-  const providerSide = isProviderSideFailure(category);
+  const providerSide = !!failureSummary || isProviderSideFailure(category);
 
   const failedProvider = useMemo(
-    () => failedProviderOf(model, message, connectedModels),
-    [model, message, connectedModels],
+    () => failureSummary ? undefined : failedProviderOf(model, message, connectedModels),
+    [failureSummary, model, message, connectedModels],
+  );
+  const failedProviders = useMemo(
+    () => failureSummary?.attempts.map((attempt) => attempt.provider)
+      ?? (failedProvider ? [failedProvider] : []),
+    [failureSummary, failedProvider],
   );
   const switchTargets = useMemo(
-    () => pickSwitchTargets(connectedModels, failedProvider),
-    [connectedModels, failedProvider],
+    () => pickSwitchTargets(connectedModels, failedProviders),
+    [connectedModels, failedProviders],
   );
 
   const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
-  const canContinue = (isIncomplete || isOverloaded) && !!chatModel;
-  const headline = copy?.title ?? cleanMessage;
+  const canContinue = (isIncomplete || isOverloaded || !!failureSummary) && !!chatModel;
+  const headline = failureSummary
+    ? `All ${failureSummary.count} model attempts failed`
+    : copy?.title ?? cleanMessage;
 
   const startNewChat = () => {
     if (!sendRef.current) return;
@@ -525,7 +541,9 @@ const ErrorBubbleCard = ({
           divider, then the error -- all in this one container. */}
       {providerSide && (
         <>
-          <EasyGatewayOkHeader />
+          <EasyGatewayOkHeader
+            description={failureSummary ? "Your model providers have issues. See below." : undefined}
+          />
           <div className="my-3 border-t border-border" />
         </>
       )}
@@ -539,7 +557,19 @@ const ErrorBubbleCard = ({
           {model && (
             <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">{model}</div>
           )}
-          {copy && !isIncomplete && (
+          {failureSummary && (
+            <ol className="mt-2 space-y-2 list-decimal pl-5 text-[12px] text-muted-foreground">
+              {failureSummary.attempts.map((attempt, index) => (
+                <li key={`${attempt.provider}/${attempt.model}-${index}`} className="pl-1">
+                  <div className="font-mono text-foreground/80 break-all">
+                    {attempt.provider}/{attempt.model}
+                  </div>
+                  <div className="mt-0.5 break-words whitespace-pre-wrap">{attempt.error}</div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {copy && !isIncomplete && !failureSummary && (
             <div className="mt-1.5">
               <button
                 type="button"
