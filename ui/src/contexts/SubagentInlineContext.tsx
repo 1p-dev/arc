@@ -10,17 +10,16 @@ interface SubagentInlineState {
 const STORAGE_KEY = "openclaw.ui.subagent-inline";
 
 const SubagentInlineContext = createContext<SubagentInlineState>({
-  showInline: true,
+  showInline: false,
   setShowInline: () => {},
   toggle: () => {},
 });
 
 export function SubagentInlineProvider({ children }: { children: ReactNode }) {
   const [showInline, setShowInlineState] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
+    if (typeof window === "undefined") return false;
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return true;
-    return raw !== "false";
+    return raw === "true";
   });
 
   useEffect(() => {
