@@ -161,6 +161,7 @@ function clipContent(input: string, max = 4000): string {
 
 interface PreviewUrlResult {
   url?: string;
+  cacheBust?: boolean;
   embeddable?: boolean;
   blockReason?: string;
   blockHeader?: string;
@@ -818,14 +819,15 @@ function ChatArtifactWorkspaceView({
       // only sends args on "start". The result always carries the resolved
       // url, so fall back to it; without this, a re-preview into an already-open
       // pane silently never switched surfaces (it stayed on the prior mount).
-      const url = (typeof info.args?.url === "string" ? info.args.url : undefined) ?? parsed?.url;
+      const url = parsed?.url ?? (typeof info.args?.url === "string" ? info.args.url : undefined);
       if (!url) return;
       const mode = (info.args?.mode as "standard" | "wide") || undefined;
       const workspaceId = typeof info.args?.workspaceId === "string" ? info.args.workspaceId : null;
+      const cacheBust = info.args?.cacheBust === true || parsed?.cacheBust === true;
       const block = parsed && parsed.embeddable === false && parsed.blockReason
         ? { reason: parsed.blockReason, header: parsed.blockHeader }
         : null;
-      openUrlPreview(url, mode, block, workspaceId);
+      openUrlPreview(url, mode, block, workspaceId, cacheBust);
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;
@@ -1076,8 +1078,14 @@ function ChatArtifactWorkspaceView({
   // When the link encodes ?workspaceId=<id>, the pane will live-reload on
   // file changes in that workspace.
   const handlePreviewUrlOpen = useCallback(
-    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string }) => {
-      openUrlPreview(target.url, target.mode ?? "wide", null, target.workspaceId ?? null);
+    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string; cacheBust?: boolean }) => {
+      openUrlPreview(
+        target.url,
+        target.mode ?? "wide",
+        null,
+        target.workspaceId ?? null,
+        target.cacheBust,
+      );
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
     },

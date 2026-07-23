@@ -470,7 +470,7 @@ export function createBrowserTool(opts?: {
       "Omit profile to use this Project's default browser profile, falling back to `openclaw`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
-      "Use start_login to give a person a noVNC link for the same profile, then finish_login before automation continues.",
+      "Use start_login to give a person a noVNC link for the same profile. Easy's Hand back control resumes automation and wakes this session; use finish_login when the person confirms through chat instead.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
@@ -572,6 +572,7 @@ export function createBrowserTool(opts?: {
               readStringParam(params, "startUrl") ??
               readStringParam(params, "targetUrl") ??
               readStringParam(params, "url"),
+            agentSessionKey: opts?.agentSessionKey,
           }),
         );
       }

@@ -18,11 +18,14 @@ RUN --mount=type=cache,id=openclaw-sandbox-bookworm-apt-cache,target=/var/cache/
     git \
     jq \
     novnc \
+    openbox \
     python3 \
     socat \
+    tigervnc-standalone-server \
+    tigervnc-tools \
     websockify \
-    x11vnc \
-    xvfb
+    wmctrl \
+    x11-xserver-utils
 
 COPY --chmod=755 scripts/sandbox-browser-entrypoint.sh /usr/local/bin/openclaw-sandbox-browser
 

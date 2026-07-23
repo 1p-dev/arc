@@ -4,6 +4,23 @@ import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
+  it("renders the browser hand-back widget", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "browser-handback",
+          severity: "info",
+          data: { source: "browser-login", event: "hand-back", profile: "client-one" },
+        }}
+        text='The user handed browser control back for profile "client-one".'
+      />,
+    );
+
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Browser control returned to the agent");
+    expect(card).toHaveTextContent("client-one");
+  });
+
   it("renders the durable running compaction status", () => {
     render(
       <SystemNoticeCard

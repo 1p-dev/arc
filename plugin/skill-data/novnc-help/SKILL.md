@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Help Someone Use an Easy noVNC Link
 
-An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. They sign in inside the remote window, then tell the agent when the signed-in page is visible. The managed profile keeps the resulting cookies and site state.
+An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. They sign in inside the remote window, then click **Hand back** in the wide-preview controls. The managed profile keeps the resulting cookies and site state.
 
 This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC application. Easy sets it to connect and reconnect automatically.
 
@@ -19,14 +19,14 @@ This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC ap
 
 Give one instruction at a time and stay with the user until the remote browser is usable.
 
-1. In Easy webchat, call `preview_url({url:"<url>", mode:"wide"})` when the tool is available and an embedded viewer would help. Include both a `preview-url://` reopen button and the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. Otherwise send the ordinary clickable URL. Tell them to allow about ten seconds for the remote browser to appear.
+1. In Easy webchat, call `preview_url({url:"<url>", mode:"wide", cacheBust:true})` when the tool is available and an embedded viewer would help. Use `preview-url://<URL-encoded-url>?mode=wide&cacheBust=1` for the reopen button and include the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. The cache-bust option gives each open a fresh viewer document; do not add a random query parameter to the handoff URL yourself. Tell them to allow about ten seconds for the remote browser to appear.
 2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once.
 3. Ask them to enter passwords and verification codes directly in the remote website. They do not need to disclose them in chat. A VNC password prompt is not part of the normal Easy handoff, so never tell them to enter a business password into that prompt.
-4. When the website shows the signed-in page, ask them to close the Easy browser-window tab and reply **done**. Closing the viewer does not discard the login.
+4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls above the wide preview. This returns control and wakes the agent automatically. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
 
 Use plain language such as:
 
-> Open [the secure browser window](<url>) in your normal browser and wait for the remote Chrome window to appear. Click inside that window, sign in and complete any verification the website requests. When you can see the signed-in page, close this browser tab and reply **done** here.
+> Open [the secure browser window](<url>) and wait for the remote Chrome window to appear. Click inside it, sign in and complete any verification the website requests. When you can see the signed-in page, click **Hand back** above the browser window. If that button is not visible, close the browser tab and reply **done** here.
 
 ## Where the useful controls are
 
@@ -41,10 +41,10 @@ The password manager and device-bound passkeys on the person's own computer may 
 
 ## If it does not work
 
-- **Blank screen or disconnected message:** ask the user to refresh the same link once and wait ten seconds. If it still fails, return to `browser-login` and create a fresh handoff.
-- **Connect button:** ask them to click it once. If the page then asks for a VNC password, return to `browser-login`; do not guess a password.
+- **Blank screen, disconnected message or Connect button in Easy's preview:** reopen it with `preview_url({url:"<url>", mode:"wide", cacheBust:true})` and wait ten seconds. If it still fails, ask the user to try the ordinary link once, then return to `browser-login` and create a fresh handoff.
+- **VNC password prompt:** return to `browser-login`; do not guess a password or ask the user to enter a business password.
 - **Expired link:** Easy handoff links normally last 30 minutes. Return to `browser-login`, issue the new link and clearly say that it replaces the old one.
 - **Typing goes to the outer browser:** ask the user to click once inside the remote Chromium page before typing.
 - **Remote page is too small on mobile:** use noVNC's left-edge control handle, full-screen button and on-screen keyboard.
 
-Done means the user can see the signed-in website and has replied to the agent. The agent must then use `finish_login` and verify the authenticated page through automation.
+Done means the user can see the signed-in website and has either clicked **Hand back** or replied to the agent. The hand-back button already resumes automation; a chat reply requires the agent to use `finish_login`. In both cases, the agent verifies the authenticated page through automation.

@@ -33,6 +33,17 @@ DISABLE_GRAPHICS_FLAGS="${OPENCLAW_BROWSER_DISABLE_GRAPHICS_FLAGS:-1}"
 DISABLE_EXTENSIONS="${OPENCLAW_BROWSER_DISABLE_EXTENSIONS:-1}"
 RENDERER_PROCESS_LIMIT="${OPENCLAW_BROWSER_RENDERER_PROCESS_LIMIT:-2}"
 START_URL="${OPENCLAW_BROWSER_START_URL:-about:blank}"
+SCREEN_WIDTH="${OPENCLAW_BROWSER_SCREEN_WIDTH:-1440}"
+SCREEN_HEIGHT="${OPENCLAW_BROWSER_SCREEN_HEIGHT:-900}"
+
+if [[ ! "${SCREEN_WIDTH}" =~ ^[0-9]+$ || "${SCREEN_WIDTH}" -lt 320 ]]; then
+  echo "OPENCLAW_BROWSER_SCREEN_WIDTH must be an integer of at least 320" >&2
+  exit 1
+fi
+if [[ ! "${SCREEN_HEIGHT}" =~ ^[0-9]+$ || "${SCREEN_HEIGHT}" -lt 240 ]]; then
+  echo "OPENCLAW_BROWSER_SCREEN_HEIGHT must be an integer of at least 240" >&2
+  exit 1
+fi
 
 mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
 if [[ ! -d /tmp/.X11-unix ]]; then
@@ -40,14 +51,56 @@ if [[ ! -d /tmp/.X11-unix ]]; then
   chmod 1777 /tmp/.X11-unix
 fi
 
-Xvfb :1 -screen 0 1280x800x24 -ac -nolisten tcp &
-
 if [[ "${HEADLESS}" == "1" ]]; then
   CHROME_ARGS=(
     "--headless=new"
   )
 else
-  CHROME_ARGS=()
+  CHROME_ARGS=(
+    "--start-maximized"
+    "--window-position=0,0"
+    "--window-size=${SCREEN_WIDTH},${SCREEN_HEIGHT}"
+  )
+
+  # Xtigervnc is both the X server and VNC server. Unlike x11vnc over a fixed
+  # Xvfb screen, it accepts RFB SetDesktopSize requests, which is what noVNC's
+  # resize=remote mode sends when the preview pane changes size.
+  if [[ -z "${NOVNC_PASSWORD}" ]]; then
+    NOVNC_PASSWORD="$(< /proc/sys/kernel/random/uuid)"
+    NOVNC_PASSWORD="${NOVNC_PASSWORD//-/}" # secret-scan-ok: generated ephemeral VNC credential
+    NOVNC_PASSWORD="${NOVNC_PASSWORD:0:8}" # secret-scan-ok: generated ephemeral VNC credential
+  fi
+  NOVNC_PASSWD_FILE="${HOME}/.vnc/passwd"
+  mkdir -p "${HOME}/.vnc"
+  printf '%s' "${NOVNC_PASSWORD}" | tigervncpasswd -f > "${NOVNC_PASSWD_FILE}"
+  chmod 600 "${NOVNC_PASSWD_FILE}"
+
+  Xtigervnc :1 \
+    -geometry "${SCREEN_WIDTH}x${SCREEN_HEIGHT}" \
+    -depth 24 \
+    -rfbport "${VNC_PORT}" \
+    -rfbauth "${NOVNC_PASSWD_FILE}" \
+    -SecurityTypes VncAuth \
+    -localhost yes \
+    -AlwaysShared \
+    -AcceptSetDesktopSize \
+    -ac \
+    -nolisten tcp &
+
+  for _ in $(seq 1 50); do
+    if xset -display "${DISPLAY}" q >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.1
+  done
+  if ! xset -display "${DISPLAY}" q >/dev/null 2>&1; then
+    echo "TigerVNC display did not become ready" >&2
+    exit 1
+  fi
+
+  # A window manager keeps Chromium maximised when TigerVNC changes the
+  # virtual screen size in response to the viewer.
+  openbox --sm-disable &
 fi
 
 if [[ "${CDP_PORT}" -ge 65535 ]]; then
@@ -108,6 +161,22 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
+if [[ "${HEADLESS}" != "1" ]]; then
+  CHROME_WINDOW_ID=""
+  for _ in $(seq 1 50); do
+    CHROME_WINDOW_ID="$(wmctrl -l | awk 'NR == 1 { print $1 }')"
+    if [[ -n "${CHROME_WINDOW_ID}" ]]; then
+      break
+    fi
+    sleep 0.1
+  done
+  if [[ -z "${CHROME_WINDOW_ID}" ]]; then
+    echo "Chromium window did not become ready" >&2
+    exit 1
+  fi
+  wmctrl -i -r "${CHROME_WINDOW_ID}" -b add,maximized_vert,maximized_horz
+fi
+
 SOCAT_LISTEN_ADDR="TCP-LISTEN:${CDP_PORT},fork,reuseaddr,bind=0.0.0.0"
 if [[ -n "${CDP_SOURCE_RANGE}" ]]; then
   SOCAT_LISTEN_ADDR="${SOCAT_LISTEN_ADDR},range=${CDP_SOURCE_RANGE}"
@@ -115,17 +184,6 @@ fi
 socat "${SOCAT_LISTEN_ADDR}" "TCP:127.0.0.1:${CHROME_CDP_PORT}" &
 
 if [[ "${ENABLE_NOVNC}" == "1" && "${HEADLESS}" != "1" ]]; then
-  # VNC auth passwords are max 8 chars; use a random default when not provided.
-  if [[ -z "${NOVNC_PASSWORD}" ]]; then
-    NOVNC_PASSWORD="$(< /proc/sys/kernel/random/uuid)"
-    NOVNC_PASSWORD="${NOVNC_PASSWORD//-/}"
-    NOVNC_PASSWORD="${NOVNC_PASSWORD:0:8}"
-  fi
-  NOVNC_PASSWD_FILE="${HOME}/.vnc/passwd"
-  mkdir -p "${HOME}/.vnc"
-  x11vnc -storepasswd "${NOVNC_PASSWORD}" "${NOVNC_PASSWD_FILE}" >/dev/null
-  chmod 600 "${NOVNC_PASSWD_FILE}"
-  x11vnc -display :1 -rfbport "${VNC_PORT}" -shared -forever -rfbauth "${NOVNC_PASSWD_FILE}" -localhost &
   websockify --web /usr/share/novnc/ "${NOVNC_PORT}" "localhost:${VNC_PORT}" &
 fi
 

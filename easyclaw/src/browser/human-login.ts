@@ -19,6 +19,9 @@ import {
 
 const LOGIN_PATH_PREFIX = "/v1/browser-login";
 const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
+const LOGIN_SCREEN_WIDTH = 1440;
+const LOGIN_SCREEN_HEIGHT = 900;
+const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = {
   mode: "local" | "docker";
@@ -30,6 +33,7 @@ type BrowserLoginBackend = {
 type BrowserLoginSession = BrowserLoginBackend & {
   token: string;
   profile: string;
+  agentSessionKey?: string;
   startedAt: number;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
@@ -53,6 +57,7 @@ const browserLoginDeps = {
   browserStart,
   browserStop,
   loadConfig,
+  notifyHandBack: notifyBrowserLoginHandBack,
   startBackend: startBrowserLoginBackend,
 };
 
@@ -134,6 +139,7 @@ export async function startBrowserLogin(params: {
   profile: string;
   startUrl?: string;
   ttlMs?: number;
+  agentSessionKey?: string;
 }): Promise<BrowserLoginInfo> {
   const profileName = normalizeProfileName(params.profile);
   const active = findSessionByProfile(profileName);
@@ -161,6 +167,9 @@ export async function startBrowserLogin(params: {
         ...backend,
         token,
         profile: profileName,
+        ...(params.agentSessionKey?.trim()
+          ? { agentSessionKey: params.agentSessionKey.trim() }
+          : {}),
         startedAt,
         expiresAt: startedAt + ttlMs,
         timer: setTimeout(() => {
@@ -211,6 +220,51 @@ export async function stopAllBrowserLoginSessions(): Promise<void> {
   }
 }
 
+async function notifyBrowserLoginHandBack(params: {
+  sessionKey: string;
+  profile: string;
+  idempotencyKey: string;
+}): Promise<void> {
+  const { createPluginRuntime } = await import("../plugins/runtime/index.js");
+  const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
+  await runtime.sessionInput.deliver({
+    sessionKey: params.sessionKey,
+    idempotencyKey: params.idempotencyKey,
+    input: {
+      kind: "system",
+      type: "browser-handback",
+      text: `The user has handed browser control back. Continue the task now using managed browser profile "${params.profile}". Check the current page state before acting.`,
+      data: {
+        source: "browser-login",
+        event: "hand-back",
+        profile: params.profile,
+      },
+    },
+  });
+}
+
+async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
+  ok: true;
+  profile: string;
+  resumed: boolean;
+  notified: boolean;
+}> {
+  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}`;
+  const result = await finishBrowserLogin({
+    profile: session.profile,
+    resumeAutomation: true,
+  });
+  if (!session.agentSessionKey) {
+    return { ...result, notified: false };
+  }
+  await browserLoginDeps.notifyHandBack({
+    sessionKey: session.agentSessionKey,
+    profile: session.profile,
+    idempotencyKey,
+  });
+  return { ...result, notified: true };
+}
+
 function parseLoginRequest(urlValue: string | undefined): {
   session: BrowserLoginSession | null;
   suffix: string;
@@ -251,6 +305,32 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
       `${path}vnc.html?${query.toString()}${fragment.size > 0 ? `#${fragment.toString()}` : ""}`,
     );
     res.end();
+    return true;
+  }
+  if (parsed.suffix === "/hand-back") {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "POST");
+      res.end("Method Not Allowed");
+      return true;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    void handBackBrowserLogin(parsed.session).then(
+      (result) => {
+        res.statusCode = 200;
+        res.end(JSON.stringify(result));
+      },
+      (error) => {
+        res.statusCode = 502;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      },
+    );
     return true;
   }
 
@@ -387,48 +467,115 @@ function stopChild(child: ChildProcess | null | undefined): void {
   }
 }
 
-async function startXvfb(): Promise<{ child: ChildProcess; display: string }> {
+function reserveDisplayNumber(): number {
+  for (let displayNumber = 100; displayNumber < 1_000; displayNumber += 1) {
+    if (RESERVED_DISPLAY_NUMBERS.has(displayNumber)) continue;
+    if (fs.existsSync(`/tmp/.X11-unix/X${displayNumber}`)) continue;
+    if (fs.existsSync(`/tmp/.X${displayNumber}-lock`)) continue;
+    RESERVED_DISPLAY_NUMBERS.add(displayNumber);
+    return displayNumber;
+  }
+  throw new Error("no free browser login display is available");
+}
+
+async function writeTigerVncPasswordFile(password: string, outputPath: string): Promise<void> {
+  const executable = process.env.EASY_VNCPASSWD_PATH?.trim() || "vncpasswd";
+  const child = spawn(executable, ["-f"], { stdio: ["pipe", "pipe", "pipe"] });
+  const stdout: Buffer[] = [];
+  let stderr = "";
+  child.stdout?.on("data", (chunk) => stdout.push(Buffer.from(chunk)));
+  child.stderr?.on("data", (chunk) => (stderr += String(chunk)));
+  child.stdin?.end(`${password}\n`);
+  await new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`vncpasswd exited (${code}): ${stderr.trim()}`));
+    });
+  });
+  fs.writeFileSync(outputPath, Buffer.concat(stdout), { mode: 0o600 });
+}
+
+async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ready = await runCommand(
+      process.env.EASY_XSET_PATH?.trim() || "xset",
+      ["-display", display, "q"],
+      500,
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (ready) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timed out waiting for browser login display ${display}`);
+}
+
+async function startTigerVnc(): Promise<{
+  child: ChildProcess;
+  display: string;
+  displayNumber: number;
+  password: string;
+  passwordDir: string;
+  vncPort: number;
+}> {
   try {
     fs.mkdirSync("/tmp/.X11-unix", { recursive: true, mode: 0o1777 });
     fs.chmodSync("/tmp/.X11-unix", 0o1777);
   } catch {
     // Existing system-owned X11 socket directories are already usable.
   }
-  const executable = process.env.EASY_XVFB_PATH?.trim() || "Xvfb";
-  const child = spawn(
-    executable,
-    ["-displayfd", "1", "-screen", "0", "1440x900x24", "-nolisten", "tcp"],
-    { stdio: ["ignore", "pipe", "pipe"] },
-  );
-  return await new Promise((resolve, reject) => {
-    let settled = false;
-    let output = "";
-    let stderr = "";
-    const timer = setTimeout(() => finish(new Error("Xvfb did not allocate a display")), 5_000);
-    const finish = (error?: Error, display?: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (error) {
-        stopChild(child);
-        reject(error);
-      } else {
-        resolve({ child, display: `:${display}` });
-      }
-    };
-    child.stderr?.on("data", (chunk) => (stderr += String(chunk)));
-    child.stdout?.on("data", (chunk) => {
-      output += String(chunk);
-      const match = output.match(/^(\d+)\s*$/m);
-      if (match?.[1]) finish(undefined, match[1]);
-    });
-    child.once("error", (error) => finish(error));
-    child.once("exit", (code) => finish(new Error(`Xvfb exited (${code}): ${stderr.trim()}`)));
-  });
+  const displayNumber = reserveDisplayNumber();
+  const display = `:${displayNumber}`;
+  const vncPort = await allocateLoopbackPort();
+  const password = generateNoVncPassword(); // secret-scan-ok: generated ephemeral VNC credential
+  const passwordDir = fs.mkdtempSync("/tmp/easy-browser-login-");
+  const passwordFile = `${passwordDir}/passwd`;
+  let child: ChildProcess | null = null;
+  try {
+    await writeTigerVncPasswordFile(password, passwordFile);
+    child = spawnService(process.env.EASY_XTIGERVNC_PATH?.trim() || "Xtigervnc", [
+      display,
+      "-geometry",
+      `${LOGIN_SCREEN_WIDTH}x${LOGIN_SCREEN_HEIGHT}`,
+      "-depth",
+      "24",
+      "-rfbport",
+      String(vncPort),
+      "-rfbauth",
+      passwordFile,
+      "-SecurityTypes",
+      "VncAuth",
+      "-localhost",
+      "yes",
+      "-AlwaysShared",
+      "-AcceptSetDesktopSize",
+      "-ac",
+      "-nolisten",
+      "tcp",
+    ]);
+    await waitForPort(vncPort);
+    await waitForXDisplay(display);
+    return { child, display, displayNumber, password, passwordDir, vncPort };
+  } catch (error) {
+    stopChild(child);
+    RESERVED_DISPLAY_NUMBERS.delete(displayNumber);
+    fs.rmSync(passwordDir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
-function spawnService(command: string, args: string[]): ChildProcess {
-  return spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
+function spawnService(
+  command: string,
+  args: string[],
+  options: { env?: NodeJS.ProcessEnv } = {},
+): ChildProcess {
+  return spawn(command, args, {
+    stdio: ["ignore", "ignore", "pipe"],
+    ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
+  });
 }
 
 async function startLocalBrowserLoginBackend(params: {
@@ -436,56 +583,92 @@ async function startLocalBrowserLoginBackend(params: {
   profile: ResolvedBrowserProfile;
   startUrl?: string;
 }): Promise<BrowserLoginBackend> {
-  const xvfb = await startXvfb();
+  const tigerVnc = await startTigerVnc();
   let chrome: Awaited<ReturnType<typeof launchOpenClawChrome>> | null = null;
-  let x11vnc: ChildProcess | null = null;
+  let openbox: ChildProcess | null = null;
   let websockify: ChildProcess | null = null;
   try {
-    chrome = await launchOpenClawChrome({ ...params.resolved, headless: false }, params.profile, {
-      env: { DISPLAY: xvfb.display },
-      initialUrl: params.startUrl,
+    openbox = spawnService(process.env.EASY_OPENBOX_PATH?.trim() || "openbox", ["--sm-disable"], {
+      env: { DISPLAY: tigerVnc.display },
     });
-    const vncPort = await allocateLoopbackPort();
+    chrome = await launchOpenClawChrome(
+      {
+        ...params.resolved,
+        headless: false,
+        extraArgs: [
+          ...params.resolved.extraArgs,
+          "--start-maximized",
+          "--window-position=0,0",
+          `--window-size=${LOGIN_SCREEN_WIDTH},${LOGIN_SCREEN_HEIGHT}`,
+        ],
+      },
+      params.profile,
+      {
+        env: { DISPLAY: tigerVnc.display },
+        initialUrl: params.startUrl,
+      },
+    );
+    const windows = await runCommand(
+      process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
+      ["-lx"],
+      5_000,
+      { DISPLAY: tigerVnc.display },
+    ).catch(() => "");
+    const chromeWindowId = windows
+      .split(/\r?\n/)
+      .find((line) => /\b(chromium|google-chrome)\b/i.test(line))
+      ?.trim()
+      .split(/\s+/, 1)[0];
+    if (chromeWindowId) {
+      await runCommand(
+        process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
+        ["-ir", chromeWindowId, "-b", "add,maximized_vert,maximized_horz"],
+        5_000,
+        { DISPLAY: tigerVnc.display },
+      ).catch(() => {});
+    }
     const noVncPort = await allocateLoopbackPort();
-    x11vnc = spawnService(process.env.EASY_X11VNC_PATH?.trim() || "x11vnc", [
-      "-display",
-      xvfb.display,
-      "-localhost",
-      "-forever",
-      "-shared",
-      "-nopw",
-      "-rfbport",
-      String(vncPort),
-    ]);
-    await waitForPort(vncPort);
     websockify = spawnService(process.env.EASY_WEBSOCKIFY_PATH?.trim() || "websockify", [
       `--web=${process.env.EASY_NOVNC_WEB_ROOT?.trim() || "/usr/share/novnc"}`,
       `127.0.0.1:${noVncPort}`,
-      `127.0.0.1:${vncPort}`,
+      `127.0.0.1:${tigerVnc.vncPort}`,
     ]);
     await waitForNoVncHttp(noVncPort);
     return {
       mode: "local",
       noVncPort,
+      noVncPassword: tigerVnc.password, // secret-scan-ok: generated ephemeral VNC credential
       stop: async () => {
         stopChild(websockify);
-        stopChild(x11vnc);
         if (chrome) await stopOpenClawChrome(chrome).catch(() => stopChild(chrome?.proc));
-        stopChild(xvfb.child);
+        stopChild(openbox);
+        stopChild(tigerVnc.child);
+        RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
+        fs.rmSync(tigerVnc.passwordDir, { recursive: true, force: true });
       },
     };
   } catch (error) {
     stopChild(websockify);
-    stopChild(x11vnc);
     if (chrome) await stopOpenClawChrome(chrome).catch(() => stopChild(chrome?.proc));
-    stopChild(xvfb.child);
+    stopChild(openbox);
+    stopChild(tigerVnc.child);
+    RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
+    fs.rmSync(tigerVnc.passwordDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-async function runCommand(command: string, args: string[], timeoutMs = 20_000): Promise<string> {
+async function runCommand(
+  command: string,
+  args: string[],
+  timeoutMs = 20_000,
+  env?: NodeJS.ProcessEnv,
+): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(env ? { env: { ...process.env, ...env } } : {}),
+    });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -547,6 +730,10 @@ async function startDockerBrowserLoginBackend(params: {
     `${NOVNC_PASSWORD_ENV_KEY}=${noVncPassword}`,
     "-e",
     `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
+    "-e",
+    `OPENCLAW_BROWSER_SCREEN_WIDTH=${LOGIN_SCREEN_WIDTH}`,
+    "-e",
+    `OPENCLAW_BROWSER_SCREEN_HEIGHT=${LOGIN_SCREEN_HEIGHT}`,
     "-p",
     "127.0.0.1::6080",
     "-v",
@@ -602,12 +789,14 @@ export const __testing = {
       browserStart: typeof browserStart;
       browserStop: typeof browserStop;
       loadConfig: typeof loadConfig;
+      notifyHandBack: typeof notifyBrowserLoginHandBack;
       startBackend: typeof startBrowserLoginBackend;
     }> | null,
   ) {
     browserLoginDeps.browserStart = overrides?.browserStart ?? browserStart;
     browserLoginDeps.browserStop = overrides?.browserStop ?? browserStop;
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
+    browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
   },
   reset: stopAllBrowserLoginSessions,

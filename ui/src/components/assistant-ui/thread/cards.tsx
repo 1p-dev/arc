@@ -986,6 +986,17 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         : "Scheduled callback";
     return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
   }
+  if (system.type === "browser-handback") {
+    return (
+      <SystemNoticeStrip
+        severity="info"
+        text="Browser control returned to the agent"
+        detail={text}
+        headline
+        role="status"
+      />
+    );
+  }
   if (hasExplicitNoticeStrip(system)) {
     return (
       <SystemNoticeStrip

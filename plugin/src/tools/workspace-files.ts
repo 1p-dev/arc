@@ -1313,6 +1313,7 @@ export function createPreviewUrlTool() {
       "Open an already-hosted URL in the operator's live preview pane (iframe, always wide mode). " +
       "Use this for running dev servers, deployed pages, framework apps, and any multi-file website or web app the operator should see. " +
       "The URL must already be accessible from the operator's browser -- this tool does not host files for you. " +
+      "Set cacheBust=true when a stateful viewer such as noVNC must open as a fresh page, or when reopening the same URL could restore stale document state. " +
       "Use workspace_preview only for self-contained single-file previews. " +
       "If the target site sets X-Frame-Options or a restrictive Content-Security-Policy " +
       "frame-ancestors directive, browsers will block the embed — the tool detects this " +
@@ -1321,11 +1322,13 @@ export function createPreviewUrlTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const url = params.url as string;
       if (!url) return err("missing_url", "url is required.");
+      const cacheBust = params.cacheBust === true;
       const check = await checkUrlEmbeddable(url);
       if (!check.embeddable) {
         return ok({
           action: "preview_url",
           url,
+          cacheBust,
           embeddable: false,
           blockReason: check.blockReason,
           blockHeader: check.blockHeader,
@@ -1338,6 +1341,7 @@ export function createPreviewUrlTool() {
       return ok({
         action: "preview_url",
         url,
+        cacheBust,
         embeddable: true,
         message: `Preview opened: ${url}`,
       });

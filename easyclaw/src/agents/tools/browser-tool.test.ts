@@ -359,7 +359,7 @@ describe("browser tool managed profiles", () => {
     browserClientMocks.browserProfiles.mockResolvedValueOnce([
       { name: "client-one", running: false, isDefault: false },
     ]);
-    const tool = createBrowserTool();
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:project-1" });
 
     await tool.execute?.("call-1", {
       action: "start_login",
@@ -371,6 +371,7 @@ describe("browser tool managed profiles", () => {
     expect(browserLoginMocks.startBrowserLogin).toHaveBeenCalledWith({
       profile: "client-one",
       startUrl: "https://accounts.example.test",
+      agentSessionKey: "agent:main:aa:project-1",
     });
     expect(browserLoginMocks.finishBrowserLogin).toHaveBeenCalledWith({
       profile: "client-one",

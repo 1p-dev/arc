@@ -55,7 +55,7 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 The headline feature: chat on the left, live preview on the right. Use it generously — open the canvas any time you produce a document, page, or visualisation the operator will read or iterate on, without being asked. Three tools drive it:
 
 - **`workspace_preview(workspaceId, path, mode?)`** — one workspace file in the pane. `mode="standard"` (~40%, default) for code, quick markdown, images; `mode="wide"` (~80%, sidebar collapses) for documents, reports, dashboards, self-contained HTML.
-- **`preview_url(url)`** — any hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks.
+- **`preview_url(url)`** — any hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks. Set `cacheBust:true` for stateful viewers such as noVNC, or when the same URL must open as a fresh document. The UI adds the nonce; do not alter the target URL yourself.
 - **`workspace_show(workspaceId, path?)`** — the workspace file browser.
 
 **Go wide when the user** edits a document/letter/report/article, builds a website/page/app, says "use a canvas / edit together", or asks for a dashboard/visualisation/demo. Use `preview_url` for multi-file, `workspace_preview` wide for one self-contained HTML.
@@ -67,6 +67,8 @@ The headline feature: chat on the left, live preview on the right. Use it genero
 ```
 
 The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. The optional `&workspaceId=<id>` makes the pane live-reload on file changes in that workspace — pass it for host_site mounts so the operator sees your edits without manual refresh.
+
+For a stateful viewer, pass `cacheBust:true` to `preview_url` and add `&cacheBust=1` to its reopen button. Each open then loads a fresh iframe document.
 
 **`preview_url` accepts a `workspaceId` arg for the same reason.** When previewing a workspace-backed URL (any host_site mount), pass `workspaceId` so the auto-opened pane also live-reloads. Without it the operator is stuck on a frozen iframe.
 

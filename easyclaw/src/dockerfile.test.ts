@@ -35,7 +35,8 @@ describe("Dockerfile", () => {
     expect(dockerfile).toContain(
       "node /app/node_modules/playwright-core/cli.js install --with-deps chromium",
     );
-    expect(dockerfile).toContain("apt-get install -y --no-install-recommends xvfb");
+    expect(dockerfile).toContain("tigervnc-standalone-server tigervnc-tools websockify");
+    expect(dockerfile).toContain("wmctrl x11-xserver-utils");
   });
 
   it("pins release-image Playwright and Chrome Headless Shell versions", async () => {

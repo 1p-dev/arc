@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FlowShape } from "@flowdown/types.js";
 import { useBrowserBackStack } from "@/hooks/useBrowserBackStack";
+import { withPreviewCacheBuster } from "./preview-url";
 
 export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge" | "provider-approval";
 
@@ -121,13 +122,15 @@ export interface RightPanelContextValue {
    * specified). `block` marks the URL as known-unembeddable up front, so the
    * pane skips the iframe and shows the operator an explicit fallback card.
    * `watchWorkspaceId` enables live-reload on workspace edits (for
-   * workspace-backed URLs like host_site mounts).
+   * workspace-backed URLs like host_site mounts). `cacheBust` forces a fresh
+   * iframe document for stateful viewers such as noVNC.
    */
   openUrlPreview: (
     url: string,
     mode?: PreviewMode,
     block?: { reason: string; header?: string } | null,
     watchWorkspaceId?: string | null,
+    cacheBust?: boolean,
   ) => void;
   refreshPreview: () => void;
   setPreviewMode: (mode: PreviewMode) => void;
@@ -285,8 +288,9 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       mode?: PreviewMode,
       block?: { reason: string; header?: string } | null,
       watchWorkspaceId?: string | null,
+      cacheBust?: boolean,
     ) => {
-      setPreviewUrl(url);
+      setPreviewUrl(cacheBust ? withPreviewCacheBuster(url) : url);
       setPreviewUrlBlock(block ?? null);
       setPreviewUrlWatchWorkspaceId(watchWorkspaceId ?? null);
       setPreviewTarget(null);

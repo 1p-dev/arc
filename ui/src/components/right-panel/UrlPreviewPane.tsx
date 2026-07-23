@@ -1,11 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import {
+  Bot,
+  ExternalLink,
+  GripVertical,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  X,
+} from "lucide-react";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { shouldReloadWorkspacePreview } from "./preview-utils";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
+const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
+
+function browserLoginHandBackUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url, window.location.href);
+    const match = parsed.pathname.match(BROWSER_LOGIN_PATH_PATTERN);
+    if (!match?.[1]) return null;
+    parsed.pathname = `${match[1]}/hand-back`;
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 interface UrlPreviewPaneProps {
   url: string;
@@ -37,21 +60,24 @@ export default function UrlPreviewPane({
   watchWorkspaceId,
 }: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [loading, setLoading] = useState(true);
   // Bumping this remounts the iframe element so the browser actually re-fetches.
   // A query-param cache-buster on src isn't reliable: many sites ignore unknown
   // params (HTTP cache short-circuits) or strip them via redirects.
   const [reloadCounter, setReloadCounter] = useState(0);
-  const seenRefreshNonceRef = useRef(refreshNonce);
+  const frameKey = `${url}#${refreshNonce}:${reloadCounter}`;
+  const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
+  const loading = loadedFrameKey !== frameKey;
+  const handBackUrl = browserLoginHandBackUrl(url);
+  const [handingBack, setHandingBack] = useState(false);
+  const [handBackError, setHandBackError] = useState<string | null>(null);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleRefresh = useCallback(() => {
-    setLoading(true);
     setReloadCounter((c) => c + 1);
   }, []);
 
   const handleIframeLoad = useCallback(() => {
-    setLoading(false);
+    setLoadedFrameKey(frameKey);
     // A host_site mount that has been unmounted/expired serves a text/plain
     // 404 "file not found" page (plugin/src/tools/host-site.ts). This happens
     // e.g. when the picker mount is torn down but the pane still points at it,
@@ -89,17 +115,28 @@ export default function UrlPreviewPane({
     } catch {
       /* cross-origin frame -- cannot inspect, nothing to do */
     }
-  }, [onClose]);
+  }, [frameKey, onClose]);
 
-  useEffect(() => {
-    setLoading(true);
-  }, [url]);
-
-  useEffect(() => {
-    if (refreshNonce === seenRefreshNonceRef.current) return;
-    seenRefreshNonceRef.current = refreshNonce;
-    handleRefresh();
-  }, [refreshNonce, handleRefresh]);
+  const handleHandBack = useCallback(async () => {
+    if (!handBackUrl || handingBack) return;
+    setHandingBack(true);
+    setHandBackError(null);
+    try {
+      const response = await fetch(handBackUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(detail || `Hand-back failed (${response.status})`);
+      }
+      onClose();
+    } catch (error) {
+      setHandBackError(error instanceof Error ? error.message : "Hand-back failed");
+      setHandingBack(false);
+    }
+  }, [handBackUrl, handingBack, onClose]);
 
   // Live-reload: when the operator is previewing a workspace-backed URL
   // (typically a host_site mount), debounce file-change events for that
@@ -182,6 +219,23 @@ export default function UrlPreviewPane({
           style={{ top: pillPos.top, right: pillPos.right }}
         >
           <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          {handBackUrl && !block && (
+            <button
+              type="button"
+              onClick={() => void handleHandBack()}
+              disabled={handingBack}
+              className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
+              title={handBackError ?? "Hand browser control back to the agent"}
+              aria-label="Hand back to agent"
+            >
+              {handingBack ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Bot className="h-3.5 w-3.5" />
+              )}
+              <span>Hand back</span>
+            </button>
+          )}
           {!block && (
             <button
               type="button"
@@ -214,7 +268,7 @@ export default function UrlPreviewPane({
           )}
 
           <iframe
-            key={`${url}#${reloadCounter}`}
+            key={frameKey}
             ref={iframeRef}
             src={url}
             onLoad={handleIframeLoad}

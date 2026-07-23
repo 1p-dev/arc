@@ -17,20 +17,24 @@ Use the `oc_browser` tool to hand the exact persistent managed profile to a pers
 
 Before involving the user, make sure `start_login` returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
 
+Before loading `oc_browser`, check whether it is already attached. If it is, call it directly. Only load it when it is not available.
+
 1. Call `oc_browser({action:"profiles"})`. Reuse the current Project's intended managed profile. If none exists, create one with `create_profile`; use separate profiles for separate identities.
 2. Call `oc_browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. This stops ordinary automation for that profile and returns `url`, `path` and `expiresAt`.
-3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname. In Easy webchat, when `preview_url` is available and an embedded viewer would help, call `preview_url({url:"<url>", mode:"wide"})` to open noVNC beside the chat. Pair that call with `[Open the browser window in wide preview](preview-url://<URL-encoded-url>?mode=wide)` so the user can reopen it, and retain the ordinary clickable URL as a new-tab fallback. Do not pass a `workspaceId` for a browser-login link.
-4. Wait for the user to confirm completion. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
+3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname. In Easy webchat, when `preview_url` is available and an embedded viewer would help, call `preview_url({url:"<url>", mode:"wide", cacheBust:true})` to open a fresh noVNC document beside the chat. Pair that call with `[Open the browser window in wide preview](preview-url://<URL-encoded-url>?mode=wide&cacheBust=1)` so every reopen is fresh, and retain the ordinary clickable URL as a new-tab fallback. Do not pass a `workspaceId` for a browser-login link.
+4. In Easy's wide preview, ask the user to click **Hand back** in the floating controls when the signed-in page is visible. That button closes the human session, resumes automation on the same profile, and sends a typed system update that wakes you to continue. If they use a separate browser tab or cannot see the button, ask them to close the tab and reply **done** instead. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
 
 The Easy link opens noVNC in the user's normal web browser or Easy's wide preview and normally connects straight to the remote Chromium window. It needs no installed VNC application. Load `novnc-help` when the user asks what the link is, needs step-by-step help, cannot see where to click, needs clipboard or mobile guidance, or has trouble connecting.
 
 Use this concise instruction:
 
-> Open [the secure browser window](<url>). Sign in directly there and complete any 2FA or approval the site requests. When you can see the signed-in page, close that browser-window tab and reply **done** here. You do not need to send me the password or code.
+> Open [the secure browser window](<url>). Sign in directly there and complete any 2FA or approval the site requests. When you can see the signed-in page, click **Hand back** above the browser window. If that button is not visible, close the browser tab and reply **done** here. You do not need to send me the password or code.
 
 ## Finish and verify
 
-After the user replies that login is complete:
+When a `browser-handback` system update arrives, the visible session is already closed and automation has resumed. Skip `finish_login`, verify the profile status, then inspect the authenticated page.
+
+If the user replies **done** instead:
 
 1. Call `oc_browser({action:"login_status", profile:"<name>"})` if the handoff may have expired or been interrupted.
 2. Call `oc_browser({action:"finish_login", profile:"<name>"})`. The default `resumeAutomation:true` closes the visible browser cleanly and starts managed automation on the same profile.
@@ -40,8 +44,9 @@ After the user replies that login is complete:
 
 - `start_login` is idempotent while a handoff is active: calling it again for the same profile returns the same live link.
 - A handoff normally expires after 30 minutes. If `login_status` returns `active:false`, call `start_login` again and give the user the new link.
-- If the page is blank or disconnected, ask the user to refresh the same link once. If it remains unavailable, call `finish_login` with `resumeAutomation:false`, then start a fresh handoff.
+- If the embedded page is blank, disconnected or stopped on **Connect**, call `preview_url` again with `mode:"wide"` and `cacheBust:true`. If the fresh viewer remains unavailable, ask the user to refresh the ordinary link once. If it still fails, call `finish_login` with `resumeAutomation:false`, then start a fresh handoff.
 - If automation says the profile is in a human login session, finish the handoff before continuing. Never start a second browser process against the same profile directory.
+- If the user clicked **Hand back**, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.
 - If the gateway restarts during login, the link ends. Start a fresh handoff; the browser's last cleanly written cookies remain in the managed profile.
 
 ## Network shape

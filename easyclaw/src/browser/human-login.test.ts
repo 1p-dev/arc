@@ -14,6 +14,7 @@ import {
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
 const backendStop = vi.fn(async () => {});
+const notifyHandBack = vi.fn(async () => {});
 const startBackend = vi.fn(
   async (): Promise<{
     mode: "local" | "docker";
@@ -42,6 +43,7 @@ beforeEach(() => {
     browserStart: browserStart as never,
     browserStop: browserStop as never,
     loadConfig: loadConfig as never,
+    notifyHandBack: notifyHandBack as never,
     startBackend: startBackend as never,
   });
 });
@@ -105,6 +107,43 @@ describe("human browser login", () => {
     expect(startBackend).toHaveBeenCalledOnce();
   });
 
+  it("returns browser control and wakes the originating agent", async () => {
+    const info = await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    try {
+      const response = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}hand-back`, {
+        method: "POST",
+      });
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        ok: true,
+        profile: "client-one",
+        resumed: true,
+        notified: true,
+      });
+      expect(backendStop).toHaveBeenCalledOnce();
+      expect(browserStart).toHaveBeenCalledWith(undefined, { profile: "client-one" });
+      expect(notifyHandBack).toHaveBeenCalledWith({
+        sessionKey: "agent:main:aa:test-project",
+        profile: "client-one",
+        idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+$/),
+      });
+      expect(getBrowserLoginStatus("client-one")).toBeNull();
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    }
+  });
+
   it("proxies noVNC assets through the gateway path", async () => {
     const upstream = createServer((req, res) => {
       res.setHeader("Content-Type", "text/plain");
@@ -135,6 +174,9 @@ describe("human browser login", () => {
       expect(redirect.status).toBe(302);
       const location = redirect.headers.get("location") ?? "";
       expect(location).toContain("vnc.html?");
+      expect(location).toContain("autoconnect=1");
+      expect(location).toContain("reconnect=1");
+      expect(location).toContain("resize=remote");
       expect(location).toContain("path=v1%2Fbrowser-login%2F");
       expect(location).toContain("#password=a1B2c3D4");
       expect(location.slice(0, location.indexOf("#"))).not.toContain("a1B2c3D4");

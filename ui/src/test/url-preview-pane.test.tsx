@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
 
@@ -28,6 +28,7 @@ describe("UrlPreviewPane", () => {
     cleanup();
     vi.useRealTimers();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     mocks.eventHandler = undefined;
   });
 
@@ -70,5 +71,49 @@ describe("UrlPreviewPane", () => {
     });
 
     expect(screen.getByTitle("URL Preview")).not.toBe(originalFrame);
+  });
+
+  it("remounts immediately when the same URL is explicitly reopened", () => {
+    const view = render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/"
+        refreshNonce={1}
+        onClose={() => {}}
+      />,
+    );
+    const originalFrame = screen.getByTitle("URL Preview");
+
+    view.rerender(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/"
+        refreshNonce={2}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByTitle("URL Preview")).not.toBe(originalFrame);
+  });
+
+  it("hands a browser-login preview back through its capability URL", async () => {
+    const onClose = vi.fn();
+    const fetchMock = vi.fn(async () => ({ ok: true }) as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote#__easy_preview=1"
+        onClose={onClose}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Hand back to agent" }));
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://gateway.example/v1/browser-login/token/hand-back",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

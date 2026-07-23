@@ -211,6 +211,8 @@ export interface WorkspaceOpenTarget {
 export interface PreviewUrlOpenTarget {
   url: string;
   mode?: "standard" | "wide";
+  /** Add a fresh internal query parameter before loading the iframe. */
+  cacheBust?: boolean;
   /** Optional workspace backing this URL (for host_site mounts). When set,
    *  the preview pane auto-reloads the iframe whenever files in that
    *  workspace change. */
@@ -220,7 +222,7 @@ export interface PreviewUrlOpenTarget {
 function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
   const raw = href.slice(PREVIEW_URL_LINK_PREFIX.length);
   if (!raw) return null;
-  // preview-url://<encoded-url>[?mode=wide|standard][&workspaceId=...]
+  // preview-url://<encoded-url>[?mode=wide|standard][&workspaceId=...][&cacheBust=1]
   // The query string is appended AFTER the encoded URL; split on the LAST '?'
   // so any '?' inside the encoded URL is preserved. We only treat the trailing
   // segment as a query when its first token is one of our known params --
@@ -228,7 +230,10 @@ function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
   const lastQ = raw.lastIndexOf("?");
   let urlPart = raw;
   let queryPart = "";
-  if (lastQ !== -1 && /^(mode=(wide|standard)|workspaceId=)\b/.test(raw.slice(lastQ + 1))) {
+  if (
+    lastQ !== -1 &&
+    /^(mode=(wide|standard)|workspaceId=|cacheBust=)\b/.test(raw.slice(lastQ + 1))
+  ) {
     urlPart = raw.slice(0, lastQ);
     queryPart = raw.slice(lastQ + 1);
   }
@@ -244,7 +249,9 @@ function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
   const mode = modeRaw === "wide" || modeRaw === "standard" ? modeRaw : undefined;
   const workspaceIdRaw = params.get("workspaceId");
   const workspaceId = workspaceIdRaw ? workspaceIdRaw : undefined;
-  return { url, mode, workspaceId };
+  const cacheBustRaw = params.get("cacheBust");
+  const cacheBust = cacheBustRaw === "1" || cacheBustRaw === "true" ? true : undefined;
+  return { url, mode, workspaceId, cacheBust };
 }
 
 function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
