@@ -495,11 +495,13 @@ async function startDockerBrowserLoginBackend(params: {
     "-e",
     "OPENCLAW_BROWSER_NO_SANDBOX=1",
     "-e",
+    "OPENCLAW_BROWSER_HOME=/home/sandbox",
+    "-e",
     `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
     "-p",
     "127.0.0.1::6080",
     "-v",
-    `${userDataDir}:/tmp/openclaw-home/.chrome`,
+    `${userDataDir}:/home/sandbox/.chrome`,
     params.image,
   ];
   const containerId = await runCommand(docker, args, 30_000);
