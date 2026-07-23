@@ -13,9 +13,7 @@ import {
   setProjectSkillVisibility,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
-import {
-  resolveSkillWithContext,
-} from "../../plugin/src/skill-resolution.js";
+import { resolveSkillWithContext } from "../../plugin/src/skill-resolution.js";
 import { searchSkills } from "../../plugin/src/skills-sync.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
 import type { PromptConfig } from "../../plugin/src/prompt-config.js";
@@ -153,4 +151,5 @@ describe("project-aware skill runtime", () => {
       .toContain("FORCED");
     expect(resolved.hinted).toContainEqual(expect.objectContaining({ name: "hinted-project" }));
   });
+
 });

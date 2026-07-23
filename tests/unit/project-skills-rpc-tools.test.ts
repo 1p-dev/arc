@@ -164,5 +164,6 @@ describe("project skill RPCs and tools", () => {
       .execute("suggest", { skill: "agent-creatd" });
     expect(suggestions).toContain(`Project ${project.id} · skills`);
     expect(suggestions).not.toContain(process.env.OPENCLAW_STATE_DIR);
+
   });
 });
