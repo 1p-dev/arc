@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
+import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { getDiskSafeguardStatus } from "../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -239,6 +240,9 @@ export class EngramCoordinator {
     at: number;
     value: EngramProviderReadinessDecision;
   } | null = null;
+  // Route and provider changes can arrive while an admission check is in flight.
+  // Only a result from the current revision may repopulate either cache.
+  private modelAdmissionRevision = 0;
   private lastPause: EngramDispatchPause = unavailablePause("Engram coordinator is starting.");
   private updateBroadcastPending = false;
   private lastBroadcastFingerprint: string | null = null;
@@ -354,6 +358,19 @@ export class EngramCoordinator {
           queueMicrotask(() => this.kick());
         }
       });
+  }
+
+  private invalidateModelAdmission(options: { refreshUsage?: boolean } = {}): void {
+    this.modelAdmissionRevision += 1;
+    this.cachedProviderReadiness = null;
+    this.cachedCapacity = null;
+    if (options.refreshUsage) invalidateProviderUsageSummaryCache();
+  }
+
+  recheckModelAdmission(options: { refreshUsage?: boolean } = {}): void {
+    this.invalidateModelAdmission(options);
+    this.emitUpdate();
+    this.kick();
   }
 
   private async tick(): Promise<void> {
@@ -1136,10 +1153,13 @@ export class EngramCoordinator {
         maxConcurrent: 1,
       };
     }
-    if (
-      !this.cachedProviderReadiness ||
-      now - this.cachedProviderReadiness.at >= PROVIDER_READINESS_CACHE_MS
-    ) {
+    let providerReadiness =
+      this.cachedProviderReadiness &&
+      now - this.cachedProviderReadiness.at < PROVIDER_READINESS_CACHE_MS
+        ? this.cachedProviderReadiness.value
+        : null;
+    if (!providerReadiness) {
+      const revision = this.modelAdmissionRevision;
       let value: EngramProviderReadinessDecision;
       try {
         value = await this.providerReadinessDecision();
@@ -1150,16 +1170,16 @@ export class EngramCoordinator {
           reason: "Engram is waiting for a connected model provider.",
         };
       }
-      this.cachedProviderReadiness = { at: now, value };
+      if (revision !== this.modelAdmissionRevision) return this.resolveDispatchState();
+      this.cachedProviderReadiness = { at: this.now(), value };
+      providerReadiness = value;
     }
-    if (!this.cachedProviderReadiness.value.ready) {
+    if (!providerReadiness.ready) {
       return {
         pause: {
           paused: true,
           code: "provider_unavailable",
-          reason:
-            this.cachedProviderReadiness.value.reason ??
-            "Engram is waiting for a connected model provider.",
+          reason: providerReadiness.reason ?? "Engram is waiting for a connected model provider.",
         },
         maxConcurrent: 1,
       };
@@ -1201,18 +1221,23 @@ export class EngramCoordinator {
     }
 
     if (settings.pauseOnLowCapacity) {
-      if (!this.cachedCapacity || now - this.cachedCapacity.at >= CAPACITY_CACHE_MS) {
-        this.cachedCapacity = {
-          at: now,
-          value: await this.capacityDecision(settings.capacityReservePercent),
-        };
+      let capacity =
+        this.cachedCapacity && now - this.cachedCapacity.at < CAPACITY_CACHE_MS
+          ? this.cachedCapacity.value
+          : null;
+      if (!capacity) {
+        const revision = this.modelAdmissionRevision;
+        const value = await this.capacityDecision(settings.capacityReservePercent);
+        if (revision !== this.modelAdmissionRevision) return this.resolveDispatchState();
+        this.cachedCapacity = { at: this.now(), value };
+        capacity = value;
       }
-      if (this.cachedCapacity.value.paused) {
+      if (capacity.paused) {
         return {
           pause: {
             paused: true,
             code: "low_capacity",
-            reason: this.cachedCapacity.value.reason,
+            reason: capacity.reason,
           },
           maxConcurrent: 1,
         };
@@ -2307,8 +2332,7 @@ export class EngramCoordinator {
         }
       }
     }
-    this.cachedCapacity = null;
-    this.cachedProviderReadiness = null;
+    this.invalidateModelAdmission();
     this.nextScanAt = this.now();
     this.emitUpdate();
     this.kick();
@@ -2477,6 +2501,10 @@ export async function startEngramCoordinator(
 export function getEngramCoordinator(): EngramCoordinator {
   if (!activeCoordinator) throw new Error("engram_coordinator_not_started");
   return activeCoordinator;
+}
+
+export function recheckEngramModelAdmission(options: { refreshUsage?: boolean } = {}): void {
+  activeCoordinator?.recheckModelAdmission(options);
 }
 
 export async function stopEngramCoordinator(): Promise<void> {

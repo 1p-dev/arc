@@ -316,7 +316,7 @@ function CoordinatorSettingsForm({
           <ToggleSetting
             id="engram-capacity-pause"
             label="Pause when model capacity is low"
-            description="Delay new starts when every metered account for Engram's routed provider is inside the reserve."
+            description="Delay new starts when every metered account for Engram's primary routed provider is inside the reserve."
             checked={draft.pauseOnLowCapacity}
             onCheckedChange={(value) => patch("pauseOnLowCapacity", value)}
           />

@@ -2,11 +2,23 @@ import { Bot, Clock3, ListChecks, Play, RefreshCw, ShieldCheck, X } from "lucide
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   cancelEngramQueueItem,
   listEngramQueue,
   triggerEngram,
+  updateEngramCoordinatorSettings,
   type EngramCoordinatorSnapshot,
   type EngramQueueItem,
 } from "@/gateway/engramCoordinatorApi";
@@ -106,6 +118,7 @@ export function EngramOverview({
   const queue = useCurrentEngramQueue(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [resumingLowCapacity, setResumingLowCapacity] = useState(false);
 
   const orderedQueue = useMemo(
     () =>
@@ -155,12 +168,63 @@ export function EngramOverview({
     }
   };
 
+  const handleResumeDespiteLowCapacity = async () => {
+    setResumingLowCapacity(true);
+    try {
+      await updateEngramCoordinatorSettings(gateway, { pauseOnLowCapacity: false });
+      toast.success("Low-capacity pause switched off. Queued runs can start.");
+      refresh();
+    } catch (reason) {
+      toast.error(`Could not resume Engram: ${message(reason)}`, { duration: Infinity });
+    } finally {
+      setResumingLowCapacity(false);
+    }
+  };
+
   const circuitDisabled = snapshot.settings.circuitDisabledAt !== null;
   const canQueue = snapshot.settings.enabled && !circuitDisabled;
+  const canOverrideLowCapacity =
+    snapshot.pause.code === "low_capacity" && snapshot.settings.pauseOnLowCapacity;
 
   return (
     <div className="space-y-5">
-      <EngramPauseBanner snapshot={snapshot} />
+      <EngramPauseBanner
+        snapshot={snapshot}
+        action={
+          canOverrideLowCapacity ? (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+                  disabled={resumingLowCapacity}
+                >
+                  {resumingLowCapacity ? "Resuming…" : "Resume anyway"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Resume Engram despite low model capacity?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This switches off the low-capacity safeguard for every Memory Space. Queued
+                    runs may start immediately, use model capacity reserved for other work and
+                    increase provider costs. The safeguard stays off until you switch it back on
+                    in Engram Settings.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep paused</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleResumeDespiteLowCapacity()}>
+                    Resume anyway
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ) : undefined
+        }
+      />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric

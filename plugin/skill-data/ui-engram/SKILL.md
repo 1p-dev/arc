@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 ## What the tabs show
 
-- **Overview** shows the current global safety state, active and queued runs, failure streak, next scan and each Memory Space's schedule. **Queue now** requests a manual run; it still obeys the coordinator's start floor, capacity, cooldown and safety circuit.
+- **Overview** shows the current global safety state, active and queued runs, failure streak, next scan and each Memory Space's schedule. **Queue now** requests a manual run; it still obeys the coordinator's start floor, capacity, cooldown and safety circuit. When the low-capacity reserve pauses new starts, **Resume anyway** switches that safeguard off for every Memory Space until the operator turns it back on in Settings.
 - **History** is the durable record of verified outcomes. Select one Memory Space to compare daily inbox progress, duration and outcomes. Expand a run to inspect its exact admitted, cleared and remaining work, cleanup result and structured fault classification. An error is the exact reason recorded by the coordinator.
 - **Settings** controls concurrency, scan and start intervals, health checks, resource and provider-capacity pauses, and each Memory Space's file/time thresholds. Model choice lives on the Engram agent page through normal Model Routing.
 

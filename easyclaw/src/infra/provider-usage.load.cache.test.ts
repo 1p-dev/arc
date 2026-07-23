@@ -76,4 +76,31 @@ describe("loadProviderUsageSummaryCached (rate-limit guard)", () => {
     await loadProviderUsageSummaryCached({ now: now + 1_000, load: c.load });
     expect(c.calls).toBe(2);
   });
+
+  it("does not let an invalidated in-flight load repopulate stale usage", async () => {
+    let resolveFirst!: (summary: UsageSummary) => void;
+    const firstResult = new Promise<UsageSummary>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let calls = 0;
+    const load = async ({ now }: { now: number }): Promise<UsageSummary> => {
+      calls += 1;
+      if (calls === 1) return firstResult;
+      return { updatedAt: now, providers: [] };
+    };
+
+    const stale = loadProviderUsageSummaryCached({ now: 5_000_000, load });
+    invalidateProviderUsageSummaryCache();
+    const fresh = loadProviderUsageSummaryCached({ now: 5_001_000, load });
+    expect(calls).toBe(2);
+
+    await expect(fresh).resolves.toMatchObject({ updatedAt: 5_001_000 });
+    resolveFirst({ updatedAt: 5_000_000, providers: [] });
+    await expect(stale).resolves.toMatchObject({ updatedAt: 5_000_000 });
+
+    await expect(loadProviderUsageSummaryCached({ now: 5_002_000, load })).resolves.toMatchObject({
+      updatedAt: 5_001_000,
+    });
+    expect(calls).toBe(2);
+  });
 });

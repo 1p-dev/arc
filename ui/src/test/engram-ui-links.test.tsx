@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,15 +16,26 @@ const state = vi.hoisted(() => ({
     request: vi.fn(),
   },
   listQueue: vi.fn(),
+  updateSettings: vi.fn(),
   openWithPrompt: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 
 vi.mock("@/gateway/engramCoordinatorApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/gateway/engramCoordinatorApi")>();
-  return { ...actual, listEngramQueue: state.listQueue };
+  return {
+    ...actual,
+    listEngramQueue: state.listQueue,
+    updateEngramCoordinatorSettings: state.updateSettings,
+  };
 });
+
+vi.mock("sonner", () => ({
+  toast: { success: state.toastSuccess, error: state.toastError },
+}));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinition: vi.fn(),
@@ -113,6 +124,7 @@ beforeEach(() => {
     limit: 100,
     offset: 0,
   });
+  state.updateSettings.mockResolvedValue(undefined);
 });
 
 describe("Engram UI links", () => {
@@ -127,6 +139,122 @@ describe("Engram UI links", () => {
       "href",
       "/manage/memories/travel-memory",
     );
+  });
+
+  it("warns before durably overriding a low-capacity pause", async () => {
+    const refresh = vi.fn();
+    const lowCapacitySnapshot: EngramCoordinatorSnapshot = {
+      ...snapshot,
+      pause: {
+        paused: true,
+        code: "low_capacity",
+        reason: "Every metered account is inside the Engram reserve.",
+      },
+    };
+    render(
+      <MemoryRouter>
+        <EngramOverview snapshot={lowCapacitySnapshot} refresh={refresh} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume anyway" }));
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Resume Engram despite low model capacity?",
+    });
+    expect(dialog).toHaveTextContent(
+      "This switches off the low-capacity safeguard for every Memory Space.",
+    );
+    expect(dialog).toHaveTextContent(
+      "The safeguard stays off until you switch it back on in Engram Settings.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep paused" }));
+    expect(state.updateSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume anyway" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Resume anyway",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(state.updateSettings).toHaveBeenCalledWith(state.gateway, {
+        pauseOnLowCapacity: false,
+      });
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(state.toastSuccess).toHaveBeenCalledWith(
+      "Low-capacity pause switched off. Queued runs can start.",
+    );
+  });
+
+  it.each(["provider_unavailable", "startup_grace", "resource_pressure"] as const)(
+    "does not offer the low-capacity override during %s",
+    async (code) => {
+      render(
+        <MemoryRouter>
+          <EngramOverview
+            snapshot={{
+              ...snapshot,
+              pause: { paused: true, code, reason: "Another pause contract." },
+            }}
+            refresh={vi.fn()}
+          />
+        </MemoryRouter>,
+      );
+
+      await screen.findByRole("link", { name: "travel-memory" });
+      expect(screen.queryByRole("button", { name: "Resume anyway" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not offer the override when the low-capacity safeguard is already off", async () => {
+    render(
+      <MemoryRouter>
+        <EngramOverview
+          snapshot={{
+            ...snapshot,
+            settings: { ...snapshot.settings, pauseOnLowCapacity: false },
+            pause: { paused: true, code: "low_capacity", reason: "Capacity is low." },
+          }}
+          refresh={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("link", { name: "travel-memory" });
+    expect(screen.queryByRole("button", { name: "Resume anyway" })).not.toBeInTheDocument();
+  });
+
+  it("reports a failed low-capacity override without refreshing", async () => {
+    state.updateSettings.mockRejectedValueOnce(new Error("permission denied"));
+    const refresh = vi.fn();
+    render(
+      <MemoryRouter>
+        <EngramOverview
+          snapshot={{
+            ...snapshot,
+            pause: { paused: true, code: "low_capacity", reason: "Capacity is low." },
+          }}
+          refresh={refresh}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume anyway" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Resume anyway",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(state.toastError).toHaveBeenCalledWith(
+        "Could not resume Engram: permission denied",
+        { duration: Infinity },
+      );
+    });
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("opens Site Assist from the Memory Space sleep explanation", () => {

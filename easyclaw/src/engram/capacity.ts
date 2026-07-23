@@ -90,7 +90,7 @@ export function evaluateEngramCapacity(params: {
     paused: everyAccountLow,
     provider: params.provider,
     reason: everyAccountLow
-      ? `Every metered ${params.provider} account is inside the ${params.reservePercent}% Engram reserve.`
+      ? `Every metered ${params.provider} account for Engram's primary route is inside the ${params.reservePercent}% reserve.`
       : null,
   };
 }

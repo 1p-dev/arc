@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UsageSummary } from "../infra/provider-usage.types.js";
 
 const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({ marker: "config" })),
@@ -9,7 +10,9 @@ const mocks = vi.hoisted(() => ({
   })),
   resolveAgentDir: vi.fn(() => "/state/agents/engram/agent"),
   hasAvailableAuthForProvider: vi.fn(async (_params: { provider: string }) => false),
-  loadProviderUsageSummaryCached: vi.fn(async () => ({ updatedAt: 1, providers: [] })),
+  loadProviderUsageSummaryCached: vi.fn(
+    async (): Promise<UsageSummary> => ({ updatedAt: 1, providers: [] }),
+  ),
 }));
 
 vi.mock("../agents/agent-scope.js", () => ({ resolveAgentDir: mocks.resolveAgentDir }));
@@ -51,9 +54,12 @@ describe("Engram provider capacity", () => {
       ],
     };
 
-    expect(
-      evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary }),
-    ).toMatchObject({ paused: true, provider: "anthropic" });
+    expect(evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary })).toEqual({
+      paused: true,
+      provider: "anthropic",
+      reason:
+        "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
+    });
     summary.providers[1]!.windows[0]!.usedPercent = 89;
     expect(evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary })).toEqual({
       paused: false,
@@ -101,6 +107,42 @@ describe("Engram provider capacity", () => {
     expect(mocks.resolveRoute).toHaveBeenCalledWith({
       cfg: { marker: "config" },
       context: { agentId: "engram", scope: "sleep" },
+    });
+  });
+
+  it("protects the primary route reserve even when a fallback has spare capacity", async () => {
+    mocks.resolveRoute.mockReturnValueOnce({
+      primary: { provider: "anthropic", model: "test-model" },
+      fallbacks: ["openai-codex/gpt-5.3-codex"],
+      source: "default",
+    });
+    mocks.loadProviderUsageSummaryCached.mockResolvedValueOnce({
+      updatedAt: 1,
+      providers: [
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          windows: [{ label: "five-hour", usedPercent: 95 }],
+        },
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          windows: [{ label: "five-hour", usedPercent: 20 }],
+        },
+      ],
+    });
+
+    await expect(
+      getEngramCapacityDecision(10, {
+        loadConfig: mocks.loadConfig as never,
+        resolveRoute: mocks.resolveRoute as never,
+        loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached as never,
+      }),
+    ).resolves.toEqual({
+      paused: true,
+      provider: "anthropic",
+      reason:
+        "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
     });
   });
 

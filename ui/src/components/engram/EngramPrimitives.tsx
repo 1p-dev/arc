@@ -58,7 +58,13 @@ export function EngramSection({
   );
 }
 
-export function EngramPauseBanner({ snapshot }: { snapshot: EngramCoordinatorSnapshot }) {
+export function EngramPauseBanner({
+  snapshot,
+  action,
+}: {
+  snapshot: EngramCoordinatorSnapshot;
+  action?: ReactNode;
+}) {
   const { settings, pause } = snapshot;
   const circuitDisabled = settings.circuitDisabledAt !== null;
   if (circuitDisabled) {
@@ -108,9 +114,10 @@ export function EngramPauseBanner({ snapshot }: { snapshot: EngramCoordinatorSna
     return (
       <div role="status" className="flex gap-3 rounded-xl border-l-4 border-l-amber-400 border-y border-r border-amber-500/30 bg-amber-500/10 px-4 py-3">
         <CirclePause aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-foreground">New runs are paused</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{pause.reason ?? "Engram will resume when the pause clears."}</p>
+          {action ? <div className="mt-3">{action}</div> : null}
         </div>
       </div>
     );

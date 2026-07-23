@@ -318,10 +318,15 @@ const SERVER_USAGE_CACHE_TTL_MS = 60_000;
 
 let cachedUsageSummary: { at: number; summary: UsageSummary } | null = null;
 let inflightUsageSummary: Promise<UsageSummary> | null = null;
+// Prevent a request started before credential or route invalidation from
+// restoring its obsolete result after a replacement request has begun.
+let usageCacheGeneration = 0;
 
-/** Drop the cached summary so the next load refetches (call on credential change). */
+/** Drop cached and in-flight state so the next load refetches changed provider inputs. */
 export function invalidateProviderUsageSummaryCache(): void {
+  usageCacheGeneration += 1;
   cachedUsageSummary = null;
+  inflightUsageSummary = null;
 }
 
 export async function loadProviderUsageSummaryCached(
@@ -335,7 +340,9 @@ export async function loadProviderUsageSummaryCached(
   const now = opts.now ?? Date.now();
   const load = opts.load ?? loadProviderUsageSummary;
 
-  if (!opts.force) {
+  if (opts.force) {
+    invalidateProviderUsageSummaryCache();
+  } else {
     if (cachedUsageSummary && now - cachedUsageSummary.at < SERVER_USAGE_CACHE_TTL_MS) {
       return cachedUsageSummary.summary;
     }
@@ -344,15 +351,26 @@ export async function loadProviderUsageSummaryCached(
     }
   }
 
-  const pending = (async () => {
-    try {
-      const summary = await load({ now });
-      cachedUsageSummary = { at: now, summary };
+  const generation = usageCacheGeneration;
+  let loadPromise: Promise<UsageSummary>;
+  try {
+    loadPromise = Promise.resolve(load({ now }));
+  } catch (error) {
+    loadPromise = Promise.reject(error);
+  }
+  let pending!: Promise<UsageSummary>;
+  pending = loadPromise
+    .then((summary) => {
+      if (generation === usageCacheGeneration) {
+        cachedUsageSummary = { at: now, summary };
+      }
       return summary;
-    } finally {
-      inflightUsageSummary = null;
-    }
-  })();
+    })
+    .finally(() => {
+      if (inflightUsageSummary === pending) {
+        inflightUsageSummary = null;
+      }
+    });
   inflightUsageSummary = pending;
   return pending;
 }

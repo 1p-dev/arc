@@ -296,6 +296,95 @@ describe("Engram coordinator safety loop", () => {
     await coordinator.stop();
   });
 
+  it("rechecks cached model admission immediately after routing or provider changes", async () => {
+    const db = createDb();
+    let capacityPaused = true;
+    const getCapacityDecision = vi.fn(async () => ({
+      paused: capacityPaused,
+      provider: "openai-codex",
+      reason: capacityPaused ? "The routed provider is inside the Engram reserve." : null,
+    }));
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: false,
+          inboxFiles: 0,
+          pendingKeys: [],
+          hasZoneWork: false,
+        })),
+      getProviderReadinessDecision: async () => ({
+        ready: true,
+        provider: "openai-codex",
+        reason: null,
+      }),
+      getCapacityDecision,
+    });
+
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: true, code: "low_capacity" },
+    });
+    capacityPaused = false;
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: true, code: "low_capacity" },
+    });
+    expect(getCapacityDecision).toHaveBeenCalledTimes(1);
+
+    const kick = vi.spyOn(coordinator, "kick");
+    coordinator.recheckModelAdmission({ refreshUsage: true });
+
+    await expect(coordinator.snapshot()).resolves.toMatchObject({
+      pause: { paused: false, code: null },
+    });
+    expect(getCapacityDecision).toHaveBeenCalledTimes(2);
+    expect(kick).toHaveBeenCalledOnce();
+  });
+
+  it("discards an in-flight capacity result after model admission changes", async () => {
+    const db = createDb();
+    const firstDecision = deferred<{
+      paused: boolean;
+      provider: string;
+      reason: string | null;
+    }>();
+    const getCapacityDecision = vi
+      .fn()
+      .mockImplementationOnce(() => firstDecision.promise)
+      .mockResolvedValue({ paused: false, provider: "openai-codex", reason: null });
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: false,
+          inboxFiles: 0,
+          pendingKeys: [],
+          hasZoneWork: false,
+        })),
+      getProviderReadinessDecision: async () => ({
+        ready: true,
+        provider: "openai-codex",
+        reason: null,
+      }),
+      getCapacityDecision,
+    });
+
+    const snapshot = coordinator.snapshot();
+    await flushMicrotasks();
+    expect(getCapacityDecision).toHaveBeenCalledOnce();
+
+    coordinator.recheckModelAdmission();
+    firstDecision.resolve({
+      paused: true,
+      provider: "anthropic",
+      reason: "The previous route was inside the Engram reserve.",
+    });
+
+    await expect(snapshot).resolves.toMatchObject({
+      pause: { paused: false, code: null },
+    });
+    expect(getCapacityDecision).toHaveBeenCalledTimes(2);
+  });
+
   it("does not admit Engram tools while a launch is only prepared", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
@@ -2806,7 +2895,9 @@ describe("Engram coordinator safety loop", () => {
       });
     }
     expect(
-      db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
+      db
+        .prepare("SELECT value FROM easy_meta WHERE key = ?")
+        .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
     ).toEqual({ value: expect.stringMatching(/^completed:/) });
   });
 

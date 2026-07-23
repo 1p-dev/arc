@@ -42,7 +42,11 @@ import {
   clearGatewayConnectionRuntime,
   initializeGatewayConnectionService,
 } from "../connections/runtime.js";
-import { startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
+import {
+  recheckEngramModelAdmission,
+  startEngramCoordinator,
+  stopEngramCoordinator,
+} from "../engram/coordinator.js";
 import { formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -1136,6 +1140,13 @@ export async function startGatewayServer(
   // unavailable models) stream to clients as one event channel; the UI's
   // Routing tab and debug surfaces subscribe to it.
   setRouteEventSink((event) => {
+    if (
+      event.type === "route.table_updated" ||
+      event.type === "route.rule_pruned" ||
+      event.type === "route.model_unavailable"
+    ) {
+      recheckEngramModelAdmission({ refreshUsage: event.type === "route.table_updated" });
+    }
     broadcast("routing.event", event, { dropIfSlow: true });
   });
 
@@ -1153,6 +1164,7 @@ export async function startGatewayServer(
   // config.changed is exactly the "model/provider lists may have changed" signal
   // the UI's connected-models store already listens for.
   setCatalogChangedSink((reason) => {
+    recheckEngramModelAdmission({ refreshUsage: true });
     broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 

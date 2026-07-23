@@ -25,7 +25,7 @@ const ENGRAM_ASSIST_DEFINITIONS = [
     title: "Engram overview",
     coverage: {
       level: "partial",
-      notes: "The assistant can queue a Memory Space sleep run; queue cancellation and safety recovery remain operator controls on this page.",
+      notes: "The assistant can queue a Memory Space sleep run; queue cancellation and overriding a low-capacity pause remain operator controls on this page.",
     },
     summary: "The Engram overview shows the global sleep coordinator, its safety state, active and queued work, and every Memory Space it can process.",
     skills: ["ui-engram"],
