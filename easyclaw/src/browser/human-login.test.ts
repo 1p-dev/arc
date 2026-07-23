@@ -14,11 +14,18 @@ import {
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
 const backendStop = vi.fn(async () => {});
-const startBackend = vi.fn(async () => ({
-  mode: "local" as const,
-  noVncPort: 1,
-  stop: backendStop,
-}));
+const startBackend = vi.fn(
+  async (): Promise<{
+    mode: "local" | "docker";
+    noVncPort: number;
+    noVncPassword?: string;
+    stop: typeof backendStop;
+  }> => ({
+    mode: "local",
+    noVncPort: 1,
+    stop: backendStop,
+  }),
+);
 const loadConfig = vi.fn(() => ({
   browser: {
     enabled: true,
@@ -106,8 +113,9 @@ describe("human browser login", () => {
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     const upstreamPort = (upstream.address() as AddressInfo).port;
     startBackend.mockResolvedValueOnce({
-      mode: "local",
+      mode: "docker",
       noVncPort: upstreamPort,
+      noVncPassword: "a1B2c3D4",
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });
@@ -125,8 +133,11 @@ describe("human browser login", () => {
         redirect: "manual",
       });
       expect(redirect.status).toBe(302);
-      expect(redirect.headers.get("location")).toContain("vnc.html?");
-      expect(redirect.headers.get("location")).toContain("path=v1%2Fbrowser-login%2F");
+      const location = redirect.headers.get("location") ?? "";
+      expect(location).toContain("vnc.html?");
+      expect(location).toContain("path=v1%2Fbrowser-login%2F");
+      expect(location).toContain("#password=a1B2c3D4");
+      expect(location.slice(0, location.indexOf("#"))).not.toContain("a1B2c3D4");
 
       const asset = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/ui.js`);
       expect(await asset.text()).toBe("upstream:/app/ui.js");

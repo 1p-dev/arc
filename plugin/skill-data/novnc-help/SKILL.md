@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Help Someone Use an Easy noVNC Link
 
-An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The person opens it in their usual browser, signs in inside the remote window, then tells the agent when the signed-in page is visible. The managed profile keeps the resulting cookies and site state.
+An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. They sign in inside the remote window, then tell the agent when the signed-in page is visible. The managed profile keeps the resulting cookies and site state.
 
 This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC application. Easy sets it to connect and reconnect automatically.
 
@@ -19,7 +19,7 @@ This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC ap
 
 Give one instruction at a time and stay with the user until the remote browser is usable.
 
-1. Send the `start_login` URL as a clickable link and ask them to open it in their normal browser. Tell them to allow about ten seconds for the remote browser to appear.
+1. In Easy webchat, call `preview_url({url:"<url>", mode:"wide"})` when the tool is available and an embedded viewer would help. Include both a `preview-url://` reopen button and the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. Otherwise send the ordinary clickable URL. Tell them to allow about ten seconds for the remote browser to appear.
 2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once.
 3. Ask them to enter passwords and verification codes directly in the remote website. They do not need to disclose them in chat. A VNC password prompt is not part of the normal Easy handoff, so never tell them to enter a business password into that prompt.
 4. When the website shows the signed-in page, ask them to close the Easy browser-window tab and reply **done**. Closing the viewer does not discard the login.

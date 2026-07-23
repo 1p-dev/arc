@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { request as requestHttp, type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import type { Duplex } from "node:stream";
+import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { launchOpenClawChrome, resolveOpenClawUserDataDir, stopOpenClawChrome } from "./chrome.js";
@@ -22,6 +23,7 @@ const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
 type BrowserLoginBackend = {
   mode: "local" | "docker";
   noVncPort: number;
+  noVncPassword?: string;
   stop: () => Promise<void>;
 };
 
@@ -238,9 +240,16 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
       resize: "remote",
       path: wsPath,
     });
+    const fragment = new URLSearchParams();
+    if (parsed.session.noVncPassword?.trim()) {
+      fragment.set("password", parsed.session.noVncPassword);
+    }
     res.statusCode = 302;
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Location", `${path}vnc.html?${query.toString()}`);
+    res.setHeader(
+      "Location",
+      `${path}vnc.html?${query.toString()}${fragment.size > 0 ? `#${fragment.toString()}` : ""}`,
+    );
     res.end();
     return true;
   }
@@ -517,6 +526,7 @@ async function startDockerBrowserLoginBackend(params: {
   }
   purgeStaleChromiumProcessSingleton(userDataDir);
   const containerName = `easy-browser-login-${randomBytes(8).toString("hex")}`;
+  const noVncPassword = generateNoVncPassword(); // secret-scan-ok -- generated for this handoff only
   const args = [
     "run",
     "-d",
@@ -533,6 +543,8 @@ async function startDockerBrowserLoginBackend(params: {
     "OPENCLAW_BROWSER_NO_SANDBOX=1",
     "-e",
     "OPENCLAW_BROWSER_HOME=/home/sandbox",
+    "-e",
+    `${NOVNC_PASSWORD_ENV_KEY}=${noVncPassword}`,
     "-e",
     `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
     "-p",
@@ -556,6 +568,7 @@ async function startDockerBrowserLoginBackend(params: {
     return {
       mode: "docker",
       noVncPort,
+      noVncPassword,
       stop: async () => {
         await runCommand(docker, ["rm", "-f", containerId]).catch(() => {});
       },

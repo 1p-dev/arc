@@ -19,12 +19,10 @@ Before involving the user, make sure `start_login` returns a working link. If th
 
 1. Call `oc_browser({action:"profiles"})`. Reuse the current Project's intended managed profile. If none exists, create one with `create_profile`; use separate profiles for separate identities.
 2. Call `oc_browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. This stops ordinary automation for that profile and returns `url`, `path` and `expiresAt`.
-3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname.
+3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname. In Easy webchat, when `preview_url` is available and an embedded viewer would help, call `preview_url({url:"<url>", mode:"wide"})` to open noVNC beside the chat. Pair that call with `[Open the browser window in wide preview](preview-url://<URL-encoded-url>?mode=wide)` so the user can reopen it, and retain the ordinary clickable URL as a new-tab fallback. Do not pass a `workspaceId` for a browser-login link.
 4. Wait for the user to confirm completion. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
 
-The Easy link opens noVNC in the user's normal web browser and normally connects straight to the remote Chromium window. It needs no installed VNC application. Load `novnc-help` when the user asks what the link is, needs step-by-step help, cannot see where to click, needs clipboard or mobile guidance, or has trouble connecting.
-
-Load `vnc-client-install` only when the user has explicitly been given a direct VNC connection that requires a native viewer. Stay with a non-technical user through choosing the correct official download, installation, opening the viewer and entering the approved private connection details. A native VNC viewer is not a remedy for a failed Easy noVNC link.
+The Easy link opens noVNC in the user's normal web browser or Easy's wide preview and normally connects straight to the remote Chromium window. It needs no installed VNC application. Load `novnc-help` when the user asks what the link is, needs step-by-step help, cannot see where to click, needs clipboard or mobile guidance, or has trouble connecting.
 
 Use this concise instruction:
 
