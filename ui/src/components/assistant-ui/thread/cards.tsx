@@ -979,6 +979,13 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
       />
     );
   }
+  if (system.type === "timer-callback") {
+    const uiMessage =
+      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
+        ? system.data.uiMessage.trim()
+        : "Scheduled callback";
+    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+  }
   if (hasExplicitNoticeStrip(system)) {
     return (
       <SystemNoticeStrip

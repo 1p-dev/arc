@@ -23,6 +23,12 @@ export type CronDeliveryMode = "none" | "announce" | "webhook";
 export type CronPayload =
   | { kind: "systemEvent"; text: string }
   | {
+      kind: "sessionInput";
+      systemMessage: string;
+      uiMessage: string;
+      maxRuns: number;
+    }
+  | {
       kind: "agentTurn";
       message: string;
       model?: string;
@@ -68,6 +74,7 @@ export type CronJobState = {
   lastError?: string;
   lastDurationMs?: number;
   consecutiveErrors?: number;
+  completedRuns?: number;
   lastDeliveryStatus?: CronDeliveryStatus;
   lastDeliveryError?: string;
   lastDelivered?: boolean;
@@ -475,12 +482,16 @@ export function jobToFormState(job: CronJob): CronFormState {
   if (job.payload.kind === "systemEvent") {
     form.payloadKind = "systemEvent";
     form.payloadText = job.payload.text;
-  } else {
+  } else if (job.payload.kind === "agentTurn") {
     form.payloadKind = "agentTurn";
     form.payloadText = job.payload.message;
     form.payloadModel = job.payload.model ?? "";
     form.payloadThinking = job.payload.thinking ?? "";
     form.timeoutSeconds = job.payload.timeoutSeconds ? String(job.payload.timeoutSeconds) : "";
+  } else {
+    // Timer jobs are intentionally read-only in the Scheduled Tasks form.
+    form.payloadKind = "systemEvent";
+    form.payloadText = job.payload.uiMessage;
   }
 
   // Delivery

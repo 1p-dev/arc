@@ -1552,10 +1552,6 @@ export async function startGatewayServer(
         ...(maxRestartsPerHour != null && { maxRestartsPerHour }),
       });
 
-  if (!minimalTestGateway) {
-    void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
-  }
-
   const stopModelPricingRefresh =
     !minimalTestGateway && process.env.VITEST !== "1"
       ? startGatewayModelPricingRefresh({ config: cfgAtStart })
@@ -1716,6 +1712,11 @@ export async function startGatewayServer(
       );
     }
     sessionInputService.start();
+  }
+  if (!minimalTestGateway) {
+    // Cron catch-up may immediately emit a durable session callback, so start
+    // it only after the session-input runtime is bound and draining.
+    void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
   }
 
   attachGatewayWsHandlers({

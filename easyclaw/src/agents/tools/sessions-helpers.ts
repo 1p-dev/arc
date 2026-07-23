@@ -23,6 +23,7 @@ export {
   looksLikeSessionKey,
   resolveDisplaySessionKey,
   resolveInternalSessionKey,
+  resolveMainAliasTargetKey,
   resolveMainSessionAlias,
   resolveSessionReference,
   resolveVisibleSessionReference,

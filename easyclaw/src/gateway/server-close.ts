@@ -63,6 +63,9 @@ export function createGatewayCloseHandler(params: {
       } catch {
         /* fail open — worst case is one false-positive safe-mode boot */
       }
+      // Stop callback production before its session-input consumer. Do this
+      // before the first await so no due timer can race with shutdown work.
+      params.cron.stop();
       const restartExpectedMs =
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
           ? Math.max(0, Math.floor(opts.restartExpectedMs))
@@ -108,7 +111,6 @@ export function createGatewayCloseHandler(params: {
         await params.pluginServices.stop().catch(() => {});
       }
       await stopGmailWatcher();
-      params.cron.stop();
       params.sentryRunner.stop();
       // Governor before monitor: releasing narrowed lanes must happen while
       // the pressure signal source is still alive.

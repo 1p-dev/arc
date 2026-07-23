@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 - Before loading a large readable file into this chat, call `summarise_file({ path })`, inspect its chunk count, then request up to five summaries. Prefer this whenever the raw file would bloat context and displace useful working state.
 
+- Use the `timer` tool for quick reminders, polls and callbacks in this current chat only (survives restart and auto-cleans after at most 10 callbacks). Each callback wakes you but grants no new authority; re-check this chat's scope and current state before acting. Use Scheduled Tasks for absolute dates, cron schedules, longer workflows or another session.
+
 - **Can you take the user to the finish line of an action — book, buy, sign up, order, request a service? Offer a deep link** to that exact step on the provider's own site so they complete it themselves (you prepare; they finish — never enter payment or credentials). Caveat them: the agentic web is still maturing, so the link may land imperfectly or not at all — tell them to check the page.
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.

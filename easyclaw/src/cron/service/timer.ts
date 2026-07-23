@@ -373,8 +373,14 @@ export function applyJobResult(
     job.state.lastFailureAlertAtMs = undefined;
   }
 
+  if (job.payload.kind === "sessionInput" && result.status !== "error") {
+    job.state.completedRuns = (job.state.completedRuns ?? 0) + 1;
+  }
+  const reachedSessionInputLimit =
+    job.payload.kind === "sessionInput" && (job.state.completedRuns ?? 0) >= job.payload.maxRuns;
   const shouldDelete =
-    job.schedule.kind === "at" && job.deleteAfterRun === true && result.status === "ok";
+    reachedSessionInputLimit ||
+    (job.schedule.kind === "at" && job.deleteAfterRun === true && result.status === "ok");
 
   if (!shouldDelete) {
     if (job.schedule.kind === "at") {
@@ -1096,6 +1102,41 @@ export async function executeJobCore(
 
   if (abortSignal?.aborted) {
     return resolveAbortError();
+  }
+  if (job.payload.kind === "sessionInput") {
+    const deliver = state.deps.deliverSessionInput;
+    if (!deliver) {
+      return { status: "error", error: "session input delivery is unavailable" };
+    }
+    const sessionKey =
+      job.sessionKey?.trim() ||
+      (job.sessionTarget.startsWith("session:") ? job.sessionTarget.slice(8).trim() : "");
+    if (!sessionKey) {
+      return { status: "skipped", error: "session callback has no target chat" };
+    }
+    const occurrence = (job.state.completedRuns ?? 0) + 1;
+    const delivery = await deliver({
+      sessionKey,
+      idempotencyKey: `timer:${job.id}:${occurrence}`,
+      systemMessage: job.payload.systemMessage,
+      uiMessage: job.payload.uiMessage,
+      data: {
+        source: "timer",
+        timerId: job.id,
+        uiMessage: job.payload.uiMessage,
+        occurrence,
+        repeatCount: job.payload.maxRuns,
+        scheduledAtMs: job.state.nextRunAtMs,
+        firedAtMs: state.deps.nowMs(),
+      },
+    });
+    return delivery === "dropped"
+      ? {
+          status: "skipped",
+          error: "originating chat no longer exists",
+          summary: job.payload.uiMessage,
+        }
+      : { status: "ok", summary: job.payload.uiMessage };
   }
   if (job.sessionTarget === "main") {
     const text = resolveJobPayloadTextForMain(job);

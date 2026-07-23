@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { resolveCoreToolProfilePolicy } from "./tool-catalog.js";
 
 describe("tool-catalog", () => {
+  it("includes timer in every ordinary profile", () => {
+    for (const profile of ["minimal", "coding", "messaging"] as const) {
+      const policy = resolveCoreToolProfilePolicy(profile);
+      expect(policy?.allow).toContain("timer");
+    }
+  });
+
   it("includes web_search and web_fetch in the coding profile policy", () => {
     const policy = resolveCoreToolProfilePolicy("coding");
     expect(policy).toBeDefined();

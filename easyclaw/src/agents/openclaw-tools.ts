@@ -1,4 +1,5 @@
 import { loadConfig, type OpenClawConfig } from "../config/config.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
 import { resolvePluginTools } from "../plugins/tools.js";
@@ -31,6 +32,7 @@ import { createSessionsSpawnTool } from "./tools/sessions-spawn-tool.js";
 import { createSessionsYieldTool } from "./tools/sessions-yield-tool.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { createSummariseFileTool } from "./tools/summarise-file-tool.js";
+import { createTimerTool } from "./tools/timer-tool.js";
 import { createTtsTool } from "./tools/tts-tool.js";
 import { createWebFetchTool, createWebSearchTool } from "./tools/web-tools.js";
 import { createWebhookTool } from "./tools/webhook-tool.js";
@@ -195,6 +197,13 @@ export function createOpenClawTools(
           workspaceDir,
           sandbox,
         });
+  const timerTool =
+    requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
+      ? null
+      : createTimerTool({
+          agentSessionKey: options?.agentSessionKey,
+          config: resolvedConfig,
+        });
   const tools: AnyAgentTool[] = [
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
@@ -215,6 +224,7 @@ export function createOpenClawTools(
     createCronTool({
       agentSessionKey: options?.agentSessionKey,
     }),
+    ...(timerTool ? [timerTool] : []),
     createWebhookTool({
       agentSessionKey: options?.agentSessionKey,
     }),
@@ -356,6 +366,7 @@ export function createOpenClawTools(
     "webhook",
     "connections",
     "summarise_file",
+    "timer",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

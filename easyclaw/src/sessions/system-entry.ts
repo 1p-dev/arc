@@ -58,6 +58,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "disk-safeguard", // final-capacity disk latch stopped agent-owned work
   "connection-status", // an adapter/account connection changed state
   "session-input-failed", // durable automatic input was dropped after bounded retries
+  "timer-callback", // a scheduled callback injected into its originating chat
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

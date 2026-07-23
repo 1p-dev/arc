@@ -10,7 +10,9 @@ vi.mock("../hooks/gmail-watcher.js", () => ({
 }));
 
 describe("createGatewayCloseHandler", () => {
-  it("unsubscribes lifecycle listeners during shutdown", async () => {
+  it("stops callback producers before consumers and unsubscribes lifecycle listeners", async () => {
+    const cronStop = vi.fn();
+    const sessionInputStop = vi.fn();
     const lifecycleUnsub = vi.fn();
     const close = createGatewayCloseHandler({
       bonjourStop: null,
@@ -19,7 +21,7 @@ describe("createGatewayCloseHandler", () => {
       canvasHostServer: null,
       stopChannel: vi.fn(async () => undefined),
       pluginServices: null,
-      cron: { stop: vi.fn() },
+      cron: { stop: cronStop },
       sentryRunner: { stop: vi.fn() } as never,
       resourceMonitor: { stop: vi.fn(), updateConfig: vi.fn() },
       resourceGovernor: { stop: vi.fn(), updateConfig: vi.fn() },
@@ -29,7 +31,7 @@ describe("createGatewayCloseHandler", () => {
       governorNoticesUnsub: null,
       governorPostureUnsub: null,
       updateCheckStop: null,
-      sessionInputStop: null,
+      sessionInputStop,
       nodePresenceTimers: new Map(),
       broadcast: vi.fn(),
       tickInterval: setInterval(() => undefined, 60_000),
@@ -53,6 +55,11 @@ describe("createGatewayCloseHandler", () => {
 
     await close({ reason: "test shutdown" });
 
+    expect(cronStop).toHaveBeenCalledTimes(1);
+    expect(sessionInputStop).toHaveBeenCalledTimes(1);
+    expect(cronStop.mock.invocationCallOrder[0]).toBeLessThan(
+      sessionInputStop.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
     expect(lifecycleUnsub).toHaveBeenCalledTimes(1);
   });
 });

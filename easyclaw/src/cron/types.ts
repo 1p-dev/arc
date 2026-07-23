@@ -79,9 +79,23 @@ export type CronFailureAlert = {
   accountId?: string;
 };
 
-export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload;
+export type CronSessionInputPayload = {
+  kind: "sessionInput";
+  systemMessage: string;
+  uiMessage: string;
+  /** Total number of callbacks this job may inject, including the first. */
+  maxRuns: number;
+};
 
-export type CronPayloadPatch = { kind: "systemEvent"; text?: string } | CronAgentTurnPayloadPatch;
+export type CronPayload =
+  | { kind: "systemEvent"; text: string }
+  | CronAgentTurnPayload
+  | CronSessionInputPayload;
+
+export type CronPayloadPatch =
+  | { kind: "systemEvent"; text?: string }
+  | CronAgentTurnPayloadPatch
+  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind">>);
 
 type CronAgentTurnPayloadFields = {
   message: string;
@@ -136,6 +150,8 @@ export type CronJobState = {
    * self-count) -- it is real job state, incremented server-side under the lock.
    */
   attemptCount?: number;
+  /** Successful or permanently skipped bounded session callbacks. */
+  completedRuns?: number;
   /** Last failure alert timestamp (ms since epoch) for cooldown gating. */
   lastFailureAlertAtMs?: number;
   /** Number of consecutive schedule computation errors. Auto-disables job after threshold. */

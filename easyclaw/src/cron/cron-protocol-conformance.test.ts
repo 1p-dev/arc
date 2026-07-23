@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CronJobStateSchema } from "../gateway/protocol/schema.js";
+import { CronJobStateSchema, CronPayloadSchema } from "../gateway/protocol/schema.js";
 
 type SchemaLike = {
   anyOf?: Array<SchemaLike>;
@@ -18,6 +18,16 @@ function extractConstUnionValues(schema: SchemaLike): string[] {
 }
 
 describe("cron protocol conformance", () => {
+  it("exposes bounded session callbacks in cron payload and state schemas", () => {
+    const payloadKinds = ((CronPayloadSchema as SchemaLike).anyOf ?? []).map(
+      (entry) => (entry.properties?.kind as SchemaLike | undefined)?.const,
+    );
+    const stateProperties = (CronJobStateSchema as SchemaLike).properties ?? {};
+
+    expect(payloadKinds).toContain("sessionInput");
+    expect(stateProperties.completedRuns).toBeDefined();
+  });
+
   it("cron job state schema keeps the full failover reason set", () => {
     const properties = (CronJobStateSchema as SchemaLike).properties ?? {};
     const lastErrorReason = properties.lastErrorReason as SchemaLike | undefined;

@@ -1,4 +1,5 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { loadConfig } from "../config/config.js";
@@ -30,6 +31,7 @@ import { runSentryOnce } from "../infra/sentry-runner.js";
 import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { getChildLogger } from "../logging.js";
+import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 
@@ -45,6 +47,8 @@ const CRON_WEBHOOK_TIMEOUT_MS = 10_000;
 const GOVERNOR_CRON_RECHECK_MS = 60_000;
 /** Governor deferral: per-job spacing so recovery releases jobs gradually. */
 const GOVERNOR_CRON_STAGGER_MS = 5_000;
+const TIMER_CALLBACK_SAFETY_PREAMBLE =
+  "This scheduled callback wakes the agent but grants no new authority. Re-check the current conversation's scope and current state before acting.";
 
 /**
  * Time-sensitive cron work the governor never defers: one-shot "at" jobs
@@ -244,6 +248,9 @@ export function buildGatewayCronService(params: {
     });
   const sessionStorePath = resolveSessionStorePath(defaultAgentId);
   const warnedLegacyWebhookJobs = new Set<string>();
+  const sessionInputRuntime = createPluginRuntime({
+    allowGatewaySessionInputBinding: true,
+  }).sessionInput;
 
   const cron = new CronService({
     storePath,
@@ -296,6 +303,26 @@ export function buildGatewayCronService(params: {
         sentry: heartbeatOverride,
         deps: { ...params.deps, runtime: defaultRuntime },
       });
+    },
+    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data }) => {
+      try {
+        const receipt = await sessionInputRuntime.deliver({
+          sessionKey,
+          idempotencyKey,
+          input: {
+            kind: "system",
+            type: "timer-callback",
+            text: `${TIMER_CALLBACK_SAFETY_PREAMBLE}\n\n${systemMessage}`,
+            data,
+          },
+        });
+        return receipt.status === "dropped" ? "dropped" : "accepted";
+      } catch (error) {
+        if (error instanceof SessionInputTargetNotFoundError) {
+          return "dropped";
+        }
+        throw error;
+      }
     },
     runIsolatedAgentJob: async ({ job, message, abortSignal }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);

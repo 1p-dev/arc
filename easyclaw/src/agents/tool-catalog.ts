@@ -218,6 +218,14 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInOpenClawGroup: true,
   },
   {
+    id: "timer",
+    label: "timer",
+    description: "Schedule a callback into the current chat",
+    sectionId: "automation",
+    profiles: ["minimal", "coding", "messaging"],
+    includeInOpenClawGroup: true,
+  },
+  {
     id: "webhook",
     label: "webhook",
     description: "Create + manage inbound webhooks (Plan 04)",

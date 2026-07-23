@@ -698,7 +698,7 @@ export function getEffectiveToolsConfig(
       (name === "oc_vault" || name === "oc_vault_manage")
     ),
   );
-  const universallyRequired = agentId === "passthrough" ? [] : ["todo"];
+  const universallyRequired = agentId === "passthrough" ? [] : ["todo", "timer"];
   const universallyRequiredVault = !isSandbox && agentId !== "passthrough"
     ? ["oc_vault"]
     : [];

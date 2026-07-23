@@ -65,9 +65,14 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
 
   // One action list drives both the ⋮ dropdown and the row's right-click menu.
   // The Switch and the inline Run-now button stay where they are.
+  const isTimer = job.payload.kind === "sessionInput";
   const rowActions: RowAction[] = [
-    { key: "edit", label: "Edit", icon: Pencil, onSelect: onEdit },
-    { key: "clone", label: "Clone", icon: Copy, onSelect: onClone },
+    ...(!isTimer
+      ? [
+          { key: "edit", label: "Edit", icon: Pencil, onSelect: onEdit },
+          { key: "clone", label: "Clone", icon: Copy, onSelect: onClone },
+        ]
+      : []),
     { key: "runs", label: "Run history", icon: Clock, onSelect: onShowRuns },
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: onRequestDelete },
   ];
@@ -115,6 +120,11 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
           )}
           {job.payload.kind === "agentTurn" && (
             <Badge variant="outline" className="text-[10px] px-1 py-0">agent</Badge>
+          )}
+          {job.payload.kind === "sessionInput" && (
+            <Badge variant="outline" className="text-[10px] px-1 py-0">
+              timer {job.state.completedRuns ?? 0}/{job.payload.maxRuns}
+            </Badge>
           )}
           {job.delivery?.mode === "announce" && (
             <Badge variant="outline" className="text-[10px] px-1 py-0">announce</Badge>

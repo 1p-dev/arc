@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+import { createCronServiceState, type CronServiceDeps } from "./service/state.js";
+import { applyJobResult, executeJobCore } from "./service/timer.js";
+import type { CronJob } from "./types.js";
+
+type DeliverSessionInput = NonNullable<CronServiceDeps["deliverSessionInput"]>;
+
+function createJob(maxRuns: number): CronJob {
+  const now = Date.parse("2026-07-23T12:00:00.000Z");
+  const sessionKey = "agent:main:aa:project-chat";
+  return {
+    id: "timer-1",
+    name: "Timer",
+    agentId: "main",
+    sessionKey,
+    enabled: true,
+    createdAtMs: now,
+    updatedAtMs: now,
+    schedule: { kind: "every", everyMs: 60_000, anchorMs: now },
+    sessionTarget: `session:${sessionKey}`,
+    wakeMode: "now",
+    payload: {
+      kind: "sessionInput",
+      systemMessage: "Check the server.",
+      uiMessage: "Checking the server",
+      maxRuns,
+    },
+    delivery: { mode: "none" },
+    failureAlert: false,
+    state: { nextRunAtMs: now + 60_000 },
+  };
+}
+
+function createState(deliverSessionInput: DeliverSessionInput) {
+  return createCronServiceState({
+    cronEnabled: true,
+    storePath: "jobs.json",
+    nowMs: () => Date.parse("2026-07-23T12:01:00.000Z"),
+    log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    enqueueSystemEvent: vi.fn(),
+    requestSentryNow: vi.fn(),
+    deliverSessionInput,
+    runIsolatedAgentJob: vi.fn(async () => ({ status: "ok" as const })),
+  });
+}
+
+describe("cron session callbacks", () => {
+  it("uses a stable occurrence key until the durable run count advances", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+    const job = createJob(3);
+
+    const first = await executeJobCore(state, job);
+    const replay = await executeJobCore(state, job);
+    expect(deliver.mock.calls.map(([request]) => request.idempotencyKey)).toEqual([
+      "timer:timer-1:1",
+      "timer:timer-1:1",
+    ]);
+
+    const firstDelete = applyJobResult(state, job, {
+      status: first.status,
+      startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
+      endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
+    });
+    expect(firstDelete).toBe(false);
+    expect(job.state.completedRuns).toBe(1);
+
+    await executeJobCore(state, job);
+    expect(deliver.mock.calls.at(-1)?.[0].idempotencyKey).toBe("timer:timer-1:2");
+    expect(replay.status).toBe("ok");
+  });
+
+  it("deletes a repeating timer after its bounded callback count", () => {
+    const state = createState(vi.fn<DeliverSessionInput>().mockResolvedValue("accepted"));
+    const job = createJob(2);
+    const first = applyJobResult(state, job, {
+      status: "ok",
+      startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
+      endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
+    });
+    const second = applyJobResult(state, job, {
+      status: "ok",
+      startedAt: Date.parse("2026-07-23T12:02:00.000Z"),
+      endedAt: Date.parse("2026-07-23T12:02:01.000Z"),
+    });
+
+    expect(first).toBe(false);
+    expect(second).toBe(true);
+    expect(job.state.completedRuns).toBe(2);
+  });
+
+  it("consumes and removes a callback whose originating chat was deleted", async () => {
+    const state = createState(vi.fn<DeliverSessionInput>().mockResolvedValue("dropped"));
+    const job = createJob(1);
+
+    const result = await executeJobCore(state, job);
+    const shouldDelete = applyJobResult(state, job, {
+      status: result.status,
+      error: result.error,
+      startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
+      endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
+    });
+
+    expect(result.status).toBe("skipped");
+    expect(shouldDelete).toBe(true);
+  });
+});

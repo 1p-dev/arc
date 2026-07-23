@@ -84,6 +84,14 @@ export type CronServiceDeps = {
   wakeNowHeartbeatBusyMaxWaitMs?: number;
   /** WakeMode=now: delay between runSentryOnce retries while busy. */
   wakeNowHeartbeatBusyRetryDelayMs?: number;
+  /** Inject a durable system callback into its originating chat. */
+  deliverSessionInput?: (params: {
+    sessionKey: string;
+    idempotencyKey: string;
+    systemMessage: string;
+    uiMessage: string;
+    data: Record<string, unknown>;
+  }) => Promise<"accepted" | "dropped">;
   runIsolatedAgentJob: (params: {
     job: CronJob;
     message: string;

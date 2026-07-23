@@ -132,6 +132,12 @@ function resolveEveryAnchorMs(params: {
 }
 
 export function assertSupportedJobSpec(job: Pick<CronJob, "sessionTarget" | "payload">) {
+  if (job.payload.kind === "sessionInput") {
+    if (!job.sessionTarget.startsWith("session:")) {
+      throw new Error('sessionInput cron jobs require sessionTarget="session:<id>"');
+    }
+    return;
+  }
   const isIsolatedLike =
     job.sessionTarget === "isolated" ||
     job.sessionTarget === "current" ||
@@ -669,6 +675,19 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
     return { kind: "systemEvent", text };
   }
 
+  if (patch.kind === "sessionInput") {
+    if (existing.kind !== "sessionInput") {
+      return buildPayloadFromPatch(patch);
+    }
+    return {
+      kind: "sessionInput",
+      systemMessage:
+        typeof patch.systemMessage === "string" ? patch.systemMessage : existing.systemMessage,
+      uiMessage: typeof patch.uiMessage === "string" ? patch.uiMessage : existing.uiMessage,
+      maxRuns: typeof patch.maxRuns === "number" ? patch.maxRuns : existing.maxRuns,
+    };
+  }
+
   if (existing.kind !== "agentTurn") {
     return buildPayloadFromPatch(patch);
   }
@@ -761,6 +780,24 @@ function buildPayloadFromPatch(patch: CronPayloadPatch): CronPayload {
       throw new Error('cron.update payload.kind="systemEvent" requires text');
     }
     return { kind: "systemEvent", text: patch.text };
+  }
+
+  if (patch.kind === "sessionInput") {
+    if (typeof patch.systemMessage !== "string" || patch.systemMessage.length === 0) {
+      throw new Error('cron.update payload.kind="sessionInput" requires systemMessage');
+    }
+    if (typeof patch.uiMessage !== "string" || patch.uiMessage.length === 0) {
+      throw new Error('cron.update payload.kind="sessionInput" requires uiMessage');
+    }
+    if (typeof patch.maxRuns !== "number") {
+      throw new Error('cron.update payload.kind="sessionInput" requires maxRuns');
+    }
+    return {
+      kind: "sessionInput",
+      systemMessage: patch.systemMessage,
+      uiMessage: patch.uiMessage,
+      maxRuns: patch.maxRuns,
+    };
   }
 
   if (typeof patch.message !== "string" || patch.message.length === 0) {

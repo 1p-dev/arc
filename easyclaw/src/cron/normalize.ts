@@ -109,6 +109,8 @@ function coercePayload(payload: UnknownRecord, isPatch: boolean) {
     next.kind = "agentTurn";
   } else if (kindRaw === "systemevent") {
     next.kind = "systemEvent";
+  } else if (kindRaw === "sessioninput") {
+    next.kind = "sessionInput";
   } else if (kindRaw) {
     next.kind = kindRaw;
   }
@@ -143,6 +145,25 @@ function coercePayload(payload: UnknownRecord, isPatch: boolean) {
     const trimmed = next.text.trim();
     if (trimmed) {
       next.text = trimmed;
+    }
+  }
+  if (typeof next.systemMessage === "string") {
+    const trimmed = next.systemMessage.trim();
+    if (trimmed) {
+      next.systemMessage = trimmed;
+    }
+  }
+  if (typeof next.uiMessage === "string") {
+    const trimmed = next.uiMessage.trim();
+    if (trimmed) {
+      next.uiMessage = trimmed;
+    }
+  }
+  if ("maxRuns" in next) {
+    if (typeof next.maxRuns === "number" && Number.isFinite(next.maxRuns)) {
+      next.maxRuns = Math.floor(next.maxRuns);
+    } else {
+      delete next.maxRuns;
     }
   }
   if ("model" in next) {

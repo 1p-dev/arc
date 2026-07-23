@@ -145,6 +145,15 @@ export const CronPayloadSchema = Type.Union([
     { additionalProperties: false },
   ),
   cronAgentTurnPayloadSchema({ message: NonEmptyString }),
+  Type.Object(
+    {
+      kind: Type.Literal("sessionInput"),
+      systemMessage: NonEmptyString,
+      uiMessage: NonEmptyString,
+      maxRuns: Type.Integer({ minimum: 1, maximum: 10 }),
+    },
+    { additionalProperties: false },
+  ),
 ]);
 
 export const CronPayloadPatchSchema = Type.Union([
@@ -156,6 +165,15 @@ export const CronPayloadPatchSchema = Type.Union([
     { additionalProperties: false },
   ),
   cronAgentTurnPayloadSchema({ message: Type.Optional(NonEmptyString), clearable: true }),
+  Type.Object(
+    {
+      kind: Type.Literal("sessionInput"),
+      systemMessage: Type.Optional(NonEmptyString),
+      uiMessage: Type.Optional(NonEmptyString),
+      maxRuns: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+    },
+    { additionalProperties: false },
+  ),
 ]);
 
 export const CronFailureAlertSchema = Type.Object(
@@ -243,6 +261,7 @@ export const CronJobStateSchema = Type.Object(
     lastDurationMs: Type.Optional(Type.Integer({ minimum: 0 })),
     consecutiveErrors: Type.Optional(Type.Integer({ minimum: 0 })),
     attemptCount: Type.Optional(Type.Integer({ minimum: 0 })),
+    completedRuns: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
     lastDelivered: Type.Optional(Type.Boolean()),
     lastDeliveryStatus: Type.Optional(CronDeliveryStatusSchema),
     lastDeliveryError: Type.Optional(Type.String()),
