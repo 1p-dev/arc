@@ -63,7 +63,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../plugin/src/memory-systems.js", () => ({
   getMemorySystem: vi.fn((slug: string) => (slug === mocks.row.slug ? mocks.row : null)),
   listMemorySystems: vi.fn(() => [mocks.row]),
-  memorySystemInboxPath: vi.fn(() => join(mocks.root, "memory", "inbox")),
+  memorySystemInboxPath: vi.fn(() =>
+    mocks.row.is_legacy_engram
+      ? join(mocks.root, "inbox")
+      : join(mocks.root, "memory", "inbox"),
+  ),
   memorySystemPendingWork: vi.fn(() => ({
     hasWork: true,
     inboxFiles: 2,
@@ -148,6 +152,7 @@ describe("Memory Space provider", () => {
     );
     mocks.settingsError = null;
     mocks.foldSourceId = "fold:travel-memory-fold";
+    mocks.row.is_legacy_engram = false;
     mocks.zones = [
       { path: "inbox", policy: "curated" },
       { path: "user", policy: "organize-once" },
@@ -237,6 +242,27 @@ describe("Memory Space provider", () => {
       "library",
       "user",
     ]);
+  });
+
+  it("admits the engram compatibility subtree only for a root-indexed legacy fallback", async () => {
+    mocks.row.is_legacy_engram = true;
+    mocks.zones = null;
+
+    const fallback = await createMemorySpaceProvider().getSnapshot({ slug: mocks.row.slug });
+
+    expect(fallback?.layout).toBe("legacy");
+    expect(fallback?.indexedRoot).toBe(".");
+    expect(fallback?.zoneRootsExplicit).toBe(false);
+    expect(fallback?.zones).toContainEqual({
+      path: "engram",
+      policy: "curated",
+      mount: null,
+    });
+
+    mocks.zones = [{ path: "inbox", policy: "curated" }];
+    const explicit = await createMemorySpaceProvider().getSnapshot({ slug: mocks.row.slug });
+    expect(explicit?.zoneRootsExplicit).toBe(true);
+    expect(explicit?.zones.map((zone) => zone.path)).toEqual(["inbox"]);
   });
 
   it("provides target-scoped file mutations and runs the commit guard", async () => {

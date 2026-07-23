@@ -130,15 +130,23 @@ describe("Engram directory mutation policy", () => {
         { path: "inbox", policy: "curated" },
         { path: "concepts", policy: "curated" },
         { path: "events", policy: "curated" },
+        { path: "engram", policy: "curated" },
         { path: "library", policy: "sharded" },
         { path: "user", policy: "organize-once" },
       ],
     });
 
-    for (const path of ["concepts", "events", "user"]) {
+    for (const path of [
+      "concepts",
+      "events",
+      "user",
+      "engram/concepts",
+      "engram/events",
+      "engram",
+    ]) {
       expectAllowed(target, { kind: "delete-directory", path });
     }
-    for (const path of ["inbox", "library", "system", "unmapped"]) {
+    for (const path of ["inbox", "library", "system", "KNOWLEDGE", "unmapped"]) {
       expectDenied(target, { kind: "delete-directory", path });
     }
     expect(() =>

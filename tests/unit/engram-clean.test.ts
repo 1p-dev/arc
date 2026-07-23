@@ -46,6 +46,8 @@ describe("Engram cleanup instructions", () => {
       "Never create empty topics from an example, scaffold or stale contract",
     );
     expect(cleanup).toContain("Remove empty legacy descendants when policy permits");
+    expect(cleanup).toContain("Retire any legacy `memory.md` index");
+    expect(cleanup).toContain("remove `engram/` itself once empty");
     expect(cleanup).toContain("Begin with the current `SUMMARY.md` meaning");
     expect(cleanup).toContain("state what belongs in the Space");
     expect(cleanup).toContain("when an agent should remember it here");

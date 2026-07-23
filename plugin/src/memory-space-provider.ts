@@ -336,6 +336,18 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
       remediation: "Attach the Memory Space to Fold, then re-enable Sleep.",
     });
   }
+  const indexedRootPath = indexedRoot(row);
+  const resolvedZones = resolveZones(settings);
+  // Some upgraded legacy spaces lifted their inbox to the indexed root but
+  // retained an engram/ subtree. Keep this compatibility zone stable even
+  // after cleanup removes the directory so the frozen run binding still holds.
+  const zones =
+    row.is_legacy_engram &&
+    settings.zones === null &&
+    indexedRootPath === "." &&
+    !resolvedZones.some((zone) => zone.path.replaceAll("\\", "/") === "engram")
+      ? [...resolvedZones, { path: "engram", policy: "curated" as const }]
+      : resolvedZones;
   return {
     ...descriptor(row),
     identity: {
@@ -348,10 +360,10 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
       canonicalRoot: canonicalRoot(row.system_root),
     },
     layout: row.is_legacy_engram ? "legacy" : "two-zone",
-    indexedRoot: indexedRoot(row),
+    indexedRoot: indexedRootPath,
     nestedRoots,
     zoneRootsExplicit: settings.zones !== null,
-    zones: resolveZones(settings).map((zone) => ({
+    zones: zones.map((zone) => ({
       path: zone.path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, ""),
       policy: zone.mount ? "untouched" : zone.policy,
       mount: zone.mount ?? null,

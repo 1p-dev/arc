@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { NativeEngramActiveTarget } from "./active-target.js";
+import { engramCleanupModeFromPendingKeys } from "./policy.js";
 import type { EngramTargetBinding } from "./types.js";
 
 export type EngramMutationRequest =
@@ -63,9 +64,11 @@ function resolvePathPolicy(
   if (targetPath === "NOTES.md") {
     return { targetPath, relativeToIndex: null, zone: null, contract: "notes" };
   }
-  const legacyIndex =
-    binding.indexedRoot === "." ? "memory.md" : `${binding.indexedRoot}/memory.md`;
-  if (binding.layout === "legacy" && targetPath === legacyIndex) {
+  const legacyIndexes =
+    binding.indexedRoot === "."
+      ? ["memory.md", "engram/memory.md"]
+      : [`${binding.indexedRoot}/memory.md`];
+  if (binding.layout === "legacy" && legacyIndexes.includes(targetPath)) {
     return { targetPath, relativeToIndex: "memory.md", zone: null, contract: "legacy-index" };
   }
 
@@ -106,6 +109,10 @@ function deny(path: string): never {
   throw new Error(`engram_mutation_outside_sleep_policy:${path}`);
 }
 
+function cleanupWasAdmitted(target: NativeEngramActiveTarget): boolean {
+  return engramCleanupModeFromPendingKeys(target.pendingSnapshot) !== "none";
+}
+
 function assertSingleMutation(
   target: NativeEngramActiveTarget,
   kind: "write" | "edit" | "delete",
@@ -114,6 +121,9 @@ function assertSingleMutation(
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
   if (policy.contract) {
     if (kind === "write" || kind === "edit") return;
+    if (policy.contract === "legacy-index" && kind === "delete" && cleanupWasAdmitted(target)) {
+      return;
+    }
     deny(policy.targetPath);
   }
   if (!policy.zone || policy.zone.policy === "untouched") deny(policy.targetPath);

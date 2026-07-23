@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { NativeEngramActiveTarget } from "../../easyclaw/src/engram/active-target.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../easyclaw/src/memory-spaces/provider.js";
 import type { EngramTargetBinding } from "../../easyclaw/src/engram/types.js";
 
 import {
@@ -154,11 +155,15 @@ describe("Engram mutation policy", () => {
     ).toThrow("engram_mutation_path_invalid");
   });
 
-  it("keeps legacy memory.md as the only legacy indexed-root exception", () => {
+  it("allows cleanup, but not an ordinary pass, to retire legacy memory indexes", () => {
     const legacy = target({
       layout: "legacy",
       indexedRoot: ".",
-      zones: [{ path: "inbox", policy: "curated" }],
+      zoneRootsExplicit: false,
+      zones: [
+        { path: "inbox", policy: "curated" },
+        { path: "engram", policy: "curated" },
+      ],
     });
 
     expectAllowed(legacy, { kind: "write", path: "memory.md" });
@@ -169,6 +174,37 @@ describe("Engram mutation policy", () => {
       path: "memory.md",
       destinationPath: "inbox/memory.md",
     });
+    expectDenied(legacy, { kind: "delete", path: "engram/memory.md" });
+
+    const cleanup = target(
+      {
+        layout: "legacy",
+        indexedRoot: ".",
+        zoneRootsExplicit: false,
+        zones: [
+          { path: "inbox", policy: "curated" },
+          { path: "engram", policy: "curated" },
+        ],
+      },
+      [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+    );
+    expectAllowed(cleanup, { kind: "delete", path: "memory.md" });
+    expectAllowed(cleanup, { kind: "delete", path: "engram/memory.md" });
+    expectAllowed(cleanup, { kind: "delete", path: "engram/concepts/topic.md" });
+
+    const wrappedCleanup = target(
+      {
+        layout: "legacy",
+        indexedRoot: "engram",
+        zoneRootsExplicit: false,
+        zones: [
+          { path: "inbox", policy: "curated" },
+          { path: "concepts", policy: "curated" },
+        ],
+      },
+      [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+    );
+    expectAllowed(wrappedCleanup, { kind: "delete", path: "engram/memory.md" });
     expectDenied(target(), { kind: "write", path: "memory/memory.md" });
   });
 
