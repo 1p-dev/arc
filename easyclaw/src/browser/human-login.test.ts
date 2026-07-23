@@ -333,7 +333,11 @@ describe("human browser login", () => {
       const bridge = await fetch(
         `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`,
       );
-      expect(await bridge.text()).toContain("const ALLOW_INPUT = false");
+      const bridgeSource = await bridge.text();
+      expect(bridgeSource).toContain("const ALLOW_INPUT = false");
+      expect(bridgeSource).toContain("rfb._requestRemoteResize()");
+      expect(bridgeSource).toContain("rfb.viewOnly = false");
+      expect(bridgeSource).toContain("rfb.viewOnly = wasViewOnly");
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
       await new Promise<void>((resolve) => upstream.close(() => resolve()));

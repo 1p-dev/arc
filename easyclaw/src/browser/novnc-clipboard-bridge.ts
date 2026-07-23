@@ -10,6 +10,7 @@ const CHANNEL = "easy.browser.clipboard.v1";
 const ALLOW_INPUT = __EASY_ALLOW_INPUT__;
 let attachedRfb = null;
 let pendingPaste = null;
+let observerResizeSignature = null;
 
 function send(action, detail = {}) {
   window.parent.postMessage({ channel: CHANNEL, action, ...detail }, "*");
@@ -19,10 +20,40 @@ function clipboardText() {
   return document.getElementById("noVNC_clipboard_text")?.value ?? "";
 }
 
+function resizeObserverSession(rfb) {
+  if (
+    ALLOW_INPUT ||
+    !UI.connected ||
+    !rfb.resizeSession ||
+    rfb._supportsSetDesktopSize !== true ||
+    typeof rfb._screenSize !== "function" ||
+    typeof rfb._requestRemoteResize !== "function"
+  ) {
+    return;
+  }
+
+  const size = rfb._screenSize();
+  const signature = Math.floor(size.w) + "x" + Math.floor(size.h);
+  if (observerResizeSignature === signature) return;
+
+  const wasViewOnly = rfb.viewOnly;
+  try {
+    // noVNC suppresses SetDesktopSize while viewOnly is true. JavaScript runs
+    // this block atomically, so input remains unavailable to the operator while
+    // the single resize message is sent.
+    rfb.viewOnly = false;
+    rfb._requestRemoteResize();
+    observerResizeSignature = signature;
+  } finally {
+    rfb.viewOnly = wasViewOnly;
+  }
+}
+
 function attachClipboard() {
   const rfb = UI.rfb;
   if (!rfb) return;
   if (!ALLOW_INPUT) rfb.viewOnly = true;
+  resizeObserverSession(rfb);
 
   if (rfb !== attachedRfb) {
     attachedRfb = rfb;
