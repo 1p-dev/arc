@@ -287,11 +287,17 @@ export default function UrlPreviewPane({
       if (!message || message.channel !== BROWSER_CLIPBOARD_CHANNEL) return;
       if (message.action === "remote-text" && typeof message.text === "string") {
         setRemoteClipboardText(message.text);
+      } else if (message.action === "copied") {
+        showClipboardNotice("Copied");
+      } else if (message.action === "pasted") {
+        showClipboardNotice("Pasted");
+      } else if (message.action === "paste-unavailable") {
+        showClipboardNotice("Use the Paste button for this browser");
       }
     };
     window.addEventListener("message", handleClipboardMessage);
     return () => window.removeEventListener("message", handleClipboardMessage);
-  }, [clipboardTargetOrigin]);
+  }, [clipboardTargetOrigin, showClipboardNotice]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -436,6 +442,7 @@ export default function UrlPreviewPane({
             onLoad={handleIframeLoad}
             className="flex-1 min-h-0 w-full border-0"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            allow={clipboardTargetOrigin ? "clipboard-read; clipboard-write" : undefined}
             title="URL Preview"
           />
         </>

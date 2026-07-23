@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { BrowserConfig, BrowserProfileConfig, OpenClawConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
@@ -7,13 +8,14 @@ import {
 } from "../config/port-defaults.js";
 import { isLoopbackHost } from "../gateway/net.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { resolveUserPath } from "../utils.js";
+import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import {
   DEFAULT_OPENCLAW_BROWSER_COLOR,
   DEFAULT_OPENCLAW_BROWSER_ENABLED,
   DEFAULT_BROWSER_EVALUATE_ENABLED,
   DEFAULT_BROWSER_DEFAULT_PROFILE_NAME,
   DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+  LEGACY_OPENCLAW_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 
@@ -156,8 +158,10 @@ export function parseHttpUrl(raw: string, label: string) {
 }
 
 /**
- * Ensure the default "openclaw" profile exists in the profiles map.
+ * Ensure the default "easy" profile exists in the profiles map.
  * Auto-creates it with the legacy CDP port (from browser.cdpUrl) or first port if missing.
+ * Existing installations keep their original user-data directory so authenticated
+ * sessions survive the user-facing profile rename.
  */
 function ensureDefaultProfile(
   profiles: Record<string, BrowserProfileConfig> | undefined,
@@ -167,16 +171,23 @@ function ensureDefaultProfile(
   legacyCdpUrl?: string,
 ): Record<string, BrowserProfileConfig> {
   const result = { ...profiles };
+  const legacyProfile = result[LEGACY_OPENCLAW_BROWSER_PROFILE_NAME];
   if (!result[DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME]) {
     result[DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME] = {
-      cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
-      color: defaultColor,
+      ...(legacyProfile ?? {
+        cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
+        color: defaultColor,
+      }),
+      userDataDir:
+        legacyProfile?.userDataDir ??
+        path.join(CONFIG_DIR, "browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).
       ...(legacyCdpUrl ? { cdpUrl: legacyCdpUrl } : {}),
     };
   }
+  delete result[LEGACY_OPENCLAW_BROWSER_PROFILE_NAME];
   return result;
 }
 
@@ -252,7 +263,11 @@ export function resolveBrowserConfig(
   const attachOnly = cfg?.attachOnly === true;
   const executablePath = cfg?.executablePath?.trim() || undefined;
 
-  const defaultProfileFromConfig = cfg?.defaultProfile?.trim() || undefined;
+  const configuredDefaultProfile = cfg?.defaultProfile?.trim() || undefined;
+  const defaultProfileFromConfig =
+    configuredDefaultProfile === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
+      ? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME
+      : configuredDefaultProfile;
   // Use legacy cdpUrl port for backward compatibility when no profiles configured
   const legacyCdpPort = rawCdpUrl ? cdpInfo.port : undefined;
   const isWsUrl = cdpInfo.parsed.protocol === "ws:" || cdpInfo.parsed.protocol === "wss:";
@@ -311,7 +326,11 @@ export function resolveProfile(
   resolved: ResolvedBrowserConfig,
   profileName: string,
 ): ResolvedBrowserProfile | null {
-  const profile = resolved.profiles[profileName];
+  const resolvedProfileName =
+    !resolved.profiles[profileName] && profileName === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
+      ? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME
+      : profileName;
+  const profile = resolved.profiles[resolvedProfileName];
   if (!profile) {
     return null;
   }
@@ -325,7 +344,7 @@ export function resolveProfile(
   if (driver === "existing-session") {
     // existing-session uses Chrome MCP auto-connect; no CDP port/URL needed
     return {
-      name: profileName,
+      name: resolvedProfileName,
       cdpPort: 0,
       cdpUrl: "",
       cdpHost: "",
@@ -338,22 +357,23 @@ export function resolveProfile(
   }
 
   if (rawProfileUrl) {
-    const parsed = parseHttpUrl(rawProfileUrl, `browser.profiles.${profileName}.cdpUrl`);
+    const parsed = parseHttpUrl(rawProfileUrl, `browser.profiles.${resolvedProfileName}.cdpUrl`);
     cdpHost = parsed.parsed.hostname;
     cdpPort = parsed.port;
     cdpUrl = parsed.normalized;
   } else if (cdpPort) {
     cdpUrl = `${resolved.cdpProtocol}://${resolved.cdpHost}:${cdpPort}`;
   } else {
-    throw new Error(`Profile "${profileName}" must define cdpPort or cdpUrl.`);
+    throw new Error(`Profile "${resolvedProfileName}" must define cdpPort or cdpUrl.`);
   }
 
   return {
-    name: profileName,
+    name: resolvedProfileName,
     cdpPort,
     cdpUrl,
     cdpHost,
     cdpIsLoopback: isLoopbackHost(cdpHost),
+    userDataDir: resolveUserPath(profile.userDataDir?.trim() || "") || undefined,
     color: profile.color,
     driver,
     attachOnly: profile.attachOnly ?? resolved.attachOnly,

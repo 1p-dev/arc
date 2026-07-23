@@ -19,6 +19,7 @@ import {
   browserStop,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
+import { DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
 import {
   finishBrowserLogin,
   getBrowserLoginStatus,
@@ -485,7 +486,7 @@ export function createBrowserTool(opts?: {
     name: "browser",
     description: [
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
-      "Omit profile to use this Project's default browser profile, falling back to `openclaw`.",
+      "Omit profile to use this Project's default browser profile, falling back to `easy`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
       "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
@@ -581,7 +582,7 @@ export function createBrowserTool(opts?: {
         });
       }
       if (action === "start_login") {
-        const name = requireProfileName(profile ?? "openclaw");
+        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserLogin({
@@ -595,7 +596,7 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "observe") {
-        const name = requireProfileName(profile ?? "openclaw");
+        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserObserve({
@@ -608,13 +609,13 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "login_status") {
-        const name = requireProfileName(profile ?? "openclaw");
+        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
         return jsonResult(
           browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name },
         );
       }
       if (action === "finish_login") {
-        const name = requireProfileName(profile ?? "openclaw");
+        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
         return jsonResult(
           await browserToolDeps.finishBrowserLogin({
             profile: name,

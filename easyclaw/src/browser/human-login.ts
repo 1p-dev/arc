@@ -1022,7 +1022,7 @@ async function startDockerBrowserLoginBackend(params: {
   image: string;
 }): Promise<BrowserLoginBackend> {
   const docker = process.env.EASY_BROWSER_LOGIN_DOCKER_PATH?.trim() || "docker";
-  const userDataDir = resolveOpenClawUserDataDir(params.profile.name);
+  const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const profileLabel = `easy.browser-login.profile=${params.profile.name}`;
   const orphanedContainers = await runCommand(docker, [

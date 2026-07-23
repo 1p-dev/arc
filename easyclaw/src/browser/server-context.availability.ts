@@ -212,7 +212,7 @@ export function createProfileAvailability({
             (await isOwnedChromeByCdp({
               cdpUrl: profile.cdpUrl,
               cdpPort: profile.cdpPort,
-              userDataDir: resolveOpenClawUserDataDir(profile.name),
+              userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
               timeoutMs: PROFILE_ATTACH_RETRY_TIMEOUT_MS,
               ssrfPolicy: current.resolved.ssrfPolicy,
             })))
@@ -254,7 +254,7 @@ export function createProfileAvailability({
         await isOwnedChromeByCdp({
           cdpUrl: profile.cdpUrl,
           cdpPort: profile.cdpPort,
-          userDataDir: resolveOpenClawUserDataDir(profile.name),
+          userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
           ssrfPolicy: current.resolved.ssrfPolicy,
         })
       ) {
@@ -284,7 +284,7 @@ export function createProfileAvailability({
     // HTTP responds but WebSocket fails - port in use by something else.
     if (!profileState.running) {
       throw new BrowserProfileUnavailableError(
-        `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by openclaw. ` +
+        `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Easy. ` +
           `Run action=reset-profile profile=${profile.name} to kill the process.`,
       );
     }

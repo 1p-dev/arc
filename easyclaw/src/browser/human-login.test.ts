@@ -330,6 +330,10 @@ describe("human browser login", () => {
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain('const CHANNEL = "easy.browser.clipboard.v1"');
       expect(bridgeSource).toContain("const ALLOW_INPUT = true");
+      expect(bridgeSource).toContain('window.addEventListener(\n  "keydown"');
+      expect(bridgeSource).toContain("navigator.clipboard.readText()");
+      expect(bridgeSource).toContain("navigator.clipboard.writeText(text)");
+      expect(bridgeSource).toContain('sendRemoteControlShortcut(UI.rfb, 0x0076, "KeyV")');
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
       await new Promise<void>((resolve) => upstream.close(() => resolve()));

@@ -22,7 +22,7 @@ If the link is view-only, tell the user that watching is expected and their clic
 Give one instruction at a time and stay with the user until the remote browser is usable.
 
 1. In Easy webchat, call `preview_url({url:"<url>", mode:"wide", cacheBust:true})` when the tool is available and an embedded viewer would help. Use `preview-url://<URL-encoded-url>?mode=wide&cacheBust=1` for the reopen button and include the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. The cache-bust option gives each open a fresh viewer document; do not add a random query parameter to the handoff URL yourself. Tell them to allow about ten seconds for the remote browser to appear.
-2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once. In Easy's wide preview, **Paste into browser** sends text from the person's clipboard into the remote browser, and **Copy from browser** copies the latest text they copied inside the remote browser back to their device. The web browser may ask for clipboard permission the first time.
+2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once. Ordinary Ctrl+V or Cmd+V sends local clipboard text directly into the remote browser, and Ctrl+C or Cmd+C attempts to copy remote text straight back to the local clipboard. The web browser may ask for clipboard permission the first time. In Easy's wide preview, **Paste into browser** and **Copy from browser** remain available when browser permissions block the direct shortcuts.
 3. Ask them to enter passwords and verification codes directly in the remote website. They do not need to disclose them in chat. A VNC password prompt is not part of the normal Easy handoff, so never tell them to enter a business password into that prompt.
 4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls above the wide preview. This closes the preview, tells the agent that their browser step is complete and lets automation interact again. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
 
@@ -32,7 +32,7 @@ Use plain language such as:
 
 ## Where the useful controls are
 
-Easy's wide-preview controls provide **Paste into browser** and **Copy from browser** beside **Hand back**. Use them for ordinary text clipboard transfers. After **Paste into browser**, click the destination field inside the remote page and paste normally. For the other direction, copy the text inside the remote page first, then click **Copy from browser**.
+Easy's wide-preview controls provide **Paste into browser** and **Copy from browser** beside **Hand back**. Normally the person can click the destination field and use Ctrl+V or Cmd+V directly. They can select remote text and use Ctrl+C or Cmd+C to copy it back. Use the buttons only when the browser denies clipboard permission or a shortcut does not transfer the text.
 
 When the link is open in a separate tab, noVNC folds its controls into a small handle on the left edge of the remote screen. Ask the user to click or tap that handle only when they need one of these controls:
 

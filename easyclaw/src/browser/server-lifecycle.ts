@@ -27,7 +27,7 @@ export async function reapUntrackedBrowserProfiles(params: {
     try {
       await stopUntrackedOpenClawChrome(params.resolved, profile);
     } catch (err) {
-      params.onWarn(`openclaw browser recovery failed for profile "${name}": ${String(err)}`);
+      params.onWarn(`Easy browser recovery failed for profile "${name}": ${String(err)}`);
     }
   }
 }
@@ -55,10 +55,10 @@ export async function stopKnownBrowserProfiles(params: {
         }
         await ctx.forProfile(name).stopRunningBrowser();
       } catch (err) {
-        params.onWarn(`openclaw browser stop failed for profile "${name}": ${String(err)}`);
+        params.onWarn(`Easy browser stop failed for profile "${name}": ${String(err)}`);
       }
     }
   } catch (err) {
-    params.onWarn(`openclaw browser stop failed: ${String(err)}`);
+    params.onWarn(`Easy browser stop failed: ${String(err)}`);
   }
 }

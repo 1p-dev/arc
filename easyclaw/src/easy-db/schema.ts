@@ -18,7 +18,9 @@ const ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION = 25;
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
   BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION;
+const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
+  MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -1221,6 +1223,26 @@ export function migrateEasyDb(db: DatabaseSync): void {
         `INSERT INTO easy_meta (key, value) VALUES (?, 'pending')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       ).run(ENGRAM_SCHEDULE_MIGRATION_META_KEY);
+    }
+    if (
+      !Number.isFinite(lockedSchemaVersion) ||
+      lockedSchemaVersion < EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION
+    ) {
+      db.exec(`
+        DELETE FROM project_browser_profiles
+         WHERE lower(trim(profile_name)) = 'easy'
+           AND EXISTS (
+             SELECT 1
+               FROM project_browser_profiles AS legacy
+              WHERE legacy.project_id = project_browser_profiles.project_id
+                AND lower(trim(legacy.profile_name)) = 'openclaw'
+           );
+      `);
+      db.prepare(
+        `UPDATE project_browser_profiles
+            SET profile_name = 'easy', updated_at = ?
+          WHERE lower(trim(profile_name)) = 'openclaw'`,
+      ).run(now);
     }
     db.prepare(
       `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)

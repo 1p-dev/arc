@@ -19,7 +19,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "27",
+      value: "28",
     });
     db.close();
   });
@@ -50,6 +50,32 @@ describe("easy.db schema", () => {
         )
         .run(DEFAULT_PROJECT_ID, "third", 1, now, now),
     ).toThrow();
+    db.close();
+  });
+
+  it("renames legacy OpenClaw browser profile bindings to Easy", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    const now = "2026-07-23T10:00:00.000Z";
+    db.prepare(
+      `INSERT INTO project_browser_profiles
+         (project_id, profile_name, is_default, created_at, updated_at)
+       VALUES (?, 'openclaw', 1, ?, ?)`,
+    ).run(DEFAULT_PROJECT_ID, now, now);
+    db.prepare("UPDATE easy_meta SET value = '27' WHERE key = 'schema_version'").run();
+
+    migrateEasyDb(db);
+
+    expect(
+      db
+        .prepare(
+          `SELECT profile_name, is_default
+             FROM project_browser_profiles
+            WHERE project_id = ?`,
+        )
+        .all(DEFAULT_PROJECT_ID),
+    ).toEqual([{ profile_name: "easy", is_default: 1 }]);
     db.close();
   });
 
@@ -442,7 +468,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "27",
+      value: "28",
     });
     db.close();
   });
@@ -1042,7 +1068,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "27",
+      value: "28",
     });
     db.close();
   });

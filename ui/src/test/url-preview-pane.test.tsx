@@ -145,6 +145,7 @@ describe("UrlPreviewPane", () => {
       />,
     );
     const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    expect(frame).toHaveAttribute("allow", "clipboard-read; clipboard-write");
     const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
     fireEvent.load(frame);
 

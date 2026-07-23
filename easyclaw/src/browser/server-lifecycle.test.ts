@@ -82,7 +82,7 @@ describe("reapUntrackedBrowserProfiles", () => {
 
     expect(stopUntrackedOpenClawChromeMock).toHaveBeenCalledTimes(2);
     expect(onWarn).toHaveBeenCalledWith(
-      'openclaw browser recovery failed for profile "first": Error: residual pid 42',
+      'Easy browser recovery failed for profile "first": Error: residual pid 42',
     );
   });
 });
@@ -123,7 +123,7 @@ describe("stopKnownBrowserProfiles", () => {
     expect(stopMap.openclaw).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
     expect(onWarn).toHaveBeenCalledWith(
-      'openclaw browser stop failed for profile "user": Error: profile stop failed',
+      'Easy browser stop failed for profile "user": Error: profile stop failed',
     );
   });
 
@@ -174,6 +174,6 @@ describe("stopKnownBrowserProfiles", () => {
       onWarn,
     });
 
-    expect(onWarn).toHaveBeenCalledWith("openclaw browser stop failed: Error: oops");
+    expect(onWarn).toHaveBeenCalledWith("Easy browser stop failed: Error: oops");
   });
 });

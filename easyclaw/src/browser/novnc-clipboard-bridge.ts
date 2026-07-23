@@ -20,6 +20,30 @@ function clipboardText() {
   return document.getElementById("noVNC_clipboard_text")?.value ?? "";
 }
 
+function updateRemoteClipboard(rfb, text) {
+  const clipboard = document.getElementById("noVNC_clipboard_text");
+  if (clipboard) clipboard.value = text;
+  rfb.clipboardPasteFrom(text);
+}
+
+function sendRemoteControlShortcut(rfb, keysym, code) {
+  rfb.sendKey(0xffe3, "ControlLeft", true);
+  rfb.sendKey(keysym, code, true);
+  rfb.sendKey(keysym, code, false);
+  rfb.sendKey(0xffe3, "ControlLeft", false);
+}
+
+async function copyRemoteTextToSystemClipboard(text) {
+  if (!ALLOW_INPUT || !text || typeof navigator.clipboard?.writeText !== "function") return;
+  try {
+    await navigator.clipboard.writeText(text);
+    send("copied");
+  } catch {
+    // The wide-preview Copy button remains available when browser permissions
+    // block automatic clipboard writes.
+  }
+}
+
 function resizeObserverSession(rfb) {
   if (
     ALLOW_INPUT ||
@@ -59,6 +83,7 @@ function attachClipboard() {
     attachedRfb = rfb;
     rfb.addEventListener("clipboard", (event) => {
       send("remote-text", { text: event.detail.text });
+      void copyRemoteTextToSystemClipboard(event.detail.text);
     });
     send("remote-text", { text: clipboardText() });
   }
@@ -66,10 +91,43 @@ function attachClipboard() {
   if (UI.connected && pendingPaste !== null) {
     const text = pendingPaste;
     pendingPaste = null;
-    rfb.clipboardPasteFrom(text);
+    updateRemoteClipboard(rfb, text);
     send("pasted");
   }
 }
+
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (
+      !ALLOW_INPUT ||
+      event.repeat ||
+      event.code !== "KeyV" ||
+      (!event.ctrlKey && !event.metaKey) ||
+      !UI.connected ||
+      !UI.rfb ||
+      UI.rfb.viewOnly
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void (async () => {
+      try {
+        if (typeof navigator.clipboard?.readText !== "function") {
+          throw new Error("Clipboard read is unavailable");
+        }
+        const text = await navigator.clipboard.readText();
+        updateRemoteClipboard(UI.rfb, text);
+        sendRemoteControlShortcut(UI.rfb, 0x0076, "KeyV");
+        send("pasted");
+      } catch {
+        send("paste-unavailable");
+      }
+    })();
+  },
+  true,
+);
 
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent) return;
@@ -85,8 +143,6 @@ window.addEventListener("message", (event) => {
 
   if (message.action === "paste" && typeof message.text === "string") {
     if (!ALLOW_INPUT) return;
-    const clipboard = document.getElementById("noVNC_clipboard_text");
-    if (clipboard) clipboard.value = message.text;
     pendingPaste = message.text;
     attachClipboard();
   }

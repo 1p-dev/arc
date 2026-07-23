@@ -206,13 +206,14 @@ describe("BrowserProfilesService", () => {
       driver: "existing-session",
       userDataDir,
     });
+    const resolvedUserDataDir = path.resolve(userDataDir);
 
     expect(result.transport).toBe("chrome-mcp");
-    expect(result.userDataDir).toBe(userDataDir);
+    expect(result.userDataDir).toBe(resolvedUserDataDir);
     expect(state.resolved.profiles["brave-live"]).toEqual({
       driver: "existing-session",
       attachOnly: true,
-      userDataDir,
+      userDataDir: resolvedUserDataDir,
       color: expect.any(String),
     });
   });

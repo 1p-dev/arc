@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { fetch as realFetch } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -155,7 +156,7 @@ describe("profile CRUD endpoints", () => {
     };
     expect(createExistingSessionBody.profile).toBe("brave-live");
     expect(createExistingSessionBody.transport).toBe("chrome-mcp");
-    expect(createExistingSessionBody.userDataDir).toBe(explicitUserDataDir);
+    expect(createExistingSessionBody.userDataDir).toBe(path.resolve(explicitUserDataDir));
 
     const createBadExistingSession = await realFetch(`${base}/profiles/create`, {
       method: "POST",

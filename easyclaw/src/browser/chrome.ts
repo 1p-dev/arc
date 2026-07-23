@@ -85,8 +85,11 @@ function resolveBrowserExecutable(resolved: ResolvedBrowserConfig): BrowserExecu
   return resolveBrowserExecutableForPlatform(resolved, process.platform);
 }
 
-export function resolveOpenClawUserDataDir(profileName = DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME) {
-  return path.join(CONFIG_DIR, "browser", profileName, "user-data");
+export function resolveOpenClawUserDataDir(
+  profileName = DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+  configuredUserDataDir?: string,
+) {
+  return configuredUserDataDir || path.join(CONFIG_DIR, "browser", profileName, "user-data");
 }
 
 function cdpUrlForPort(cdpPort: number) {
@@ -316,7 +319,7 @@ export async function launchOpenClawChrome(
     );
   }
 
-  const userDataDir = resolveOpenClawUserDataDir(profile.name);
+  const userDataDir = resolveOpenClawUserDataDir(profile.name, profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const staleSingleton = purgeStaleChromiumProcessSingleton(userDataDir);
   if (staleSingleton.purged) {
@@ -405,16 +408,16 @@ export async function launchOpenClawChrome(
         name: profile.name,
         color: profile.color,
       });
-      log.info(`🦞 openclaw browser profile decorated (${profile.color})`);
+      log.info(`Easy browser profile decorated (${profile.color})`);
     } catch (err) {
-      log.warn(`openclaw browser profile decoration failed: ${String(err)}`);
+      log.warn(`Easy browser profile decoration failed: ${String(err)}`);
     }
   }
 
   try {
     ensureProfileCleanExit(userDataDir);
   } catch (err) {
-    log.warn(`openclaw browser clean-exit prefs failed: ${String(err)}`);
+    log.warn(`Easy browser clean-exit prefs failed: ${String(err)}`);
   }
 
   const proc = spawnOnce(opts?.initialUrl);
@@ -468,7 +471,7 @@ export async function launchOpenClawChrome(
 
   const pid = proc.pid ?? -1;
   log.info(
-    `🦞 openclaw browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} (pid ${pid})`,
+    `Easy browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} (pid ${pid})`,
   );
 
   return {
@@ -764,7 +767,7 @@ export async function stopUntrackedOpenClawChrome(
   return await closeOwnedChromeByCdp({
     cdpUrl: profile.cdpUrl,
     cdpPort: profile.cdpPort,
-    userDataDir: resolveOpenClawUserDataDir(profile.name),
+    userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
     timeoutMs,
     ssrfPolicy: resolved.ssrfPolicy,
   });
