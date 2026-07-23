@@ -22,16 +22,13 @@ Before involving the user, make sure `start_login` returns a working link. If th
 3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname.
 4. Wait for the user to confirm completion. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
 
+The Easy link opens noVNC in the user's normal web browser and normally connects straight to the remote Chromium window. It needs no installed VNC application. Load `novnc-help` when the user asks what the link is, needs step-by-step help, cannot see where to click, needs clipboard or mobile guidance, or has trouble connecting.
+
+Load `vnc-client-install` only when the user has explicitly been given a direct VNC connection that requires a native viewer. Stay with a non-technical user through choosing the correct official download, installation, opening the viewer and entering the approved private connection details. A native VNC viewer is not a remedy for a failed Easy noVNC link.
+
 Use this concise instruction:
 
 > Open [the secure browser window](<url>). Sign in directly there and complete any 2FA or approval the site requests. When you can see the signed-in page, close that browser-window tab and reply **done** here. You do not need to send me the password or code.
-
-If the user needs more context, add these points:
-
-- The link opens the browser running on their Easy machine. Login state is saved to the named profile for later agent work.
-- They can navigate inside the remote browser if the starting page redirects elsewhere.
-- Device-bound passkeys may not be available inside the remote browser. Ask them to choose the site's QR, security-key, authenticator, SMS, email or other-device option when offered.
-- Closing the noVNC page only closes their viewer. It does not discard the login. The agent completes the handback after they reply.
 
 ## Finish and verify
 
