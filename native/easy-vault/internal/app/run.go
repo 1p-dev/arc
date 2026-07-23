@@ -33,6 +33,8 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		return 0
 	case "helper":
 		return reportRunResult(runHelper(ctx, arguments[1:], os.Stdin, stdout, stderr), stderr)
+	case "import":
+		return reportRunResult(runAgentVaultImport(ctx, arguments[1:], os.Stdin, stdout), stderr)
 	case "request", "release", "use", "proxy", "ssh", "sign":
 		return reportRunResult(runHelper(ctx, arguments, os.Stdin, stdout, stderr), stderr)
 	case "health":

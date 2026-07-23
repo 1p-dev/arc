@@ -12,6 +12,8 @@ import {
   scanLegacyUserPromptCredentials,
 } from "../../plugin/src/user-prompt-credential-migration.js";
 import {
+  agentImportedVaultSourceId,
+  saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
   userPromptVaultSourceId,
 } from "../../plugin/src/user-prompt-vault.js";
@@ -131,6 +133,91 @@ describe("legacy user_prompt credential migration", () => {
         actions: expect.arrayContaining(["discover", "use", "manage", "share", "delete"]),
       }),
     ]);
+  });
+
+  it("stores command-generated material under a stable agent-and-project reference", async () => {
+    const first = await saveAgentImportedVaultCredential(
+      {
+        name: "hue-app-key",
+        value: "synthetic-generated-value-1", // secret-scan-ok: synthetic test value
+        agentId: "agent-a",
+        projectId: "project-a",
+        kind: "api-key",
+        aliases: ["HUE_APPLICATION_KEY"],
+      },
+      { service },
+    );
+    const second = await saveAgentImportedVaultCredential(
+      {
+        name: "hue-app-key",
+        value: "synthetic-generated-value-2", // secret-scan-ok: synthetic test value
+        agentId: "agent-a",
+        projectId: "project-a",
+        kind: "api-key",
+      },
+      { service },
+    );
+
+    expect(second.ref.id).toBe(first.ref.id);
+    expect(second.item.currentVersion).toBe(2);
+    await expect(
+      service.findImportedItem(
+        operator,
+        agentImportedVaultSourceId("hue-app-key", "agent-a", "project-a"),
+      ),
+    ).resolves.toMatchObject({
+      id: first.ref.id,
+      projectId: "project-a",
+      metadata: {
+        kind: "api-key",
+        tags: expect.arrayContaining(["agent-import"]),
+        aliases: expect.arrayContaining(["hue-app-key", "HUE_APPLICATION_KEY"]),
+        provenance: expect.objectContaining({ sourceType: "agent-import" }),
+      },
+    });
+    await expect(service.listItemGrants(operator, first.ref.id)).resolves.toEqual([
+      expect.objectContaining({
+        principalType: "agent",
+        principalId: "agent-a",
+        projectId: "project-a",
+        actions: expect.arrayContaining(["discover", "use", "manage", "share", "delete"]),
+      }),
+    ]);
+    await expect(
+      service.findItemsWithMaterial(operator, Buffer.from("synthetic-generated-value-2")),
+    ).resolves.toEqual([expect.objectContaining({ id: first.ref.id })]);
+  });
+
+  it("does not replace an item whose imported source is owned by another agent", async () => {
+    const sourceId = agentImportedVaultSourceId("generated-key", "agent-a", "project-a");
+    await service.createItem(
+      { ...operator, projectId: "project-a" },
+      {
+        metadata: {
+          kind: "api-key",
+          exposure: "secure-only",
+          title: "Conflicting item",
+          tags: ["agent-import"],
+          aliases: ["generated-key"],
+          provenance: { sourceType: "agent-import", sourceId },
+        },
+        material: Buffer.from("synthetic-conflicting-value"), // secret-scan-ok: synthetic test value
+        creator: { principalType: "agent", principalId: "agent-b", projectId: "project-a" },
+        initialAccess: "creator",
+      },
+    );
+
+    await expect(
+      saveAgentImportedVaultCredential(
+        {
+          name: "generated-key",
+          value: "synthetic-replacement-value", // secret-scan-ok: synthetic test value
+          agentId: "agent-a",
+          projectId: "project-a",
+        },
+        { service },
+      ),
+    ).rejects.toThrow(/ownership does not match/u);
   });
 
   it("recovers a lone atomic-write temp file but requires review for case collisions", async () => {

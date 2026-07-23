@@ -69,6 +69,11 @@ export type ProcessGatewayAllowlistParams = {
   pendingMaxOutput: number;
   trustedSafeBinDirs?: ReadonlySet<string>;
   waitForApproval?: boolean;
+  /** Prepare isolated execution after an asynchronous approval, before process spawn. */
+  prepareApprovedExecution?: (input: { execCommandOverride?: string }) => Promise<{
+    execCommand: string;
+    env: Record<string, string>;
+  }>;
   /** Immutable refs were parsed from an explicit easy-vault command. */
   vaultReferenceUse?: boolean;
   /** The command will be wrapped by easy-vault and the binding must open before spawn. */
@@ -345,12 +350,24 @@ export async function processGatewayAllowlist(
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
 
       let run: Awaited<ReturnType<typeof runExecProcess>> | null = null;
+      let prepared: { execCommand: string; env: Record<string, string> } | undefined;
+      try {
+        prepared = params.prepareApprovedExecution
+          ? await params.prepareApprovedExecution({ execCommandOverride: enforcedCommand })
+          : undefined;
+      } catch {
+        await sendExecApprovalFollowupResult(
+          followupTarget,
+          `Exec denied (gateway id=${approvalId}, secure-preparation-failed): ${params.command}`,
+        );
+        return;
+      }
       try {
         run = await runExecProcess({
           command: params.command,
-          execCommand: enforcedCommand,
+          execCommand: prepared?.execCommand ?? enforcedCommand,
           workdir: params.workdir,
-          env: params.env,
+          env: prepared?.env ?? params.env,
           sandbox: undefined,
           containerWorkdir: null,
           usePty: params.pty,

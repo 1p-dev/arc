@@ -36,8 +36,10 @@ import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js
 import {
   findVaultCommandRefs,
   prepareAgentExecVaultConnection,
+  prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  type AgentExecVaultImportMetadata,
   type AgentExecVaultUse,
 } from "../vault/agent-exec-use.js";
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
@@ -303,6 +305,7 @@ export function createExecTool(
         workdir?: string;
         env?: Record<string, string>;
         vaultBinding?: string;
+        vaultImport?: AgentExecVaultImportMetadata;
         connectionRef?: VaultRef;
         yieldMs?: number;
         background?: boolean;
@@ -319,16 +322,20 @@ export function createExecTool(
         throw new Error("Provide a command to start.");
       }
       const vaultBindingId = params.vaultBinding?.trim();
+      const vaultImport = params.vaultImport;
       const connectionRef = params.connectionRef;
       const googleWorkspaceSchema = parseGoogleWorkspaceSchemaCommand(params.command);
       const vaultCommandRefs = findVaultCommandRefs(params.command);
       if (
-        [Boolean(vaultBindingId), vaultCommandRefs.length > 0, Boolean(connectionRef)].filter(
-          Boolean,
-        ).length > 1
+        [
+          Boolean(vaultBindingId),
+          vaultCommandRefs.length > 0,
+          Boolean(connectionRef),
+          Boolean(vaultImport),
+        ].filter(Boolean).length > 1
       ) {
         throw new Error(
-          "Use only one of connectionRef, easy-vault refs or vaultBinding for a command.",
+          "Use only one of connectionRef, easy-vault refs, vaultBinding or vaultImport for a command.",
         );
       }
       if (connectionRef && !googleWorkspaceSchema) {
@@ -338,9 +345,11 @@ export function createExecTool(
       }
       const vaultUseRequested = Boolean(vaultBindingId || vaultCommandRefs.length > 0);
       const connectedRuntimeRequested = Boolean(connectionRef);
-      const isolatedConnectionRequested = vaultUseRequested || connectedRuntimeRequested;
+      const vaultImportRequested = Boolean(vaultImport);
+      const isolatedConnectionRequested =
+        vaultUseRequested || connectedRuntimeRequested || vaultImportRequested;
       if (isolatedConnectionRequested && !agentId) {
-        throw new Error("Connected tool use requires an agent runtime identity.");
+        throw new Error("Secure Vault command use requires an agent runtime identity.");
       }
 
       const maxOutput = DEFAULT_MAX_OUTPUT;
@@ -349,6 +358,9 @@ export function createExecTool(
       let execCommandOverride: string | undefined;
       const backgroundRequested = params.background === true;
       const yieldRequested = typeof params.yieldMs === "number";
+      if (vaultImportRequested && (backgroundRequested || yieldRequested || params.pty === true)) {
+        throw new Error("vaultImport must run synchronously without yieldMs, background or PTY.");
+      }
       if (!allowBackground && (backgroundRequested || yieldRequested)) {
         warnings.push("Warning: background execution is disabled; running synchronously.");
       }
@@ -558,6 +570,48 @@ export function createExecTool(
         applyPathPrepend(env, defaultPathPrepend);
       }
 
+      const trustedWorkspaceRoot = defaults?.cwd?.trim();
+      const usePty = params.pty === true && !sandbox;
+      const prepareVaultImportRuntime = async (commandOverride?: string) => {
+        if (!vaultImport || !agentId) {
+          throw new Error("Secure Vault import requires an agent runtime identity.");
+        }
+        const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+        const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
+        if (cronJobId) {
+          runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+        }
+        const shell = getShellConfig();
+        const runtime = await prepareAgentExecRuntime({
+          agentId: secureAgentRuntimePrincipalId(agentId),
+          command: commandOverride ?? params.command,
+          workdir,
+          workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
+          env: runtimeEnv,
+          usePty,
+          shell: {
+            command: "/usr/local/bin/easy-vault",
+            args: ["import", "--", shell.shell, ...shell.args],
+          },
+          legacyCredentialAccess: false,
+          augmentEnvironment: async ({ env: isolatedEnv, runtimeIdentity }) => {
+            const preparedImport = await prepareAgentExecVaultImport({
+              metadata: vaultImport,
+              agentId,
+              sessionKey: defaults?.sessionKey,
+              workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+              workdir,
+              runtimeIdentity,
+            });
+            return { ...isolatedEnv, ...preparedImport.environment };
+          },
+        });
+        if (runtime.mode === "direct") {
+          throw new Error("Vault import is denied because OS identity separation is unavailable.");
+        }
+        return { execCommand: runtime.execCommand, env: runtime.transportEnv };
+      };
+
       if (host === "node") {
         if (isolatedConnectionRequested) {
           throw new Error(
@@ -616,7 +670,11 @@ export function createExecTool(
           maxOutput,
           pendingMaxOutput,
           trustedSafeBinDirs,
-          waitForApproval: isolatedConnectionRequested,
+          waitForApproval: isolatedConnectionRequested && !vaultImportRequested,
+          prepareApprovedExecution: vaultImportRequested
+            ? async ({ execCommandOverride: approvedCommand }) =>
+                await prepareVaultImportRuntime(approvedCommand)
+            : undefined,
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
           vaultConnectionUse: Boolean(connectionRef),
@@ -634,7 +692,6 @@ export function createExecTool(
         ? null
         : (explicitTimeoutSec ?? defaultTimeoutSec);
       const getWarningText = () => (warnings.length ? `${warnings.join("\n")}\n\n` : "");
-      const usePty = params.pty === true && !sandbox;
 
       // Preflight: catch a common model failure mode (shell syntax leaking into Python/JS sources)
       // before we execute and burn tokens in cron loops.
@@ -645,7 +702,6 @@ export function createExecTool(
 
       let runtimeExecCommand = execCommandOverride;
       let preparedVaultUse: AgentExecVaultUse | undefined;
-      const trustedWorkspaceRoot = defaults?.cwd?.trim();
       if (isolatedConnectionRequested && (sandbox || host !== "gateway" || elevatedRequested)) {
         throw new Error(
           "Connected tool use requires an ordinary local gateway command under an isolated runtime identity.",
@@ -653,6 +709,12 @@ export function createExecTool(
       }
       if (!sandbox && host === "gateway" && agentId) {
         await (async () => {
+          if (vaultImportRequested) {
+            const preparedImportRuntime = await prepareVaultImportRuntime(execCommandOverride);
+            env = preparedImportRuntime.env;
+            runtimeExecCommand = preparedImportRuntime.execCommand;
+            return;
+          }
           const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
           const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
           if (cronJobId) {

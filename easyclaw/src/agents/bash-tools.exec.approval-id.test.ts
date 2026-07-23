@@ -487,6 +487,49 @@ describe("exec approvals", () => {
     expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
   });
 
+  it("returns an import approval immediately and prepares secure execution only after approval", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+      calls.push(method);
+      if (method === "exec.approval.request") {
+        return acceptedApprovalResponse(params);
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision: "allow-once" };
+      }
+      return { ok: true };
+    });
+    const prepareApprovedExecution = vi.fn(async () => {
+      throw new Error("test secure preparation stop");
+    });
+
+    const result = await processGatewayAllowlist({
+      command: "generate-credential",
+      workdir: process.cwd(),
+      env: { PATH: process.env.PATH ?? "" },
+      pty: false,
+      defaultTimeoutSec: 30,
+      security: "full",
+      ask: "always",
+      safeBins: new Set(),
+      safeBinProfiles: {},
+      agentId: "main",
+      sessionKey: "agent:main:test-vault-import-approval",
+      warnings: [],
+      approvalRunningNoticeMs: 0,
+      maxOutput: 1_000,
+      pendingMaxOutput: 1_000,
+      waitForApproval: false,
+      prepareApprovedExecution,
+    });
+
+    expect(result.pendingResult?.details.status).toBe("approval-pending");
+    await vi.waitFor(() => expect(prepareApprovedExecution).toHaveBeenCalledOnce());
+    expect(calls).toEqual(
+      expect.arrayContaining(["exec.approval.request", "exec.approval.waitDecision"]),
+    );
+  });
+
   it.each(["easy-vault", "/usr/local/bin/easy-vault"])(
     "uses Vault access instead of generic exec approval for direct %s reference commands",
     async (executable) => {

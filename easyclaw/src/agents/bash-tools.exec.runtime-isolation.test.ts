@@ -4,6 +4,7 @@ const runtimeMocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
   prepareAgentExecRuntime: vi.fn(),
   prepareAgentExecVaultConnection: vi.fn(),
+  prepareAgentExecVaultImport: vi.fn(),
   prepareAgentExecVaultReferenceUse: vi.fn(),
   prepareAgentExecVaultUse: vi.fn(),
   findVaultCommandRefs: vi.fn((): string[] => []),
@@ -21,6 +22,7 @@ vi.mock("../infra/exec-runtime.js", () => ({
 vi.mock("../vault/agent-exec-use.js", () => ({
   findVaultCommandRefs: runtimeMocks.findVaultCommandRefs,
   prepareAgentExecVaultConnection: runtimeMocks.prepareAgentExecVaultConnection,
+  prepareAgentExecVaultImport: runtimeMocks.prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse: runtimeMocks.prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse: runtimeMocks.prepareAgentExecVaultUse,
 }));
@@ -34,6 +36,7 @@ describe("exec agent runtime isolation", () => {
     runtimeMocks.callGatewayTool.mockRejectedValue(new Error("unexpected exec approval"));
     runtimeMocks.prepareAgentExecRuntime.mockReset();
     runtimeMocks.prepareAgentExecVaultConnection.mockReset();
+    runtimeMocks.prepareAgentExecVaultImport.mockReset();
     runtimeMocks.prepareAgentExecVaultReferenceUse.mockReset();
     runtimeMocks.prepareAgentExecVaultUse.mockReset();
     runtimeMocks.findVaultCommandRefs.mockReset();
@@ -105,6 +108,98 @@ describe("exec agent runtime isolation", () => {
     expect(JSON.stringify(runtimeMocks.prepareAgentExecRuntime.mock.calls)).not.toContain(
       "vault-session:opaque",
     );
+  });
+
+  it("captures command stdout into Vault without exposing material to exec", async () => {
+    const command = "hue-cli create-key --output-only";
+    runtimeMocks.prepareAgentExecVaultImport.mockResolvedValue({
+      environment: {
+        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
+      },
+    });
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      expect(input.env.LEGACY_COMPAT_API_KEY).toBeUndefined();
+      const env = await input.augmentEnvironment({
+        env: input.env,
+        runtimeIdentity: "uid:22001",
+        principal: { runtimeIdentity: "uid:22001" },
+      });
+      expect(env).toMatchObject({
+        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
+      });
+      throw new Error("prepared import sentinel");
+    });
+    const tool = createExecTool({
+      host: "gateway",
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-import",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(
+      tool.execute("runtime-vault-import", {
+        command,
+        vaultImport: {
+          name: "hue-app-key",
+          title: "Hue application key",
+          kind: "api-key",
+          aliases: ["HUE_APPLICATION_KEY"],
+        },
+      }),
+    ).rejects.toThrow("prepared import sentinel");
+    expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command,
+        agentId: expect.stringMatching(/^vault-secure:/u),
+        legacyCredentialAccess: false,
+        usePty: false,
+        shell: {
+          command: "/usr/local/bin/easy-vault",
+          args: expect.arrayContaining(["import", "--"]),
+        },
+      }),
+    );
+    expect(runtimeMocks.prepareAgentExecVaultImport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ name: "hue-app-key", kind: "api-key" }),
+        agentId: "worker-a",
+        runtimeIdentity: "uid:22001",
+      }),
+    );
+    expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
+    expect(runtimeMocks.prepareAgentExecVaultReferenceUse).not.toHaveBeenCalled();
+  });
+
+  it("rejects background and mixed-reference Vault imports before runtime preparation", async () => {
+    const tool = createExecTool({
+      host: "gateway",
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-import-invalid",
+      cwd: process.cwd(),
+    });
+
+    await expect(
+      tool.execute("runtime-vault-import-background", {
+        command: "generate-key",
+        vaultImport: { name: "generated-key" },
+        background: true,
+      }),
+    ).rejects.toThrow(/must run synchronously/u);
+    runtimeMocks.findVaultCommandRefs.mockReturnValue(["item-1"]);
+    await expect(
+      tool.execute("runtime-vault-import-mixed", {
+        command: "easy-vault tool vault:{item-1}",
+        vaultImport: { name: "generated-key" },
+      }),
+    ).rejects.toThrow(/Use only one/u);
+    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
   });
 
   it("derives isolated GWS state from an accessible connection ref", async () => {

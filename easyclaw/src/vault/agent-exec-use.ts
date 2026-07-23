@@ -1,4 +1,4 @@
-import type { VaultRef } from "./types.js";
+import type { VaultItemKind, VaultRef } from "./types.js";
 
 export type AgentExecVaultUseInput = {
   bindingId: string;
@@ -32,6 +32,32 @@ export type AgentExecVaultConnection = {
   consumer: string;
 };
 
+export type AgentExecVaultImportMetadata = {
+  name: string;
+  title?: string;
+  description?: string;
+  kind?: VaultItemKind;
+  tags?: string[];
+  aliases?: string[];
+};
+
+export type AgentExecVaultImportInput = {
+  metadata: AgentExecVaultImportMetadata;
+  agentId: string;
+  sessionKey?: string;
+  workspaceRoot: string;
+  workdir: string;
+  runtimeIdentity: string;
+};
+
+export type AgentExecVaultImport = {
+  environment: Record<string, string>;
+};
+
+export type AgentExecVaultImportHandler = (
+  input: AgentExecVaultImportInput,
+) => Promise<AgentExecVaultImport>;
+
 export type AgentExecVaultConnectionHandler = (
   input: AgentExecVaultConnectionInput,
 ) => Promise<AgentExecVaultConnection>;
@@ -58,6 +84,7 @@ export type AgentExecVaultUseHandler = (
 let handler: AgentExecVaultUseHandler | undefined;
 let referenceHandler: AgentExecVaultReferenceUseHandler | undefined;
 let connectionHandler: AgentExecVaultConnectionHandler | undefined;
+let importHandler: AgentExecVaultImportHandler | undefined;
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
@@ -100,6 +127,13 @@ export function registerAgentExecVaultConnectionHandler(
   };
 }
 
+export function registerAgentExecVaultImportHandler(next: AgentExecVaultImportHandler): () => void {
+  importHandler = next;
+  return () => {
+    if (importHandler === next) importHandler = undefined;
+  };
+}
+
 /** Prepare an approved broker binding without exposing item material to exec. */
 export async function prepareAgentExecVaultUse(
   input: AgentExecVaultUseInput,
@@ -131,8 +165,21 @@ export async function prepareAgentExecVaultConnection(
   return await connectionHandler(input);
 }
 
+/** Prepare a one-use, write-only capture for command-generated secret material. */
+export async function prepareAgentExecVaultImport(
+  input: AgentExecVaultImportInput,
+): Promise<AgentExecVaultImport> {
+  if (!importHandler) {
+    throw new Error(
+      "Secure vault import is unavailable because the capture bridge is not registered",
+    );
+  }
+  return await importHandler(input);
+}
+
 export function resetAgentExecVaultUseHandlerForTests(): void {
   handler = undefined;
   referenceHandler = undefined;
   connectionHandler = undefined;
+  importHandler = undefined;
 }

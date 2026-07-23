@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service";
 import {
   prepareVaultExecConnection,
+  prepareVaultExecImport,
   prepareVaultExecReferenceUse,
   prepareVaultExecUse,
 } from "../../plugin/src/vault-exec-use";
@@ -58,6 +59,45 @@ function fixture() {
 }
 
 describe("trusted vault exec bridge", () => {
+  it("prepares a one-use loopback import bound to the isolated agent identity", async () => {
+    const begin = vi.fn(() => ({
+      capability: "agent-import:test-capability-0123456789", // secret-scan-ok: synthetic one-use capability
+      captureId: "capture-1",
+      expiresAt: 2_000,
+      maxBytes: 1024 * 1024,
+    }));
+
+    await expect(
+      prepareVaultExecImport(
+        {
+          metadata: { name: "generated-api-key", kind: "api-key", aliases: ["OLD_API_KEY"] },
+          agentId: "worker-a",
+          sessionKey: "agent:worker-a:test:vault-import",
+          workspaceRoot: "/workspace/worker-a",
+          workdir: "/workspace/worker-a",
+          runtimeIdentity: "uid:22001",
+        },
+        { importStore: { begin }, gatewayPort: 19001 },
+      ),
+    ).resolves.toEqual({
+      environment: {
+        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:19001/__jobs__/vault/import",
+        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:test-capability-0123456789",
+      },
+    });
+    expect(begin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runtimeIdentity: "uid:22001",
+        metadata: expect.objectContaining({ name: "generated-api-key", kind: "api-key" }),
+        context: expect.objectContaining({
+          principalType: "agent",
+          principalId: "worker-a",
+          runtimeIdentity: "uid:22001",
+        }),
+      }),
+    );
+  });
+
   it("opens the approved binding and exposes only broker authority plus harmless aliases", async () => {
     const { service, broker } = fixture();
 

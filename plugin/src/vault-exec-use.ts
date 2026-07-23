@@ -2,10 +2,13 @@ import {
   VaultAccessDeniedError,
   getVaultService,
   registerAgentExecVaultConnectionHandler,
+  registerAgentExecVaultImportHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   type AgentExecVaultConnection,
   type AgentExecVaultConnectionInput,
+  type AgentExecVaultImport,
+  type AgentExecVaultImportInput,
   type AgentExecVaultUse,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
@@ -13,10 +16,14 @@ import {
 } from "openclaw/plugin-sdk/vault";
 import { createVaultAgentContext } from "./vault-access.js";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
+import { vaultAgentImportStore, type VaultAgentImportStore } from "./vault-capture.js";
+import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
 
 type VaultExecUseDependencies = {
   getService?: typeof getVaultService;
   broker?: Pick<ReturnType<typeof getVaultBrokerControl>, "register" | "revoke">;
+  importStore?: Pick<VaultAgentImportStore, "begin">;
+  gatewayPort?: number;
 };
 
 const COMMAND_CONSUMER = "exec";
@@ -24,6 +31,7 @@ const COMMAND_PURPOSE = "run agent-authored commands with vault references";
 const GOOGLE_WORKSPACE_CONSUMER = "google-workspace";
 const GOOGLE_WORKSPACE_PURPOSE = "prepare isolated Google Workspace CLI state";
 const MAX_COMMAND_REFS = 32;
+const DEFAULT_GATEWAY_PORT = 18789;
 
 const SAFE_ALIAS = /^[A-Z][A-Z0-9_]{1,127}$/u;
 const DENIED_ALIASES = new Set([
@@ -59,6 +67,44 @@ function safeAliases(values: readonly string[]): string[] {
         !value.startsWith("DYLD_") &&
         !value.startsWith("EASY_VAULT_"),
     );
+}
+
+function resolveGatewayPort(override?: number): number {
+  const configured = process.env.OPENCLAW_GATEWAY_PORT?.trim() ?? "";
+  const value = override ?? (/^\d{1,5}$/u.test(configured) ? Number(configured) : Number.NaN);
+  return Number.isSafeInteger(value) && value > 0 && value <= 65_535
+    ? value
+    : DEFAULT_GATEWAY_PORT;
+}
+
+export async function prepareVaultExecImport(
+  input: AgentExecVaultImportInput,
+  dependencies: VaultExecUseDependencies = {},
+): Promise<AgentExecVaultImport> {
+  assertValidUserPromptCredentialName(input.metadata.name);
+  const context = createVaultAgentContext(
+    {
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+      workspaceDir: input.workspaceRoot,
+    },
+    {
+      consumer: "vault-import",
+      purpose: "store command-generated secret material",
+      runtimeIdentity: input.runtimeIdentity,
+    },
+  );
+  const opened = (dependencies.importStore ?? vaultAgentImportStore).begin({
+    context,
+    runtimeIdentity: input.runtimeIdentity,
+    metadata: input.metadata,
+  });
+  return {
+    environment: {
+      EASY_VAULT_IMPORT_URL: `http://127.0.0.1:${resolveGatewayPort(dependencies.gatewayPort)}/__jobs__/vault/import`,
+      EASY_VAULT_IMPORT_CAPABILITY: opened.capability,
+    },
+  };
 }
 
 export async function prepareVaultExecUse(
@@ -258,4 +304,5 @@ export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
   registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
+  registerAgentExecVaultImportHandler(prepareVaultExecImport);
 }

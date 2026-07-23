@@ -18,7 +18,10 @@ import {
 
 const USER_PROMPT_TAG = "user-prompt";
 const USER_SUPPLIED_TAG = "user-supplied";
+const AGENT_IMPORT_TAG = "agent-import";
 const PASSTHROUGH_AGENT_ID = "passthrough";
+
+type VaultCredentialSource = "user-prompt" | "agent-import";
 
 export interface SaveUserPromptVaultCredentialInput {
   name: string;
@@ -34,7 +37,13 @@ export interface SaveUserPromptVaultCredentialInput {
   exposure?: VaultItemExposure;
   importedAt?: number;
   expiresAt?: number;
+  source?: VaultCredentialSource;
 }
+
+export type SaveAgentImportedVaultCredentialInput = Omit<
+  SaveUserPromptVaultCredentialInput,
+  "source"
+>;
 
 export interface SavedUserPromptVaultCredential {
   name: string;
@@ -57,7 +66,24 @@ function uniqueStrings(values: Array<string | undefined>): string[] {
   ];
 }
 
-function operatorContext(projectId?: string): VaultAuthorizationContext {
+function persistenceContext(
+  projectId: string | undefined,
+  source: VaultCredentialSource,
+  agentId?: string,
+): VaultAuthorizationContext {
+  if (source === "agent-import" && agentId && projectId) {
+    return {
+      principalType: "agent",
+      principalId: agentId,
+      agentId,
+      projectId,
+      consumer: "vault-import",
+      purpose: "persist command-generated secret material",
+      operator: true,
+      sandboxed: false,
+      passthrough: false,
+    };
+  }
   return {
     principalType: "operator",
     principalId: "operator-ui",
@@ -98,6 +124,16 @@ export function userPromptVaultSourceId(name: string, projectId?: string): strin
     : `user-prompt:${canonicalName}`;
 }
 
+export function agentImportedVaultSourceId(
+  name: string,
+  agentId: string,
+  projectId: string,
+): string {
+  assertValidUserPromptCredentialName(name);
+  const canonicalName = name.toLocaleLowerCase();
+  return `agent-import:project:${encodeURIComponent(projectId)}:agent:${encodeURIComponent(agentId)}:${canonicalName}`;
+}
+
 export async function saveUserPromptVaultCredential(
   input: SaveUserPromptVaultCredentialInput,
   dependencies: {
@@ -117,12 +153,30 @@ export async function saveUserPromptVaultCredential(
   }
 
   const name = input.name.toLocaleLowerCase();
-  const sourceId = userPromptVaultSourceId(name, input.projectId);
-  const context = dependencies.context ?? operatorContext(normalizedOptionalText(input.projectId));
+  const source = input.source ?? "user-prompt";
+  const agentId = normalizedOptionalText(input.agentId);
+  const projectId = normalizedOptionalText(input.projectId);
+  if (source === "agent-import" && (!agentId || !projectId || !canGrantAgent(agentId))) {
+    throw new Error("Agent vault import requires an eligible agent and current project.");
+  }
+  const sourceId =
+    source === "agent-import"
+      ? agentImportedVaultSourceId(name, agentId!, projectId!)
+      : userPromptVaultSourceId(name, projectId);
+  const context = dependencies.context ?? persistenceContext(projectId, source, agentId);
   const service = dependencies.service ?? (await getVaultService());
   const existing = await service.findImportedItem(context, sourceId);
+  if (
+    source === "agent-import" &&
+    existing &&
+    (existing.creator.principalType !== "agent" ||
+      existing.creator.principalId !== agentId ||
+      existing.creator.projectId !== projectId ||
+      existing.projectId !== projectId)
+  ) {
+    throw new Error("Agent vault import source ownership does not match.");
+  }
   const existingMetadata = existing?.metadata;
-  const agentId = normalizedOptionalText(input.agentId);
   const metadata: VaultItemMetadata = {
     kind: (input.kind as VaultItemKind | undefined) ?? existingMetadata?.kind ?? "secret-text",
     exposure: input.exposure ?? existingMetadata?.exposure ?? "secure-only",
@@ -130,8 +184,9 @@ export async function saveUserPromptVaultCredential(
     description: normalizedOptionalText(input.description) ?? existingMetadata?.description,
     tags: uniqueStrings([
       ...(existingMetadata?.tags ?? []),
-      USER_PROMPT_TAG,
-      USER_SUPPLIED_TAG,
+      ...(source === "agent-import"
+        ? [AGENT_IMPORT_TAG]
+        : [USER_PROMPT_TAG, USER_SUPPLIED_TAG]),
       ...(input.tags ?? []),
     ]),
     aliases: uniqueStrings([
@@ -143,7 +198,7 @@ export async function saveUserPromptVaultCredential(
     ]),
     provenance: {
       ...existingMetadata?.provenance,
-      sourceType: "user-prompt",
+      sourceType: source,
       sourceId,
       sourceName: name,
       importedAt: input.importedAt ?? existingMetadata?.provenance?.importedAt,
@@ -164,7 +219,7 @@ export async function saveUserPromptVaultCredential(
           material,
           expiresAt: input.expiresAt,
           creator: canGrantAgent(agentId)
-            ? { principalType: "agent", principalId: agentId, projectId: input.projectId }
+            ? { principalType: "agent", principalId: agentId, projectId }
             : undefined,
           initialAccess: canGrantAgent(agentId) ? "creator" : undefined,
         });
@@ -172,12 +227,12 @@ export async function saveUserPromptVaultCredential(
     let grantedToAgent = false;
     if (canGrantAgent(agentId)) {
       const grants = await service.listItemGrants(context, item.id);
-      if (!hasAgentGrant(grants, agentId, input.projectId)) {
+      if (!hasAgentGrant(grants, agentId, projectId)) {
         await service.grantItem(context, {
           itemId: item.id,
           principalType: "agent",
           principalId: agentId,
-          projectId: input.projectId,
+          projectId,
           actions: [
             "discover",
             "use",
@@ -200,6 +255,16 @@ export async function saveUserPromptVaultCredential(
   } finally {
     material.fill(0);
   }
+}
+
+export async function saveAgentImportedVaultCredential(
+  input: SaveAgentImportedVaultCredentialInput,
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<SavedUserPromptVaultCredential> {
+  return await saveUserPromptVaultCredential({ ...input, source: "agent-import" }, dependencies);
 }
 
 export { InvalidCredentialNameError };

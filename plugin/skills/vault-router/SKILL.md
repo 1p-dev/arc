@@ -10,7 +10,7 @@ metadata:
 
 # Vault
 
-Vault-native items are encrypted at rest and stay outside model context. Agents search names, descriptions, tags and aliases, then use immutable `vault:{item-id}` references. `easy-vault` uses an existing durable grant immediately, replaces each reference only when launching the child process and scrubs exact secret values from its output.
+Vault-native items are encrypted at rest and stay outside model context. Agents search names, descriptions, tags and aliases, then use immutable `vault:{item-id}` references. `easy-vault` uses an existing durable grant immediately, replaces each reference only when launching the child process and scrubs exact secret values from its output. Command-generated secrets enter through `exec.vaultImport`, which returns only the new reference.
 
 Existing ENV/file credentials remain available to their old consumers as `Legacy (agent-readable)` items until each consumer is checked and converted. Their exact ENV and saved credential names are searchable aliases. Vault-native installations have no legacy migration to run.
 

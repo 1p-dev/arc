@@ -1,9 +1,16 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { VaultItemMetadata } from "openclaw/plugin-sdk/vault";
+import {
+  VAULT_ITEM_KINDS,
+  type VaultAuthorizationContext,
+  type VaultItemKind,
+  type VaultItemMetadata,
+} from "openclaw/plugin-sdk/vault";
+import { USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 
 export const VAULT_CAPTURE_MAX_BYTES = 1024 * 1024;
 export const VAULT_CAPTURE_TTL_MS = 2 * 60 * 1000;
 const MAX_PENDING_CAPTURES = 256;
+const VAULT_AGENT_IMPORT_CAPABILITY_PREFIX = "agent-import:";
 
 export type VaultCaptureIntent =
   | {
@@ -57,11 +64,42 @@ export interface ConsumedVaultCapture {
   expiresAt: number;
 }
 
+export interface VaultAgentImportMetadata {
+  name: string;
+  title?: string;
+  description?: string;
+  kind?: VaultItemKind;
+  tags?: string[];
+  aliases?: string[];
+}
+
+export interface VaultAgentImportIntent {
+  context: VaultAuthorizationContext;
+  runtimeIdentity: string;
+  metadata: VaultAgentImportMetadata;
+}
+
+export interface OpenedVaultAgentImport {
+  capability: string;
+  captureId: string;
+  expiresAt: number;
+  maxBytes: number;
+}
+
+export interface ConsumedVaultAgentImport {
+  captureId: string;
+  intent: VaultAgentImportIntent;
+  createdAt: number;
+  expiresAt: number;
+}
+
 type VaultCaptureStoreOptions = {
   now?: () => number;
   ttlMs?: number;
   maxPending?: number;
 };
+
+type VaultAgentImportStoreOptions = VaultCaptureStoreOptions;
 
 function required(value: string, label: string, maxLength = 500): string {
   const normalized = value.trim();
@@ -73,6 +111,16 @@ function required(value: string, label: string, maxLength = 500): string {
 
 function optional(value: string | undefined, label: string, maxLength = 500): string | undefined {
   return value === undefined ? undefined : required(value, label, maxLength);
+}
+
+function optionalList(
+  values: string[] | undefined,
+  label: string,
+  maxItems = 64,
+): string[] | undefined {
+  if (values === undefined) return undefined;
+  if (values.length > maxItems) throw new Error(`Vault capture ${label} is invalid`);
+  return [...new Set(values.map((value) => required(value, label, 200)))];
 }
 
 function normalizeBinding(binding: VaultCaptureBinding): VaultCaptureBinding {
@@ -107,6 +155,43 @@ function normalizeIntent(intent: VaultCaptureIntent): VaultCaptureIntent {
 
 function hashNonce(nonce: string): string {
   return createHash("sha256").update(nonce, "utf8").digest("base64url");
+}
+
+function normalizeAgentImportIntent(intent: VaultAgentImportIntent): VaultAgentImportIntent {
+  const context = structuredClone(intent.context);
+  const runtimeIdentity = required(intent.runtimeIdentity, "runtime identity", 128);
+  const name = required(intent.metadata.name, "name", 128);
+  if (
+    context.principalType !== "agent" ||
+    !context.agentId ||
+    context.principalId !== context.agentId ||
+    !context.projectId ||
+    context.runtimeIdentity !== runtimeIdentity ||
+    context.operator === true ||
+    context.sandboxed === true ||
+    context.passthrough === true ||
+    !/^uid:[1-9]\d*$/u.test(runtimeIdentity)
+  ) {
+    throw new Error("Vault capture agent context is invalid");
+  }
+  if (intent.metadata.kind !== undefined && !VAULT_ITEM_KINDS.includes(intent.metadata.kind)) {
+    throw new Error("Vault capture item kind is invalid");
+  }
+  if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(name)) {
+    throw new Error("Vault capture item name is invalid");
+  }
+  return {
+    context,
+    runtimeIdentity,
+    metadata: {
+      name,
+      title: optional(intent.metadata.title, "title", 500),
+      description: optional(intent.metadata.description, "description", 2_000),
+      kind: intent.metadata.kind,
+      tags: optionalList(intent.metadata.tags, "tags"),
+      aliases: optionalList(intent.metadata.aliases, "aliases"),
+    },
+  };
 }
 
 function sameBinding(left: VaultCaptureBinding, right: VaultCaptureBinding): boolean {
@@ -188,4 +273,69 @@ export class VaultCaptureStore {
   }
 }
 
+/** One-use, write-only rendezvous for output captured from an isolated agent command. */
+export class VaultAgentImportStore {
+  readonly #records = new Map<string, ConsumedVaultAgentImport>();
+  readonly #now: () => number;
+  readonly #ttlMs: number;
+  readonly #maxPending: number;
+
+  constructor(options: VaultAgentImportStoreOptions = {}) {
+    this.#now = options.now ?? Date.now;
+    this.#ttlMs = options.ttlMs ?? VAULT_CAPTURE_TTL_MS;
+    this.#maxPending = options.maxPending ?? MAX_PENDING_CAPTURES;
+  }
+
+  begin(intent: VaultAgentImportIntent): OpenedVaultAgentImport {
+    this.pruneExpired();
+    if (this.#records.size >= this.#maxPending) {
+      throw new Error("Too many pending vault imports");
+    }
+    const now = this.#now();
+    const capability = `${VAULT_AGENT_IMPORT_CAPABILITY_PREFIX}${randomBytes(32).toString("base64url")}`; // secret-scan-ok
+    const record: ConsumedVaultAgentImport = {
+      captureId: randomUUID(),
+      intent: normalizeAgentImportIntent(intent),
+      createdAt: now,
+      expiresAt: now + this.#ttlMs,
+    };
+    this.#records.set(hashNonce(capability), record);
+    return {
+      capability,
+      captureId: record.captureId,
+      expiresAt: record.expiresAt,
+      maxBytes: VAULT_CAPTURE_MAX_BYTES,
+    };
+  }
+
+  consume(capability: string, runtimeIdentity: string): ConsumedVaultAgentImport {
+    const capabilityHash = hashNonce(required(capability, "import capability", 256));
+    const record = this.#records.get(capabilityHash);
+    if (!record) throw new Error("Vault import is invalid or already used");
+    this.#records.delete(capabilityHash);
+    if (record.expiresAt <= this.#now()) throw new Error("Vault import has expired");
+    if (record.intent.runtimeIdentity !== required(runtimeIdentity, "runtime identity", 128)) {
+      throw new Error("Vault import runtime identity does not match");
+    }
+    return structuredClone(record);
+  }
+
+  pruneExpired(): number {
+    const now = this.#now();
+    let removed = 0;
+    for (const [capabilityHash, record] of this.#records) {
+      if (record.expiresAt > now) continue;
+      this.#records.delete(capabilityHash);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  get size(): number {
+    this.pruneExpired();
+    return this.#records.size;
+  }
+}
+
 export const vaultCaptureStore = new VaultCaptureStore();
+export const vaultAgentImportStore = new VaultAgentImportStore();

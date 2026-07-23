@@ -8,7 +8,7 @@ import (
 )
 
 func TestDispatcherRejectsMissingOrIncompleteCommands(t *testing.T) {
-	for _, arguments := range [][]string{nil, {"helper"}, {"helper", "--"}, {"use"}} {
+	for _, arguments := range [][]string{nil, {"helper"}, {"helper", "--"}, {"use"}, {"import"}} {
 		var stdout bytes.Buffer
 		var stderr bytes.Buffer
 		code := Run(context.Background(), arguments, &stdout, &stderr)

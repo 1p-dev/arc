@@ -24,7 +24,11 @@ import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
-import { InvalidCredentialNameError, saveUserPromptVaultCredential } from "./user-prompt-vault.js";
+import {
+  InvalidCredentialNameError,
+  saveAgentImportedVaultCredential,
+  saveUserPromptVaultCredential,
+} from "./user-prompt-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "./site-settings.js";
@@ -44,9 +48,11 @@ import {
   VAULT_CAPTURE_MAX_BYTES,
   type VaultCaptureBinding,
   type VaultCaptureIntent,
+  vaultAgentImportStore,
   vaultCaptureStore,
 } from "./vault-capture.js";
 import { vaultCorsHeaders, vaultRequestOrigin } from "./vault-cors.js";
+import { isDirectLoopbackVaultImport } from "./vault-import-http.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -66,6 +72,8 @@ const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 const TEMPORARY_CAPTURE_ITEM_TTL_MS = 24 * 60 * 60 * 1000;
+const VAULT_IMPORT_CAPABILITY_HEADER = "x-easy-vault-import-capability";
+const VAULT_IMPORT_RUNTIME_HEADER = "x-easy-vault-runtime-identity";
 
 // Backup-import upload allowlists. importId is an exportId-shaped token; the
 // filenames are exactly what plugin/src/backup/export.ts produces. Anything
@@ -1501,6 +1509,58 @@ function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
   };
 }
 
+async function handleAgentVaultImport(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "PUT" || !isDirectLoopbackVaultImport(req)) {
+    json(res, 404, { error: "not_found", message: "Unknown vault action" });
+    return;
+  }
+  const contentType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+  const capability = req.headers[VAULT_IMPORT_CAPABILITY_HEADER];
+  const runtimeIdentity = req.headers[VAULT_IMPORT_RUNTIME_HEADER];
+  if (
+    contentType !== "application/octet-stream" ||
+    typeof capability !== "string" ||
+    typeof runtimeIdentity !== "string"
+  ) {
+    json(res, 400, { error: "import_invalid", message: "Vault import request is invalid" });
+    return;
+  }
+
+  let material: Buffer | undefined;
+  try {
+    const capture = vaultAgentImportStore.consume(capability, runtimeIdentity);
+    material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
+    if (material.length === 0) throw new Error("Vault import material is empty");
+    const saved = await saveAgentImportedVaultCredential({
+      ...capture.intent.metadata,
+      value: material,
+      agentId: capture.intent.context.agentId,
+      projectId: capture.intent.context.projectId,
+      importedAt: Date.now(),
+    });
+    json(res, 200, {
+      ok: true,
+      ref: saved.ref,
+      commandRef: `vault:{${saved.ref.id}}`,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    json(res, message === "body_too_large" ? 413 : 400, {
+      error: message === "body_too_large" ? "import_too_large" : "import_failed",
+      message:
+        message === "body_too_large"
+          ? "Vault import exceeds its size limit"
+          : "Vault import could not be stored",
+    });
+  } finally {
+    material?.fill(0);
+  }
+}
+
 async function ensureCapturedItemProjectAccess(
   service: Awaited<ReturnType<typeof getVaultService>>,
   context: VaultAuthorizationContext,
@@ -1529,6 +1589,12 @@ async function ensureCapturedItemProjectAccess(
 }
 
 async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "invalidate"
+  if (action === "import") {
+    await handleAgentVaultImport(req, res);
+    return;
+  }
+
   const corsHeaders = vaultCorsHeaders(req.headers);
   if (!corsHeaders) {
     json(res, 403, { error: "origin_denied", message: "Vault requests require a trusted origin" });
@@ -1549,8 +1615,6 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     json(res, 401, { error: "unauthorized", message: "Missing or invalid operator token" });
     return;
   }
-
-  const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "invalidate"
 
   if (action === "capture/begin" && req.method === "POST") {
     const binding = vaultCaptureBinding(req);

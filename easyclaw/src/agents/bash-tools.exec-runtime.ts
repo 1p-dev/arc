@@ -24,6 +24,7 @@ import { logWarn } from "../logger.js";
 import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
+import { VAULT_ITEM_KINDS } from "../vault/types.js";
 import {
   addSession,
   appendOutput,
@@ -124,6 +125,32 @@ export const execSchema = Type.Object({
         additionalProperties: false,
         description:
           "Connected account whose tool-owned runtime state should be prepared. Currently accepted only for a direct gws schema command; authenticated gws commands derive it from vaultBinding.",
+      },
+    ),
+  ),
+  vaultImport: Type.Optional(
+    Type.Object(
+      {
+        name: Type.String({
+          minLength: 1,
+          maxLength: 128,
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          description: "Searchable name for the Vault item created from command stdout.",
+        }),
+        title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+        description: Type.Optional(Type.String({ minLength: 1, maxLength: 2_000 })),
+        kind: Type.Optional(Type.Union(VAULT_ITEM_KINDS.map((kind) => Type.Literal(kind)))),
+        tags: Type.Optional(
+          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 }),
+        ),
+        aliases: Type.Optional(
+          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Store this command's exact stdout as a Vault-native item. The material and command stderr are suppressed; only the immutable Vault reference is returned.",
       },
     ),
   ),

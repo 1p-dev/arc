@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findVaultCommandRefs,
   prepareAgentExecVaultConnection,
+  prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
   registerAgentExecVaultConnectionHandler,
+  registerAgentExecVaultImportHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
@@ -68,6 +70,31 @@ describe("agent exec vault-use bridge", () => {
       consumer: "google-workspace",
     });
     expect(handler).toHaveBeenCalledWith(input);
+  });
+
+  it("prepares a one-use command-output import through its own trusted bridge", async () => {
+    const handler = vi.fn(async () => ({
+      environment: {
+        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque",
+      },
+    }));
+    const unregister = registerAgentExecVaultImportHandler(handler);
+    const input = {
+      metadata: { name: "generated-api-key", kind: "api-key" as const },
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-import",
+      workspaceRoot: "/workspace/worker-a",
+      workdir: "/workspace/worker-a",
+      runtimeIdentity: "uid:22001",
+    };
+
+    await expect(prepareAgentExecVaultImport(input)).resolves.toMatchObject({
+      environment: { EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque" },
+    });
+    expect(handler).toHaveBeenCalledWith(input);
+    unregister();
+    await expect(prepareAgentExecVaultImport(input)).rejects.toThrow(/not registered/i);
   });
 
   it("finds deduplicated refs only in explicit easy-vault commands", () => {
