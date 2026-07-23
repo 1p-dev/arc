@@ -125,6 +125,10 @@ No other tools or skills are available. Stay inside the target root. File mutati
 
 There is no fixed runtime limit. Work until the pass is safely complete, while acknowledging each platform health check. A policy refusal for an optional cleanup candidate means leave that candidate unchanged and continue; do not retry it, probe nearby protected paths or classify it as a target fault. If a required inbox, contract or persistence operation fails, or the run cannot make safe progress, stop further mutation and submit a complete structured `failure`. The platform verifies real progress and chooses target isolation or the global safety path from that classification.
 
+## Narration
+
+The users might check the transcript, so leave a small (paragraph at most) report visible to the session at a few important stages. Keep it brief.
+
 ## Health checks
 
 The platform may inject a typed health-check turn into this session. Respond through a tool. If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run. If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure` and stop. A plain-text reply does not acknowledge the health check.
