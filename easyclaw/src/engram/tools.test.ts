@@ -30,7 +30,10 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  type MemorySpaceSnapshot,
+} from "../memory-spaces/provider.js";
 import { createEngramFoldSearchTool } from "./context-search-tool.js";
 import { createEngramSleepCompleteTool } from "./control-tools.js";
 import type { EngramTargetBinding } from "./types.js";
@@ -40,8 +43,10 @@ import {
   createEngramWorkspaceDeleteFileTool,
   createEngramWorkspaceEditFileTool,
   createEngramWorkspaceInspectTool,
+  createEngramWorkspaceListFilesTool,
   createEngramWorkspaceMoveFileTool,
   createEngramWorkspaceReadFileTool,
+  createEngramWorkspaceSearchTool,
   createEngramWorkspaceWriteFileTool,
 } from "./workspace-tools.js";
 
@@ -250,6 +255,21 @@ describe("native Engram tools", () => {
     );
   });
 
+  it("defaults Fold search to the active Memory Space", async () => {
+    const tool = createEngramFoldSearchTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      dependencies,
+    );
+
+    await tool.execute("search", { query: "future recall cues" });
+
+    expect(mocks.provider.listSpaces).not.toHaveBeenCalled();
+    expect(mocks.provider.searchContext).toHaveBeenCalledWith(
+      { id: active.id },
+      { query: "future recall cues", limit: 5 },
+    );
+  });
+
   it("searches a cross-memory Fold source by durable ID without loading its full snapshot", async () => {
     mocks.provider.getSnapshot.mockImplementation(
       async (selector: { id?: string; slug?: string }) => {
@@ -271,6 +291,13 @@ describe("native Engram tools", () => {
 
     expect(tool.name).toBe("fold_search");
     expect(tool.description).toContain("Fold semantic search");
+    expect(tool.description).toContain("working summary");
+    expect(tool.description).toContain("distinct durable subjects");
+    expect(tool.description).toContain("first discovery tool");
+    expect(tool.description).toContain("omit memory_space");
+    expect(tool.description).toContain("likely future recall cues");
+    expect(tool.description).toContain("related notes may share a search");
+    expect(tool.description).toContain("Only intact large-source deposits are exempt");
     expect(result.content[0]).toMatchObject({ text: "cross result" });
     expect(mocks.provider.listSpaces).toHaveBeenCalledTimes(1);
     expect(mocks.provider.getSnapshot).not.toHaveBeenCalledWith({ slug: cross.slug });
@@ -283,6 +310,29 @@ describe("native Engram tools", () => {
       sessionKey: SESSION_KEY,
     });
     expect(mocks.coordinator.endOperation).toHaveBeenCalledWith("lease-1");
+  });
+
+  it("reserves bounded workspace discovery for exact or cleanup queries", () => {
+    const caller = { agentId: "engram", sessionKey: SESSION_KEY };
+    const list = createEngramWorkspaceListFilesTool(caller, dependencies);
+    const search = createEngramWorkspaceSearchTool(caller, dependencies);
+    const inspect = createEngramWorkspaceInspectTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      dependencies,
+    );
+
+    expect(list.description).toContain("Rarely list");
+    expect(list.description).toContain("one exact directory whose path is already known");
+    expect(list.description).toContain("non-recursive");
+    expect(list.description).toContain("never use repeated calls");
+    const parameters = list.parameters as {
+      properties: { path: { description?: string } };
+    };
+    expect(parameters.properties.path.description).toContain("Omit only to list the root once");
+    expect(search.description).toContain("exact string or filename");
+    expect(search.description).toContain("not taxonomy discovery");
+    expect(inspect.description).toContain("mainly for cleanup");
+    expect(inspect.description).toContain("Do not run it as the ordinary note-filing prelude");
   });
 
   it("routes read and every file mutation through the ID-scoped provider boundary", async () => {
@@ -361,6 +411,53 @@ describe("native Engram tools", () => {
       },
     });
     expect(mocks.coordinator.endOperation).toHaveBeenCalledWith("lease-1");
+  });
+
+  it("reports stale root-level Engram directories as removable during cleanup", async () => {
+    mocks.coordinator.beginOperation.mockResolvedValueOnce({
+      id: "lease-cleanup",
+      target: {
+        slug: active.slug,
+        sessionKey: SESSION_KEY,
+        targetBinding: binding(active),
+        pendingSnapshot: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      },
+    });
+    mocks.provider.files.inspect.mockResolvedValueOnce({
+      path: "",
+      counts: {
+        entries: 4,
+        files: 0,
+        directories: 4,
+        symbolicLinks: 0,
+        other: 0,
+        hidden: 0,
+        excluded: 0,
+        unreadable: 0,
+        removableEmptyDirectories: 4,
+      },
+      removableEmptyDirectories: [
+        "engram/concepts/unused",
+        "engram/concepts",
+        "engram",
+        "system/unused",
+      ],
+      truncated: false,
+      emptyDirectoriesTruncated: false,
+      limits: { maxEntries: 20_000, maxEmptyDirectories: 250 },
+    });
+
+    const result = await createEngramWorkspaceInspectTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      dependencies,
+    ).execute("inspect", {});
+
+    expect(payload(result)).toMatchObject({
+      result: {
+        removableEmptyDirectories: ["engram/concepts/unused", "engram/concepts", "engram"],
+        reportedCandidatesExcludedByPolicy: 1,
+      },
+    });
   });
 
   it("rejects structural directory roots before invoking the provider", async () => {

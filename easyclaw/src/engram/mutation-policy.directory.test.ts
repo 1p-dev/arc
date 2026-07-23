@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
 import type { NativeEngramActiveTarget } from "./active-target.js";
 import { assertEngramMutationAllowed, type EngramMutationRequest } from "./mutation-policy.js";
 import type { EngramTargetBinding } from "./types.js";
@@ -152,6 +153,25 @@ describe("Engram directory mutation policy", () => {
     expect(() =>
       assertEngramMutationAllowed(target, { kind: "delete-directory", path: "." }),
     ).toThrow("engram_mutation_path_invalid");
+  });
+
+  it("lets cleanup retire a stale root-level Engram tree from a two-zone space", () => {
+    const ordinary = activeTarget({
+      zoneRootsExplicit: true,
+      excludedRoots: ["memory/nested-space", "engram/nested-space"],
+    });
+    const cleanup = activeTarget({
+      zoneRootsExplicit: true,
+      excludedRoots: ["memory/nested-space", "engram/nested-space"],
+    });
+    cleanup.pendingSnapshot = [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY];
+
+    for (const path of ["engram/concepts/unused", "engram/concepts", "engram"]) {
+      expectDenied(ordinary, { kind: "delete-directory", path });
+      expectDenied(cleanup, { kind: "create-directory", path });
+      expectAllowed(cleanup, { kind: "delete-directory", path });
+    }
+    expectDenied(cleanup, { kind: "delete-directory", path: "engram/nested-space" });
   });
 
   it("denies untouched, excluded and nested paths", () => {

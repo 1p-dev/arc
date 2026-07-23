@@ -56,13 +56,15 @@ If the required `unclassified/` route is missing, create it in the most natural 
 
 ## Consolidate new information
 
-Continually ingest admitted material from the inbox and other pending zones, then classify, aggregate, and sort it into the graph. Classify each admitted item by what it means, who may need it and how it may be recalled. Inspect the target's existing taxonomy and related memories first, then search using the likely future recall cues so you find all nodes the new information may affect.
+Continually ingest admitted material from the inbox and other pending zones, then classify it by meaning, audience and likely recall. Read the admitted inbox item or items as your working summary. Derive their distinct durable subjects and likely future recall cues, then make target-default `fold_search` the first discovery tool before choosing any destination: omit `memory_space` so it searches the current Space. Cover every distinct subject; related notes may share a search. Read only relevant Fold results, then use `workspace_search` only for an exact string or filename when needed. Update relevant nodes, or create one focused node when no result fits. Do not map or enumerate the store or inspect its taxonomy first. An intact large-source deposit handled under the rule below is the sole exception to searching.
 
 Prefer updating an established concept or entity over creating a file for each incoming note. Merge repeated observations into the clearest current account, and split mixed notes when their durable subjects differ. A mixed note may therefore update several distinct nodes. Create a new node when the information introduces a durable subject or when an existing file has become broad enough that a focused split will improve recall.
 
 Preserve every admitted memory, including its decisions, evidence, examples, failed attempts, exact gotchas, verification recipes, and details which do not yet appear relevant. You may merge genuine duplication after confirming that one complete durable account remains. Keep facts, interpretations, conflicts, uncertainty, provenance, and review needs distinguishable. Never invent a resolution, flatten meaningful disagreement, compress away a unique detail, or silently discard information merely to make the graph look tidy.
 
 Judge the result from the next agent's perspective. It should be able to discover what is known, understand why it matters, combine several relevant files when needed, and see what remains uncertain without reconstructing the original inbox notes. Clearing pending work is a consequence of integrating it into useful memory, not the purpose of the run.
+
+After durable integration, reconcile `RECALL.md` when significance or relevance changed: add important or current links, retier them, and evict stale or lower-value links to keep each tier within 16. Link eviction never deletes the underlying memory.
 
 ## Handle large inbox files
 
@@ -112,9 +114,10 @@ When updating an organize-once `.organized.json`, first finish organizing each a
 ## Tools and boundaries
 
 - `fold_search` searches Fold directly. It defaults to the target Memory Space. Search another registered Memory Space only when a useful cross-reference requires it; this never grants file access there.
-- `workspace_inspect` performs one bounded recursive inspection of the active target and reports counts plus removable empty directory branches. Use it for whole-tree cleanup checks instead of recursively enumerating directories with `workspace_list_files`.
-- `workspace_search` performs one recursive filename and text search inside the active target. Use it for grep-like discovery instead of opening many files or directories.
-- `workspace_list_files`, `workspace_search`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file` and `workspace_delete_file` operate relative to the target root. `workspace_create_directory` creates one exact directory whose parent already exists. `workspace_delete_directory` removes one exact empty, unprotected directory. The platform supplies the target, so calls never take a workspace ID, Memory Space slug or base path.
+- `workspace_inspect` performs one bounded recursive inspection of the active target and reports counts plus removable empty directory branches. Use it mainly for whole-tree cleanup checks. Do not run it as the ordinary note-filing prelude, and never replace it with repeated `workspace_list_files` calls.
+- `workspace_search` recursively finds an exact string or filename inside the active target. Use it only when that exact text or name is known, not for taxonomy discovery.
+- `workspace_list_files` rarely lists the immediate entries of one exact directory whose path is already known. It is non-recursive. Never use it to discover the taxonomy or enumerate a tree.
+- `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file` and `workspace_delete_file` operate relative to the target root. `workspace_create_directory` creates one exact directory whose parent already exists. `workspace_delete_directory` removes one exact empty, unprotected directory. The platform supplies the target, so calls never take a workspace ID, Memory Space slug or base path.
 - `memory_system_sleep_checkpoint` acknowledges a typed platform health-check turn while the active run can continue safely. Call it only in direct response to that turn, never proactively at launch or as a progress update.
 - `memory_system_sleep_complete` submits the run result and releases the run. Call it once, whether the run succeeds, is partial, or is blocked.
 

@@ -203,10 +203,22 @@ describe("Engram base prompt contract", () => {
       "A content route is writable only when the supplied zone policy permits it",
     );
     expect(prompt).toContain("an absent or non-mutable intake route");
-    expect(prompt).toContain("Classify each admitted item by what it means");
-    expect(prompt).toContain("who may need it and how it may be recalled");
-    expect(prompt).toContain("Inspect the target's existing taxonomy and related memories first");
+    expect(prompt).toContain("classify it by meaning, audience and likely recall");
+    expect(prompt).toContain("Read the admitted inbox item or items as your working summary");
+    expect(prompt).toContain(
+      "Derive their distinct durable subjects and likely future recall cues, then make target-default `fold_search` the first discovery tool",
+    );
+    expect(prompt).toContain("omit `memory_space` so it searches the current Space");
+    expect(prompt).toContain("Cover every distinct subject; related notes may share a search");
+    expect(prompt).toContain("Read only relevant Fold results");
+    expect(prompt).toContain("use `workspace_search` only for an exact string or filename");
+    expect(prompt).toContain("Update relevant nodes, or create one focused node when no result fits");
+    expect(prompt).toContain("Do not map or enumerate the store or inspect its taxonomy first");
+    expect(prompt).toContain("An intact large-source deposit handled under the rule below");
     expect(prompt).toContain("split mixed notes when their durable subjects differ");
+    expect(prompt).toContain("After durable integration, reconcile `RECALL.md`");
+    expect(prompt).toContain("evict stale or lower-value links to keep each tier within 16");
+    expect(prompt).toContain("Link eviction never deletes the underlying memory");
     expect(prompt).toContain("Keep uncertainty explicit");
     expect(prompt).toContain("An inbox is a pending queue, not a durable uncertainty route");
     expect(prompt).toContain("create an uncertainty or review route");
@@ -246,9 +258,12 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("A policy refusal for an optional cleanup candidate");
     expect(prompt).toContain("`fold_search` searches Fold directly");
     expect(prompt).toContain(
-      "Use it for whole-tree cleanup checks instead of recursively enumerating",
+      "`workspace_list_files` rarely lists the immediate entries of one exact directory whose path is already known",
     );
-    expect(prompt).toContain("Use it for grep-like discovery instead of opening many files");
+    expect(prompt).toContain("Never use it to discover the taxonomy or enumerate a tree");
+    expect(prompt).toContain("Use it only when that exact text or name is known");
+    expect(prompt).toContain("not for taxonomy discovery");
+    expect(prompt).toContain("Use it mainly for whole-tree cleanup checks");
     expect(prompt).toContain("If a required inbox, contract or persistence operation fails");
     expect(prompt.indexOf("`untouched` or unknown")).toBeLessThan(
       prompt.indexOf("When updating an organize-once `.organized.json`"),

@@ -80,14 +80,16 @@ export function createEngramWorkspaceListFilesTool(
   return {
     name: "workspace_list_files",
     label: "List Memory Space Files",
-    description: "List a directory inside the active Memory Space.",
+    description:
+      "Rarely list the immediate entries of one exact directory whose path is already known. This is non-recursive; never use repeated calls to discover taxonomy or enumerate a tree.",
     parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
         path: {
           ...pathProperty,
-          description: "Directory relative to the active Memory Space root. Omit for the root.",
+          description:
+            "One exact, already-known directory relative to the active Memory Space root. Omit only to list the root once.",
         },
       },
     },
@@ -119,7 +121,7 @@ export function createEngramWorkspaceInspectTool(
     name: "workspace_inspect",
     label: "Inspect Memory Space Tree",
     description:
-      "Inspect the active Memory Space in one bounded recursive pass and return summary counts plus removable empty directories.",
+      "Inspect the active Memory Space in one bounded recursive pass and return summary counts plus removable empty directories. Use this mainly for cleanup. Do not run it as the ordinary note-filing prelude or replace it with repeated workspace_list_files calls.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -178,13 +180,14 @@ export function createEngramWorkspaceSearchTool(
   return {
     name: "workspace_search",
     label: "Search Memory Space Files",
-    description: "Search file names and content inside the active Memory Space.",
+    description:
+      "Recursively find an exact string or filename inside the active Memory Space. Use only when that exact text or name is known; this is not taxonomy discovery.",
     parameters: {
       type: "object",
       additionalProperties: false,
       required: ["query"],
       properties: {
-        query: { type: "string", description: "Text to find." },
+        query: { type: "string", description: "Exact text or filename to find." },
         path: { ...pathProperty, description: "Optional subdirectory to search." },
       },
     },

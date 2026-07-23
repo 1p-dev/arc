@@ -211,6 +211,23 @@ describe("Engram mutation policy", () => {
     expectDenied(target(), { kind: "write", path: "memory/memory.md" });
   });
 
+  it("lets cleanup delete stale root-level Engram files from a two-zone space", () => {
+    const ordinary = target();
+    const cleanup = target({}, [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY]);
+
+    for (const path of ["engram/memory.md", "engram/concepts/legacy-topic.md"]) {
+      expectDenied(ordinary, { kind: "delete", path });
+      expectDenied(cleanup, { kind: "write", path });
+      expectDenied(cleanup, { kind: "edit", path });
+      expectAllowed(cleanup, { kind: "delete", path });
+    }
+    expectDenied(cleanup, {
+      kind: "move",
+      path: "engram/concepts/legacy-topic.md",
+      destinationPath: "memory/concepts/legacy-topic.md",
+    });
+  });
+
   it("lets organize-once move only fresh files within the same zone and update its manifest", () => {
     const active = target();
 

@@ -116,12 +116,28 @@ function cleanupWasAdmitted(target: NativeEngramActiveTarget): boolean {
   return engramCleanupModeFromPendingKeys(target.pendingSnapshot) !== "none";
 }
 
+function isRetirableLegacyEngramPath(binding: EngramTargetBinding, targetPath: string): boolean {
+  if (binding.layout !== "two-zone" || targetPathIsExcluded(binding, targetPath)) return false;
+  const insideIndexedRoot =
+    binding.indexedRoot === "." ||
+    targetPath === binding.indexedRoot ||
+    targetPath.startsWith(`${binding.indexedRoot}/`);
+  return !insideIndexedRoot && (targetPath === "engram" || targetPath.startsWith("engram/"));
+}
+
 function assertSingleMutation(
   target: NativeEngramActiveTarget,
   kind: "write" | "edit" | "delete",
   rawPath: unknown,
 ): void {
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
+  if (
+    kind === "delete" &&
+    cleanupWasAdmitted(target) &&
+    isRetirableLegacyEngramPath(target.targetBinding, policy.targetPath)
+  ) {
+    return;
+  }
   if (policy.contract) {
     if (kind === "write" || kind === "edit") return;
     if (policy.contract === "legacy-index" && kind === "delete" && cleanupWasAdmitted(target)) {
@@ -197,6 +213,13 @@ function assertDirectoryMutation(
   rawPath: unknown,
 ): void {
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
+  if (
+    kind === "delete-directory" &&
+    cleanupWasAdmitted(target) &&
+    isRetirableLegacyEngramPath(target.targetBinding, policy.targetPath)
+  ) {
+    return;
+  }
   if (
     policy.contract ||
     !policy.zone ||

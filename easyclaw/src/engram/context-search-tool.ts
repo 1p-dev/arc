@@ -22,7 +22,7 @@ export function createEngramFoldSearchTool(
     name: "fold_search",
     label: "Search Memory Space with Fold",
     description:
-      "Run Fold semantic search against the active Memory Space, or name another registered Memory Space for read-only cross-reference.",
+      "Run Fold semantic search against the active Memory Space by default. For ordinary admitted material, read it as the working summary, derive distinct durable subjects and likely future recall cues, then make this the first discovery tool and omit memory_space. Cover every distinct subject; related notes may share a search. Use memory_space only for deliberate read-only cross-reference. Only intact large-source deposits are exempt.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -35,7 +35,8 @@ export function createEngramFoldSearchTool(
         },
         memory_space: {
           type: "string",
-          description: "Optional registered Memory Space slug. Omit for the active target.",
+          description:
+            "Registered Memory Space slug for a deliberate read-only cross-reference. Omit for the active target.",
         },
         limit: { type: "number", description: "Maximum results. Default 5." },
       },
