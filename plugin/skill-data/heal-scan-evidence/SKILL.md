@@ -23,7 +23,7 @@ You're an agent running inside the gateway container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| `$OPENCLAW_STATE_DIR` | Agent state: sessions, transcripts, sessions.json, auth-profiles, workspaces. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as the transcript root. |
+| `$OPENCLAW_STATE_DIR` | Agent state: the shared `sessions.db`, transcripts, auth profiles and workspaces. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as the transcript root. |
 | `$HOME/.openclaw` | Gateway home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl`. Do not assume this is also the transcript root. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
@@ -99,17 +99,17 @@ $OPENCLAW_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl
 
 JSONL: first line is the `type: "session"` header (with `id` and `createdAt`), the rest is event-by-event. To probe size and head: `wc -l <file>` then read the header line. Match a header `createdAt` against `session_index.createdAt` to identify which archive belongs to which sessionKey after a reset.
 
-**The file-based session index:**
+**The gateway session store:**
 
 ```
-$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json
+$OPENCLAW_STATE_DIR/sessions.db
 ```
 
-JSON object keyed by sessionKey, holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, telemetry. The gateway resolves sessionKey → JSONL through this. **`skillsSnapshot` here is the cause of stale skill lists after a deploy** — see dev-skills/operations/SKILL.md.
+Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The gateway resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy. See dev-skills/operations/SKILL.md.
 
 **State-dir sanity check:**
 
-If a scan says many sessions point at missing JSONLs, first confirm the scan used the live transcript root. Compare candidate state dirs by counting non-empty per-agent `sessions.json` files. A tree with `$HOME/.openclaw/agents` but mostly empty `sessions.json` files is not the live chat store on k8s when `$OPENCLAW_STATE_DIR` points elsewhere. A wrong state dir creates false "missing JSONL" evidence.
+If a scan says many sessions point at missing JSONLs, first confirm it opened the live `$OPENCLAW_STATE_DIR/sessions.db` and transcript root. On k8s, `$HOME/.openclaw` can be a different tree from `$OPENCLAW_STATE_DIR`; an empty or newly-created database under the wrong root produces false ‘missing JSONL’ evidence. Verify the file exists before opening it and use read-only mode for diagnostics so SQLite cannot create a zero-byte database at a guessed path.
 
 **Auth profiles:**
 
@@ -152,7 +152,7 @@ $HOME/.openclaw/jobs/orchestration.db
 
 Tables to know:
 
-- `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `sessions.json` — disagreement on `sessionId` = chat-history fault (see `heal-chat-history`).
+- `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `$OPENCLAW_STATE_DIR/sessions.db`; disagreement on `sessionId` is a chat-history fault (see `heal-chat-history`).
 - Sidebar recents are served from `session_index.list`. Search results are served from the search-indexer DB. If search and disk show the chats but the sidebar shows only a few, inspect the `session_index.list` window before assuming transcripts are missing; hidden system sessions can consume the limited first page.
 - `jobs`, `runs`, `tasks`, `activities` — what `debug_job_trace` reads. Useful directly for "show me every task claimed by worker X" / "list active jobs by status".
 
@@ -225,12 +225,14 @@ This is the critical "passthrough vs full agent" question. Three things to check
 To confirm what the LLM actually saw on a given cron run:
 
 - Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey` and `sessionId`. The sessionKey is canonical (`cron:<jobId>` for isolated, the named form for custom, the main key for `main`).
-- `sessions.json[<sessionKey>].systemPromptReport` is the highest-signal surface here. Read directly:
+- The matching `sessions.data_json.systemPromptReport` in `$OPENCLAW_STATE_DIR/sessions.db` is the highest-signal persisted surface:
   - `systemPromptReport.skills.entries` — the actual skills the runtime loaded into this session's prompt. **An empty array is the smoking gun** for "the cron ran without skills".
   - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
-  - `systemPromptReport.tools.entries` — exactly which tools the LLM had access to. Compare against the agent's configured `tools.allow` list to spot tool-clamp surprises.
+  - `systemPromptReport.tools.entries` — the tools advertised by prompt construction. Compare it with the runner's live visibility log before concluding that the provider received callable schemas.
 - The workspace dir for that session also contains a `.prompt-capture.json` written after the run — the literal system prompt + tool definitions the LLM received. Use this when `systemPromptReport` isn't enough and you want the verbatim prompt text.
-- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the "my new skill isn't being picked up" cause (dev-skills/operations/SKILL.md "stale skill snapshots") — separate from the "cron didn't bother to load any skill" case above.
+- The same row's `data_json.skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the ‘my new skill isn't being picked up’ cause (dev-skills/operations/SKILL.md ‘stale skill snapshots’), separate from the ‘cron didn't bother to load any skill’ case above.
+
+For an internal continuation, the runner log is the dispatch authority. `tiered-tools-visibility: tools 0 -> 0` means an earlier runtime policy disabled tools before the visibility hook ran. A following ‘requested but NOT dispatchable this run’ warning means the prompt allowlist named tools that had no live schema. In that case, inspect the typed system-entry tool policy; neither `tools_load` nor stronger prompt wording can make an absent schema callable.
 
 **Triggering a cron manually (to test it end-to-end):**
 
@@ -252,7 +254,7 @@ The manual run goes through the same code path as a scheduled fire — same `run
 2. `oc_cron(action: "run", jobId: "...", runMode: "force")` — fire it.
 3. `oc_cron(action: "runs", jobId: "...", limit: 1)` — get the new run row, including its `sessionKey`.
 4. `debug_session_read(sessionKey: "<from step 3>", fullSystemPrompt: true)` — read what the LLM actually saw and did, plus the literal prompt.
-5. If the run looks "empty-headed" (no skill knowledge, generic-agent behaviour) cross-check `sessions.json[<sessionKey>].systemPromptReport.skills.entries` — an empty array means the cron payload never called `skills_load`. The fix is at the cron config level (`payload.message`), not the runtime.
+5. If the run looks ‘empty-headed’ (no skill knowledge, generic-agent behaviour), cross-check the session row's `data_json.systemPromptReport.skills.entries`. An empty array means the cron payload never called `skills_load`; the fix is in `payload.message`, not the runtime.
 
 **Cron times out every fire but the agent finishes fast (stale-descendant wedge):**
 
@@ -272,9 +274,9 @@ A rough router — pick the smallest surface that can answer the question, then 
 
 | Symptom | Start with |
 | --- | --- |
-| "Chat URL loads to empty / spinner" | sessions.json + session_index (group 3 + 4) — see `heal-chat-history` |
+| "Chat URL loads to empty / spinner" | `$OPENCLAW_STATE_DIR/sessions.db` + `session_index` (group 3 + 4). See `heal-chat-history`. |
 | "History gone after a reset" | session_index `createdAt`, JSONL `.reset.<ts>` archives (group 3 + 4) |
-| "Messages appear then vanish on refresh" | sessions.json `sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`) — no gateway restart needed. See `heal-chat-history`. |
+| "Messages appear then vanish on refresh" | `sessions.data_json.sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`), with no gateway restart. See `heal-chat-history`. |
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid config, draining or OOM (group 1); compare `/health` warm-up with `/healthz` liveness (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
@@ -282,7 +284,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
-| "Skill list is stale after a deploy" | `sessions.json.skillsSnapshot` (group 3); see dev-skills/operations/SKILL.md "stale skill snapshots" |
+| "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$OPENCLAW_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
 | "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Cross-check `openclaw doctor --fix` parse output if the cron expression is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
