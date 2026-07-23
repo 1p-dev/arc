@@ -266,10 +266,12 @@ describe("gateway Engram runtime adapter", () => {
     } satisfies MemorySpaceSnapshot;
     harness.getSnapshot.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(finalSnapshot);
     const loadOwnerRole = ownerRoleLoader();
+    const now = vi.fn(() => Date.UTC(2026, 4, 1, 14, 37, 0));
     const adapter = createGatewayEngramRuntimeAdapter({
       runtime: transport.runtime,
       getProvider: () => harness.provider,
       loadOwnerRole,
+      now,
     });
 
     await expect(adapter.launch(request)).resolves.toEqual({ agentRunId: "agent-run-1" });
@@ -295,6 +297,7 @@ describe("gateway Engram runtime adapter", () => {
 
     expect(loadOwnerRole).toHaveBeenCalledOnce();
     expect(loadOwnerRole).toHaveBeenCalledWith("legal-agent");
+    expect(now).toHaveBeenCalledOnce();
     const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
     const contextData = contextEntry.data as {
       memorySlug: string;
@@ -357,6 +360,7 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `RECALL.md`");
+    expect(contextEntry.text).toMatch(/\[system\] time: 2:37:00pm 1\/May\/2026 UTC \[\/system\]$/);
   });
 
   it("injects cleanup only when the synthetic cleanup key remains admitted at launch", async () => {

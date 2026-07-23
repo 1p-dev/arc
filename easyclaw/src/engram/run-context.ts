@@ -1,4 +1,5 @@
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { buildAgentRequestTimeContext } from "../agents/current-time.js";
 import { DEFAULT_ROLE_FILENAME, loadWorkspaceBootstrapFiles } from "../agents/workspace.js";
 import { loadConfig } from "../config/config.js";
 import {
@@ -154,6 +155,7 @@ export function buildEngramSessionContextEntry(params: {
   ownerRole: EngramOwnerRole | null;
   cleanupInstructions?: string | null;
   idempotencyKey: string;
+  requestTimestampMs: number;
 }): InputSystemEntry {
   const { snapshot, binding } = params;
   const cleanupInstructions = params.cleanupInstructions?.trim() || null;
@@ -255,6 +257,7 @@ export function buildEngramSessionContextEntry(params: {
       ? "Follow `engram-clean.md`: clean first, then process the admitted work. Call `memory_system_sleep_complete` exactly once after both parts are complete, partial or blocked."
       : "Process the admitted work now. Call `memory_system_sleep_complete` exactly once when the pass is complete, partial or blocked.",
   ].join("\n");
+  text += `\n\n${buildAgentRequestTimeContext(params.requestTimestampMs)}`;
 
   return {
     type: "engram-session-context",

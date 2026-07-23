@@ -25,9 +25,9 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("Cleanup is occasional");
     expect(cleanup).toContain("base prompt, `README.md`, `READ.md`, `WRITE.md`");
     expect(cleanup).toContain("optional `SUMMARY.md`, `RECALL.md` and `NOTES.md`");
-    expect(cleanup).toContain("use them directly");
-    expect(cleanup).toContain("Process all admitted work");
-    expect(cleanup).toContain("reconcile the contracts and final shape");
+    expect(cleanup).toContain("Use the supplied base prompt");
+    expect(cleanup).toContain("Process admitted work");
+    expect(cleanup).toContain("reconcile the contracts");
   });
 
   it("creates a basic first shape which later Sleep passes evolve", () => {
@@ -52,9 +52,10 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain(
       "Keep note construction, dating, evidence and provenance in `WRITE.md`",
     );
-    expect(cleanup).toContain("do not list folders or taxonomy");
+    expect(cleanup).toContain("the base prompt's events-and-recaps pointer");
+    expect(cleanup).toContain("list no other folders or taxonomy");
     expect(cleanup).toContain("Keep `WRITE.md` brief");
-    expect(cleanup).toContain("Name only the exact inbox and library intake routes");
+    expect(cleanup).toContain("exact inbox and library intake routes");
     expect(cleanup).toContain("retrievable note requirements");
     expect(cleanup).toContain("Do not expose Engram's filing routes or taxonomy");
     expect(cleanup).toContain("Later passes evolve the graph");
@@ -78,10 +79,8 @@ describe("Engram cleanup instructions", () => {
 
   it("cleans safely, reconciles contracts and completes once", () => {
     expect(cleanup).toContain("Never reorganize settled library contents");
-    expect(cleanup).toContain("Use one `workspace_inspect` call for each whole-tree check");
-    expect(cleanup).toContain(
-      "do not crawl the repository with repeated `workspace_list_files` calls",
-    );
+    expect(cleanup).toContain("Use one `workspace_inspect` per whole-tree check");
+    expect(cleanup).toContain("do not crawl with repeated `workspace_list_files` calls");
     expect(cleanup).toContain("Configured zone roots remain even when empty");
     expect(cleanup).toContain("Retain `memory/user/`");
     expect(cleanup).toContain("policy may allow deleting its empty `obsolete/` descendant");
@@ -89,17 +88,23 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("Recheck parents upwards");
     expect(cleanup).toContain("before any Memory Space, indexed or configured zone root");
     expect(cleanup).toContain("inspect every permitted descendant once more");
-    expect(cleanup).toContain("an empty dated branch such as `memory/events/2026/07/`");
+    expect(cleanup).toContain("an empty dated branch such as `memory/events/2026/May/`");
+    expect(cleanup).toContain("Reconcile the base prompt's event contract");
+    expect(cleanup).toContain("one bounded exact search, never a crawl");
+    expect(cleanup).toContain("missing month or completed-year `RECAP.md` files");
+    expect(cleanup).toContain("the `NOTES.md` recap watermark");
+    expect(cleanup).toContain("Leave existing closed-period recaps");
+    expect(cleanup).toContain("untouched history unchanged");
+    expect(cleanup).toContain("Remove orphan recaps and empty event branches");
     expect(cleanup).toContain("Tidy `NOTES.md`: keep useful guidance");
     expect(cleanup).toContain("Create or correct `SUMMARY.md` as one or two accurate sentences");
     expect(cleanup).toContain("one or two accurate sentences");
     expect(cleanup).toContain("agent search shows it in full");
     expect(cleanup).toContain("make `SUMMARY.md` and `RECALL.md` accurate");
-    expect(cleanup).toContain("Repeat the summary meaning and single RECALL link in `READ.md`");
-    expect(cleanup).toContain("retaining only current save and recall cues");
+    expect(cleanup).toContain("the events pointer when applicable");
     expect(cleanup).toContain("Keep `WRITE.md` to usable intake routes");
-    expect(cleanup).toContain("Remove folder maps from `READ.md`");
-    expect(cleanup).toContain("internal categories or maintenance routes from `WRITE.md`");
+    expect(cleanup).toContain("Remove every other folder map from `READ.md`");
+    expect(cleanup).toContain("internal maintenance routes from `WRITE.md`");
     expect(cleanup).toContain("not after cleanup alone");
     expect(cleanup).toContain("Call `memory_system_sleep_complete` exactly once after both finish");
     expect(cleanup).toContain("`cleanup_completed` to `true`");

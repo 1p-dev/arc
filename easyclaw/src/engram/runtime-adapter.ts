@@ -174,10 +174,12 @@ export function createGatewayEngramRuntimeAdapter(params: {
   getProvider?: () => MemorySpaceProvider;
   loadOwnerRole?: EngramOwnerRoleLoader;
   loadCleanupPrompt?: () => string;
+  now?: () => number;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
+  const now = params.now ?? Date.now;
   return {
     async listMemorySpaces() {
       return (await provider().listSpaces()).map(toLegacyMemorySpace);
@@ -236,6 +238,7 @@ export function createGatewayEngramRuntimeAdapter(params: {
         ownerRole: role,
         cleanupInstructions,
         idempotencyKey: `engram:context:${request.sessionKey}`,
+        requestTimestampMs: now(),
       });
       const { runId } = await params.runtime.subagent.run({
         lane: ENGRAM_LANE,

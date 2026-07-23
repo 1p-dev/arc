@@ -6,6 +6,8 @@ import {
 import { buildEngramSessionContextEntry } from "./run-context.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 
+const REQUEST_TIMESTAMP_MS = Date.UTC(2026, 4, 1, 14, 37, 0);
+
 function snapshot(
   params: {
     kind?: "agent" | "shared";
@@ -98,6 +100,7 @@ function buildEntry(
           },
     cleanupInstructions,
     idempotencyKey: "engram:context:queue-1",
+    requestTimestampMs: REQUEST_TIMESTAMP_MS,
   });
 }
 
@@ -203,6 +206,9 @@ describe("Engram session context", () => {
       "Injected read-only; unavailable through the scoped workspace tools.",
     );
     expect(entry.text).toContain("Process the admitted work now.");
+    expect(entry.text).toMatch(
+      /Process the admitted work now\.[^\n]*\n\n\[system\] time: 2:37:00pm 1\/May\/2026 UTC \[\/system\]$/,
+    );
   });
 
   it("labels compatibility fallback roots as removable while reserving intake roots", () => {
