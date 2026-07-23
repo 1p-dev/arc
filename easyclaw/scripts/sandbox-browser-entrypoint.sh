@@ -35,6 +35,10 @@ RENDERER_PROCESS_LIMIT="${OPENCLAW_BROWSER_RENDERER_PROCESS_LIMIT:-2}"
 START_URL="${OPENCLAW_BROWSER_START_URL:-about:blank}"
 
 mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
+if [[ ! -d /tmp/.X11-unix ]]; then
+  mkdir -p /tmp/.X11-unix
+  chmod 1777 /tmp/.X11-unix
+fi
 
 Xvfb :1 -screen 0 1280x800x24 -ac -nolisten tcp &
 

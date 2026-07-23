@@ -342,6 +342,12 @@ function stopChild(child: ChildProcess | null | undefined): void {
 }
 
 async function startXvfb(): Promise<{ child: ChildProcess; display: string }> {
+  try {
+    fs.mkdirSync("/tmp/.X11-unix", { recursive: true, mode: 0o1777 });
+    fs.chmodSync("/tmp/.X11-unix", 0o1777);
+  } catch {
+    // Existing system-owned X11 socket directories are already usable.
+  }
   const executable = process.env.EASY_XVFB_PATH?.trim() || "Xvfb";
   const child = spawn(
     executable,
@@ -486,6 +492,8 @@ async function startDockerBrowserLoginBackend(params: {
     "OPENCLAW_BROWSER_HEADLESS=0",
     "-e",
     "OPENCLAW_BROWSER_ENABLE_NOVNC=1",
+    "-e",
+    "OPENCLAW_BROWSER_NO_SANDBOX=1",
     "-e",
     `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
     "-p",
