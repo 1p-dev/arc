@@ -200,6 +200,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
     libatspi2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
     libgbm1 libasound2 libdbus-1-3 \
+    # Human-assisted browser login. VNC and noVNC listen on loopback; the
+    # gateway carries them through the existing HTTPS/WebSocket route.
+    xvfb x11vnc novnc websockify \
     # Media processing
     ffmpeg \
     # PDF extraction, validation, transformation and OCR

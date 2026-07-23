@@ -301,6 +301,7 @@ export async function isChromeCdpReady(
 export async function launchOpenClawChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
+  opts?: { env?: NodeJS.ProcessEnv; initialUrl?: string },
 ): Promise<RunningChrome> {
   if (!profile.cdpIsLoopback) {
     throw new Error(`Profile "${profile.name}" is remote; cannot launch local Chrome.`);
@@ -331,12 +332,13 @@ export async function launchOpenClawChrome(
   );
 
   // First launch to create preference files if missing, then decorate and relaunch.
-  const spawnOnce = () => {
+  const spawnOnce = (initialUrl?: string) => {
     const args = buildOpenClawChromeLaunchArgs({
       resolved,
       profile,
       userDataDir,
     });
+    if (initialUrl) args.push("--", initialUrl);
     // stdio tuple: discard stdout to prevent buffer saturation in constrained
     // environments (e.g. Docker), while keeping stderr piped for diagnostics.
     // Cast to ChildProcessWithoutNullStreams so callers can use .stderr safely;
@@ -348,6 +350,7 @@ export async function launchOpenClawChrome(
         ...process.env,
         // Reduce accidental sharing with the user's env.
         HOME: os.homedir(),
+        ...opts?.env,
       },
     }) as unknown as ChildProcessWithoutNullStreams;
     const pid = proc.pid;
@@ -413,7 +416,7 @@ export async function launchOpenClawChrome(
     log.warn(`openclaw browser clean-exit prefs failed: ${String(err)}`);
   }
 
-  const proc = spawnOnce();
+  const proc = spawnOnce(opts?.initialUrl);
 
   // Collect stderr for diagnostics in case Chrome fails to start.
   // The listener is removed on success to avoid unbounded memory growth

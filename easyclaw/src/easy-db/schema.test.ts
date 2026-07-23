@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ENGRAM_SCHEDULE_MIGRATION_META_KEY } from "../engram/types.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
-import { ENGRAM_SCHEDULE_MIGRATION_META_KEY } from "../engram/types.js";
 import { migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
@@ -19,8 +19,37 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "25",
+      value: "26",
     });
+    db.close();
+  });
+
+  it("stores several browser profiles per Project with one default", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    const now = "2026-07-23T10:00:00.000Z";
+
+    db.prepare(
+      `INSERT INTO project_browser_profiles
+         (project_id, profile_name, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(DEFAULT_PROJECT_ID, "first", 1, now, now);
+    db.prepare(
+      `INSERT INTO project_browser_profiles
+         (project_id, profile_name, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(DEFAULT_PROJECT_ID, "second", 0, now, now);
+
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO project_browser_profiles
+             (project_id, profile_name, is_default, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(DEFAULT_PROJECT_ID, "third", 1, now, now),
+    ).toThrow();
     db.close();
   });
 
@@ -230,7 +259,8 @@ describe("easy.db schema", () => {
 
     migrateEasyDb(db);
     expect(
-      db.prepare("SELECT value FROM easy_meta WHERE key = ?")
+      db
+        .prepare("SELECT value FROM easy_meta WHERE key = ?")
         .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
     ).toEqual({ value: "pending" });
     expect(
@@ -388,7 +418,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "25",
+      value: "26",
     });
     db.close();
   });
@@ -988,7 +1018,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "25",
+      value: "26",
     });
     db.close();
   });

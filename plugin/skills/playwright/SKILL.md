@@ -1,13 +1,30 @@
 ---
 name: playwright
-description: "Headless Chromium browser via Playwright. Use for screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
+description: "Managed browser profiles and headless Chromium via Playwright. Use for authenticated business tools, human-assisted login, screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
 tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, headless, chromium, playwright]
 metadata:
   {"openclaw": {"emoji": "🎭", "always": true}}
 disable-model-invocation: true
 ---
 
-# Playwright -- Headless Browser
+# Browser Profiles and Playwright
+
+## Managed browser profiles
+
+Use the built-in `browser` tool for persistent authenticated work. Named profiles retain cookies and site state across turns and restarts. Profiles are shared at instance level, while each Project can link several profiles and select one default.
+
+- Call `browser({action:"profiles"})` first when authenticated state may already exist. Omitting `profile` uses the current Project's default, then falls back to `openclaw`.
+- Create a new managed profile with `create_profile`, using a short lowercase name such as `client-wordpress`. The profile is linked to the current Project automatically; the first linked profile becomes its default. Set `makeDefault:true` to switch explicitly.
+- Use `link_profile` to share an existing profile with the current Project, or `set_default_profile` to link it and make it the default. An explicit `profile` always selects that profile regardless of Project.
+- Agents using one profile share its tabs and session state. Serialise work on that profile when two tasks could click or navigate at the same time. Use separate profiles for genuinely independent logged-in identities.
+- For a login that needs a person, load the `browser-login` child skill and follow its handoff procedure. It covers the exact instructions to give the user, 2FA, reconnection, expiry, completion and verification.
+- `delete_profile` removes the profile globally, including its browser data and all Project bindings. Use `unlink_profile` when only the current Project should stop using a shared profile.
+
+Normal agents can use the managed host profiles directly. A sandboxed agent may report that host browser control is disabled by policy. For a trusted sandboxed agent that is meant to use these shared profiles, the operator must enable `agents.defaults.sandbox.browser.allowHostControl` or the equivalent per-agent sandbox browser setting, then restart that agent's session. Load `config-browser` if configuration help is needed. This setting is not needed for an ordinary non-sandboxed agent.
+
+The noVNC link uses the tenant's existing `/v1` HTTPS route and WebSocket upgrade. It needs no public VNC port: the gateway proxies to loopback noVNC, which talks to loopback VNC and the headed Chromium display. Full operation lives in `browser-login`.
+
+## Playwright scripts
 
 > **Environment:** `playwright-core` is installed globally, not locally. Always run scripts with:
 > ```
@@ -164,5 +181,5 @@ Do **not** pass binary file contents as the `content` parameter -- use `source_p
 
 - **Always close the browser** in a `finally` block to avoid leaked processes.
 - **Set timeouts** for navigation: `page.goto(url, { timeout: 30000 })`.
-- **Headless only** -- there is no display server. Do not pass `headless: false`.
+- Keep standalone Playwright scripts headless. Use the managed browser's `start_login` handoff when a person needs a visible browser.
 - **Respect robots.txt and rate limits** when scraping external sites.

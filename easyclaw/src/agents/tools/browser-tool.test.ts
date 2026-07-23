@@ -2,6 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const browserClientMocks = vi.hoisted(() => ({
   browserCloseTab: vi.fn(async (..._args: unknown[]) => ({})),
+  browserCreateProfile: vi.fn(async (..._args: unknown[]) => ({
+    ok: true,
+    profile: "client-one",
+    cdpPort: 18801,
+    cdpUrl: "http://127.0.0.1:18801",
+    userDataDir: "/tmp/client-one",
+    color: "#123456",
+    isRemote: false,
+  })),
+  browserDeleteProfile: vi.fn(async (..._args: unknown[]) => ({
+    ok: true,
+    profile: "client-one",
+    deleted: true,
+  })),
   browserFocusTab: vi.fn(async (..._args: unknown[]) => ({})),
   browserOpenTab: vi.fn(async (..._args: unknown[]) => ({})),
   browserProfiles: vi.fn(
@@ -28,6 +42,55 @@ const browserClientMocks = vi.hoisted(() => ({
   browserTabs: vi.fn(async (..._args: unknown[]): Promise<Array<Record<string, unknown>>> => []),
 }));
 vi.mock("../../browser/client.js", () => browserClientMocks);
+
+const browserLoginMocks = vi.hoisted(() => ({
+  finishBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
+    ok: true,
+    profile: "client-one",
+    resumed: true,
+  })),
+  getBrowserLoginStatus: vi.fn((..._args: unknown[]) => null),
+  isBrowserLoginActive: vi.fn((..._args: unknown[]) => false),
+  startBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
+    active: true,
+    profile: "client-one",
+    mode: "local",
+    startedAt: "2026-07-23T10:00:00.000Z",
+    expiresAt: "2026-07-23T10:30:00.000Z",
+    path: "/v1/browser-login/token/",
+    url: "https://easy.example/v1/browser-login/token/",
+  })),
+}));
+vi.mock("../../browser/human-login.js", () => browserLoginMocks);
+
+const projectBrowserProfileMocks = vi.hoisted(() => ({
+  getProjectDefaultBrowserProfile: vi.fn((..._args: unknown[]): string | null => null),
+  linkProjectBrowserProfile: vi.fn(
+    (input: { projectId: string; profileName: string; makeDefault?: boolean }) => ({
+      projectId: input.projectId,
+      profileName: input.profileName,
+      isDefault: input.makeDefault === true,
+      createdAt: "2026-07-23T10:00:00.000Z",
+      updatedAt: "2026-07-23T10:00:00.000Z",
+    }),
+  ),
+  listProjectBrowserProfiles: vi.fn((..._args: unknown[]) => []),
+  removeBrowserProfileBindings: vi.fn((..._args: unknown[]) => 2),
+  setProjectDefaultBrowserProfile: vi.fn((projectId: string, profileName: string) => ({
+    projectId,
+    profileName,
+    isDefault: true,
+    createdAt: "2026-07-23T10:00:00.000Z",
+    updatedAt: "2026-07-23T10:00:00.000Z",
+  })),
+  unlinkProjectBrowserProfile: vi.fn((..._args: unknown[]) => true),
+}));
+vi.mock("../../projects/browser-profiles.js", () => projectBrowserProfileMocks);
+
+const projectStoreMocks = vi.hoisted(() => ({
+  getSessionProjectId: vi.fn((..._args: unknown[]) => "project-1"),
+}));
+vi.mock("../../projects/store.js", () => projectStoreMocks);
 
 const browserActionsMocks = vi.hoisted(() => ({
   browserAct: vi.fn(async () => ({ ok: true })),
@@ -150,6 +213,11 @@ function mockSingleBrowserProxyNode() {
 
 function resetBrowserToolMocks() {
   vi.clearAllMocks();
+  projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue(null);
+  projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValue([]);
+  projectStoreMocks.getSessionProjectId.mockReturnValue("project-1");
+  browserLoginMocks.getBrowserLoginStatus.mockReturnValue(null);
+  browserLoginMocks.isBrowserLoginActive.mockReturnValue(false);
   configMocks.loadConfig.mockReturnValue({ browser: {} });
   browserConfigMocks.resolveBrowserConfig.mockReturnValue({
     enabled: true,
@@ -163,6 +231,8 @@ function resetBrowserToolMocks() {
     browserArmDialog: browserActionsMocks.browserArmDialog as never,
     browserArmFileChooser: browserActionsMocks.browserArmFileChooser as never,
     browserCloseTab: browserClientMocks.browserCloseTab as never,
+    browserCreateProfile: browserClientMocks.browserCreateProfile as never,
+    browserDeleteProfile: browserClientMocks.browserDeleteProfile as never,
     browserFocusTab: browserClientMocks.browserFocusTab as never,
     browserNavigate: browserActionsMocks.browserNavigate as never,
     browserOpenTab: browserClientMocks.browserOpenTab as never,
@@ -172,9 +242,22 @@ function resetBrowserToolMocks() {
     browserStart: browserClientMocks.browserStart as never,
     browserStatus: browserClientMocks.browserStatus as never,
     browserStop: browserClientMocks.browserStop as never,
+    finishBrowserLogin: browserLoginMocks.finishBrowserLogin as never,
+    getBrowserLoginStatus: browserLoginMocks.getBrowserLoginStatus as never,
+    getProjectDefaultBrowserProfile:
+      projectBrowserProfileMocks.getProjectDefaultBrowserProfile as never,
+    getSessionProjectId: projectStoreMocks.getSessionProjectId as never,
     imageResultFromFile: toolCommonMocks.imageResultFromFile as never,
     loadConfig: configMocks.loadConfig as never,
     listNodes: nodesUtilsMocks.listNodes as never,
+    linkProjectBrowserProfile: projectBrowserProfileMocks.linkProjectBrowserProfile as never,
+    listProjectBrowserProfiles: projectBrowserProfileMocks.listProjectBrowserProfiles as never,
+    removeBrowserProfileBindings: projectBrowserProfileMocks.removeBrowserProfileBindings as never,
+    setProjectDefaultBrowserProfile:
+      projectBrowserProfileMocks.setProjectDefaultBrowserProfile as never,
+    startBrowserLogin: browserLoginMocks.startBrowserLogin as never,
+    unlinkProjectBrowserProfile: projectBrowserProfileMocks.unlinkProjectBrowserProfile as never,
+    isBrowserLoginActive: browserLoginMocks.isBrowserLoginActive as never,
     callGatewayTool: gatewayMocks.callGatewayTool as never,
     trackSessionBrowserTab: sessionTabRegistryMocks.trackSessionBrowserTab as never,
     untrackSessionBrowserTab: sessionTabRegistryMocks.untrackSessionBrowserTab as never,
@@ -221,6 +304,89 @@ async function runSnapshotToolCall(params: {
   const tool = createBrowserTool();
   await tool.execute?.("call-1", { action: "snapshot", target: "host", ...params });
 }
+
+describe("browser tool managed profiles", () => {
+  registerBrowserToolAfterEachReset();
+
+  it("uses the current Project's default profile when profile is omitted", async () => {
+    projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });
+
+    await tool.execute?.("call-1", { action: "snapshot", snapshotFormat: "ai" });
+
+    expect(projectStoreMocks.getSessionProjectId).toHaveBeenCalledWith("agent:main:aa:test");
+    expect(browserClientMocks.browserSnapshot).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ profile: "client-one" }),
+    );
+  });
+
+  it("creates a persistent profile and links it to the current Project", async () => {
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });
+
+    await tool.execute?.("call-1", {
+      action: "create_profile",
+      profile: "client-one",
+      makeDefault: true,
+    });
+
+    expect(browserClientMocks.browserCreateProfile).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ name: "client-one" }),
+    );
+    expect(projectBrowserProfileMocks.linkProjectBrowserProfile).toHaveBeenCalledWith({
+      projectId: "project-1",
+      profileName: "client-one",
+      makeDefault: true,
+    });
+  });
+
+  it("can share an existing profile by making it another Project's default", async () => {
+    browserClientMocks.browserProfiles.mockResolvedValueOnce([
+      { name: "shared", running: false, isDefault: false },
+    ]);
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });
+
+    await tool.execute?.("call-1", { action: "set_default_profile", profile: "shared" });
+
+    expect(projectBrowserProfileMocks.setProjectDefaultBrowserProfile).toHaveBeenCalledWith(
+      "project-1",
+      "shared",
+    );
+  });
+
+  it("starts and finishes a human login handoff for the same profile", async () => {
+    browserClientMocks.browserProfiles.mockResolvedValueOnce([
+      { name: "client-one", running: false, isDefault: false },
+    ]);
+    const tool = createBrowserTool();
+
+    await tool.execute?.("call-1", {
+      action: "start_login",
+      profile: "client-one",
+      startUrl: "https://accounts.example.test",
+    });
+    await tool.execute?.("call-2", { action: "finish_login", profile: "client-one" });
+
+    expect(browserLoginMocks.startBrowserLogin).toHaveBeenCalledWith({
+      profile: "client-one",
+      startUrl: "https://accounts.example.test",
+    });
+    expect(browserLoginMocks.finishBrowserLogin).toHaveBeenCalledWith({
+      profile: "client-one",
+      resumeAutomation: true,
+    });
+  });
+
+  it("blocks automation while a person owns the profile", async () => {
+    browserLoginMocks.isBrowserLoginActive.mockReturnValue(true);
+    const tool = createBrowserTool();
+
+    await expect(
+      tool.execute?.("call-1", { action: "snapshot", profile: "client-one" }),
+    ).rejects.toThrow(/finish_login before browser automation/i);
+  });
+});
 
 describe("browser tool snapshot maxChars", () => {
   registerBrowserToolAfterEachReset();

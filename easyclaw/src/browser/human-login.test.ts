@@ -1,0 +1,161 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket, { WebSocketServer } from "ws";
+import {
+  __testing,
+  finishBrowserLogin,
+  getBrowserLoginStatus,
+  handleBrowserLoginHttpRequest,
+  handleBrowserLoginUpgrade,
+  startBrowserLogin,
+} from "./human-login.js";
+
+const browserStart = vi.fn(async () => {});
+const browserStop = vi.fn(async () => {});
+const backendStop = vi.fn(async () => {});
+const startBackend = vi.fn(async () => ({
+  mode: "local" as const,
+  noVncPort: 1,
+  stop: backendStop,
+}));
+const loadConfig = vi.fn(() => ({
+  browser: {
+    enabled: true,
+    headless: true,
+    profiles: {
+      "client-one": { cdpPort: 18801, color: "#123456" },
+    },
+  },
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  __testing.setDepsForTest({
+    browserStart: browserStart as never,
+    browserStop: browserStop as never,
+    loadConfig: loadConfig as never,
+    startBackend: startBackend as never,
+  });
+});
+
+afterEach(async () => {
+  await __testing.reset();
+  __testing.setDepsForTest(null);
+});
+
+describe("human browser login", () => {
+  it("hands a managed profile to a person, then resumes automation", async () => {
+    const info = await startBrowserLogin({
+      profile: "client-one",
+      startUrl: "https://accounts.example.test",
+    });
+
+    expect(browserStop).toHaveBeenCalledWith(undefined, { profile: "client-one" });
+    expect(startBackend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profile: expect.objectContaining({ name: "client-one" }),
+        startUrl: "https://accounts.example.test",
+      }),
+    );
+    expect(info.path).toMatch(/^\/v1\/browser-login\/[A-Za-z0-9_-]+\/$/);
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({ active: true });
+
+    await expect(
+      finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
+    ).resolves.toEqual({ ok: true, profile: "client-one", resumed: true });
+    expect(backendStop).toHaveBeenCalledOnce();
+    expect(browserStart).toHaveBeenCalledWith(undefined, { profile: "client-one" });
+    expect(getBrowserLoginStatus("client-one")).toBeNull();
+  });
+
+  it("returns the same live handoff when start is repeated", async () => {
+    const first = await startBrowserLogin({ profile: "client-one" });
+    const second = await startBrowserLogin({ profile: "client-one" });
+
+    expect(second.path).toBe(first.path);
+    expect(startBackend).toHaveBeenCalledOnce();
+  });
+
+  it("proxies noVNC assets through the gateway path", async () => {
+    const upstream = createServer((req, res) => {
+      res.setHeader("Content-Type", "text/plain");
+      res.end(`upstream:${req.url}`);
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    startBackend.mockResolvedValueOnce({
+      mode: "local",
+      noVncPort: upstreamPort,
+      stop: backendStop,
+    });
+    const info = await startBrowserLogin({ profile: "client-one" });
+
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    try {
+      const redirect = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}`, {
+        redirect: "manual",
+      });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.get("location")).toContain("vnc.html?");
+      expect(redirect.headers.get("location")).toContain("path=v1%2Fbrowser-login%2F");
+
+      const asset = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/ui.js`);
+      expect(await asset.text()).toBe("upstream:/app/ui.js");
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it("proxies the noVNC WebSocket through the same gateway path", async () => {
+    const upstream = createServer();
+    const upstreamSockets = new WebSocketServer({ server: upstream });
+    upstreamSockets.on("connection", (socket) => {
+      socket.on("message", (message) => socket.send(`upstream:${String(message)}`));
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    startBackend.mockResolvedValueOnce({
+      mode: "local",
+      noVncPort: upstreamPort,
+      stop: backendStop,
+    });
+    const info = await startBrowserLogin({ profile: "client-one" });
+
+    const gateway = createServer();
+    gateway.on("upgrade", (req, socket, head) => {
+      if (!handleBrowserLoginUpgrade(req, socket, head)) socket.destroy();
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    const client = new WebSocket(
+      `ws://127.0.0.1:${gatewayPort}${info.path}websockify`,
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        client.once("open", () => resolve());
+        client.once("error", reject);
+      });
+      client.send("hello");
+      await expect(
+        new Promise<string>((resolve, reject) => {
+          client.once("message", (message) => resolve(String(message)));
+          client.once("error", reject);
+        }),
+      ).resolves.toBe("upstream:hello");
+    } finally {
+      client.close();
+      upstreamSockets.close();
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+});

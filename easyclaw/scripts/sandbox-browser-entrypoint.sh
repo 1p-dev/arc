@@ -32,6 +32,7 @@ NOVNC_PASSWORD="${OPENCLAW_BROWSER_NOVNC_PASSWORD:-}"
 DISABLE_GRAPHICS_FLAGS="${OPENCLAW_BROWSER_DISABLE_GRAPHICS_FLAGS:-1}"
 DISABLE_EXTENSIONS="${OPENCLAW_BROWSER_DISABLE_EXTENSIONS:-1}"
 RENDERER_PROCESS_LIMIT="${OPENCLAW_BROWSER_RENDERER_PROCESS_LIMIT:-2}"
+START_URL="${OPENCLAW_BROWSER_START_URL:-about:blank}"
 
 mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
 
@@ -94,7 +95,7 @@ if [[ "${ALLOW_NO_SANDBOX}" == "1" ]]; then
 fi
 
 dedupe_chrome_args
-chromium "${CHROME_ARGS[@]}" about:blank &
+chromium "${CHROME_ARGS[@]}" -- "${START_URL}" &
 
 for _ in $(seq 1 50); do
   if curl -sS --max-time 1 "http://127.0.0.1:${CHROME_CDP_PORT}/json/version" >/dev/null; then

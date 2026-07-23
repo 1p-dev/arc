@@ -86,6 +86,14 @@ export type ProjectLink = {
   mutable?: boolean;
 };
 
+export type ProjectBrowserProfile = {
+  projectId: string;
+  profileName: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type GlobalLink = {
   entityType: GlobalLinkEntityType;
   entityId: string;
@@ -235,6 +243,8 @@ export type ProjectsBackupState = {
     priority: number;
     createdAt: string;
   }>;
+  /** Optional for snapshots created before project browser profile bindings existed. */
+  browserProfiles?: ProjectBrowserProfile[];
   /** Optional for snapshots created before global resource links existed. */
   globalLinks?: GlobalLink[];
 };

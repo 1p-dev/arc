@@ -10,6 +10,10 @@ import type { TlsOptions } from "node:tls";
 import type { WebSocketServer } from "ws";
 import { handleSlackHttpRequest } from "../../extensions/slack/api.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
+import {
+  handleBrowserLoginHttpRequest,
+  handleBrowserLoginUpgrade,
+} from "../browser/human-login.js";
 import { CANVAS_WS_PATH, handleA2uiHttpRequest } from "../canvas-host/a2ui.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { loadConfig } from "../config/config.js";
@@ -1030,6 +1034,10 @@ export function createGatewayHttpServer(opts: {
           run: () => handleHooksRequest(req, res),
         },
         {
+          name: "browser-login",
+          run: () => Promise.resolve(handleBrowserLoginHttpRequest(req, res)),
+        },
+        {
           name: "tools-invoke",
           run: () =>
             handleToolsInvokeHttpRequest(req, res, {
@@ -1275,6 +1283,9 @@ export function attachGatewayUpgradeHandler(opts: {
       }
       if (scopedCanvas.rewrittenUrl) {
         req.url = scopedCanvas.rewrittenUrl;
+      }
+      if (handleBrowserLoginUpgrade(req, socket, head)) {
+        return;
       }
       if (canvasHost) {
         const url = new URL(req.url ?? "/", "http://localhost");

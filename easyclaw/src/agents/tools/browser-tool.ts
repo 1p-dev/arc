@@ -9,6 +9,8 @@ import {
 } from "../../browser/client-actions.js";
 import {
   browserCloseTab,
+  browserCreateProfile,
+  browserDeleteProfile,
   browserFocusTab,
   browserOpenTab,
   browserProfiles,
@@ -17,6 +19,12 @@ import {
   browserStop,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
+import {
+  finishBrowserLogin,
+  getBrowserLoginStatus,
+  isBrowserLoginActive,
+  startBrowserLogin,
+} from "../../browser/human-login.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
@@ -25,6 +33,15 @@ import {
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
 import { loadConfig } from "../../config/config.js";
+import {
+  getProjectDefaultBrowserProfile,
+  linkProjectBrowserProfile,
+  listProjectBrowserProfiles,
+  removeBrowserProfileBindings,
+  setProjectDefaultBrowserProfile,
+  unlinkProjectBrowserProfile,
+} from "../../projects/browser-profiles.js";
+import { getSessionProjectId } from "../../projects/store.js";
 import {
   executeActAction,
   executeConsoleAction,
@@ -46,6 +63,8 @@ const browserToolDeps = {
   browserArmDialog,
   browserArmFileChooser,
   browserCloseTab,
+  browserCreateProfile,
+  browserDeleteProfile,
   browserFocusTab,
   browserNavigate,
   browserOpenTab,
@@ -55,9 +74,20 @@ const browserToolDeps = {
   browserStart,
   browserStatus,
   browserStop,
+  finishBrowserLogin,
+  getBrowserLoginStatus,
+  getProjectDefaultBrowserProfile,
+  getSessionProjectId,
   imageResultFromFile,
   loadConfig,
   listNodes,
+  linkProjectBrowserProfile,
+  listProjectBrowserProfiles,
+  removeBrowserProfileBindings,
+  setProjectDefaultBrowserProfile,
+  startBrowserLogin,
+  unlinkProjectBrowserProfile,
+  isBrowserLoginActive,
   callGatewayTool,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
@@ -70,6 +100,8 @@ export const __testing = {
       browserArmDialog: typeof browserArmDialog;
       browserArmFileChooser: typeof browserArmFileChooser;
       browserCloseTab: typeof browserCloseTab;
+      browserCreateProfile: typeof browserCreateProfile;
+      browserDeleteProfile: typeof browserDeleteProfile;
       browserFocusTab: typeof browserFocusTab;
       browserNavigate: typeof browserNavigate;
       browserOpenTab: typeof browserOpenTab;
@@ -79,9 +111,20 @@ export const __testing = {
       browserStart: typeof browserStart;
       browserStatus: typeof browserStatus;
       browserStop: typeof browserStop;
+      finishBrowserLogin: typeof finishBrowserLogin;
+      getBrowserLoginStatus: typeof getBrowserLoginStatus;
+      getProjectDefaultBrowserProfile: typeof getProjectDefaultBrowserProfile;
+      getSessionProjectId: typeof getSessionProjectId;
       imageResultFromFile: typeof imageResultFromFile;
       loadConfig: typeof loadConfig;
       listNodes: typeof listNodes;
+      linkProjectBrowserProfile: typeof linkProjectBrowserProfile;
+      listProjectBrowserProfiles: typeof listProjectBrowserProfiles;
+      removeBrowserProfileBindings: typeof removeBrowserProfileBindings;
+      setProjectDefaultBrowserProfile: typeof setProjectDefaultBrowserProfile;
+      startBrowserLogin: typeof startBrowserLogin;
+      unlinkProjectBrowserProfile: typeof unlinkProjectBrowserProfile;
+      isBrowserLoginActive: typeof isBrowserLoginActive;
       callGatewayTool: typeof callGatewayTool;
       trackSessionBrowserTab: typeof trackSessionBrowserTab;
       untrackSessionBrowserTab: typeof untrackSessionBrowserTab;
@@ -92,6 +135,8 @@ export const __testing = {
     browserToolDeps.browserArmFileChooser =
       overrides?.browserArmFileChooser ?? browserArmFileChooser;
     browserToolDeps.browserCloseTab = overrides?.browserCloseTab ?? browserCloseTab;
+    browserToolDeps.browserCreateProfile = overrides?.browserCreateProfile ?? browserCreateProfile;
+    browserToolDeps.browserDeleteProfile = overrides?.browserDeleteProfile ?? browserDeleteProfile;
     browserToolDeps.browserFocusTab = overrides?.browserFocusTab ?? browserFocusTab;
     browserToolDeps.browserNavigate = overrides?.browserNavigate ?? browserNavigate;
     browserToolDeps.browserOpenTab = overrides?.browserOpenTab ?? browserOpenTab;
@@ -102,9 +147,27 @@ export const __testing = {
     browserToolDeps.browserStart = overrides?.browserStart ?? browserStart;
     browserToolDeps.browserStatus = overrides?.browserStatus ?? browserStatus;
     browserToolDeps.browserStop = overrides?.browserStop ?? browserStop;
+    browserToolDeps.finishBrowserLogin = overrides?.finishBrowserLogin ?? finishBrowserLogin;
+    browserToolDeps.getBrowserLoginStatus =
+      overrides?.getBrowserLoginStatus ?? getBrowserLoginStatus;
+    browserToolDeps.getProjectDefaultBrowserProfile =
+      overrides?.getProjectDefaultBrowserProfile ?? getProjectDefaultBrowserProfile;
+    browserToolDeps.getSessionProjectId = overrides?.getSessionProjectId ?? getSessionProjectId;
     browserToolDeps.imageResultFromFile = overrides?.imageResultFromFile ?? imageResultFromFile;
     browserToolDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserToolDeps.listNodes = overrides?.listNodes ?? listNodes;
+    browserToolDeps.linkProjectBrowserProfile =
+      overrides?.linkProjectBrowserProfile ?? linkProjectBrowserProfile;
+    browserToolDeps.listProjectBrowserProfiles =
+      overrides?.listProjectBrowserProfiles ?? listProjectBrowserProfiles;
+    browserToolDeps.removeBrowserProfileBindings =
+      overrides?.removeBrowserProfileBindings ?? removeBrowserProfileBindings;
+    browserToolDeps.setProjectDefaultBrowserProfile =
+      overrides?.setProjectDefaultBrowserProfile ?? setProjectDefaultBrowserProfile;
+    browserToolDeps.startBrowserLogin = overrides?.startBrowserLogin ?? startBrowserLogin;
+    browserToolDeps.unlinkProjectBrowserProfile =
+      overrides?.unlinkProjectBrowserProfile ?? unlinkProjectBrowserProfile;
+    browserToolDeps.isBrowserLoginActive = overrides?.isBrowserLoginActive ?? isBrowserLoginActive;
     browserToolDeps.callGatewayTool = overrides?.callGatewayTool ?? callGatewayTool;
     browserToolDeps.trackSessionBrowserTab =
       overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
@@ -365,6 +428,29 @@ function shouldPreferHostForProfile(profileName: string | undefined) {
   return capabilities.usesChromeMcp;
 }
 
+const BROWSER_PROFILE_ADMIN_ACTIONS = new Set([
+  "create_profile",
+  "delete_profile",
+  "link_profile",
+  "unlink_profile",
+  "set_default_profile",
+  "start_login",
+  "login_status",
+  "finish_login",
+]);
+
+function requireProfileName(profile: string | undefined): string {
+  if (!profile) throw new Error("profile required");
+  return profile.toLowerCase();
+}
+
+async function assertHostBrowserProfile(profile: string): Promise<void> {
+  const profiles = await browserToolDeps.browserProfiles(undefined);
+  if (!profiles.some((entry) => entry.name === profile)) {
+    throw new Error(`browser profile "${profile}" was not found`);
+  }
+}
+
 export function createBrowserTool(opts?: {
   sandboxBridgeUrl?: string;
   allowHostControl?: boolean;
@@ -377,8 +463,11 @@ export function createBrowserTool(opts?: {
     label: "Browser",
     name: "browser",
     description: [
-      "Control the browser via OpenClaw's browser control server (status/start/stop/profiles/tabs/open/snapshot/screenshot/actions).",
-      "Browser choice: omit profile by default for the isolated OpenClaw-managed browser (`openclaw`).",
+      "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
+      "Omit profile to use this Project's default browser profile, falling back to `openclaw`.",
+      "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
+      "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
+      "Use start_login to give a person a noVNC link for the same profile, then finish_login before automation continues.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
@@ -391,12 +480,118 @@ export function createBrowserTool(opts?: {
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
-      const profile = readStringParam(params, "profile");
+      const explicitProfile = readStringParam(params, "profile");
       const requestedNode = readStringParam(params, "node");
       let target = readStringParam(params, "target") as "sandbox" | "host" | "node" | undefined;
+      const projectId = browserToolDeps.getSessionProjectId(opts?.agentSessionKey ?? "");
+      const projectDefaultProfile =
+        browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
+      let profile = explicitProfile;
+      if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
+        profile = projectDefaultProfile;
+        if (profile && !target) target = "host";
+      }
 
       if (requestedNode && target && target !== "node") {
         throw new Error('node is only supported with target="node".');
+      }
+      if (BROWSER_PROFILE_ADMIN_ACTIONS.has(action)) {
+        if (requestedNode || target === "node" || target === "sandbox") {
+          throw new Error(`${action} only supports the host browser.`);
+        }
+        if (opts?.allowHostControl === false) {
+          throw new Error("Host browser control is disabled by sandbox policy.");
+        }
+        target = "host";
+      }
+
+      if (action === "create_profile") {
+        const name = requireProfileName(explicitProfile);
+        const result = await browserToolDeps.browserCreateProfile(undefined, {
+          name,
+          color: readStringParam(params, "color"),
+          cdpUrl: readStringParam(params, "cdpUrl"),
+          userDataDir: readStringParam(params, "userDataDir"),
+          driver:
+            params.driver === "existing-session"
+              ? "existing-session"
+              : params.driver === "openclaw"
+                ? "openclaw"
+                : undefined,
+        });
+        const binding = browserToolDeps.linkProjectBrowserProfile({
+          projectId,
+          profileName: name,
+          makeDefault: params.makeDefault === true,
+        });
+        return jsonResult({ ...result, projectId, binding });
+      }
+      if (action === "delete_profile") {
+        const name = requireProfileName(explicitProfile);
+        if (browserToolDeps.isBrowserLoginActive(name)) {
+          throw new Error(
+            `finish the human login session for profile "${name}" before deleting it`,
+          );
+        }
+        const result = await browserToolDeps.browserDeleteProfile(undefined, name);
+        const bindingsRemoved = browserToolDeps.removeBrowserProfileBindings(name);
+        return jsonResult({ ...result, bindingsRemoved });
+      }
+      if (action === "link_profile" || action === "set_default_profile") {
+        const name = requireProfileName(explicitProfile);
+        await assertHostBrowserProfile(name);
+        const binding =
+          action === "set_default_profile"
+            ? browserToolDeps.setProjectDefaultBrowserProfile(projectId, name)
+            : browserToolDeps.linkProjectBrowserProfile({
+                projectId,
+                profileName: name,
+                makeDefault: params.makeDefault === true,
+              });
+        return jsonResult({ ok: true, projectId, binding });
+      }
+      if (action === "unlink_profile") {
+        const name = requireProfileName(explicitProfile);
+        return jsonResult({
+          ok: true,
+          projectId,
+          profile: name,
+          unlinked: browserToolDeps.unlinkProjectBrowserProfile(projectId, name),
+        });
+      }
+      if (action === "start_login") {
+        const name = requireProfileName(profile ?? "openclaw");
+        await assertHostBrowserProfile(name);
+        return jsonResult(
+          await browserToolDeps.startBrowserLogin({
+            profile: name,
+            startUrl:
+              readStringParam(params, "startUrl") ??
+              readStringParam(params, "targetUrl") ??
+              readStringParam(params, "url"),
+          }),
+        );
+      }
+      if (action === "login_status") {
+        const name = requireProfileName(profile ?? "openclaw");
+        return jsonResult(
+          browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name },
+        );
+      }
+      if (action === "finish_login") {
+        const name = requireProfileName(profile ?? "openclaw");
+        return jsonResult(
+          await browserToolDeps.finishBrowserLogin({
+            profile: name,
+            resumeAutomation: params.resumeAutomation !== false,
+          }),
+        );
+      }
+
+      if (action !== "profiles" && profile && browserToolDeps.isBrowserLoginActive(profile)) {
+        throw new Error(
+          `profile "${profile}" is in a human login session; use finish_login before browser automation`,
+        );
       }
       // User-browser profiles (existing-session) are host-only.
       const isUserBrowserProfile = shouldPreferHostForProfile(profile);
@@ -507,7 +702,14 @@ export function createBrowserTool(opts?: {
             });
             return jsonResult(result);
           }
-          return jsonResult({ profiles: await browserToolDeps.browserProfiles(baseUrl) });
+          return jsonResult({
+            profiles: await browserToolDeps.browserProfiles(baseUrl),
+            project: {
+              id: projectId,
+              defaultProfile: projectDefaultProfile ?? null,
+              profiles: browserToolDeps.listProjectBrowserProfiles(projectId),
+            },
+          });
         case "tabs":
           return await executeTabsAction({ baseUrl, profile, proxyRequest });
         case "open": {

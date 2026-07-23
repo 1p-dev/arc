@@ -19,6 +19,7 @@ import {
   type GlobalLinkEntityType,
   type Project,
   type ProjectAvatar,
+  type ProjectBrowserProfile,
   type ProjectGraphApplyInput,
   type ProjectGraphGlobalLink,
   type ProjectGraphScope,
@@ -52,6 +53,7 @@ export type {
   GlobalLinkEntityType,
   Project,
   ProjectAvatar,
+  ProjectBrowserProfile,
   ProjectLocalIconName,
   ProjectGraphApplyInput,
   ProjectGraphGlobalLink,
@@ -1586,6 +1588,19 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     priority: number;
     created_at: string;
   }>;
+  const browserProfiles = db
+    .prepare(
+      `SELECT project_id, profile_name, is_default, created_at, updated_at
+       FROM project_browser_profiles
+       ORDER BY project_id, is_default DESC, profile_name`,
+    )
+    .all() as Array<{
+    project_id: string;
+    profile_name: string;
+    is_default: number;
+    created_at: string;
+    updated_at: string;
+  }>;
   const globalLinks = db
     .prepare(
       `SELECT entity_type, entity_id, access, created_at, updated_at
@@ -1624,6 +1639,13 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       priority: row.priority,
       createdAt: row.created_at,
     })),
+    browserProfiles: browserProfiles.map((row) => ({
+      projectId: row.project_id,
+      profileName: row.profile_name,
+      isDefault: row.is_default === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })),
     globalLinks: globalLinks.map(globalLinkFromRow),
   };
 }
@@ -1639,11 +1661,13 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     !Array.isArray(state.links) ||
     !Array.isArray(state.sessions) ||
     (state.projectFoldSources !== undefined && !Array.isArray(state.projectFoldSources)) ||
+    (state.browserProfiles !== undefined && !Array.isArray(state.browserProfiles)) ||
     (state.globalLinks !== undefined && !Array.isArray(state.globalLinks))
   ) {
     throw new Error("invalid_projects_backup");
   }
   const projectFoldSources = state.projectFoldSources ?? [];
+  const browserProfiles = state.browserProfiles ?? [];
   const projectIds = new Set<string>();
   const projectNames = new Set<string>();
   const projectDefaultWorkspaceIds = new Map<string, string>();
@@ -1713,6 +1737,20 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
       throw new Error("project_fold_source_source_missing");
     }
   }
+  const defaultBrowserProjects = new Set<string>();
+  for (const binding of browserProfiles) {
+    const projectId = assertProjectId(binding?.projectId);
+    if (!projectIds.has(projectId)) throw new Error("project_browser_profile_project_missing");
+    nonEmpty(binding?.profileName, "browser_profile_required");
+    if (typeof binding?.isDefault !== "boolean") throw new Error("invalid_browser_profile_default");
+    nonEmpty(binding?.createdAt, "browser_profile_created_at_required");
+    nonEmpty(binding?.updatedAt, "browser_profile_updated_at_required");
+    if (binding.isDefault) {
+      if (defaultBrowserProjects.has(projectId))
+        throw new Error("multiple_default_browser_profiles");
+      defaultBrowserProjects.add(projectId);
+    }
+  }
   for (const link of state.globalLinks ?? []) {
     const entityType = assertGlobalLinkEntityType(link?.entityType);
     const entityId = nonEmpty(link?.entityId, "project_entity_id_required");
@@ -1759,6 +1797,20 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         edge.sourceId.trim(),
         edge.priority,
         edge.createdAt.trim(),
+      );
+    }
+    const insertBrowserProfile = db.prepare(
+      `INSERT INTO project_browser_profiles
+         (project_id, profile_name, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    for (const binding of browserProfiles) {
+      insertBrowserProfile.run(
+        binding.projectId.trim(),
+        binding.profileName.trim().toLowerCase(),
+        binding.isDefault ? 1 : 0,
+        binding.createdAt.trim(),
+        binding.updatedAt.trim(),
       );
     }
     const insertLink = db.prepare(

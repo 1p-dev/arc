@@ -15,7 +15,8 @@ import {
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
 const ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION = 25;
-const EASY_DB_SCHEMA_VERSION = ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION;
+const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
+const EASY_DB_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -582,6 +583,20 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_projects_name ON projects(name COLLATE NOCASE);
+
+    CREATE TABLE IF NOT EXISTS project_browser_profiles (
+      project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      profile_name TEXT NOT NULL CHECK (length(trim(profile_name)) > 0),
+      is_default  INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+      created_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL,
+      PRIMARY KEY (project_id, profile_name)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_browser_profiles_default
+      ON project_browser_profiles(project_id) WHERE is_default = 1;
+    CREATE INDEX IF NOT EXISTS idx_project_browser_profiles_profile
+      ON project_browser_profiles(profile_name, project_id);
 
     CREATE TABLE IF NOT EXISTS project_links (
       project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
