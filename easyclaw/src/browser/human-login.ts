@@ -334,6 +334,43 @@ async function waitForPort(port: number, timeoutMs = 10_000): Promise<void> {
   throw new Error(`timed out waiting for browser login port ${port}`);
 }
 
+async function waitForNoVncHttp(port: number, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ready = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (value: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const request = requestHttp(
+        {
+          host: "127.0.0.1",
+          port,
+          method: "GET",
+          path: "/vnc.html",
+        },
+        (response) => {
+          const statusCode = response.statusCode ?? 0;
+          response.resume();
+          response.once("end", () => finish(statusCode >= 200 && statusCode < 400));
+          response.once("aborted", () => finish(false));
+        },
+      );
+      request.setTimeout(500, () => {
+        request.destroy();
+        finish(false);
+      });
+      request.once("error", () => finish(false));
+      request.end();
+    });
+    if (ready) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timed out waiting for browser login HTTP service on port ${port}`);
+}
+
 function stopChild(child: ChildProcess | null | undefined): void {
   const pid = child?.pid;
   if (typeof pid === "number" && pid > 0 && child?.exitCode === null) {
@@ -417,7 +454,7 @@ async function startLocalBrowserLoginBackend(params: {
       `127.0.0.1:${noVncPort}`,
       `127.0.0.1:${vncPort}`,
     ]);
-    await waitForPort(noVncPort);
+    await waitForNoVncHttp(noVncPort);
     return {
       mode: "local",
       noVncPort,
@@ -515,7 +552,7 @@ async function startDockerBrowserLoginBackend(params: {
       if (!noVncPort) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
-    await waitForPort(noVncPort, 15_000);
+    await waitForNoVncHttp(noVncPort, 15_000);
     return {
       mode: "docker",
       noVncPort,
@@ -546,6 +583,7 @@ async function startBrowserLoginBackend(params: {
 }
 
 export const __testing = {
+  waitForNoVncHttp,
   setDepsForTest(
     overrides: Partial<{
       browserStart: typeof browserStart;

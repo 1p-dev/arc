@@ -45,6 +45,27 @@ afterEach(async () => {
 });
 
 describe("human browser login", () => {
+  it("waits for noVNC HTTP assets instead of accepting an open port", async () => {
+    let attempts = 0;
+    const upstream = createServer((_req, res) => {
+      attempts += 1;
+      if (attempts < 3) {
+        res.statusCode = 503;
+        res.end("starting");
+        return;
+      }
+      res.end("ready");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    try {
+      await expect(__testing.waitForNoVncHttp(upstreamPort, 2_000)).resolves.toBeUndefined();
+      expect(attempts).toBe(3);
+    } finally {
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
   it("hands a managed profile to a person, then resumes automation", async () => {
     const info = await startBrowserLogin({
       profile: "client-one",
@@ -136,9 +157,7 @@ describe("human browser login", () => {
     });
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     const gatewayPort = (gateway.address() as AddressInfo).port;
-    const client = new WebSocket(
-      `ws://127.0.0.1:${gatewayPort}${info.path}websockify`,
-    );
+    const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}${info.path}websockify`);
     try {
       await new Promise<void>((resolve, reject) => {
         client.once("open", () => resolve());
