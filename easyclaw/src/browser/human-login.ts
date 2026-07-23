@@ -6,6 +6,7 @@ import net from "node:net";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
+import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { launchOpenClawChrome, resolveOpenClawUserDataDir, stopOpenClawChrome } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
@@ -225,7 +226,6 @@ async function notifyBrowserLoginHandBack(params: {
   profile: string;
   idempotencyKey: string;
 }): Promise<void> {
-  const { createPluginRuntime } = await import("../plugins/runtime/index.js");
   const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
   await runtime.sessionInput.deliver({
     sessionKey: params.sessionKey,
