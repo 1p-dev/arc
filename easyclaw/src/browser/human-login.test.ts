@@ -1,5 +1,8 @@
+import fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import type { BrowserTab } from "./client.js";
@@ -60,6 +63,34 @@ afterEach(async () => {
 });
 
 describe("human browser login", () => {
+  it("runs Docker handoffs with the same browser executable as normal automation", () => {
+    const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-runtime-"));
+    const executablePath = path.join(runtimeRoot, "chrome");
+    fs.writeFileSync(executablePath, "browser");
+    try {
+      const runtime = __testing.resolveDockerBrowserRuntime({ executablePath } as never, "linux");
+      const args = __testing.buildDockerBrowserLoginArgs({
+        profile: { name: "client-one", cdpPort: 18801 } as never,
+        image: "easy-browser-login:test",
+        userDataDir: "/data/browser/client-one",
+        containerName: "easy-browser-login-test",
+        profileLabel: "easy.browser-login.profile=client-one",
+        noVncPassword: "a1B2c3D4",
+        runtime,
+      });
+
+      expect(runtime).toEqual({
+        hostDirectory: fs.realpathSync(runtimeRoot),
+        containerExecutablePath: "/opt/easy-browser-runtime/chrome",
+      });
+      expect(args).toContain("OPENCLAW_BROWSER_EXECUTABLE_PATH=/opt/easy-browser-runtime/chrome");
+      expect(args).toContain(`${fs.realpathSync(runtimeRoot)}:/opt/easy-browser-runtime:ro`);
+      expect(args).toContain("/data/browser/client-one:/home/sandbox/.chrome");
+    } finally {
+      fs.rmSync(runtimeRoot, { recursive: true, force: true });
+    }
+  });
+
   it("stops the Docker handoff gracefully so Chromium can flush its profile", async () => {
     const run = vi.fn(async () => "container-id");
 

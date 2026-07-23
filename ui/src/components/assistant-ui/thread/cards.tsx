@@ -990,7 +990,7 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     return (
       <SystemNoticeStrip
         severity="info"
-        text="Browser control returned to the agent"
+        text="Operator finished the browser step"
         detail={text}
         headline
         role="status"

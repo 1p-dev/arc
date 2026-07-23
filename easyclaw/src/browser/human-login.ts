@@ -3,11 +3,13 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { request as requestHttp, type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
+import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
+import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import { launchOpenClawChrome, resolveOpenClawUserDataDir, stopOpenClawChrome } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
@@ -35,6 +37,7 @@ const LOGIN_PATH_PREFIX = "/v1/browser-login";
 const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
 const LOGIN_SCREEN_WIDTH = 1440;
 const LOGIN_SCREEN_HEIGHT = 900;
+const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -424,7 +427,7 @@ async function notifyBrowserLoginHandBack(params: {
     input: {
       kind: "system",
       type: "browser-handback",
-      text: `The user has handed browser control back. Continue the task now using managed browser profile "${params.profile}". Check the current page state before acting.`,
+      text: `The user has finished their browser step and signalled that automation may interact again using managed browser profile "${params.profile}". Check the current page state before acting.`,
       data: {
         source: "browser-login",
         event: "hand-back",
@@ -933,7 +936,87 @@ async function stopDockerBrowserLoginContainer(
   }
 }
 
+function resolveDockerBrowserRuntime(
+  resolved: ResolvedBrowserConfig,
+  platform: NodeJS.Platform = process.platform,
+): {
+  hostDirectory: string;
+  containerExecutablePath: string;
+} {
+  if (platform !== "linux") {
+    throw new Error("Docker-backed browser login requires a Linux host browser runtime");
+  }
+  const executable = resolveBrowserExecutableForPlatform(resolved, platform);
+  if (!executable) {
+    throw new Error("Docker-backed browser login could not resolve the managed browser executable");
+  }
+  const executablePath = fs.realpathSync(executable.path);
+  const stat = fs.statSync(executablePath);
+  if (!stat.isFile()) {
+    throw new Error(`managed browser executable is not a file: ${executablePath}`);
+  }
+  fs.accessSync(executablePath, fs.constants.X_OK);
+  return {
+    hostDirectory: path.dirname(executablePath),
+    containerExecutablePath: path.posix.join(
+      DOCKER_BROWSER_RUNTIME_DIR,
+      path.basename(executablePath),
+    ),
+  };
+}
+
+function buildDockerBrowserLoginArgs(params: {
+  profile: ResolvedBrowserProfile;
+  startUrl?: string;
+  image: string;
+  userDataDir: string;
+  containerName: string;
+  profileLabel: string;
+  noVncPassword: string;
+  runtime: ReturnType<typeof resolveDockerBrowserRuntime>;
+}): string[] {
+  return [
+    "run",
+    "-d",
+    "--rm",
+    "--name",
+    params.containerName,
+    "--label",
+    params.profileLabel,
+    "-e",
+    "OPENCLAW_BROWSER_HEADLESS=0",
+    "-e",
+    "OPENCLAW_BROWSER_ENABLE_NOVNC=1",
+    "-e",
+    "OPENCLAW_BROWSER_NO_SANDBOX=1",
+    "-e",
+    "OPENCLAW_BROWSER_HOME=/home/sandbox",
+    "-e",
+    "OPENCLAW_BROWSER_CDP_PORT=9222",
+    "-e",
+    `OPENCLAW_BROWSER_EXECUTABLE_PATH=${params.runtime.containerExecutablePath}`,
+    "-e",
+    `${NOVNC_PASSWORD_ENV_KEY}=${params.noVncPassword}`,
+    "-e",
+    `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
+    "-e",
+    `OPENCLAW_BROWSER_SCREEN_WIDTH=${LOGIN_SCREEN_WIDTH}`,
+    "-e",
+    `OPENCLAW_BROWSER_SCREEN_HEIGHT=${LOGIN_SCREEN_HEIGHT}`,
+    "-p",
+    "127.0.0.1::6080",
+    "-p",
+    `127.0.0.1:${params.profile.cdpPort}:9222`,
+    "-v",
+    `${params.runtime.hostDirectory}:${DOCKER_BROWSER_RUNTIME_DIR}:ro`,
+    "-v",
+    `${params.userDataDir}:/home/sandbox/.chrome`,
+    params.image,
+  ];
+}
+
 async function startDockerBrowserLoginBackend(params: {
+  resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
   startUrl?: string;
   image: string;
@@ -954,40 +1037,17 @@ async function startDockerBrowserLoginBackend(params: {
   purgeStaleChromiumProcessSingleton(userDataDir);
   const containerName = `easy-browser-login-${randomBytes(8).toString("hex")}`;
   const noVncPassword = generateNoVncPassword(); // secret-scan-ok -- generated for this handoff only
-  const args = [
-    "run",
-    "-d",
-    "--rm",
-    "--name",
+  const runtime = resolveDockerBrowserRuntime(params.resolved);
+  const args = buildDockerBrowserLoginArgs({
+    profile: params.profile,
+    startUrl: params.startUrl,
+    image: params.image,
+    userDataDir,
     containerName,
-    "--label",
     profileLabel,
-    "-e",
-    "OPENCLAW_BROWSER_HEADLESS=0",
-    "-e",
-    "OPENCLAW_BROWSER_ENABLE_NOVNC=1",
-    "-e",
-    "OPENCLAW_BROWSER_NO_SANDBOX=1",
-    "-e",
-    "OPENCLAW_BROWSER_HOME=/home/sandbox",
-    "-e",
-    "OPENCLAW_BROWSER_CDP_PORT=9222",
-    "-e",
-    `${NOVNC_PASSWORD_ENV_KEY}=${noVncPassword}`,
-    "-e",
-    `OPENCLAW_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
-    "-e",
-    `OPENCLAW_BROWSER_SCREEN_WIDTH=${LOGIN_SCREEN_WIDTH}`,
-    "-e",
-    `OPENCLAW_BROWSER_SCREEN_HEIGHT=${LOGIN_SCREEN_HEIGHT}`,
-    "-p",
-    "127.0.0.1::6080",
-    "-p",
-    `127.0.0.1:${params.profile.cdpPort}:9222`,
-    "-v",
-    `${userDataDir}:/home/sandbox/.chrome`,
-    params.image,
-  ];
+    noVncPassword,
+    runtime,
+  });
   const containerId = await runCommand(docker, args, 30_000);
   try {
     let noVncPort = 0;
@@ -1022,6 +1082,7 @@ async function startBrowserLoginBackend(params: {
   const dockerImage = process.env.EASY_BROWSER_LOGIN_DOCKER_IMAGE?.trim();
   if (dockerImage) {
     return await startDockerBrowserLoginBackend({
+      resolved: params.resolved,
       profile: params.profile,
       startUrl: params.startUrl,
       image: dockerImage,
@@ -1031,6 +1092,8 @@ async function startBrowserLoginBackend(params: {
 }
 
 export const __testing = {
+  buildDockerBrowserLoginArgs,
+  resolveDockerBrowserRuntime,
   stopDockerBrowserLoginContainer,
   waitForNoVncHttp,
   setDepsForTest(

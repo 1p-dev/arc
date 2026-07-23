@@ -386,8 +386,8 @@ export default function UrlPreviewPane({
                 onClick={() => void handleHandBack()}
                 disabled={handingBack}
                 className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
-                title={handBackError ?? "Hand browser control back to the agent"}
-                aria-label="Hand back to agent"
+                title={handBackError ?? "Tell the agent this browser step is done"}
+                aria-label="Tell agent browser step is done"
               >
                 {handingBack ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

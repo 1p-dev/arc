@@ -106,7 +106,7 @@ describe("UrlPreviewPane", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Hand back to agent" }));
+      fireEvent.click(screen.getByRole("button", { name: "Tell agent browser step is done" }));
       await Promise.resolve();
     });
 
@@ -125,7 +125,9 @@ describe("UrlPreviewPane", () => {
       />,
     );
 
-    expect(screen.queryByRole("button", { name: "Hand back to agent" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Tell agent browser step is done" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Paste into browser" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy from browser" })).not.toBeInTheDocument();
   });

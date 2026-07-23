@@ -423,13 +423,22 @@ describe("browser tool managed profiles", () => {
     expect(browserLoginMocks.touchBrowserObserve).toHaveBeenCalledWith("client-one");
   });
 
-  it("blocks automation while a person owns the profile", async () => {
+  it("keeps inspection available but blocks interaction while a person uses the profile", async () => {
     browserLoginMocks.isBrowserLoginActive.mockReturnValue(true);
     const tool = createBrowserTool();
 
     await expect(
       tool.execute?.("call-1", { action: "snapshot", profile: "client-one" }),
-    ).rejects.toThrow(/finish_login before browser automation/i);
+    ).resolves.toBeDefined();
+    expect(browserClientMocks.browserSnapshot).toHaveBeenCalled();
+
+    await expect(
+      tool.execute?.("call-2", {
+        action: "open",
+        profile: "client-one",
+        url: "https://example.test",
+      }),
+    ).rejects.toThrow(/browser interaction waits for hand-back or finish_login/i);
   });
 });
 

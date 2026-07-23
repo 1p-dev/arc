@@ -448,6 +448,15 @@ const BROWSER_PROFILE_ADMIN_ACTIONS = new Set([
   "finish_login",
 ]);
 
+const BROWSER_HUMAN_CONTROL_INSPECTION_ACTIONS = new Set([
+  "status",
+  "profiles",
+  "tabs",
+  "snapshot",
+  "screenshot",
+  "console",
+]);
+
 function requireProfileName(profile: string | undefined): string {
   if (!profile) throw new Error("profile required");
   return profile.toLowerCase();
@@ -479,7 +488,7 @@ export function createBrowserTool(opts?: {
       "Omit profile to use this Project's default browser profile, falling back to `openclaw`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
-      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. Easy's Hand back control releases the profile, resumes automation and wakes this session; use finish_login when the person confirms through chat instead.",
+      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
@@ -614,9 +623,13 @@ export function createBrowserTool(opts?: {
         );
       }
 
-      if (action !== "profiles" && profile && browserToolDeps.isBrowserLoginActive(profile)) {
+      if (
+        profile &&
+        browserToolDeps.isBrowserLoginActive(profile) &&
+        !BROWSER_HUMAN_CONTROL_INSPECTION_ACTIONS.has(action)
+      ) {
         throw new Error(
-          `profile "${profile}" is in a human login session; use finish_login before browser automation`,
+          `profile "${profile}" is in a human login session; inspection remains available, but browser interaction waits for hand-back or finish_login`,
         );
       }
       if (profile) {

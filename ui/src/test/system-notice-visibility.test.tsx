@@ -17,7 +17,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     );
 
     const card = screen.getByRole("status");
-    expect(card).toHaveTextContent("Browser control returned to the agent");
+    expect(card).toHaveTextContent("Operator finished the browser step");
     expect(card).toHaveTextContent("client-one");
   });
 

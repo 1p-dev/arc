@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Help Someone Use an Easy noVNC Link
 
-An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. A view-only observer link lets them watch the agent safely. A control link lets them click, type or sign in, then return input with **Hand back**. Both use the same managed browser and persistent profile.
+An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. A view-only observer link lets them watch the agent safely. A control link lets them click, type or sign in, then use **Hand back** to say they are finished. Both use the same managed browser and persistent profile.
 
 This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC application. Easy sets it to connect and reconnect automatically.
 
@@ -24,7 +24,7 @@ Give one instruction at a time and stay with the user until the remote browser i
 1. In Easy webchat, call `preview_url({url:"<url>", mode:"wide", cacheBust:true})` when the tool is available and an embedded viewer would help. Use `preview-url://<URL-encoded-url>?mode=wide&cacheBust=1` for the reopen button and include the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. The cache-bust option gives each open a fresh viewer document; do not add a random query parameter to the handoff URL yourself. Tell them to allow about ten seconds for the remote browser to appear.
 2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once. In Easy's wide preview, **Paste into browser** sends text from the person's clipboard into the remote browser, and **Copy from browser** copies the latest text they copied inside the remote browser back to their device. The web browser may ask for clipboard permission the first time.
 3. Ask them to enter passwords and verification codes directly in the remote website. They do not need to disclose them in chat. A VNC password prompt is not part of the normal Easy handoff, so never tell them to enter a business password into that prompt.
-4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls above the wide preview. This closes the preview, returns control and wakes the agent automatically. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
+4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls above the wide preview. This closes the preview, tells the agent that their browser step is complete and lets automation interact again. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
 
 Use plain language such as:
 
@@ -51,4 +51,4 @@ The password manager and device-bound passkeys on the person's own computer may 
 - **Typing goes to the outer browser:** ask the user to click once inside the remote Chromium page before typing.
 - **Remote page is too small on mobile:** use noVNC's left-edge control handle, full-screen button and on-screen keyboard.
 
-Done means the user can see the signed-in website and has either clicked **Hand back** or replied to the agent. The hand-back button already resumes automation; a chat reply requires the agent to use `finish_login`. In both cases, the agent verifies the authenticated page through automation.
+Done means the user can see the signed-in website and has either clicked **Hand back** or replied to the agent. The hand-back button signals completion and releases the interaction lock; a chat reply requires the agent to use `finish_login`. In both cases, the agent verifies the authenticated page through automation.
