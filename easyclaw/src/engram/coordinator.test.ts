@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_BASELINE_VERSION,
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+} from "../memory-spaces/provider.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { EngramCoordinator } from "./coordinator.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
@@ -141,6 +144,8 @@ function createAdapter(
     listMemorySpaces: () =>
       memorySlugs.map((slug) => ({
         slug,
+        memoryId: `memory:${slug}`,
+        bindingVersion: 1,
         title: slug,
         sleepEnabled: true,
         thresholdFiles: 1,
@@ -151,6 +156,27 @@ function createAdapter(
     launch: vi.fn().mockResolvedValue({ agentRunId: "agent-run:1" }),
     injectHealthCheck,
     waitForRun: () => new Promise(() => {}),
+  };
+}
+
+function baselineResult(slug: string, status: "healthy" | "repaired" = "healthy") {
+  return {
+    version: MEMORY_SPACE_BASELINE_VERSION,
+    status,
+    identity: {
+      id: `memory:${slug}`,
+      bindingVersion: 1,
+      rootFingerprint: `root:${slug}`,
+    },
+    layout: "modern" as const,
+    paths: {
+      system: "system",
+      inbox: "memory/inbox",
+      library: "memory/library",
+    },
+    createdDirectories: status === "repaired" ? ["memory/library"] : [],
+    code: null,
+    reason: null,
   };
 }
 
@@ -2389,6 +2415,181 @@ describe("Engram coordinator safety loop", () => {
     ]);
   });
 
+  it("maintains the structural baseline before pending inspection without waking an empty space", async () => {
+    const db = createDb();
+    const slug = "empty-memory";
+    seedSpaces(db, [slug]);
+    const order: string[] = [];
+    const adapter = createAdapter(
+      vi.fn(() => {
+        order.push("pending");
+        return {
+          hasWork: false,
+          inboxFiles: 0,
+          pendingKeys: [],
+          hasZoneWork: false,
+        };
+      }),
+      undefined,
+      [slug],
+    );
+    adapter.maintainBaseline = vi.fn(async () => {
+      order.push("baseline");
+      return baselineResult(slug, "repaired");
+    });
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+
+    await internal.scanAndQueue(BASE_TIME);
+    await internal.scanAndQueue(BASE_TIME + 60_000);
+
+    expect(order).toEqual(["baseline", "pending", "pending"]);
+    expect(adapter.maintainBaseline).toHaveBeenCalledTimes(1);
+    expect(listEngramQueue({}, db).total).toBe(0);
+    expect(getEngramMemorySettings(slug, db)).toMatchObject({
+      baselineMaintenanceVersion: MEMORY_SPACE_BASELINE_VERSION,
+      baselineStatus: "repaired",
+      baselineRootFingerprint: `root:${slug}`,
+    });
+  });
+
+  it("rechecks promptly when a rolling-upgrade provider does not yet support maintenance", async () => {
+    const db = createDb();
+    const slug = "rolling-upgrade-memory";
+    seedSpaces(db, [slug]);
+    const inspectPending = vi.fn(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending, undefined, [slug]);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+
+    await internal.scanAndQueue(BASE_TIME);
+    expect(getEngramMemorySettings(slug, db)).toMatchObject({
+      baselineStatus: "unsupported",
+      baselineNextCheckAt: BASE_TIME + 60_000,
+    });
+    expect(inspectPending).not.toHaveBeenCalled();
+
+    adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
+    await internal.scanAndQueue(BASE_TIME + 30_000);
+    expect(adapter.maintainBaseline).not.toHaveBeenCalled();
+    expect(inspectPending).not.toHaveBeenCalled();
+
+    await internal.scanAndQueue(BASE_TIME + 60_000);
+    expect(adapter.maintainBaseline).toHaveBeenCalledTimes(1);
+    expect(inspectPending).toHaveBeenCalledTimes(1);
+    expect(getEngramMemorySettings(slug, db)).toMatchObject({
+      baselineMaintenanceVersion: MEMORY_SPACE_BASELINE_VERSION,
+      baselineStatus: "healthy",
+    });
+  });
+
+  it("bounds baseline backfill work per inventory scan", async () => {
+    const db = createDb();
+    const slugs = [
+      "baseline-batch-a",
+      "baseline-batch-b",
+      "baseline-batch-c",
+      "baseline-batch-d",
+      "baseline-batch-e",
+    ];
+    seedSpaces(db, slugs);
+    const inspectPending = vi.fn(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending, undefined, slugs);
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+
+    await internal.scanAndQueue(BASE_TIME);
+    expect(adapter.maintainBaseline).toHaveBeenCalledTimes(4);
+    expect(inspectPending).toHaveBeenCalledTimes(4);
+
+    await internal.scanAndQueue(BASE_TIME + 60_000);
+    expect(adapter.maintainBaseline).toHaveBeenCalledTimes(5);
+    expect(inspectPending).toHaveBeenCalledTimes(9);
+  });
+
+  it("maintains an operator-disabled Memory Space without inspecting or queuing it", async () => {
+    const db = createDb();
+    const slug = "disabled-memory";
+    seedSpaces(db, [slug]);
+    db.prepare("UPDATE engram_memory_settings SET sleep_enabled = 0 WHERE slug = ?").run(slug);
+    const inspectPending = vi.fn();
+    const adapter = createAdapter(inspectPending, undefined, [slug]);
+    adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
+      BASE_TIME,
+    );
+
+    expect(adapter.maintainBaseline).toHaveBeenCalledWith(slug, {
+      id: `memory:${slug}`,
+      bindingVersion: 1,
+    });
+    expect(inspectPending).not.toHaveBeenCalled();
+    expect(listEngramQueue({}, db).total).toBe(0);
+  });
+
+  it("isolates a permanent baseline fault and continues with healthy siblings", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const inspectPending = vi.fn((slug: string) => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: [`inbox:${slug}.md`],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending, undefined, ["legal-memory", "travel-memory"]);
+    const layoutFailure = {
+      scope: "memory_space",
+      permanence: "permanent",
+      category: "layout",
+      code: "memory_layout_ambiguous",
+      reason: "More than one established inbox layout is present.",
+      remediation: "Choose the active inbox layout, then re-enable Sleep.",
+    } as const;
+    adapter.maintainBaseline = vi.fn(async (slug) => {
+      if (slug === "legal-memory") {
+        throw Object.assign(new Error(layoutFailure.reason), { engramFailure: layoutFailure });
+      }
+      return baselineResult(slug);
+    });
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+    });
+
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
+      BASE_TIME,
+    );
+
+    expect(inspectPending).not.toHaveBeenCalledWith("legal-memory");
+    expect(inspectPending).toHaveBeenCalledWith("travel-memory");
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultCode: layoutFailure.code,
+      baselineStatus: "failed",
+    });
+    expect(listEngramQueue({}, db).items).toEqual([
+      expect.objectContaining({ slug: "travel-memory", status: "queued" }),
+    ]);
+    expect(notifyOperator).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "memory_fault", slug: "legal-memory" }),
+    );
+  });
+
   it("admits the required initial cleanup when raw work disappears before launch", async () => {
     const db = createDb();
     const slug = "launch-cleanup-memory";
@@ -2402,6 +2603,7 @@ describe("Engram coordinator safety loop", () => {
       pendingKeys: [],
       hasZoneWork: false,
     }));
+    adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     enqueueEngram({ slug, triggerKind: "automatic", reason: "zone", priority: 10 }, db);
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
@@ -2414,6 +2616,7 @@ describe("Engram coordinator safety loop", () => {
 
     await internal.launchClaim(claimed);
 
+    expect(adapter.maintainBaseline).toHaveBeenCalledWith(slug, undefined);
     expect(adapter.launch).toHaveBeenCalledWith(
       expect.objectContaining({
         slug,
@@ -2423,6 +2626,43 @@ describe("Engram coordinator safety loop", () => {
         }),
       }),
     );
+    internal.started = false;
+  });
+
+  it("does not launch while the provider is still rolling forward to baseline support", async () => {
+    const db = createDb();
+    const slug = "launch-provider-upgrade";
+    seedSpaces(db, [slug]);
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      [slug],
+    );
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    enqueueEngram({ slug, triggerKind: "automatic", reason: "files", priority: 30 }, db);
+    const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
+    if (!claimed) throw new Error("test claim failed");
+    const internal = coordinator as unknown as {
+      started: boolean;
+      launchClaim(item: typeof claimed): Promise<void>;
+    };
+    internal.started = true;
+
+    await internal.launchClaim(claimed);
+
+    expect(adapter.launch).not.toHaveBeenCalled();
+    expect(getEngramMemorySettings(slug, db)).toMatchObject({
+      baselineStatus: "unsupported",
+      baselineNextCheckAt: BASE_TIME + 60_000,
+    });
+    expect(listEngramQueue({}, db).items).toEqual([
+      expect.objectContaining({ slug, status: "cancelled" }),
+    ]);
     internal.started = false;
   });
 

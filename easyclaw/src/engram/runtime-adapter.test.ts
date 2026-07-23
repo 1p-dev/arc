@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   type MemorySpaceProvider,
   type MemorySpaceSnapshot,
@@ -14,6 +15,7 @@ import type { EngramLaunchRequest } from "./types.js";
 function memorySnapshot(): MemorySpaceSnapshot {
   return {
     id: "memory-legal",
+    bindingVersion: 3,
     slug: "legal-memory",
     title: "Legal memory",
     kind: "agent",
@@ -91,14 +93,29 @@ function providerHarness(snapshot: MemorySpaceSnapshot) {
   const listSpaces = vi.fn(async () => [snapshot]);
   const getSnapshot = vi.fn(async () => snapshot as MemorySpaceSnapshot | null);
   const inspectPending = vi.fn(async () => snapshot.pending);
+  const maintainBaseline = vi.fn(async () => ({
+    version: MEMORY_SPACE_BASELINE_VERSION,
+    status: "healthy" as const,
+    identity: { ...snapshot.identity },
+    layout: "modern" as const,
+    paths: {
+      system: "system",
+      inbox: "memory/inbox",
+      library: "memory/library",
+    },
+    createdDirectories: [],
+    code: null,
+    reason: null,
+  }));
   const provider = {
     listSpaces,
     getSnapshot,
+    maintainBaseline,
     inspectPending,
     searchContext: vi.fn(async () => ({ text: "", hits: [] })),
     files: {} as MemorySpaceProvider["files"],
   } satisfies MemorySpaceProvider;
-  return { provider, listSpaces, getSnapshot, inspectPending };
+  return { provider, listSpaces, getSnapshot, maintainBaseline, inspectPending };
 }
 
 function runtimeHarness() {
@@ -155,8 +172,50 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     await expect(adapter.listMemorySpaces()).resolves.toEqual([
-      expect.objectContaining({ thresholdFiles: 15, thresholdMinutes: 2_880 }),
+      expect.objectContaining({
+        memoryId: snapshot.id,
+        bindingVersion: snapshot.bindingVersion,
+        thresholdFiles: 15,
+        thresholdMinutes: 2_880,
+      }),
     ]);
+  });
+
+  it("forwards baseline maintenance without starting an Engram session", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const runtime = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: runtime.runtime,
+      getProvider: () => harness.provider,
+    });
+
+    await expect(
+      adapter.maintainBaseline?.(snapshot.slug, snapshot.identity),
+    ).resolves.toMatchObject({
+      version: MEMORY_SPACE_BASELINE_VERSION,
+      status: "healthy",
+      identity: snapshot.identity,
+    });
+    expect(harness.maintainBaseline).toHaveBeenCalledWith({
+      selector: { slug: snapshot.slug },
+      expectedIdentity: snapshot.identity,
+    });
+    expect(runtime.run).not.toHaveBeenCalled();
+  });
+
+  it("treats baseline maintenance as unsupported during a rolling provider upgrade", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const { maintainBaseline: _maintainBaseline, ...olderProvider } = harness.provider;
+    const runtime = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: runtime.runtime,
+      getProvider: () => olderProvider,
+    });
+
+    await expect(adapter.maintainBaseline?.(snapshot.slug)).resolves.toBeNull();
+    expect(runtime.run).not.toHaveBeenCalled();
   });
 
   it("uses the cheap provider pending scan when no binding needs validation", async () => {

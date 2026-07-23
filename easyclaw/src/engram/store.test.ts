@@ -1,16 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_BASELINE_VERSION,
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+} from "../memory-spaces/provider.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import {
   ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
 } from "./policy.js";
-import {
-  ENGRAM_DEFAULT_THRESHOLD_FILES,
-  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
-} from "./types.js";
 import {
   cancelActiveEngram,
   clearEngramCircuitCooldown,
@@ -24,6 +23,7 @@ import {
   getEngramMemorySettings,
   getEngramRun,
   importLegacyEngramSettings,
+  isEngramBaselineMaintenanceDue,
   listActiveEngramQueueItems,
   listEngramQueue,
   listEngramRuns,
@@ -33,6 +33,7 @@ import {
   markEngramHealthCheckSent,
   prepareEngramLaunch,
   recordEngramCheckpoint,
+  recordEngramBaselineMaintenance,
   recordEngramFailureEpisode,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
@@ -44,6 +45,7 @@ import {
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
 } from "./store.js";
+import { ENGRAM_DEFAULT_THRESHOLD_FILES, ENGRAM_DEFAULT_THRESHOLD_MINUTES } from "./types.js";
 
 const openDatabases: DatabaseSync[] = [];
 const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");
@@ -248,11 +250,7 @@ describe("Engram coordinator store", () => {
       ),
     ).toEqual({ imported: 0, discovered: 1 });
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
-    updateEngramMemorySettings(
-      legacy.slug,
-      { thresholdFiles: 21, thresholdMinutes: 1_440 },
-      db,
-    );
+    updateEngramMemorySettings(legacy.slug, { thresholdFiles: 21, thresholdMinutes: 1_440 }, db);
     expect(completeEngramScheduleMigrationAfterInventory(1, db)).toBe(false);
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject({
       thresholdFiles: 21,
@@ -322,6 +320,102 @@ describe("Engram coordinator store", () => {
       "inbox:ordinary.md",
     ]);
     expect(ordinary.run.cleanupPendingBefore).toBe(false);
+  });
+
+  it("gates versioned baseline maintenance by identity and a daily recheck", () => {
+    const db = createDb();
+    seedSpaces(db, ["baseline-memory"]);
+    const identity = {
+      memoryId: "memory-id",
+      bindingVersion: 3,
+    };
+    let memory = getEngramMemorySettings("baseline-memory", db)!;
+
+    expect(
+      isEngramBaselineMaintenanceDue({
+        memory,
+        space: identity,
+        desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+        now: BASE_TIME,
+      }),
+    ).toBe(true);
+
+    memory = recordEngramBaselineMaintenance(
+      {
+        slug: memory.slug,
+        checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+        status: "repaired",
+        identity: {
+          id: identity.memoryId,
+          bindingVersion: identity.bindingVersion,
+          rootFingerprint: "root-fingerprint",
+        },
+        now: BASE_TIME,
+      },
+      db,
+    );
+    expect(memory).toMatchObject({
+      baselineMaintenanceVersion: MEMORY_SPACE_BASELINE_VERSION,
+      baselineCheckedVersion: MEMORY_SPACE_BASELINE_VERSION,
+      baselineMemoryId: identity.memoryId,
+      baselineBindingVersion: identity.bindingVersion,
+      baselineRootFingerprint: "root-fingerprint",
+      baselineStatus: "repaired",
+      baselineCode: null,
+      baselineReason: null,
+    });
+    expect(
+      isEngramBaselineMaintenanceDue({
+        memory,
+        space: identity,
+        desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+        now: BASE_TIME + 60_000,
+      }),
+    ).toBe(false);
+    expect(
+      isEngramBaselineMaintenanceDue({
+        memory,
+        space: { ...identity, bindingVersion: 4 },
+        desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+        now: BASE_TIME + 60_000,
+      }),
+    ).toBe(true);
+    expect(
+      isEngramBaselineMaintenanceDue({
+        memory,
+        space: identity,
+        desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+        now: BASE_TIME + 24 * 60 * 60_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("records deferred baseline checks without advancing the applied version", () => {
+    const db = createDb();
+    seedSpaces(db, ["deferred-baseline"]);
+    const deferred = recordEngramBaselineMaintenance(
+      {
+        slug: "deferred-baseline",
+        checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+        status: "deferred",
+        identity: { id: "memory-id", bindingVersion: 1, rootFingerprint: "root" },
+        code: "memory_layout_ambiguous",
+        reason: "More than one inbox layout is present.",
+        now: BASE_TIME,
+      },
+      db,
+    );
+
+    expect(deferred).toMatchObject({
+      baselineMaintenanceVersion: 0,
+      baselineCheckedVersion: MEMORY_SPACE_BASELINE_VERSION,
+      baselineStatus: "deferred",
+      baselineCode: "memory_layout_ambiguous",
+      baselineReason: "More than one inbox layout is present.",
+    });
+    updateEngramMemorySettings("deferred-baseline", { sleepEnabled: false }, db);
+    const reenabled = updateEngramMemorySettings("deferred-baseline", { sleepEnabled: true }, db);
+    expect(reenabled.baselineNextCheckAt).toBeNull();
   });
 
   it("retains a Memory Space fault until a verified run clears it", () => {

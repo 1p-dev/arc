@@ -77,6 +77,8 @@ function toLegacyMemorySpace(space: MemorySpaceDescriptor): EngramLegacyMemorySp
   const legacy = space.legacySleep;
   return {
     slug: space.slug,
+    memoryId: space.id,
+    ...(typeof space.bindingVersion === "number" ? { bindingVersion: space.bindingVersion } : {}),
     title: space.title,
     sleepEnabled: legacy?.enabled ?? true,
     thresholdFiles: legacy?.thresholdFiles ?? ENGRAM_DEFAULT_THRESHOLD_FILES,
@@ -183,6 +185,16 @@ export function createGatewayEngramRuntimeAdapter(params: {
   return {
     async listMemorySpaces() {
       return (await provider().listSpaces()).map(toLegacyMemorySpace);
+    },
+
+    async maintainBaseline(slug, expectedIdentity) {
+      const memorySpaces = provider();
+      return memorySpaces.maintainBaseline
+        ? await memorySpaces.maintainBaseline({
+            selector: { slug },
+            ...(expectedIdentity ? { expectedIdentity } : {}),
+          })
+        : null;
     },
 
     async resolveTargetBinding(slug) {

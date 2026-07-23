@@ -80,6 +80,8 @@ export type MemorySpaceProjectAssociation = {
 
 export type MemorySpaceDescriptor = {
   id: string;
+  /** Durable registry binding revision. Missing is tolerated from older providers. */
+  bindingVersion?: number;
   slug: string;
   title: string | null;
   kind: "agent" | "shared";
@@ -229,6 +231,41 @@ export type MemorySpaceTreeInspection = {
 
 export type MemorySpaceBeforeCommit = () => Awaitable<void>;
 
+/**
+ * Version of the structural Memory Space baseline understood by the gateway
+ * and provider. Increment this only when the idempotent baseline contract
+ * changes.
+ */
+export const MEMORY_SPACE_BASELINE_VERSION = 1;
+
+export type MemorySpaceBaselineMaintenanceStatus = "healthy" | "repaired" | "deferred";
+
+export type MemorySpaceBaselineExpectedIdentity = {
+  id: string;
+  bindingVersion: number;
+  rootFingerprint?: string;
+};
+
+export type MemorySpaceBaselineMaintenanceRequest = {
+  selector: MemorySpaceSelector;
+  expectedIdentity?: MemorySpaceBaselineExpectedIdentity;
+};
+
+export type MemorySpaceBaselineMaintenanceResult = {
+  version: number;
+  status: MemorySpaceBaselineMaintenanceStatus;
+  identity: MemorySpaceSnapshotIdentity;
+  layout: "modern" | "legacy-wrapped" | "legacy-root" | null;
+  paths: {
+    system: string;
+    inbox: string;
+    library: string;
+  } | null;
+  createdDirectories: string[];
+  code: string | null;
+  reason: string | null;
+};
+
 export type MemorySpaceFiles = {
   /** Optional during rolling upgrades. Engram fails closed when unavailable. */
   inspect?: (input: {
@@ -295,6 +332,10 @@ export type MemorySpaceFiles = {
 export type MemorySpaceProvider = {
   listSpaces: () => Awaitable<MemorySpaceDescriptor[]>;
   getSnapshot: (selector: MemorySpaceSelector) => Awaitable<MemorySpaceSnapshot | null>;
+  /** Optional during rolling upgrades. This must never move or rewrite user content. */
+  maintainBaseline?: (
+    request: MemorySpaceBaselineMaintenanceRequest,
+  ) => Awaitable<MemorySpaceBaselineMaintenanceResult>;
   inspectPending: (selector: MemorySpaceSelector) => Awaitable<MemorySpacePendingInputs>;
   searchContext: (
     selector: MemorySpaceSelector,

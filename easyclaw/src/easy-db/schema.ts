@@ -16,7 +16,9 @@ import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
 const ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION = 25;
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
-const EASY_DB_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION;
+const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
+  BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -530,6 +532,37 @@ function ensureEngramCleanupCadence(db: DatabaseSync): void {
   `);
 }
 
+function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(engram_memory_settings)").all() as Array<{
+    name: string;
+  }>;
+  const ensureColumn = (name: string, definition: string) => {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE engram_memory_settings ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn(
+    "baseline_maintenance_version",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_maintenance_version >= 0)",
+  );
+  ensureColumn(
+    "baseline_checked_version",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_checked_version >= 0)",
+  );
+  ensureColumn("baseline_memory_id", "TEXT");
+  ensureColumn("baseline_binding_version", "INTEGER");
+  ensureColumn("baseline_root_fingerprint", "TEXT");
+  ensureColumn("baseline_checked_at", "TEXT");
+  ensureColumn("baseline_next_check_at", "INTEGER");
+  ensureColumn(
+    "baseline_status",
+    "TEXT CHECK (baseline_status IS NULL OR baseline_status IN ('healthy', 'repaired', 'deferred', 'unsupported', 'failed'))",
+  );
+  ensureColumn("baseline_code", "TEXT");
+  ensureColumn("baseline_reason", "TEXT");
+}
+
 function repairSingleProjectLinks(db: DatabaseSync): void {
   const rows = db
     .prepare(
@@ -677,6 +710,20 @@ export function migrateEasyDb(db: DatabaseSync): void {
       last_cleanup_attempt_at TEXT,
       last_cleanup_completed_at TEXT,
       initial_cleanup_pending INTEGER NOT NULL DEFAULT 1 CHECK (initial_cleanup_pending IN (0, 1)),
+      baseline_maintenance_version INTEGER NOT NULL DEFAULT 0 CHECK (baseline_maintenance_version >= 0),
+      baseline_checked_version INTEGER NOT NULL DEFAULT 0 CHECK (baseline_checked_version >= 0),
+      baseline_memory_id TEXT,
+      baseline_binding_version INTEGER,
+      baseline_root_fingerprint TEXT,
+      baseline_checked_at TEXT,
+      baseline_next_check_at INTEGER,
+      baseline_status TEXT CHECK (
+        baseline_status IS NULL OR baseline_status IN (
+          'healthy', 'repaired', 'deferred', 'unsupported', 'failed'
+        )
+      ),
+      baseline_code TEXT,
+      baseline_reason TEXT,
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );
@@ -1097,6 +1144,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureEngramFailureColumns(db);
   ensureEngramRunHistory(db);
   ensureEngramCleanupCadence(db);
+  ensureEngramBaselineMaintenanceColumns(db);
   reconcileFoldSourceIdentities(db);
 
   db.exec("BEGIN IMMEDIATE");

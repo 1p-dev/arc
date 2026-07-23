@@ -121,6 +121,9 @@ describe("plugin-sdk subpath exports", () => {
   it("keeps the Memory Space provider subpath type-only and free of registry access", () => {
     expectSourceContract("memory-spaces", {
       mentions: [
+        "MEMORY_SPACE_BASELINE_VERSION",
+        "MemorySpaceBaselineMaintenanceRequest",
+        "MemorySpaceBaselineMaintenanceResult",
         "MemorySpaceDescriptor",
         "MemorySpacePendingInputs",
         "MemorySpaceProvider",

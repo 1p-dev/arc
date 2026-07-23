@@ -19,7 +19,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "26",
+      value: "27",
     });
     db.close();
   });
@@ -161,6 +161,16 @@ describe("easy.db schema", () => {
         "last_cleanup_attempt_at",
         "last_cleanup_completed_at",
         "initial_cleanup_pending",
+        "baseline_maintenance_version",
+        "baseline_checked_version",
+        "baseline_memory_id",
+        "baseline_binding_version",
+        "baseline_root_fingerprint",
+        "baseline_checked_at",
+        "baseline_next_check_at",
+        "baseline_status",
+        "baseline_code",
+        "baseline_reason",
       ]),
     );
     expect(
@@ -274,6 +284,20 @@ describe("easy.db schema", () => {
       { slug: "custom-schedule", threshold_files: 15, threshold_minutes: 2_880 },
       { slug: "default-schedule", threshold_files: 15, threshold_minutes: 2_880 },
     ]);
+    expect(
+      db
+        .prepare(
+          `SELECT baseline_maintenance_version, baseline_checked_version,
+                  baseline_checked_at, baseline_status
+             FROM engram_memory_settings WHERE slug = 'custom-schedule'`,
+        )
+        .get(),
+    ).toEqual({
+      baseline_maintenance_version: 0,
+      baseline_checked_version: 0,
+      baseline_checked_at: null,
+      baseline_status: null,
+    });
 
     db.prepare(
       `UPDATE engram_memory_settings
@@ -418,7 +442,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "26",
+      value: "27",
     });
     db.close();
   });
@@ -1018,7 +1042,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "26",
+      value: "27",
     });
     db.close();
   });

@@ -21,6 +21,14 @@ export const ENGRAM_RUN_DAILY_HISTORY_LIMIT = 200;
 export const ENGRAM_DEFAULT_THRESHOLD_FILES = 15;
 export const ENGRAM_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
 export const ENGRAM_SCHEDULE_MIGRATION_META_KEY = "engram_schedule_defaults_v25";
+export const ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS = 24 * 60 * 60 * 1_000;
+
+export type EngramBaselineMaintenanceStatus =
+  | "healthy"
+  | "repaired"
+  | "deferred"
+  | "unsupported"
+  | "failed";
 
 export type EngramCoordinatorSettings = {
   enabled: boolean;
@@ -63,6 +71,18 @@ export type EngramMemorySettings = {
   lastCleanupCompletedAt: string | null;
   /** Cleared only by a positively attested, admitted initial cleanup. */
   initialCleanupPending: boolean;
+  /** Last structural baseline version applied successfully. */
+  baselineMaintenanceVersion: number;
+  /** Last structural baseline version attempted, including deferred attempts. */
+  baselineCheckedVersion: number;
+  baselineMemoryId: string | null;
+  baselineBindingVersion: number | null;
+  baselineRootFingerprint: string | null;
+  baselineCheckedAt: string | null;
+  baselineNextCheckAt: number | null;
+  baselineStatus: EngramBaselineMaintenanceStatus | null;
+  baselineCode: string | null;
+  baselineReason: string | null;
   migratedAt: string;
   updatedAt: string;
 };
@@ -78,6 +98,8 @@ export type EngramCoordinatorStatusInput = {
 
 export type EngramLegacyMemorySpace = {
   slug: string;
+  memoryId?: string;
+  bindingVersion?: number;
   title?: string | null;
   sleepEnabled: boolean;
   thresholdFiles: number;
@@ -332,6 +354,13 @@ export type EngramLaunchRequest = {
 
 export type EngramRuntimeAdapter = {
   listMemorySpaces: () => EngramLegacyMemorySpace[] | Promise<EngramLegacyMemorySpace[]>;
+  maintainBaseline?: (
+    slug: string,
+    expectedIdentity?: import("../memory-spaces/provider.js").MemorySpaceBaselineExpectedIdentity,
+  ) =>
+    | import("../memory-spaces/provider.js").MemorySpaceBaselineMaintenanceResult
+    | null
+    | Promise<import("../memory-spaces/provider.js").MemorySpaceBaselineMaintenanceResult | null>;
   resolveTargetBinding: (slug: string) => EngramTargetBinding | Promise<EngramTargetBinding>;
   inspectPending: (
     slug: string,

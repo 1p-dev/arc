@@ -6,7 +6,10 @@ import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js"
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { getDiskSafeguardStatus } from "../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import {
+  MEMORY_SPACE_BASELINE_VERSION,
+  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+} from "../memory-spaces/provider.js";
 import { withTimeout } from "../node-host/with-timeout.js";
 import { registerEngramCoreBridge, type RegisteredEngramCoreBridge } from "./adapter-registry.js";
 import {
@@ -45,6 +48,7 @@ import {
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
   importLegacyEngramSettings,
+  isEngramBaselineMaintenanceDue,
   listActiveEngramQueueItems,
   listEngramMemorySettingsForSlugs,
   listEngramMemorySettings,
@@ -57,6 +61,7 @@ import {
   markEngramRunning,
   prepareEngramLaunch,
   recordEngramCheckpoint,
+  recordEngramBaselineMaintenance,
   recordEngramFailureEpisode,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
@@ -76,6 +81,7 @@ import type {
   EngramCallerContext,
   EngramDispatchPause,
   EngramFailureClassification,
+  EngramLegacyMemorySpace,
   EngramMemoryCoordinatorState,
   EngramMemorySettings,
   EngramMemorySettingsPatch,
@@ -107,6 +113,9 @@ const HEALTH_CHECK_INJECTION_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_RETRY_MS = 60 * 60_000;
 const PENDING_SCAN_TIMEOUT_MS = 15_000;
+const BASELINE_MAINTENANCE_TIMEOUT_MS = 15_000;
+const BASELINE_PROVIDER_UPGRADE_RETRY_MS = 60_000;
+const MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN = 4;
 const TARGET_ABORT_TIMEOUT_MS = 10_000;
 
 type Timer = ReturnType<typeof setInterval>;
@@ -479,9 +488,38 @@ export class EngramCoordinator {
     if (await this.failRemovedActiveMemorySpace(spaces)) return;
     if (await this.failChangedActiveTarget(adapter)) return;
     const registered = new Set(spaces.map((space) => space.slug.trim()).filter(Boolean));
+    const spacesBySlug = new Map(spaces.map((space) => [space.slug.trim(), space]));
+    const activeSlugs = new Set(this.activeQueueItems().map((item) => item.slug));
+    let baselineMaintenanceAttempts = 0;
     for (const memory of listEngramMemorySettings(this.db)) {
       if (!registered.has(memory.slug)) continue;
-      if (!memory.sleepEnabled) continue;
+      if (activeSlugs.has(memory.slug)) continue;
+      const space = spacesBySlug.get(memory.slug);
+      const baselineDue =
+        !(memory.faultAt && !memory.sleepEnabled) &&
+        isEngramBaselineMaintenanceDue({
+          memory,
+          space,
+          desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+          now,
+        });
+      if (
+        baselineDue &&
+        baselineMaintenanceAttempts >= MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN
+      ) {
+        continue;
+      }
+      if (baselineDue) baselineMaintenanceAttempts += 1;
+      const baseline = await this.maintainMemoryBaseline({
+        memory,
+        space,
+        adapter,
+        now,
+      });
+      if (baseline === "halted") return;
+      if (baseline === "deferred") continue;
+      const maintainedMemory = getEngramMemorySettings(memory.slug, this.db);
+      if (!maintainedMemory?.sleepEnabled) continue;
       try {
         const inspectedPending = await withTimeout(
           () => Promise.resolve(adapter.inspectPending(memory.slug)),
@@ -607,6 +645,173 @@ export class EngramCoordinator {
       await this.failUnscoped(input.slug, reason, failure ?? undefined);
     }
     return false;
+  }
+
+  private async maintainMemoryBaseline(input: {
+    memory: EngramMemorySettings;
+    space?: EngramLegacyMemorySpace;
+    adapter: EngramRuntimeAdapter;
+    now: number;
+    force?: boolean;
+    trigger?: EngramQueueItem;
+  }): Promise<"ready" | "deferred" | "halted"> {
+    if (input.memory.faultAt && !input.memory.sleepEnabled) return "deferred";
+    const due =
+      input.force ||
+      isEngramBaselineMaintenanceDue({
+        memory: input.memory,
+        space: input.space,
+        desiredVersion: MEMORY_SPACE_BASELINE_VERSION,
+        now: input.now,
+      });
+    if (!due) {
+      return input.memory.baselineStatus === "deferred" || input.memory.baselineStatus === "failed"
+        ? "deferred"
+        : "ready";
+    }
+
+    const inventoryIdentity = input.space
+      ? {
+          id: input.space.memoryId ?? null,
+          bindingVersion: input.space.bindingVersion ?? null,
+        }
+      : undefined;
+    const expectedIdentity =
+      input.space?.memoryId && typeof input.space.bindingVersion === "number"
+        ? {
+            id: input.space.memoryId,
+            bindingVersion: input.space.bindingVersion,
+          }
+        : input.memory.baselineMemoryId !== null && input.memory.baselineBindingVersion !== null
+          ? {
+              id: input.memory.baselineMemoryId,
+              bindingVersion: input.memory.baselineBindingVersion,
+              ...(input.memory.baselineRootFingerprint
+                ? { rootFingerprint: input.memory.baselineRootFingerprint }
+                : {}),
+            }
+          : undefined;
+    if (!input.adapter.maintainBaseline) {
+      recordEngramBaselineMaintenance(
+        {
+          slug: input.memory.slug,
+          checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+          status: "unsupported",
+          identity: inventoryIdentity,
+          code: "memory_baseline_provider_unsupported",
+          reason: "The active Memory Space provider does not yet support baseline maintenance.",
+          now: input.now,
+          recheckAfterMs: BASELINE_PROVIDER_UPGRADE_RETRY_MS,
+        },
+        this.db,
+      );
+      return "deferred";
+    }
+
+    try {
+      const result = await withTimeout(
+        () => Promise.resolve(input.adapter.maintainBaseline!(input.memory.slug, expectedIdentity)),
+        BASELINE_MAINTENANCE_TIMEOUT_MS,
+        `Memory Space baseline maintenance for ${input.memory.slug}`,
+      );
+      if (!result) {
+        recordEngramBaselineMaintenance(
+          {
+            slug: input.memory.slug,
+            checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+            status: "unsupported",
+            identity: inventoryIdentity,
+            code: "memory_baseline_provider_unsupported",
+            reason: "The active Memory Space provider does not yet support baseline maintenance.",
+            now: input.now,
+            recheckAfterMs: BASELINE_PROVIDER_UPGRADE_RETRY_MS,
+          },
+          this.db,
+        );
+        return "deferred";
+      }
+      if (result.version !== MEMORY_SPACE_BASELINE_VERSION) {
+        recordEngramBaselineMaintenance(
+          {
+            slug: input.memory.slug,
+            checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+            status: "deferred",
+            identity: result.identity,
+            code: "memory_baseline_version_incompatible",
+            reason:
+              "The Memory Space provider and gateway do not agree on the baseline maintenance version.",
+            now: input.now,
+            recheckAfterMs: BASELINE_PROVIDER_UPGRADE_RETRY_MS,
+          },
+          this.db,
+        );
+        return "deferred";
+      }
+      if (
+        (input.space?.memoryId && result.identity.id !== input.space.memoryId) ||
+        (typeof input.space?.bindingVersion === "number" &&
+          result.identity.bindingVersion !== input.space.bindingVersion)
+      ) {
+        recordEngramBaselineMaintenance(
+          {
+            slug: input.memory.slug,
+            checkedVersion: result.version,
+            status: "deferred",
+            identity: result.identity,
+            code: "memory_baseline_target_changed",
+            reason:
+              "The Memory Space binding changed during baseline maintenance and will be checked again.",
+            now: input.now,
+            recheckAfterMs: 60_000,
+          },
+          this.db,
+        );
+        return "deferred";
+      }
+      recordEngramBaselineMaintenance(
+        {
+          slug: input.memory.slug,
+          checkedVersion: result.version,
+          status: result.status,
+          identity: result.identity,
+          code: result.code,
+          reason: result.reason,
+          now: input.now,
+          ...(result.status === "deferred" ? { recheckAfterMs: 60 * 60_000 } : {}),
+        },
+        this.db,
+      );
+      if (result.status === "deferred") {
+        log.warn(
+          `Memory Space baseline maintenance deferred for ${input.memory.slug}: ${result.reason ?? result.code ?? "review required"}`,
+        );
+        return "deferred";
+      }
+      return "ready";
+    } catch (error) {
+      const failure = parseEngramFailureFromError(error);
+      const reason =
+        failure?.reason ?? `Memory Space baseline maintenance failed: ${asError(error)}`;
+      recordEngramBaselineMaintenance(
+        {
+          slug: input.memory.slug,
+          checkedVersion: MEMORY_SPACE_BASELINE_VERSION,
+          status: "failed",
+          identity: inventoryIdentity,
+          code: failure?.code ?? "memory_baseline_maintenance_failed",
+          reason,
+          now: input.now,
+        },
+        this.db,
+      );
+      const isolated = await this.handlePreflightFailure({
+        slug: input.memory.slug,
+        error,
+        context: "Memory Space baseline maintenance failed",
+        trigger: input.trigger,
+      });
+      return isolated ? "deferred" : "halted";
+    }
   }
 
   private async failRemovedActiveMemorySpace(
@@ -825,6 +1030,32 @@ export class EngramCoordinator {
     }
 
     try {
+      const launchMemory = getEngramMemorySettings(claimed.slug, this.db);
+      if (!launchMemory) {
+        await this.cancelClaimWithoutFailure(
+          claimed,
+          "The target Memory Space was removed before launch completed.",
+          sessionMayExist,
+        );
+        return;
+      }
+      const baseline = await this.maintainMemoryBaseline({
+        memory: launchMemory,
+        adapter,
+        now: this.now(),
+        force: true,
+        trigger: claimed,
+      });
+      if (baseline !== "ready") {
+        if (this.activeQueueItems().some((item) => item.id === claimed.id)) {
+          await this.cancelClaimWithoutFailure(
+            claimed,
+            "Memory Space baseline maintenance must complete before Engram can run.",
+            sessionMayExist,
+          );
+        }
+        return;
+      }
       let targetBinding: EngramTargetBinding;
       let pending: Awaited<ReturnType<EngramRuntimeAdapter["inspectPending"]>>;
       try {
@@ -2196,15 +2427,28 @@ export class EngramCoordinator {
     const normalized = slug.trim();
     let memory = getEngramMemorySettings(normalized, this.db);
     const adapter = this.runtimeAdapter();
+    let space: EngramLegacyMemorySpace | undefined;
     if (!memory) {
       const spaces = await adapter.listMemorySpaces();
       importLegacyEngramSettings(spaces, this.db);
       syncEngramMemoryInventory(spaces, this.db);
       completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
       memory = getEngramMemorySettings(normalized, this.db);
+      space = spaces.find((candidate) => candidate.slug.trim() === normalized);
     }
     if (!memory) throw new Error("engram_memory_space_not_found");
     if (!memory.sleepEnabled) throw new Error("engram_memory_space_sleep_disabled");
+    const baseline = await this.maintainMemoryBaseline({
+      memory,
+      space,
+      adapter,
+      now: this.now(),
+      force: true,
+    });
+    if (baseline !== "ready") {
+      throw new Error("engram_memory_space_baseline_not_ready");
+    }
+    memory = getEngramMemorySettings(normalized, this.db)!;
     let pending: Awaited<ReturnType<EngramRuntimeAdapter["inspectPending"]>>;
     try {
       pending = await withTimeout(

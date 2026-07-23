@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import * as path from "node:path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { MemorySpacePermanentFaultError } from "openclaw/plugin-sdk/memory-spaces";
@@ -27,6 +26,12 @@ import {
   type MemorySystemRow,
   type PendingWork,
 } from "./memory-systems.js";
+import {
+  MEMORY_SPACE_BASELINE_LOCK_PATHS,
+  canonicalMemorySpaceRoot,
+  maintainMemorySpaceBaseline,
+  memorySpaceRootFingerprint,
+} from "./memory-space-baseline.js";
 import {
   getGlobalMemoryConnection,
   listProjectMemoryConnections,
@@ -72,27 +77,6 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
     relative === "" ||
     (!path.isAbsolute(relative) && !relative.startsWith(`..${path.sep}`) && relative !== "..")
   );
-}
-
-function canonicalRoot(systemRoot: string): string {
-  const resolved = realpathSync.native(systemRoot);
-  if (!statSync(resolved).isDirectory()) throw new Error("memory_space_root_not_directory");
-  return resolved;
-}
-
-function rootFingerprint(systemRoot: string): string {
-  const canonical = canonicalRoot(systemRoot);
-  const stat = statSync(canonical, { bigint: true });
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        canonicalRoot: process.platform === "win32" ? canonical.toLowerCase() : canonical,
-        device: stat.dev.toString(),
-        inode: stat.ino.toString(),
-        birthtimeNs: stat.birthtimeNs.toString(),
-      }),
-    )
-    .digest("hex");
 }
 
 function rowForSelector(selector: MemorySpaceSelector): MemorySystemRow | null {
@@ -155,6 +139,7 @@ function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["l
 function descriptor(row: MemorySystemRow): MemorySpaceDescriptor {
   return {
     id: row.memory_id,
+    bindingVersion: row.binding_version,
     slug: row.slug,
     title: row.title,
     kind: row.space_kind,
@@ -355,11 +340,11 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
     identity: {
       id: row.memory_id,
       bindingVersion: row.binding_version,
-      rootFingerprint: rootFingerprint(row.system_root),
+      rootFingerprint: memorySpaceRootFingerprint(row.system_root),
     },
     workspace: {
       ...address,
-      canonicalRoot: canonicalRoot(row.system_root),
+      canonicalRoot: canonicalMemorySpaceRoot(row.system_root),
     },
     layout: row.is_legacy_engram ? "legacy" : "two-zone",
     indexedRoot: indexedRootPath,
@@ -462,6 +447,17 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
     async getSnapshot(selector) {
       const row = rowForSelector(selector);
       return row ? await withPermanentTargetFaultBoundary(row, () => snapshot(row)) : null;
+    },
+    async maintainBaseline(request) {
+      const row = requireRow(request.selector);
+      return await withPermanentTargetFaultBoundary(row, () =>
+        withMutationLocks(
+          MEMORY_SPACE_BASELINE_LOCK_PATHS.map((relativePath) =>
+            mutationLockKey(row, relativePath),
+          ),
+          () => maintainMemorySpaceBaseline(row, request.expectedIdentity),
+        ),
+      );
     },
     async inspectPending(selector) {
       const row = requireRow(selector);

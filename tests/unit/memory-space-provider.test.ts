@@ -179,6 +179,7 @@ describe("Memory Space provider", () => {
     expect(spaces).toEqual([
       expect.objectContaining({
         id: mocks.row.memory_id,
+        bindingVersion: 4,
         slug: "travel-memory",
         kind: "agent",
         ownerAgentId: "travel-agent",
@@ -230,6 +231,76 @@ describe("Memory Space provider", () => {
       mount: "google-drive",
     });
     expect(mocks.readCanonicalBundledSkill).not.toHaveBeenCalled();
+  });
+
+  it("maintains the structural baseline through the provider boundary", async () => {
+    const provider = createMemorySpaceProvider();
+    if (!provider.maintainBaseline) throw new Error("baseline maintenance unavailable");
+    const snapshot = await provider.getSnapshot({ id: mocks.row.memory_id });
+    if (!snapshot) throw new Error("memory space snapshot unavailable");
+
+    await expect(
+      provider.maintainBaseline({
+        selector: { id: mocks.row.memory_id },
+        expectedIdentity: snapshot.identity,
+      }),
+    ).resolves.toMatchObject({
+      version: 1,
+      status: "repaired",
+      identity: {
+        id: mocks.row.memory_id,
+        bindingVersion: 4,
+        rootFingerprint: expect.any(String),
+      },
+      layout: "modern",
+      paths: {
+        system: "system",
+        inbox: "memory/inbox",
+        library: "memory/library",
+      },
+      createdDirectories: ["system", "memory/library"],
+      code: null,
+      reason: null,
+    });
+    expect(existsSync(join(mocks.root, "system"))).toBe(true);
+    expect(existsSync(join(mocks.root, "memory", "library"))).toBe(true);
+
+    await expect(
+      provider.maintainBaseline({ selector: { slug: mocks.row.slug } }),
+    ).resolves.toMatchObject({
+      status: "healthy",
+      createdDirectories: [],
+    });
+  });
+
+  it("threads an expected identity mismatch into a pre-write deferral", async () => {
+    const provider = createMemorySpaceProvider();
+    if (!provider.maintainBaseline) throw new Error("baseline maintenance unavailable");
+
+    await expect(
+      provider.maintainBaseline({
+        selector: { id: mocks.row.memory_id },
+        expectedIdentity: {
+          id: mocks.row.memory_id,
+          bindingVersion: mocks.row.binding_version + 1,
+        },
+      }),
+    ).resolves.toMatchObject({
+      version: 1,
+      status: "deferred",
+      identity: {
+        id: mocks.row.memory_id,
+        bindingVersion: mocks.row.binding_version,
+        rootFingerprint: expect.any(String),
+      },
+      layout: null,
+      paths: null,
+      createdDirectories: [],
+      code: "memory_space_baseline_target_changed",
+      reason: expect.any(String),
+    });
+    expect(existsSync(join(mocks.root, "system"))).toBe(false);
+    expect(existsSync(join(mocks.root, "memory", "library"))).toBe(false);
   });
 
   it("searches only the target's attached Fold source", async () => {
@@ -687,6 +758,7 @@ describe("Memory Space provider", () => {
       expect.objectContaining({
         listSpaces: expect.any(Function),
         getSnapshot: expect.any(Function),
+        maintainBaseline: expect.any(Function),
         files: expect.any(Object),
       }),
     );

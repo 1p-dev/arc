@@ -1,10 +1,15 @@
 export {
+  MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   MEMORY_SPACE_SLUG_RE,
   MemorySpacePermanentFaultError,
 } from "../memory-spaces/provider.js";
 export type {
   Awaitable,
+  MemorySpaceBaselineExpectedIdentity,
+  MemorySpaceBaselineMaintenanceRequest,
+  MemorySpaceBaselineMaintenanceResult,
+  MemorySpaceBaselineMaintenanceStatus,
   MemorySpaceBeforeCommit,
   MemorySpaceContextSearchHit,
   MemorySpaceContextSearchRequest,

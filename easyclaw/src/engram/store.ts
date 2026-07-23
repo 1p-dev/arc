@@ -9,6 +9,7 @@ import {
   withRequiredInitialCleanup,
 } from "./policy.js";
 import type {
+  EngramBaselineMaintenanceStatus,
   EngramCoordinatorSettings,
   EngramFailureClassification,
   EngramFailurePermanence,
@@ -28,6 +29,7 @@ import type {
   EngramTriggerKind,
 } from "./types.js";
 import {
+  ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS,
   ENGRAM_DEFAULT_THRESHOLD_FILES,
   ENGRAM_DEFAULT_THRESHOLD_MINUTES,
   ENGRAM_RUN_DAILY_HISTORY_LIMIT,
@@ -75,6 +77,16 @@ type MemorySettingsRow = {
   last_cleanup_attempt_at: string | null;
   last_cleanup_completed_at: string | null;
   initial_cleanup_pending: number;
+  baseline_maintenance_version: number;
+  baseline_checked_version: number;
+  baseline_memory_id: string | null;
+  baseline_binding_version: number | null;
+  baseline_root_fingerprint: string | null;
+  baseline_checked_at: string | null;
+  baseline_next_check_at: number | null;
+  baseline_status: EngramBaselineMaintenanceStatus | null;
+  baseline_code: string | null;
+  baseline_reason: string | null;
   migrated_at: string;
   updated_at: string;
 };
@@ -395,6 +407,16 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     lastCleanupAttemptAt: row.last_cleanup_attempt_at,
     lastCleanupCompletedAt: row.last_cleanup_completed_at,
     initialCleanupPending: row.initial_cleanup_pending === 1,
+    baselineMaintenanceVersion: row.baseline_maintenance_version,
+    baselineCheckedVersion: row.baseline_checked_version,
+    baselineMemoryId: row.baseline_memory_id,
+    baselineBindingVersion: row.baseline_binding_version,
+    baselineRootFingerprint: row.baseline_root_fingerprint,
+    baselineCheckedAt: row.baseline_checked_at,
+    baselineNextCheckAt: row.baseline_next_check_at,
+    baselineStatus: row.baseline_status,
+    baselineCode: row.baseline_code,
+    baselineReason: row.baseline_reason,
     migratedAt: row.migrated_at,
     updatedAt: row.updated_at,
   };
@@ -1117,6 +1139,103 @@ export function getEngramMemorySettings(
   return row ? memorySettingsFromRow(row) : null;
 }
 
+export function isEngramBaselineMaintenanceDue(params: {
+  memory: EngramMemorySettings;
+  space?: Pick<EngramLegacyMemorySpace, "memoryId" | "bindingVersion">;
+  desiredVersion: number;
+  now?: number;
+}): boolean {
+  const desiredVersion = Math.max(0, Math.trunc(params.desiredVersion));
+  if (params.memory.baselineCheckedVersion < desiredVersion) return true;
+  const memoryId = params.space?.memoryId?.trim();
+  if (memoryId && params.memory.baselineMemoryId !== memoryId) return true;
+  const bindingVersion = params.space?.bindingVersion;
+  if (
+    typeof bindingVersion === "number" &&
+    Number.isSafeInteger(bindingVersion) &&
+    params.memory.baselineBindingVersion !== bindingVersion
+  ) {
+    return true;
+  }
+  const nextCheckAt = params.memory.baselineNextCheckAt;
+  return nextCheckAt === null || nextCheckAt <= (params.now ?? Date.now());
+}
+
+export function recordEngramBaselineMaintenance(
+  params: {
+    slug: string;
+    checkedVersion: number;
+    status: EngramBaselineMaintenanceStatus;
+    identity?: {
+      id?: string | null;
+      bindingVersion?: number | null;
+      rootFingerprint?: string | null;
+    };
+    code?: string | null;
+    reason?: string | null;
+    now?: number;
+    recheckAfterMs?: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings {
+  const current = getEngramMemorySettings(requireNonEmpty(params.slug, "slug"), db);
+  if (!current) throw new Error("engram_memory_space_not_found");
+  const checkedVersion = positiveInteger(
+    Math.max(0, Math.trunc(params.checkedVersion)),
+    "baseline_checked_version",
+    0,
+    1_000_000,
+  );
+  const now = requireTimestamp(params.now ?? Date.now(), "baseline_checked_at");
+  const recheckAfterMs = positiveInteger(
+    Math.max(1, Math.trunc(params.recheckAfterMs ?? ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS)),
+    "baseline_recheck_after_ms",
+    1,
+    365 * 24 * 60 * 60 * 1_000,
+  );
+  const successful = params.status === "healthy" || params.status === "repaired";
+  const checkedAt = new Date(now).toISOString();
+  const memoryId = params.identity?.id?.trim() || current.baselineMemoryId;
+  const bindingVersion =
+    typeof params.identity?.bindingVersion === "number" &&
+    Number.isSafeInteger(params.identity.bindingVersion)
+      ? params.identity.bindingVersion
+      : current.baselineBindingVersion;
+  const rootFingerprint =
+    params.identity?.rootFingerprint?.trim() || current.baselineRootFingerprint;
+  const code = params.code?.trim().slice(0, 200) || null;
+  const reason = params.reason?.trim().slice(0, 1_000) || null;
+  db.prepare(
+    `UPDATE engram_memory_settings
+        SET baseline_maintenance_version = ?,
+            baseline_checked_version = ?,
+            baseline_memory_id = ?,
+            baseline_binding_version = ?,
+            baseline_root_fingerprint = ?,
+            baseline_checked_at = ?,
+            baseline_next_check_at = ?,
+            baseline_status = ?,
+            baseline_code = ?,
+            baseline_reason = ?,
+            updated_at = ?
+      WHERE slug = ?`,
+  ).run(
+    successful ? checkedVersion : current.baselineMaintenanceVersion,
+    checkedVersion,
+    memoryId,
+    bindingVersion,
+    rootFingerprint,
+    checkedAt,
+    now + recheckAfterMs,
+    params.status,
+    code,
+    reason,
+    checkedAt,
+    current.slug,
+  );
+  return getEngramMemorySettings(current.slug, db)!;
+}
+
 export function updateEngramMemorySettings(
   slug: string,
   patch: Partial<
@@ -1139,12 +1258,22 @@ export function updateEngramMemorySettings(
     5_256_000,
   );
   const sleepEnabled = patch.sleepEnabled ?? current.sleepEnabled;
+  const baselineNextCheckAt =
+    sleepEnabled && !current.sleepEnabled ? null : current.baselineNextCheckAt;
   const updatedAt = nowIso();
   db.prepare(
     `UPDATE engram_memory_settings
-        SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?, updated_at = ?
+        SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?,
+            baseline_next_check_at = ?, updated_at = ?
       WHERE slug = ?`,
-  ).run(sleepEnabled ? 1 : 0, thresholdFiles, thresholdMinutes, updatedAt, current.slug);
+  ).run(
+    sleepEnabled ? 1 : 0,
+    thresholdFiles,
+    thresholdMinutes,
+    baselineNextCheckAt,
+    updatedAt,
+    current.slug,
+  );
   return getEngramMemorySettings(current.slug, db)!;
 }
 
