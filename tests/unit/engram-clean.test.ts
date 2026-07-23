@@ -50,6 +50,9 @@ describe("Engram cleanup instructions", () => {
     expect(cleanup).toContain("state what belongs in the Space");
     expect(cleanup).toContain("when an agent should remember it here");
     expect(cleanup).toContain("when recalling it may help");
+    expect(cleanup).toContain(
+      "Keep note construction, formatting, dating, evidence and provenance instructions in `WRITE.md`",
+    );
     expect(cleanup).toContain("Do not list folders, taxonomy or cross-file navigation");
     expect(cleanup).toContain("Keep `WRITE.md` brief and self-contained for a writing agent");
     expect(cleanup).toContain("Name only the exact inbox and library intake routes");

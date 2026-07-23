@@ -1862,7 +1862,10 @@ describe("Engram coordinator safety loop", () => {
 
     await expect(
       coordinator.checkpointSleep({ caller: { agentId: "engram", sessionKey: run.sessionKey } }),
-    ).rejects.toThrow("engram_checkpoint_claim_lost");
+    ).resolves.toMatchObject({
+      status: "not_due",
+      nextHealthCheckAt: BASE_TIME + 10 * 60_000,
+    });
 
     vi.setSystemTime(BASE_TIME + 10 * 60_000);
     await (
@@ -1881,7 +1884,10 @@ describe("Engram coordinator safety loop", () => {
     });
     await expect(
       coordinator.checkpointSleep({ caller: { agentId: "engram", sessionKey: run.sessionKey } }),
-    ).rejects.toThrow("engram_checkpoint_claim_lost");
+    ).resolves.toMatchObject({
+      status: "not_due",
+      nextHealthCheckAt: BASE_TIME + 20 * 60_000,
+    });
 
     vi.setSystemTime(BASE_TIME + 20 * 60_000);
     await (
@@ -1896,6 +1902,29 @@ describe("Engram coordinator safety loop", () => {
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+  });
+
+  it("fails closed when an active run has no valid health-check state", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: ["inbox:legal-memory.md"],
+          hasZoneWork: false,
+        })),
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    db.prepare(
+      "UPDATE engram_queue SET next_health_check_at = NULL, health_check_deadline = NULL WHERE id = ?",
+    ).run(run.id);
+
+    await expect(
+      coordinator.checkpointSleep({ caller: { agentId: "engram", sessionKey: run.sessionKey } }),
+    ).rejects.toThrow("engram_checkpoint_claim_lost");
   });
 
   it("fails one episode when health-check injection never settles", async () => {
@@ -2777,8 +2806,7 @@ describe("Engram coordinator safety loop", () => {
       });
     }
     expect(
-      db.prepare("SELECT value FROM easy_meta WHERE key = ?")
-        .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
+      db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
     ).toEqual({ value: expect.stringMatching(/^completed:/) });
   });
 

@@ -189,12 +189,18 @@ export type EngramSleepCheckpointInput = {
   message?: string;
 };
 
-export type EngramSleepCheckpointResult = {
-  slug: string;
-  status: "recorded";
-  checkpointedAt: number;
-  nextHealthCheckAt: number;
-};
+export type EngramSleepCheckpointResult =
+  | {
+      slug: string;
+      status: "recorded";
+      checkpointedAt: number;
+      nextHealthCheckAt: number;
+    }
+  | {
+      slug: string;
+      status: "not_due";
+      nextHealthCheckAt: number;
+    };
 
 export type EngramSleepTriggerInput = {
   slug: string;

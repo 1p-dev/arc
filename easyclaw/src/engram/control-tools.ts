@@ -26,7 +26,7 @@ export function createEngramSleepCheckpointTool(
     name: "memory_system_sleep_checkpoint",
     label: "Checkpoint Memory Space Sleep",
     description:
-      "Acknowledge a platform health check for the active Engram run. Call this only when work can continue safely. A blocked run must call memory_system_sleep_complete with a complete structured failure instead.",
+      "Acknowledge a typed platform health-check turn for the active Engram run. Call this only in direct response to that turn, never proactively at launch or as a progress update. A blocked run must call memory_system_sleep_complete with a complete structured failure instead.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -52,7 +52,13 @@ export function createEngramSleepCheckpointTool(
           },
           ...(message ? { message } : {}),
         });
-        return engramToolResult({ result: checkpoint, message: "Health checkpoint recorded." });
+        return engramToolResult({
+          result: checkpoint,
+          message:
+            checkpoint.status === "recorded"
+              ? "Health checkpoint recorded."
+              : "No health check is awaiting acknowledgement. Continue the run and call this tool only in direct response to a typed health-check turn.",
+        });
       } catch (cause) {
         return engramToolResult({
           error: "checkpoint_failed",

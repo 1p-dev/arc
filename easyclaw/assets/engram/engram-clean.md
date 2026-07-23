@@ -12,7 +12,7 @@ An initial cleanup establishes permanent contracts even if an older `WRITE.md` h
 
 Choose the smallest useful shape below `memory/` from purpose, owner role and actual content. Travel may need trips or places; business, people or decisions; coding, projects or systems. These are examples, not templates. Never create empty topics from an example, scaffold or stale contract. Remove empty legacy descendants when policy permits.
 
-- Keep `READ.md` as short pre-use guidance. Begin with the current `SUMMARY.md` meaning, or the `README.md` purpose until a missing summary is created, then state what belongs in the Space, when an agent should remember it here and when recalling it may help. Do not list folders, taxonomy or cross-file navigation.
+- Keep `READ.md` as short pre-use guidance. Begin with the current `SUMMARY.md` meaning, or the `README.md` purpose until a missing summary is created, then state what belongs in the Space, when an agent should remember it here and when recalling it may help. Keep note construction, formatting, dating, evidence and provenance instructions in `WRITE.md`. Do not list folders, taxonomy or cross-file navigation.
 - Keep `WRITE.md` brief and self-contained for a writing agent. Name only the exact inbox and library intake routes, what a useful and retrievable note should contain, and any established audience or cross-reference rule the writer needs. Do not document Engram's internal filing routes or taxonomy.
 
 Later Sleep passes evolve the internal graph independently. Change `READ.md` or `WRITE.md` only when their agent-facing guidance changes.

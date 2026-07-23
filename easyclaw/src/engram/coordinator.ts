@@ -1861,10 +1861,35 @@ export class EngramCoordinator {
       this.clearRunGuards(active.id);
       throw new Error("engram_active_target_not_found");
     }
-    const checkpoint = recordEngramCheckpoint(
-      { queueId: active.id, leaseOwner: this.ownerId, now: this.now() },
-      this.db,
-    );
+    if (current.healthCheckDeadline === null && current.nextHealthCheckAt !== null) {
+      return {
+        slug: active.slug,
+        status: "not_due",
+        nextHealthCheckAt: current.nextHealthCheckAt,
+      };
+    }
+    let checkpoint: EngramQueueItem;
+    try {
+      checkpoint = recordEngramCheckpoint(
+        { queueId: active.id, leaseOwner: this.ownerId, now: this.now() },
+        this.db,
+      );
+    } catch (error) {
+      const reread = getActiveEngramBySession(target.sessionKey, this.db);
+      if (
+        this.isLiveOwnedRun(reread) &&
+        reread.id === active.id &&
+        reread.healthCheckDeadline === null &&
+        reread.nextHealthCheckAt !== null
+      ) {
+        return {
+          slug: active.slug,
+          status: "not_due",
+          nextHealthCheckAt: reread.nextHealthCheckAt,
+        };
+      }
+      throw error;
+    }
     this.emitUpdate();
     return {
       slug: active.slug,
