@@ -9,8 +9,15 @@ import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox
 import { loadConfig } from "../config/config.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
+import { withCdpSocket } from "./cdp.helpers.js";
 import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
-import { launchOpenClawChrome, resolveOpenClawUserDataDir, stopOpenClawChrome } from "./chrome.js";
+import {
+  getChromeWebSocketUrl,
+  isChromeReachable,
+  launchOpenClawChrome,
+  resolveOpenClawUserDataDir,
+  stopOpenClawChrome,
+} from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
 import { browserStart, browserStop, browserTabs } from "./client.js";
@@ -38,6 +45,7 @@ const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
 const LOGIN_SCREEN_WIDTH = 1440;
 const LOGIN_SCREEN_HEIGHT = 900;
 const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
+const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -928,11 +936,48 @@ async function stopDockerBrowserLoginContainer(
   docker: string,
   containerId: string,
   run: typeof runCommand = runCommand,
+  requestBrowserClose?: () => Promise<void>,
 ): Promise<void> {
+  await requestBrowserClose?.().catch(() => {});
   try {
     await run(docker, ["stop", "--time", "15", containerId], 20_000);
   } catch {
     await run(docker, ["rm", "-f", containerId]).catch(() => {});
+  }
+}
+
+async function requestVisualBrowserCloseByCdp(params: {
+  resolved: ResolvedBrowserConfig;
+  profile: ResolvedBrowserProfile;
+}): Promise<void> {
+  const deadline = Date.now() + DOCKER_BROWSER_CLOSE_TIMEOUT_MS;
+  const wsUrl = await getChromeWebSocketUrl(
+    params.profile.cdpUrl,
+    DOCKER_BROWSER_CLOSE_TIMEOUT_MS,
+    params.resolved.ssrfPolicy,
+  ).catch(() => null);
+  if (!wsUrl) return;
+  await withCdpSocket(
+    wsUrl,
+    async (send) => {
+      await Promise.race([
+        send("Browser.close").catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+      ]);
+    },
+    { handshakeTimeoutMs: DOCKER_BROWSER_CLOSE_TIMEOUT_MS },
+  ).catch(() => {});
+  while (Date.now() < deadline) {
+    if (
+      !(await isChromeReachable(
+        params.profile.cdpUrl,
+        Math.min(250, Math.max(1, deadline - Date.now())),
+        params.resolved.ssrfPolicy,
+      ))
+    ) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
 
@@ -1065,7 +1110,12 @@ async function startDockerBrowserLoginBackend(params: {
       noVncPort,
       noVncPassword,
       stop: async () => {
-        await stopDockerBrowserLoginContainer(docker, containerId);
+        await stopDockerBrowserLoginContainer(docker, containerId, runCommand, async () => {
+          await requestVisualBrowserCloseByCdp({
+            resolved: params.resolved,
+            profile: params.profile,
+          });
+        });
       },
     };
   } catch (error) {
@@ -1094,6 +1144,7 @@ async function startBrowserLoginBackend(params: {
 export const __testing = {
   buildDockerBrowserLoginArgs,
   resolveDockerBrowserRuntime,
+  requestVisualBrowserCloseByCdp,
   stopDockerBrowserLoginContainer,
   waitForNoVncHttp,
   setDepsForTest(

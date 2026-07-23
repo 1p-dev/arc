@@ -92,11 +92,42 @@ describe("human browser login", () => {
   });
 
   it("stops the Docker handoff gracefully so Chromium can flush its profile", async () => {
+    const order: string[] = [];
+    const requestBrowserClose = vi.fn(async () => {
+      order.push("browser-close");
+    });
+    const run = vi.fn(async () => "container-id");
+    run.mockImplementation(async () => {
+      order.push("docker-stop");
+      return "container-id";
+    });
+
+    await __testing.stopDockerBrowserLoginContainer(
+      "docker",
+      "container-id",
+      run,
+      requestBrowserClose,
+    );
+
+    expect(requestBrowserClose).toHaveBeenCalledOnce();
+    expect(order).toEqual(["browser-close", "docker-stop"]);
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith("docker", ["stop", "--time", "15", "container-id"], 20_000);
+  });
+
+  it("still stops the Docker handoff when the CDP close request fails", async () => {
+    const requestBrowserClose = vi.fn(async () => {
+      throw new Error("CDP closed early");
+    });
     const run = vi.fn(async () => "container-id");
 
-    await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run);
+    await __testing.stopDockerBrowserLoginContainer(
+      "docker",
+      "container-id",
+      run,
+      requestBrowserClose,
+    );
 
-    expect(run).toHaveBeenCalledOnce();
     expect(run).toHaveBeenCalledWith("docker", ["stop", "--time", "15", "container-id"], 20_000);
   });
 

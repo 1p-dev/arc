@@ -12,9 +12,9 @@ shutdown_children() {
   local exit_code=$?
   trap - EXIT TERM INT
 
-  # Chromium writes cookies and session state during graceful shutdown. Stop
-  # it first and give it time to flush the mounted profile before the display
-  # and container disappear.
+  # The gateway requests Browser.close before stopping a managed container.
+  # Keep this signal path as a fallback for direct container shutdown, and stop
+  # Chromium before the display and supporting processes disappear.
   if [[ -n "${CHROME_PID}" ]] && kill -0 "${CHROME_PID}" 2>/dev/null; then
     kill -TERM "${CHROME_PID}" 2>/dev/null || true
     for _ in $(seq 1 80); do
