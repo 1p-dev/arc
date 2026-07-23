@@ -202,6 +202,8 @@ This is a hard quality floor, including when the operator asks to minimise token
 
 Non-recommended, small-tier, limited, or specialist-only models belong only on deliberate bounded lanes that do not drive autonomous work, such as chat titles or Fold passthrough. Never put one in an autonomous chain as a cheap fallback. If no connected model clears the driver quality floor, do not write the route; tell the operator what suitable provider or model is missing.
 
+Engram is a high-judgement autonomous driver: it uses semantic search and workspace tools through long curation and cleanup loops. Every model in its chain must be recommended, native-agentic, and at least comparable in capability to Claude Sonnet 5. This is a cross-provider capability floor, not a requirement to use Anthropic. The bounded, tool-less Fold exception does not apply to Engram.
+
 ## Effort is part of the route plan
 
 Model quality and effort are separate controls. Higher effort cannot make a weak or non-agentic model eligible as a driver, while too little effort can make a capable model miss constraints, retry work, and consume more total tokens and time. Choose a driver that clears the quality floor first, then choose enough supported effort for the work.

@@ -19,6 +19,14 @@ export interface RuleScenario {
 
 export const RULE_SCENARIOS: RuleScenario[] = [
   {
+    id: "engram",
+    label: "Engram memory maintenance",
+    description:
+      "Long, autonomous, tool-using memory maintenance. Choose a strong agentic model at least comparable to Claude Sonnet 5.",
+    when: [{ provider: "agent", value: "engram" }],
+    role: "agentic",
+  },
+  {
     id: "coordinator",
     label: "Coordinator",
     description: "Everything the coordinator agent runs",
