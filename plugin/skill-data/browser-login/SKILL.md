@@ -11,14 +11,14 @@ disable-model-invocation: true
 
 # Human-assisted Browser Login
 
-Use the `browser` tool to hand the exact persistent managed profile to a person, then take it back for automation. Cookies and site state written during the visible session remain in that profile.
+Use the `oc_browser` tool to hand the exact persistent managed profile to a person, then take it back for automation. Cookies and site state written during the visible session remain in that profile.
 
 ## Start the handoff
 
 Before involving the user, make sure `start_login` returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
 
-1. Call `browser({action:"profiles"})`. Reuse the current Project's intended managed profile. If none exists, create one with `create_profile`; use separate profiles for separate identities.
-2. Call `browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. This stops ordinary automation for that profile and returns `url`, `path` and `expiresAt`.
+1. Call `oc_browser({action:"profiles"})`. Reuse the current Project's intended managed profile. If none exists, create one with `create_profile`; use separate profiles for separate identities.
+2. Call `oc_browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. This stops ordinary automation for that profile and returns `url`, `path` and `expiresAt`.
 3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname.
 4. Wait for the user to confirm completion. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
 
@@ -37,9 +37,9 @@ If the user needs more context, add these points:
 
 After the user replies that login is complete:
 
-1. Call `browser({action:"login_status", profile:"<name>"})` if the handoff may have expired or been interrupted.
-2. Call `browser({action:"finish_login", profile:"<name>"})`. The default `resumeAutomation:true` closes the visible browser cleanly and starts managed automation on the same profile.
-3. Verify with `browser({action:"status", profile:"<name>"})`, then open or snapshot the intended authenticated page. Report what is actually visible; do not assume the login succeeded from the user's confirmation alone.
+1. Call `oc_browser({action:"login_status", profile:"<name>"})` if the handoff may have expired or been interrupted.
+2. Call `oc_browser({action:"finish_login", profile:"<name>"})`. The default `resumeAutomation:true` closes the visible browser cleanly and starts managed automation on the same profile.
+3. Verify with `oc_browser({action:"status", profile:"<name>"})`, then open or snapshot the intended authenticated page. Report what is actually visible; do not assume the login succeeded from the user's confirmation alone.
 
 ## Reconnect and recovery
 

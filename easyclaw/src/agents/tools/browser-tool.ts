@@ -445,6 +445,9 @@ function requireProfileName(profile: string | undefined): string {
 }
 
 async function assertHostBrowserProfile(profile: string): Promise<void> {
+  const cfg = browserToolDeps.loadConfig();
+  const resolved = resolveBrowserConfig(cfg.browser, cfg);
+  if (resolveProfile(resolved, profile)) return;
   const profiles = await browserToolDeps.browserProfiles(undefined);
   if (!profiles.some((entry) => entry.name === profile)) {
     throw new Error(`browser profile "${profile}" was not found`);

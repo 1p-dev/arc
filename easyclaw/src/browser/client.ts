@@ -120,7 +120,9 @@ export async function browserProfiles(baseUrl?: string): Promise<ProfileStatus[]
   const res = await fetchBrowserJson<{ profiles: ProfileStatus[] }>(
     withBaseUrl(baseUrl, `/profiles`),
     {
-      timeoutMs: 3000,
+      // Listing probes each configured transport and can legitimately need a few
+      // seconds when Chrome MCP is attaching for the first time.
+      timeoutMs: 10_000,
     },
   );
   return res.profiles ?? [];

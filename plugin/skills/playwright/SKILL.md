@@ -11,9 +11,9 @@ disable-model-invocation: true
 
 ## Managed browser profiles
 
-Use the built-in `browser` tool for persistent authenticated work. Named profiles retain cookies and site state across turns and restarts. Profiles are shared at instance level, while each Project can link several profiles and select one default.
+Use the built-in `oc_browser` tool for persistent authenticated work. Named profiles retain cookies and site state across turns and restarts. Profiles are shared at instance level, while each Project can link several profiles and select one default.
 
-- Call `browser({action:"profiles"})` first when authenticated state may already exist. Omitting `profile` uses the current Project's default, then falls back to `openclaw`.
+- Call `oc_browser({action:"profiles"})` first when authenticated state may already exist. Omitting `profile` uses the current Project's default, then falls back to `openclaw`.
 - Create a new managed profile with `create_profile`, using a short lowercase name such as `client-wordpress`. The profile is linked to the current Project automatically; the first linked profile becomes its default. Set `makeDefault:true` to switch explicitly.
 - Use `link_profile` to share an existing profile with the current Project, or `set_default_profile` to link it and make it the default. An explicit `profile` always selects that profile regardless of Project.
 - Agents using one profile share its tabs and session state. Serialise work on that profile when two tasks could click or navigate at the same time. Use separate profiles for genuinely independent logged-in identities.
