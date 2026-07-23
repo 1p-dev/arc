@@ -7,6 +7,7 @@ installChromeUserDataDirHooks(chromeUserDataDir);
 vi.mock("./chrome.js", () => ({
   isChromeCdpReady: vi.fn(async () => true),
   isChromeReachable: vi.fn(async () => true),
+  isOwnedChromeByCdp: vi.fn(async () => true),
   launchOpenClawChrome: vi.fn(async () => {
     throw new Error("unexpected launch");
   }),

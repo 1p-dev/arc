@@ -24,6 +24,8 @@ import {
   getBrowserLoginStatus,
   isBrowserLoginActive,
   startBrowserLogin,
+  startBrowserObserve,
+  touchBrowserObserve,
 } from "../../browser/human-login.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
@@ -86,6 +88,8 @@ const browserToolDeps = {
   removeBrowserProfileBindings,
   setProjectDefaultBrowserProfile,
   startBrowserLogin,
+  startBrowserObserve,
+  touchBrowserObserve,
   unlinkProjectBrowserProfile,
   isBrowserLoginActive,
   callGatewayTool,
@@ -123,6 +127,8 @@ export const __testing = {
       removeBrowserProfileBindings: typeof removeBrowserProfileBindings;
       setProjectDefaultBrowserProfile: typeof setProjectDefaultBrowserProfile;
       startBrowserLogin: typeof startBrowserLogin;
+      startBrowserObserve: typeof startBrowserObserve;
+      touchBrowserObserve: typeof touchBrowserObserve;
       unlinkProjectBrowserProfile: typeof unlinkProjectBrowserProfile;
       isBrowserLoginActive: typeof isBrowserLoginActive;
       callGatewayTool: typeof callGatewayTool;
@@ -165,6 +171,8 @@ export const __testing = {
     browserToolDeps.setProjectDefaultBrowserProfile =
       overrides?.setProjectDefaultBrowserProfile ?? setProjectDefaultBrowserProfile;
     browserToolDeps.startBrowserLogin = overrides?.startBrowserLogin ?? startBrowserLogin;
+    browserToolDeps.startBrowserObserve = overrides?.startBrowserObserve ?? startBrowserObserve;
+    browserToolDeps.touchBrowserObserve = overrides?.touchBrowserObserve ?? touchBrowserObserve;
     browserToolDeps.unlinkProjectBrowserProfile =
       overrides?.unlinkProjectBrowserProfile ?? unlinkProjectBrowserProfile;
     browserToolDeps.isBrowserLoginActive = overrides?.isBrowserLoginActive ?? isBrowserLoginActive;
@@ -434,6 +442,7 @@ const BROWSER_PROFILE_ADMIN_ACTIONS = new Set([
   "link_profile",
   "unlink_profile",
   "set_default_profile",
+  "observe",
   "start_login",
   "login_status",
   "finish_login",
@@ -470,7 +479,7 @@ export function createBrowserTool(opts?: {
       "Omit profile to use this Project's default browser profile, falling back to `openclaw`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
-      "Use start_login to give a person a noVNC link for the same profile. Easy's Hand back control resumes automation and wakes this session; use finish_login when the person confirms through chat instead.",
+      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. Easy's Hand back control releases the profile, resumes automation and wakes this session; use finish_login when the person confirms through chat instead.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
@@ -576,6 +585,19 @@ export function createBrowserTool(opts?: {
           }),
         );
       }
+      if (action === "observe") {
+        const name = requireProfileName(profile ?? "openclaw");
+        await assertHostBrowserProfile(name);
+        return jsonResult(
+          await browserToolDeps.startBrowserObserve({
+            profile: name,
+            startUrl:
+              readStringParam(params, "startUrl") ??
+              readStringParam(params, "targetUrl") ??
+              readStringParam(params, "url"),
+          }),
+        );
+      }
       if (action === "login_status") {
         const name = requireProfileName(profile ?? "openclaw");
         return jsonResult(
@@ -596,6 +618,9 @@ export function createBrowserTool(opts?: {
         throw new Error(
           `profile "${profile}" is in a human login session; use finish_login before browser automation`,
         );
+      }
+      if (profile) {
+        browserToolDeps.touchBrowserObserve(profile);
       }
       // User-browser profiles (existing-session) are host-only.
       const isUserBrowserProfile = shouldPreferHostForProfile(profile);

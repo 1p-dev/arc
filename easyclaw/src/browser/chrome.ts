@@ -21,6 +21,7 @@ import {
 import {
   appendCdpPath,
   assertCdpEndpointAllowed,
+  type CdpSendFn,
   fetchCdpChecked,
   isWebSocketUrl,
   openCdpWebSocket,
@@ -632,17 +633,22 @@ function signalProcessIds(processIds: readonly number[], signal: NodeJS.Signals)
   }
 }
 
-export async function closeOwnedChromeByCdp(params: {
+type OwnedChromeByCdpParams = {
   cdpUrl: string;
   cdpPort: number;
   userDataDir: string;
   timeoutMs?: number;
   ssrfPolicy?: SsrFPolicy;
-}): Promise<boolean> {
+};
+
+async function useOwnedChromeByCdp(
+  params: OwnedChromeByCdpParams,
+  onOwned: (send: CdpSendFn, processIds: number[], commandTimeoutMs: number) => Promise<void>,
+): Promise<number[] | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
   if (!owner) {
-    return false;
+    return null;
   }
   const deadline = Date.now() + Math.max(1, timeoutMs);
   const probeTimeoutMs = Math.max(
@@ -653,10 +659,9 @@ export async function closeOwnedChromeByCdp(params: {
     () => null,
   );
   if (!wsUrl) {
-    return false;
+    return null;
   }
 
-  let closeSent = false;
   let processIds: number[] = [];
   const commandTimeoutMs = Math.max(1, Math.min(CHROME_WS_READY_TIMEOUT_MS, deadline - Date.now()));
   try {
@@ -699,20 +704,36 @@ export async function closeOwnedChromeByCdp(params: {
               .filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
           ),
         );
-        closeSent = true;
-        await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
+        await onOwned(send, processIds, commandTimeoutMs);
       },
       { handshakeTimeoutMs: commandTimeoutMs },
     );
   } catch {
     // Browser.close commonly tears down the socket before returning its response.
-    // Once ownership was proved and the command was sent, process identity below
-    // is the authoritative result.
+    // Once ownership was proved, callers can use the captured process identity.
   }
-  if (!closeSent || processIds.length === 0) {
+  return processIds.length > 0 ? processIds : null;
+}
+
+export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
+  return (await useOwnedChromeByCdp(params, async () => {})) !== null;
+}
+
+export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
+  let closeSent = false;
+  const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
+  const processIds = await useOwnedChromeByCdp(
+    params,
+    async (send, _processIds, commandTimeoutMs) => {
+      closeSent = true;
+      await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
+    },
+  );
+  if (!closeSent || !processIds) {
     return false;
   }
 
+  const deadline = Date.now() + Math.max(1, timeoutMs);
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
   if (!(await waitForProcessIdsToExit(processIds, gracefulDeadline))) {
     signalProcessIds(processIds, "SIGTERM");

@@ -25,6 +25,7 @@ const BROWSER_TOOL_ACTIONS = [
   "link_profile",
   "unlink_profile",
   "set_default_profile",
+  "observe",
   "start_login",
   "login_status",
   "finish_login",

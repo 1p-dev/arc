@@ -14,7 +14,9 @@ import {
 import {
   isChromeCdpReady,
   isChromeReachable,
+  isOwnedChromeByCdp,
   launchOpenClawChrome,
+  resolveOpenClawUserDataDir,
   stopOpenClawChrome,
   stopUntrackedOpenClawChrome,
 } from "./chrome.js";
@@ -32,6 +34,7 @@ import type {
   ContextOptions,
   ProfileRuntimeState,
 } from "./server-context.types.js";
+import { hasVisualBrowserBackend, stopVisualBrowserBackend } from "./visual-browser-registry.js";
 
 type AvailabilityDeps = {
   opts: ContextOptions;
@@ -204,7 +207,15 @@ export function createProfileAvailability({
       if (!attachOnly && !remoteCdp && profile.cdpIsLoopback && !profileState.running) {
         if (
           (await isHttpReachable(PROFILE_ATTACH_RETRY_TIMEOUT_MS)) &&
-          (await isReachable(PROFILE_ATTACH_RETRY_TIMEOUT_MS))
+          (await isReachable(PROFILE_ATTACH_RETRY_TIMEOUT_MS)) &&
+          (hasVisualBrowserBackend(profile.name) ||
+            (await isOwnedChromeByCdp({
+              cdpUrl: profile.cdpUrl,
+              cdpPort: profile.cdpPort,
+              userDataDir: resolveOpenClawUserDataDir(profile.name),
+              timeoutMs: PROFILE_ATTACH_RETRY_TIMEOUT_MS,
+              ssrfPolicy: current.resolved.ssrfPolicy,
+            })))
         ) {
           return;
         }
@@ -228,9 +239,30 @@ export function createProfileAvailability({
       return;
     }
 
-    // Port is reachable - check if we own it.
+    // A local managed profile may survive a gateway restart. Reattach only
+    // when the live CDP browser proves it owns this profile's lock and path.
     if (await isReachable()) {
-      return;
+      if (
+        attachOnly ||
+        remoteCdp ||
+        profileState.running ||
+        hasVisualBrowserBackend(profile.name)
+      ) {
+        return;
+      }
+      if (
+        await isOwnedChromeByCdp({
+          cdpUrl: profile.cdpUrl,
+          cdpPort: profile.cdpPort,
+          userDataDir: resolveOpenClawUserDataDir(profile.name),
+          ssrfPolicy: current.resolved.ssrfPolicy,
+        })
+      ) {
+        return;
+      }
+      throw new BrowserProfileUnavailableError(
+        `Port ${profile.cdpPort} is serving a browser for profile "${profile.name}", but it is not using Easy's managed profile directory. Stop the conflicting browser and retry.`,
+      );
     }
 
     // HTTP responds but WebSocket fails. For attachOnly/remote profiles, never perform
@@ -272,6 +304,11 @@ export function createProfileAvailability({
 
   const stopRunningBrowser = async (): Promise<{ stopped: boolean }> => {
     await reconcileProfileRuntime();
+    if (await stopVisualBrowserBackend(profile.name)) {
+      setProfileRunning(null);
+      await closePlaywrightBrowserConnectionForProfile(profile.cdpUrl);
+      return { stopped: true };
+    }
     if (capabilities.usesChromeMcp) {
       const stopped = await closeChromeMcpSession(profile.name);
       return { stopped };

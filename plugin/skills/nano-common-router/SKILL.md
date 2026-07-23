@@ -27,7 +27,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.
 - Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
-- Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, or a person needs the visible browser / noVNC to sign in → `playwright`; it points to its `browser-login` child for the human handoff.
+- Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.
 - Make or change a document FILE — PDF work → `pdf`; PowerPoint, PPTX, slides, or decks → `presentations`; collaborative prose still being written in chat → `editing-documents`.
 - Create or equip an agent / bot (worker, coordinator, customer-facing) → `create-agent`.
 - Create or change a TEAM of agents, add / move / remove an agent from a team → `team-management`. Just reading "who works for whom" / the org chart → `team-skill` (load by name; if it doesn't exist, offer `team-management` to set teams up).

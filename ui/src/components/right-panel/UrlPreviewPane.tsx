@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
+  ClipboardCopy,
+  ClipboardPaste,
   ExternalLink,
   GripVertical,
   Loader2,
@@ -15,10 +17,12 @@ import { shouldReloadWorkspacePreview } from "./preview-utils";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
+const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
 
 function browserLoginHandBackUrl(url: string): string | null {
   try {
     const parsed = new URL(url, window.location.href);
+    if (parsed.searchParams.get("mode") === "observe") return null;
     const match = parsed.pathname.match(BROWSER_LOGIN_PATH_PATTERN);
     if (!match?.[1]) return null;
     parsed.pathname = `${match[1]}/hand-back`;
@@ -28,6 +32,36 @@ function browserLoginHandBackUrl(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+function browserLoginOrigin(url: string): string | null {
+  try {
+    return new URL(url, window.location.href).origin;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSystemClipboard(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Fall back to the browser's legacy copy command below.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  if (!copied) throw new Error("The browser blocked clipboard access");
 }
 
 interface UrlPreviewPaneProps {
@@ -68,16 +102,48 @@ export default function UrlPreviewPane({
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const loading = loadedFrameKey !== frameKey;
   const handBackUrl = browserLoginHandBackUrl(url);
+  const clipboardTargetOrigin = handBackUrl ? browserLoginOrigin(url) : null;
   const [handingBack, setHandingBack] = useState(false);
   const [handBackError, setHandBackError] = useState<string | null>(null);
+  const [clipboardBusy, setClipboardBusy] = useState<"copy" | "paste" | null>(null);
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
+  const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleRefresh = useCallback(() => {
     setReloadCounter((c) => c + 1);
   }, []);
 
+  const showClipboardNotice = useCallback((notice: string) => {
+    if (clipboardNoticeTimerRef.current) clearTimeout(clipboardNoticeTimerRef.current);
+    setClipboardNotice(notice);
+    clipboardNoticeTimerRef.current = setTimeout(() => {
+      clipboardNoticeTimerRef.current = null;
+      setClipboardNotice(null);
+    }, 2_500);
+  }, []);
+
+  const postClipboardMessage = useCallback(
+    (message: { action: "paste" | "sync"; text?: string }) => {
+      const frameWindow = iframeRef.current?.contentWindow;
+      if (!frameWindow || !clipboardTargetOrigin) {
+        throw new Error("The browser window is not ready");
+      }
+      frameWindow.postMessage(
+        { channel: BROWSER_CLIPBOARD_CHANNEL, ...message },
+        clipboardTargetOrigin,
+      );
+    },
+    [clipboardTargetOrigin],
+  );
+
   const handleIframeLoad = useCallback(() => {
     setLoadedFrameKey(frameKey);
+    if (clipboardTargetOrigin) {
+      setRemoteClipboardText(null);
+      postClipboardMessage({ action: "sync" });
+    }
     // A host_site mount that has been unmounted/expired serves a text/plain
     // 404 "file not found" page (plugin/src/tools/host-site.ts). This happens
     // e.g. when the picker mount is torn down but the pane still points at it,
@@ -115,7 +181,52 @@ export default function UrlPreviewPane({
     } catch {
       /* cross-origin frame -- cannot inspect, nothing to do */
     }
-  }, [frameKey, onClose]);
+  }, [clipboardTargetOrigin, frameKey, onClose, postClipboardMessage]);
+
+  const handlePasteIntoBrowser = useCallback(async () => {
+    if (!clipboardTargetOrigin || clipboardBusy) return;
+    setClipboardBusy("paste");
+    try {
+      let text: string | null = null;
+      try {
+        if (!navigator.clipboard?.readText) throw new Error("Clipboard read is unavailable");
+        text = await navigator.clipboard.readText();
+      } catch {
+        text = window.prompt("Paste the text to send into the remote browser:");
+      }
+      if (text === null) return;
+      postClipboardMessage({ action: "paste", text });
+      showClipboardNotice("Pasted");
+    } catch (error) {
+      showClipboardNotice(error instanceof Error ? error.message : "Paste failed");
+    } finally {
+      setClipboardBusy(null);
+    }
+  }, [clipboardBusy, clipboardTargetOrigin, postClipboardMessage, showClipboardNotice]);
+
+  const handleCopyFromBrowser = useCallback(async () => {
+    if (!clipboardTargetOrigin || clipboardBusy) return;
+    if (remoteClipboardText === null || remoteClipboardText.length === 0) {
+      postClipboardMessage({ action: "sync" });
+      showClipboardNotice("Copy text in the remote browser first");
+      return;
+    }
+    setClipboardBusy("copy");
+    try {
+      await writeSystemClipboard(remoteClipboardText);
+      showClipboardNotice("Copied");
+    } catch (error) {
+      showClipboardNotice(error instanceof Error ? error.message : "Copy failed");
+    } finally {
+      setClipboardBusy(null);
+    }
+  }, [
+    clipboardBusy,
+    clipboardTargetOrigin,
+    postClipboardMessage,
+    remoteClipboardText,
+    showClipboardNotice,
+  ]);
 
   const handleHandBack = useCallback(async () => {
     if (!handBackUrl || handingBack) return;
@@ -163,8 +274,24 @@ export default function UrlPreviewPane({
   useEffect(() => {
     return () => {
       if (fileEventTimerRef.current) clearTimeout(fileEventTimerRef.current);
+      if (clipboardNoticeTimerRef.current) clearTimeout(clipboardNoticeTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!clipboardTargetOrigin) return;
+    const handleClipboardMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin !== clipboardTargetOrigin) return;
+      const message = event.data as { channel?: unknown; action?: unknown; text?: unknown } | null;
+      if (!message || message.channel !== BROWSER_CLIPBOARD_CHANNEL) return;
+      if (message.action === "remote-text" && typeof message.text === "string") {
+        setRemoteClipboardText(message.text);
+      }
+    };
+    window.addEventListener("message", handleClipboardMessage);
+    return () => window.removeEventListener("message", handleClipboardMessage);
+  }, [clipboardTargetOrigin]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -220,21 +347,56 @@ export default function UrlPreviewPane({
         >
           <GripVertical className="h-3.5 w-3.5 text-white/50" />
           {handBackUrl && !block && (
-            <button
-              type="button"
-              onClick={() => void handleHandBack()}
-              disabled={handingBack}
-              className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
-              title={handBackError ?? "Hand browser control back to the agent"}
-              aria-label="Hand back to agent"
-            >
-              {handingBack ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Bot className="h-3.5 w-3.5" />
-              )}
-              <span>Hand back</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void handlePasteIntoBrowser()}
+                disabled={loading || clipboardBusy !== null}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                title="Paste clipboard text into the remote browser"
+                aria-label="Paste into browser"
+              >
+                {clipboardBusy === "paste" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyFromBrowser()}
+                disabled={loading || clipboardBusy !== null}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                title="Copy text from the remote browser"
+                aria-label="Copy from browser"
+              >
+                {clipboardBusy === "copy" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ClipboardCopy className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {clipboardNotice ? (
+                <span className="px-1 text-xs text-white/75" aria-live="polite">
+                  {clipboardNotice}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void handleHandBack()}
+                disabled={handingBack}
+                className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                title={handBackError ?? "Hand browser control back to the agent"}
+                aria-label="Hand back to agent"
+              >
+                {handingBack ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Bot className="h-3.5 w-3.5" />
+                )}
+                <span>Hand back</span>
+              </button>
+            </>
           )}
           {!block && (
             <button

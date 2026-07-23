@@ -70,7 +70,9 @@ function setupEnsureBrowserAvailableHarness() {
   const stopUntrackedOpenClawChrome = vi.mocked(chromeModule.stopUntrackedOpenClawChrome);
   const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
   const isChromeCdpReady = vi.mocked(chromeModule.isChromeCdpReady);
+  const isOwnedChromeByCdp = vi.mocked(chromeModule.isOwnedChromeByCdp);
   isChromeReachable.mockResolvedValue(false);
+  isOwnedChromeByCdp.mockResolvedValue(true);
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
@@ -81,6 +83,7 @@ function setupEnsureBrowserAvailableHarness() {
     stopOpenClawChrome,
     stopUntrackedOpenClawChrome,
     isChromeCdpReady,
+    isOwnedChromeByCdp,
     profile,
   };
 }
@@ -150,6 +153,22 @@ describe("browser server-context ensureBrowserAvailable", () => {
     );
     expect(launchOpenClawChrome).not.toHaveBeenCalled();
     expect(stopOpenClawChrome).not.toHaveBeenCalled();
+  });
+
+  it("refuses a reachable loopback browser that uses another profile directory", async () => {
+    const { launchOpenClawChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } =
+      setupEnsureBrowserAvailableHarness();
+    const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
+
+    isChromeReachable.mockResolvedValue(true);
+    isChromeCdpReady.mockResolvedValue(true);
+    isOwnedChromeByCdp.mockResolvedValue(false);
+
+    await expect(profile.ensureBrowserAvailable()).rejects.toThrow(
+      "not using Easy's managed profile directory",
+    );
+
+    expect(launchOpenClawChrome).not.toHaveBeenCalled();
   });
 
   it("stops a reachable local managed browser after its child handle was lost", async () => {

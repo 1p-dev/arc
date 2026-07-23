@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
+import type { BrowserTab } from "./client.js";
 import {
   __testing,
   finishBrowserLogin,
@@ -9,10 +10,13 @@ import {
   handleBrowserLoginHttpRequest,
   handleBrowserLoginUpgrade,
   startBrowserLogin,
+  startBrowserObserve,
 } from "./human-login.js";
 
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
+const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
+const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
 const startBackend = vi.fn(
@@ -42,6 +46,8 @@ beforeEach(() => {
   __testing.setDepsForTest({
     browserStart: browserStart as never,
     browserStop: browserStop as never,
+    browserTabs: browserTabs as never,
+    browserNavigate: browserNavigate as never,
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
     startBackend: startBackend as never,
@@ -54,6 +60,32 @@ afterEach(async () => {
 });
 
 describe("human browser login", () => {
+  it("stops the Docker handoff gracefully so Chromium can flush its profile", async () => {
+    const run = vi.fn(async () => "container-id");
+
+    await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run);
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith("docker", ["stop", "--time", "15", "container-id"], 20_000);
+  });
+
+  it("force-removes a Docker handoff only when graceful stop fails", async () => {
+    const run = vi
+      .fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>()
+      .mockRejectedValueOnce(new Error("stop failed"))
+      .mockResolvedValueOnce("container-id");
+
+    await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run);
+
+    expect(run).toHaveBeenNthCalledWith(
+      1,
+      "docker",
+      ["stop", "--time", "15", "container-id"],
+      20_000,
+    );
+    expect(run).toHaveBeenNthCalledWith(2, "docker", ["rm", "-f", "container-id"]);
+  });
+
   it("waits for noVNC HTTP assets instead of accepting an open port", async () => {
     let attempts = 0;
     const upstream = createServer((_req, res) => {
@@ -94,9 +126,13 @@ describe("human browser login", () => {
     await expect(
       finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
     ).resolves.toEqual({ ok: true, profile: "client-one", resumed: true });
-    expect(backendStop).toHaveBeenCalledOnce();
     expect(browserStart).toHaveBeenCalledWith(undefined, { profile: "client-one" });
-    expect(getBrowserLoginStatus("client-one")).toBeNull();
+    expect(backendStop).not.toHaveBeenCalled();
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: false,
+      viewOnly: true,
+      profile: "client-one",
+    });
   });
 
   it("returns the same live handoff when start is repeated", async () => {
@@ -105,6 +141,64 @@ describe("human browser login", () => {
 
     expect(second.path).toBe(first.path);
     expect(startBackend).toHaveBeenCalledOnce();
+  });
+
+  it("does not create an observer token while a person owns browser input", async () => {
+    await startBrowserLogin({ profile: "client-one" });
+
+    await expect(startBrowserObserve({ profile: "client-one" })).rejects.toThrow(
+      'profile "client-one" is in a human login session',
+    );
+    expect(startBackend).toHaveBeenCalledOnce();
+  });
+
+  it("keeps one visible browser running for view-only observation and control handoff", async () => {
+    const observer = await startBrowserObserve({
+      profile: "client-one",
+      startUrl: "https://example.test",
+    });
+
+    expect(observer).toMatchObject({ active: false, viewOnly: true });
+    expect(observer.url).toContain("mode=observe");
+    expect(startBackend).toHaveBeenCalledOnce();
+
+    const control = await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+
+    expect(control).toMatchObject({ active: true, viewOnly: false });
+    expect(control.url).not.toContain("mode=observe");
+    expect(control.path.split("?")[0]).toBe(observer.path.split("?")[0]);
+    expect(startBackend).toHaveBeenCalledOnce();
+    expect(backendStop).not.toHaveBeenCalled();
+  });
+
+  it("opens a later observer on the profile's current page", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "tab-1",
+        title: "Current task",
+        type: "page",
+        url: "https://example.test/current-step",
+      },
+    ]);
+
+    await startBrowserObserve({ profile: "client-one" });
+
+    expect(startBackend).toHaveBeenCalledWith(
+      expect.objectContaining({ startUrl: "https://example.test/current-step" }),
+    );
+  });
+
+  it("can explicitly stop a view-only browser session", async () => {
+    await startBrowserObserve({ profile: "client-one" });
+
+    await expect(
+      finishBrowserLogin({ profile: "client-one", resumeAutomation: false }),
+    ).resolves.toEqual({ ok: true, profile: "client-one", resumed: false });
+    expect(backendStop).toHaveBeenCalledOnce();
+    expect(getBrowserLoginStatus("client-one")).toBeNull();
   });
 
   it("returns browser control and wakes the originating agent", async () => {
@@ -131,14 +225,18 @@ describe("human browser login", () => {
         resumed: true,
         notified: true,
       });
-      expect(backendStop).toHaveBeenCalledOnce();
+      expect(backendStop).not.toHaveBeenCalled();
       expect(browserStart).toHaveBeenCalledWith(undefined, { profile: "client-one" });
       expect(notifyHandBack).toHaveBeenCalledWith({
         sessionKey: "agent:main:aa:test-project",
         profile: "client-one",
         idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+$/),
       });
-      expect(getBrowserLoginStatus("client-one")).toBeNull();
+      expect(getBrowserLoginStatus("client-one")).toMatchObject({
+        active: false,
+        viewOnly: true,
+        profile: "client-one",
+      });
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
     }
@@ -146,6 +244,11 @@ describe("human browser login", () => {
 
   it("proxies noVNC assets through the gateway path", async () => {
     const upstream = createServer((req, res) => {
+      if (req.url === "/vnc.html") {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end("<html><head><title>noVNC</title></head><body></body></html>");
+        return;
+      }
       res.setHeader("Content-Type", "text/plain");
       res.end(`upstream:${req.url}`);
     });
@@ -177,12 +280,60 @@ describe("human browser login", () => {
       expect(location).toContain("autoconnect=1");
       expect(location).toContain("reconnect=1");
       expect(location).toContain("resize=remote");
+      expect(location).toContain("view_only=0");
       expect(location).toContain("path=v1%2Fbrowser-login%2F");
       expect(location).toContain("#password=a1B2c3D4");
       expect(location.slice(0, location.indexOf("#"))).not.toContain("a1B2c3D4");
 
       const asset = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/ui.js`);
       expect(await asset.text()).toBe("upstream:/app/ui.js");
+
+      const viewer = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}vnc.html`);
+      expect(await viewer.text()).toContain('src="app/easy-clipboard.js"');
+      expect(viewer.headers.get("cache-control")).toBe("no-store");
+
+      const bridge = await fetch(
+        `http://127.0.0.1:${gatewayPort}${info.path}app/easy-clipboard.js`,
+      );
+      expect(bridge.headers.get("content-type")).toContain("text/javascript");
+      const bridgeSource = await bridge.text();
+      expect(bridgeSource).toContain('const CHANNEL = "easy.browser.clipboard.v1"');
+      expect(bridgeSource).toContain("const ALLOW_INPUT = true");
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it("opens observer links in noVNC view-only mode", async () => {
+    const upstream = createServer((_req, res) => {
+      res.end("ready");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    startBackend.mockResolvedValueOnce({
+      mode: "docker",
+      noVncPort: upstreamPort,
+      stop: backendStop,
+    });
+    const info = await startBrowserObserve({ profile: "client-one" });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    try {
+      const response = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}`, {
+        redirect: "manual",
+      });
+      expect(response.headers.get("location")).toContain("view_only=1");
+      const bridge = await fetch(
+        `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`,
+      );
+      expect(await bridge.text()).toContain("const ALLOW_INPUT = false");
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
       await new Promise<void>((resolve) => upstream.close(() => resolve()));

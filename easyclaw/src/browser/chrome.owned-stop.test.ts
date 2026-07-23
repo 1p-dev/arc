@@ -25,6 +25,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 });
 
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
+let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -110,7 +111,7 @@ async function withOwnedChromeCdpServer(params: {
 }
 
 beforeEach(async () => {
-  ({ closeOwnedChromeByCdp } = await import("./chrome.js"));
+  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp } = await import("./chrome.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -127,6 +128,29 @@ afterEach(() => {
 });
 
 describe("owned Chromium recovery", () => {
+  it("proves a reachable browser owns the managed profile without closing it", async () => {
+    let closeCalls = 0;
+    await withOwnedChromeCdpServer({
+      onClose: () => {
+        closeCalls += 1;
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await expect(
+          isOwnedChromeByCdp({
+            cdpUrl: baseUrl,
+            cdpPort,
+            userDataDir: "/tmp/owned-profile",
+            timeoutMs: 100,
+          }),
+        ).resolves.toBe(true);
+      },
+    });
+
+    expect(processMocks.methods).toEqual(["SystemInfo.getInfo", "SystemInfo.getProcessInfo"]);
+    expect(closeCalls).toBe(0);
+  });
+
   it("closes and awaits the exact browser tree proved by lock and CDP PID", async () => {
     let closeCalls = 0;
     await withOwnedChromeCdpServer({

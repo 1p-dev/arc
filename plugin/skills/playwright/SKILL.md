@@ -1,7 +1,7 @@
 ---
 name: playwright
-description: "Managed browser profiles and headless Chromium via Playwright. Use for authenticated business tools, human-assisted login, screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
-tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, headless, chromium, playwright]
+description: "Managed browser profiles and visible or headless Chromium via Playwright. Use for authenticated business tools, observable browser work, human-assisted login, screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
+tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, visible, headless, chromium, playwright]
 metadata:
   {"openclaw": {"emoji": "🎭", "always": true}}
 disable-model-invocation: true
@@ -17,6 +17,9 @@ Use the built-in `oc_browser` tool for persistent authenticated work. Named prof
 - Create a new managed profile with `create_profile`, using a short lowercase name such as `client-wordpress`. The profile is linked to the current Project automatically; the first linked profile becomes its default. Set `makeDefault:true` to switch explicitly.
 - Use `link_profile` to share an existing profile with the current Project, or `set_default_profile` to link it and make it the default. An explicit `profile` always selects that profile regardless of Project.
 - Agents using one profile share its tabs and session state. Serialise work on that profile when two tasks could click or navigate at the same time. Use separate profiles for genuinely independent logged-in identities.
+- Normal browser work does not open a viewer. Use the managed profile directly and avoid the extra visible-browser overhead unless a person needs to see or control it.
+- When the operator explicitly asks to watch, call `oc_browser({action:"observe", profile:"<name>", startUrl:"https://..."})`, wait for it to return a ready link, then open its `url` with `preview_url({url:"<url>", mode:"wide", cacheBust:true})`. This starts one visible browser which automation continues to control and gives the person a view-only observer, so watching cannot create mouse or keyboard races.
+- An observer link deliberately has no clipboard or **Hand back** controls because the person does not own input. If they need to click, type, sign in or approve something, load `browser-login` and upgrade that same profile with `start_login`; never launch another browser against its profile directory.
 - For a login that needs a person, load the `browser-login` child skill and follow its handoff procedure. It covers the exact instructions to give the user, 2FA, reconnection, expiry, completion and verification.
 - `delete_profile` removes the profile globally, including its browser data and all Project bindings. Use `unlink_profile` when only the current Project should stop using a shared profile.
 
@@ -181,5 +184,5 @@ Do **not** pass binary file contents as the `content` parameter -- use `source_p
 
 - **Always close the browser** in a `finally` block to avoid leaked processes.
 - **Set timeouts** for navigation: `page.goto(url, { timeout: 30000 })`.
-- Keep standalone Playwright scripts headless. Use the managed browser's `start_login` handoff when a person needs a visible browser.
+- Keep standalone Playwright scripts headless. Use the managed browser's `observe` action only when the operator asks to watch, and `start_login` when a person needs control.
 - **Respect robots.txt and rate limits** when scraping external sites.

@@ -53,6 +53,7 @@ const browserLoginMocks = vi.hoisted(() => ({
   isBrowserLoginActive: vi.fn((..._args: unknown[]) => false),
   startBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
     active: true,
+    viewOnly: false,
     profile: "client-one",
     mode: "local",
     startedAt: "2026-07-23T10:00:00.000Z",
@@ -60,6 +61,17 @@ const browserLoginMocks = vi.hoisted(() => ({
     path: "/v1/browser-login/token/",
     url: "https://easy.example/v1/browser-login/token/",
   })),
+  startBrowserObserve: vi.fn(async (..._args: unknown[]) => ({
+    active: false,
+    viewOnly: true,
+    profile: "client-one",
+    mode: "local",
+    startedAt: "2026-07-23T10:00:00.000Z",
+    expiresAt: "2026-07-23T10:30:00.000Z",
+    path: "/v1/browser-login/token/?mode=observe",
+    url: "https://easy.example/v1/browser-login/token/?mode=observe",
+  })),
+  touchBrowserObserve: vi.fn((..._args: unknown[]) => {}),
 }));
 vi.mock("../../browser/human-login.js", () => browserLoginMocks);
 
@@ -256,6 +268,8 @@ function resetBrowserToolMocks() {
     setProjectDefaultBrowserProfile:
       projectBrowserProfileMocks.setProjectDefaultBrowserProfile as never,
     startBrowserLogin: browserLoginMocks.startBrowserLogin as never,
+    startBrowserObserve: browserLoginMocks.startBrowserObserve as never,
+    touchBrowserObserve: browserLoginMocks.touchBrowserObserve as never,
     unlinkProjectBrowserProfile: projectBrowserProfileMocks.unlinkProjectBrowserProfile as never,
     isBrowserLoginActive: browserLoginMocks.isBrowserLoginActive as never,
     callGatewayTool: gatewayMocks.callGatewayTool as never,
@@ -377,6 +391,36 @@ describe("browser tool managed profiles", () => {
       profile: "client-one",
       resumeAutomation: true,
     });
+  });
+
+  it("opens a view-only browser observer without taking automation control", async () => {
+    browserClientMocks.browserProfiles.mockResolvedValueOnce([
+      { name: "client-one", running: false, isDefault: false },
+    ]);
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:project-1" });
+
+    await tool.execute?.("call-1", {
+      action: "observe",
+      profile: "client-one",
+      startUrl: "https://example.test",
+    });
+
+    expect(browserLoginMocks.startBrowserObserve).toHaveBeenCalledWith({
+      profile: "client-one",
+      startUrl: "https://example.test",
+    });
+    expect(browserLoginMocks.isBrowserLoginActive).not.toHaveBeenCalledWith("client-one");
+  });
+
+  it("keeps an active observer alive while automation uses its profile", async () => {
+    browserClientMocks.browserProfiles.mockResolvedValueOnce([
+      { name: "client-one", running: true, isDefault: false },
+    ]);
+    const tool = createBrowserTool();
+
+    await tool.execute?.("call-1", { action: "status", profile: "client-one" });
+
+    expect(browserLoginMocks.touchBrowserObserve).toHaveBeenCalledWith("client-one");
   });
 
   it("blocks automation while a person owns the profile", async () => {

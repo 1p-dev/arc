@@ -1,6 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+CHROME_PID=""
+CHILD_PIDS=()
+
+remember_child() {
+  CHILD_PIDS+=("$1")
+}
+
+shutdown_children() {
+  local exit_code=$?
+  trap - EXIT TERM INT
+
+  # Chromium writes cookies and session state during graceful shutdown. Stop
+  # it first and give it time to flush the mounted profile before the display
+  # and container disappear.
+  if [[ -n "${CHROME_PID}" ]] && kill -0 "${CHROME_PID}" 2>/dev/null; then
+    kill -TERM "${CHROME_PID}" 2>/dev/null || true
+    for _ in $(seq 1 80); do
+      if ! kill -0 "${CHROME_PID}" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+  fi
+
+  for child_pid in "${CHILD_PIDS[@]}"; do
+    if [[ "${child_pid}" != "${CHROME_PID}" ]]; then
+      kill -TERM "${child_pid}" 2>/dev/null || true
+    fi
+  done
+  wait 2>/dev/null || true
+  exit "${exit_code}"
+}
+
+trap shutdown_children EXIT TERM INT
+
 dedupe_chrome_args() {
   local -A seen_args=()
   local -a unique_args=()
@@ -86,6 +121,7 @@ else
     -AcceptSetDesktopSize \
     -ac \
     -nolisten tcp &
+  remember_child "$!"
 
   for _ in $(seq 1 50); do
     if xset -display "${DISPLAY}" q >/dev/null 2>&1; then
@@ -101,6 +137,7 @@ else
   # A window manager keeps Chromium maximised when TigerVNC changes the
   # virtual screen size in response to the viewer.
   openbox --sm-disable &
+  remember_child "$!"
 fi
 
 if [[ "${CDP_PORT}" -ge 65535 ]]; then
@@ -153,6 +190,8 @@ fi
 
 dedupe_chrome_args
 chromium "${CHROME_ARGS[@]}" -- "${START_URL}" &
+CHROME_PID="$!"
+remember_child "${CHROME_PID}"
 
 for _ in $(seq 1 50); do
   if curl -sS --max-time 1 "http://127.0.0.1:${CHROME_CDP_PORT}/json/version" >/dev/null; then
@@ -182,9 +221,11 @@ if [[ -n "${CDP_SOURCE_RANGE}" ]]; then
   SOCAT_LISTEN_ADDR="${SOCAT_LISTEN_ADDR},range=${CDP_SOURCE_RANGE}"
 fi
 socat "${SOCAT_LISTEN_ADDR}" "TCP:127.0.0.1:${CHROME_CDP_PORT}" &
+remember_child "$!"
 
 if [[ "${ENABLE_NOVNC}" == "1" && "${HEADLESS}" != "1" ]]; then
   websockify --web /usr/share/novnc/ "${NOVNC_PORT}" "localhost:${VNC_PORT}" &
+  remember_child "$!"
 fi
 
 wait -n

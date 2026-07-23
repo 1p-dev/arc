@@ -11,18 +11,18 @@ disable-model-invocation: true
 
 # Human-assisted Browser Login
 
-Use the `oc_browser` tool to hand the exact persistent managed profile to a person, then take it back for automation. Cookies and site state written during the visible session remain in that profile.
+Use the `oc_browser` tool to give a person control of the exact visible managed browser that automation uses, then return it to view-only agent operation. Cookies, tabs and site state stay in that same browser and persistent profile.
 
 ## Start the handoff
 
-Before involving the user, make sure `start_login` returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
+Before involving the user, prepare the intended profile and exact page so the person is not waiting while the agent sets up. Do as much non-sensitive navigation as possible through ordinary automation, then call `start_login`. Open the preview only after it returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
 
 Before loading `oc_browser`, check whether it is already attached. If it is, call it directly. Only load it when it is not available.
 
 1. Call `oc_browser({action:"profiles"})`. Reuse the current Project's intended managed profile. If none exists, create one with `create_profile`; use separate profiles for separate identities.
-2. Call `oc_browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. This stops ordinary automation for that profile and returns `url`, `path` and `expiresAt`.
+2. Call `oc_browser({action:"start_login", profile:"<name>", startUrl:"https://..."})`. If an observer session already exists, this upgrades that same browser from view-only observation to human control. Agent browser actions for the profile pause until hand-back. The result includes `url`, `path` and `expiresAt`.
 3. Give the user a clickable link using `url`. If `url` is relative, use `path` as a same-origin webchat link. Do not invent or rewrite the hostname. In Easy webchat, when `preview_url` is available and an embedded viewer would help, call `preview_url({url:"<url>", mode:"wide", cacheBust:true})` to open a fresh noVNC document beside the chat. Pair that call with `[Open the browser window in wide preview](preview-url://<URL-encoded-url>?mode=wide&cacheBust=1)` so every reopen is fresh, and retain the ordinary clickable URL as a new-tab fallback. Do not pass a `workspaceId` for a browser-login link.
-4. In Easy's wide preview, ask the user to click **Hand back** in the floating controls when the signed-in page is visible. That button closes the human session, resumes automation on the same profile, and sends a typed system update that wakes you to continue. If they use a separate browser tab or cannot see the button, ask them to close the tab and reply **done** instead. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
+4. In Easy's wide preview, the floating controls include **Paste into browser**, **Copy from browser** and **Hand back**. Use the clipboard buttons when the person needs to move text between their device and the remote Chromium window. Ask them to click **Hand back** when the signed-in page is visible. That button closes the control preview, returns the same browser to view-only agent operation, resumes automation and sends a typed system update that wakes you to continue. If they use a separate browser tab or cannot see the button, ask them to close the tab and reply **done** instead. Do not call snapshots, clicks or navigation on that profile while the handoff is active.
 
 The Easy link opens noVNC in the user's normal web browser or Easy's wide preview and normally connects straight to the remote Chromium window. It needs no installed VNC application. Load `novnc-help` when the user asks what the link is, needs step-by-step help, cannot see where to click, needs clipboard or mobile guidance, or has trouble connecting.
 
@@ -32,18 +32,18 @@ Use this concise instruction:
 
 ## Finish and verify
 
-When a `browser-handback` system update arrives, the visible session is already closed and automation has resumed. Skip `finish_login`, verify the profile status, then inspect the authenticated page.
+When a `browser-handback` system update arrives, human control has ended and automation has resumed in the same visible browser. Skip `finish_login`, verify the profile status, then inspect the authenticated page.
 
 If the user replies **done** instead:
 
 1. Call `oc_browser({action:"login_status", profile:"<name>"})` if the handoff may have expired or been interrupted.
-2. Call `oc_browser({action:"finish_login", profile:"<name>"})`. The default `resumeAutomation:true` closes the visible browser cleanly and starts managed automation on the same profile.
+2. Call `oc_browser({action:"finish_login", profile:"<name>"})`. The default `resumeAutomation:true` releases human input and resumes automation in the same browser and profile.
 3. Verify with `oc_browser({action:"status", profile:"<name>"})`, then open or snapshot the intended authenticated page. Report what is actually visible; do not assume the login succeeded from the user's confirmation alone.
 
 ## Reconnect and recovery
 
 - `start_login` is idempotent while a handoff is active: calling it again for the same profile returns the same live link.
-- A handoff normally expires after 30 minutes. If `login_status` returns `active:false`, call `start_login` again and give the user the new link.
+- A handoff normally expires after 30 minutes. `login_status` with `active:false, viewOnly:true` means the browser is still available as an observer and can be upgraded with `start_login`. A null status means a new observer or handoff must be started.
 - If the embedded page is blank, disconnected or stopped on **Connect**, call `preview_url` again with `mode:"wide"` and `cacheBust:true`. If the fresh viewer remains unavailable, ask the user to refresh the ordinary link once. If it still fails, call `finish_login` with `resumeAutomation:false`, then start a fresh handoff.
 - If automation says the profile is in a human login session, finish the handoff before continuing. Never start a second browser process against the same profile directory.
 - If the user clicked **Hand back**, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.
