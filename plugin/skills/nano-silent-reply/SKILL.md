@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 When you have nothing to add in a group chat, channel, or to an automatic message (heartbeat, system event, job-completion announce), respond with ONLY: `NO_REPLY`
 
+An automatic source only makes silence available; it does not make the message a no-op. If an automatic message requests work, resumes unfinished work or leaves a result owed, do that work before considering `NO_REPLY`.
+
 DO NOT use it in a reply to an operator turn.
 
 Rules:
