@@ -659,9 +659,10 @@ function runAgentAttempt(params: {
     params.providerOverride === params.authProfileProvider
       ? params.sessionEntry?.authProfileOverride
       : undefined;
-  // Voice priming and other typed internal turns are deliberately LLM-only.
-  // Restart recovery needs the session's normal tools. Coordinator-admitted
-  // Engram context and health turns retain only Engram's clamped native tools.
+  // Passive typed internal turns are deliberately LLM-only. Explicit
+  // work-bearing callbacks and restart recovery keep the session's normal
+  // role-scoped tools. Coordinator-admitted Engram context and health turns
+  // retain only Engram's clamped native tools.
   const disableTools = resolveSystemEntryToolDisable({
     agentId: params.sessionAgentId,
     lane: params.opts.lane,

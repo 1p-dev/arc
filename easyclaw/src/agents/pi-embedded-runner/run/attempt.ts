@@ -199,7 +199,10 @@ import { continueFailedTurn, prepareFallbackTransitionContext } from "./fallback
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
-import { runInputSystemEntryTurn } from "./input-system-entry.js";
+import {
+  prepareInputSystemEntryRetryForModel,
+  runInputSystemEntryTurn,
+} from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
@@ -3375,6 +3378,16 @@ export async function runEmbeddedAttempt(
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter
           if (params.resumeFailedTurn) {
+            if (params.inputSystemEntry) {
+              const retryMessages = prepareInputSystemEntryRetryForModel({
+                messages: activeSession.agent.state.messages,
+                input: params.inputSystemEntry,
+                disableTools: params.disableTools,
+              });
+              if (retryMessages !== activeSession.agent.state.messages) {
+                activeSession.agent.replaceMessages(retryMessages);
+              }
+            }
             if (params.fallbackTransition && !fallbackSystemEntry?.idempotencyKey) {
               throw new Error("Fallback continuation is missing its typed system entry");
             }
@@ -3402,6 +3415,7 @@ export async function runEmbeddedAttempt(
                 session: activeSession,
                 sessionManager,
                 input: params.inputSystemEntry,
+                disableTools: params.disableTools,
                 onCanonicalEntry: onEngramCanonicalEntry,
               }),
             );

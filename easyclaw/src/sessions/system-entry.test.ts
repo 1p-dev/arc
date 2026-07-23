@@ -69,6 +69,14 @@ describe("normalizeSystemEntryMeta", () => {
     });
   });
 
+  it("accepts a connection setup callback", () => {
+    expect(normalizeSystemEntryMeta({ type: "connection-setup" })).toMatchObject({
+      type: "connection-setup",
+      severity: "info",
+      forwardToModel: true,
+    });
+  });
+
   it("ignores invalid model context limits", () => {
     expect(
       normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 0 })?.modelContextLimit,

@@ -33,6 +33,11 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
  * event is a new value here. Adding one should not require touching readers,
  * the renderer, or the model adapter because they use the typed metadata rather
  * than guessing from the text.
+ *
+ * If a new type can start an agent turn through `InputSystemEntry`, also
+ * classify its tool access in `engram/runtime-policy.ts`. Work-bearing
+ * callbacks need an explicit type and allowlist entry; passive notices remain
+ * tool-free by default.
  */
 export const SYSTEM_ENTRY_TYPE_VALUES = [
   "api-error", // generic provider/API failure not covered by a sharper type
@@ -57,6 +62,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
   "disk-safeguard", // final-capacity disk latch stopped agent-owned work
   "connection-status", // an adapter/account connection changed state
+  "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent

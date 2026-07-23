@@ -46,7 +46,7 @@ describe("Google Drive workspace connection coordinator", () => {
       idempotencyKey: expect.stringContaining("missing_scope"),
       input: {
         kind: "system",
-        type: "system-notice",
+        type: "connection-setup",
         text: googleDriveSetupInstruction(),
         severity: "info",
         rollupKey: "connection-setup:google-workspace:drive",

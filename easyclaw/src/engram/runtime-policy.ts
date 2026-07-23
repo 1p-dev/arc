@@ -1,4 +1,5 @@
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
+import type { SystemEntryType } from "../sessions/system-entry.js";
 
 /**
  * Gateway-owned security ceiling for the reserved Engram agent. This is
@@ -28,6 +29,21 @@ export const ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR = "engram_tool_surface_unavai
 export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
   "Engram cannot start because its canonical base prompt was not supplied. Do not read or modify files. Call memory_system_sleep_complete now with the top-level error field set exactly to engram_base_prompt_unavailable.";
 
+/**
+ * Trusted callbacks whose fixed contract expects the ordinary agent to resume
+ * work. This restores only the session's normal role-scoped surface; it grants
+ * no tools or authority beyond that surface. New turn-starting system-entry
+ * types are tool-free unless they are deliberately classified here.
+ *
+ * `gateway-restart` retains its earlier all-agent recovery exception below.
+ */
+const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
+  "timer-callback",
+  "browser-handback",
+  "connection-status",
+  "connection-setup",
+]);
+
 export function isEngramAgentId(agentId: string | undefined): boolean {
   return agentId === ENGRAM_AGENT_ID;
 }
@@ -38,7 +54,7 @@ export function isEngramAgentId(agentId: string | undefined): boolean {
 export function isAdmittedEngramNativeToolTurn(params: {
   agentId: string | undefined;
   lane: string | undefined;
-  inputType: string | undefined;
+  inputType: SystemEntryType | undefined;
   inputDataKind: unknown;
   admission: object | undefined;
 }): boolean {
@@ -51,12 +67,16 @@ export function isAdmittedEngramNativeToolTurn(params: {
   );
 }
 
-/** Keep ordinary internal turns tool-free while allowing the two admitted
- * Engram inputs that form part of a live native-tool run. */
+/**
+ * Keep passive internal turns tool-free while allowing explicit work-bearing
+ * callbacks to use an ordinary agent's normal tool surface. Engram keeps its
+ * separate admission ceiling. When this returns true, the input-system-entry
+ * runner also adds a model-only notice that tools are unavailable.
+ */
 export function resolveSystemEntryToolDisable(params: {
   agentId: string | undefined;
   lane: string | undefined;
-  inputType: string | undefined;
+  inputType: SystemEntryType | undefined;
   inputDataKind: unknown;
   admission: object | undefined;
 }): true | undefined {
@@ -64,6 +84,12 @@ export function resolveSystemEntryToolDisable(params: {
     !params.inputType ||
     params.inputType === "gateway-restart" ||
     isAdmittedEngramNativeToolTurn(params)
+  ) {
+    return undefined;
+  }
+  if (
+    !isEngramAgentId(params.agentId) &&
+    ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.has(params.inputType)
   ) {
     return undefined;
   }

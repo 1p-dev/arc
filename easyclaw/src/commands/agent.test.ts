@@ -2447,6 +2447,31 @@ describe("agentCommand", () => {
     expect(callArgs?.clientTools).toBeUndefined();
   });
 
+  it("keeps normal agent tools available for trusted work-bearing callbacks", async () => {
+    for (const type of [
+      "timer-callback",
+      "browser-handback",
+      "connection-status",
+      "connection-setup",
+    ] as const) {
+      const callArgs = await runEmbeddedWithTempConfig({
+        args: {
+          message: `Continue ${type}.`,
+          to: "+1333",
+          inputSystemEntry: {
+            type,
+            text: `Continue ${type}.`,
+            idempotencyKey: `callback:${type}`,
+          },
+        },
+      });
+
+      expect(callArgs?.inputSystemEntry?.type).toBe(type);
+      expect(callArgs?.disableTools).toBeUndefined();
+      expect(callArgs?.clientTools).toBeUndefined();
+    }
+  });
+
   it("keeps tools disabled for non-recovery system-entry turns", async () => {
     const callArgs = await runEmbeddedWithTempConfig({
       args: {

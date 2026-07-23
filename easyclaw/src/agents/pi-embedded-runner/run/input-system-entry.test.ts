@@ -1,8 +1,13 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { AgentSession } from "@mariozechner/pi-coding-agent";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
-import { runInputSystemEntryTurn } from "./input-system-entry.js";
+import {
+  prepareInputSystemEntryRetryForModel,
+  runInputSystemEntryTurn,
+  SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
+} from "./input-system-entry.js";
 
 function createSession(messages: unknown[] = []) {
   const appendMessage = vi.fn((message: unknown) => messages.push(message));
@@ -92,6 +97,68 @@ describe("runInputSystemEntryTurn", () => {
     expect(continueTurn).not.toHaveBeenCalled();
     expect(waitForRetry).not.toHaveBeenCalled();
     expect(onCanonicalEntry).toHaveBeenCalledOnce();
+  });
+
+  it("adds a model-only notice when the turn has no tools", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const { session, appendMessage } = createSession();
+
+    await runInputSystemEntryTurn({
+      session,
+      sessionManager,
+      input: {
+        type: "mode-change",
+        text: "Voice call started.",
+        idempotencyKey: "voice:start:no-tools",
+      },
+      disableTools: true,
+    });
+
+    expect(sessionManager.getEntries().at(-1)).toMatchObject({
+      type: "message",
+      message: {
+        content: "[system] Voice call started.",
+      },
+    });
+    expect(appendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE),
+      }),
+    );
+  });
+
+  it("reapplies the model-only notice on a provider retry without mutating history", () => {
+    const entry = buildSystemEntryMessage({
+      type: "mode-change",
+      text: "Voice call started.",
+      idempotencyKey: "voice:start:retry",
+    });
+    const modelHistoryEntry = {
+      ...entry,
+      content: [{ type: "text", text: "[System message]\n\nVoice call started." }],
+    } as unknown as AgentMessage;
+    const messages = [modelHistoryEntry];
+
+    const retryMessages = prepareInputSystemEntryRetryForModel({
+      messages,
+      input: {
+        type: "mode-change",
+        text: "Voice call started.",
+        idempotencyKey: "voice:start:retry",
+      },
+      disableTools: true,
+    });
+
+    expect(retryMessages).not.toBe(messages);
+    expect(entry.content).toBe("[system] Voice call started.");
+    const retryText = (
+      retryMessages[0] as unknown as { content: Array<{ text: string }> }
+    ).content[0]?.text;
+    const originalText = (
+      modelHistoryEntry as unknown as { content: Array<{ text: string }> }
+    ).content[0]?.text;
+    expect(retryText).toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
+    expect(originalText).not.toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
   });
 
   it("stops before the provider call and repairs when the canonical-entry observer fails", async () => {

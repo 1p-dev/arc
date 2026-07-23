@@ -22,7 +22,7 @@ describe("Engram runtime policy", () => {
     for (const input of [
       { inputType: "engram-session-context", inputDataKind: undefined },
       { inputType: "system-notice", inputDataKind: "engram-health-check" },
-    ]) {
+    ] as const) {
       expect(
         isAdmittedEngramNativeToolTurn({
           agentId: "engram",
@@ -39,7 +39,7 @@ describe("Engram runtime policy", () => {
       { inputType: "mode-change" },
       { inputDataKind: "unrelated-notice" },
       { admission: undefined },
-    ]) {
+    ] as const) {
       expect(
         isAdmittedEngramNativeToolTurn({
           agentId: "engram",
@@ -53,14 +53,14 @@ describe("Engram runtime policy", () => {
     }
   });
 
-  it("keeps ordinary system turns tool-disabled", () => {
+  it("keeps passive system turns tool-disabled and admitted Engram turns available", () => {
     const admittedHealthTurn = {
       agentId: "engram",
       lane: "engram",
       inputType: "system-notice",
       inputDataKind: "engram-health-check",
       admission: {},
-    };
+    } as const;
 
     expect(resolveSystemEntryToolDisable(admittedHealthTurn)).toBeUndefined();
     expect(
@@ -84,6 +84,39 @@ describe("Engram runtime policy", () => {
         agentId: "main",
       }),
     ).toBe(true);
+  });
+
+  it("keeps ordinary role-scoped tools for trusted work-bearing callbacks", () => {
+    for (const inputType of [
+      "timer-callback",
+      "browser-handback",
+      "connection-status",
+      "connection-setup",
+    ] as const) {
+      expect(
+        resolveSystemEntryToolDisable({
+          agentId: "main",
+          lane: undefined,
+          inputType,
+          inputDataKind: undefined,
+          admission: undefined,
+        }),
+        inputType,
+      ).toBeUndefined();
+      expect(
+        resolveSystemEntryToolDisable({
+          agentId: "engram",
+          lane: "engram",
+          inputType,
+          inputDataKind: undefined,
+          admission: undefined,
+        }),
+        `Engram ${inputType}`,
+      ).toBe(true);
+    }
+  });
+
+  it("preserves restart recovery while defaulting other typed turns to tool-free", () => {
     expect(
       resolveSystemEntryToolDisable({
         agentId: "main",
@@ -93,6 +126,18 @@ describe("Engram runtime policy", () => {
         admission: undefined,
       }),
     ).toBeUndefined();
+    for (const inputType of ["system-notice", "mode-change", "resource-pressure"] as const) {
+      expect(
+        resolveSystemEntryToolDisable({
+          agentId: "main",
+          lane: undefined,
+          inputType,
+          inputDataKind: undefined,
+          admission: undefined,
+        }),
+        inputType,
+      ).toBe(true);
+    }
   });
 
   const tools: TestTool[] = [
