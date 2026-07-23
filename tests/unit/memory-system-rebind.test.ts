@@ -149,9 +149,11 @@ describe("memory_system_create re-create semantics", () => {
     );
     const read = fs.readFileSync(path.join(root, "READ.md"), "utf8");
     const write = fs.readFileSync(path.join(root, "WRITE.md"), "utf8");
+    const recall = fs.readFileSync(path.join(root, "RECALL.md"), "utf8");
     expect(read).toContain("remembers support answers.");
     expect(read).toContain("Remember durable information here when it fits this description");
     expect(read).toContain("Recall this Space when that knowledge may help");
+    expect(read).toContain("[RECALL.md](RECALL.md)");
     expect(read).not.toContain("`memory/inbox/`");
     expect(read).not.toContain("general");
     expect(write).toContain("`memory/inbox/`");
@@ -161,6 +163,9 @@ describe("memory_system_create re-create semantics", () => {
     expect(write).not.toContain("memory/concepts");
     expect(write).not.toContain("Engram will classify");
     expect(write).not.toContain("general");
+    expect(recall).toBe(
+      "# Recall\n\n## Core\n\n## Conscious\n\n## Subconscious\n\n## Short-term\n",
+    );
 
     const settings = JSON.parse(
       fs.readFileSync(path.join(root, "system", "settings.json"), "utf8"),
@@ -175,6 +180,38 @@ describe("memory_system_create re-create semantics", () => {
     expect(parsedSettings.zones).toEqual(settings.zones);
     expect(zonePolicyForPath(parsedSettings, "new-taxonomy/first-note.md")).toBe("curated");
     expect(zonePolicyForPath(parsedSettings, "library/source.pdf")).toBe("sharded");
+  });
+
+  it("backfills the recall contract without overwriting existing curation", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { backfillMemoryRecallContracts } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const workspace = path.join(stateDir, "ws-recall-backfill");
+    const root = path.join(workspace, "memories", "recall-backfill");
+
+    const created = await tool.execute("t", {
+      slug: "recall-backfill",
+      workspace_path: workspace,
+      ...CREATE_BODY,
+    }) as any;
+    expect(created.status).toBe("ok");
+    fs.rmSync(path.join(root, "RECALL.md"));
+    fs.writeFileSync(path.join(root, "READ.md"), "# Legacy guide\n");
+
+    const first = backfillMemoryRecallContracts();
+
+    expect(first.updated).toContainEqual({
+      slug: "recall-backfill",
+      files: ["RECALL.md", "READ.md"],
+    });
+    expect(fs.readFileSync(path.join(root, "READ.md"), "utf8")).toContain("[RECALL.md](RECALL.md)");
+    const curated = "# Recall\n\n## Core\n\n- [Identity](memory/identity.md)\n";
+    fs.writeFileSync(path.join(root, "RECALL.md"), curated);
+
+    const second = backfillMemoryRecallContracts();
+
+    expect(second.updated.find((entry) => entry.slug === "recall-backfill")).toBeUndefined();
+    expect(fs.readFileSync(path.join(root, "RECALL.md"), "utf8")).toBe(curated);
   });
 
   it("refreshes a healthy registered space without repairing or reshaping its files", async () => {
@@ -579,6 +616,43 @@ describe("memory_system_create re-create semantics", () => {
 // ---------------------------------------------------------------------------
 
 describe("scanForMemorySystems duplicate guard", () => {
+  it.each([
+    { label: "Fold wrapper", wrapped: true },
+    { label: "engram root", wrapped: false },
+  ])(
+    "rediscovers a contract-bearing $label after retiring its v1 scaffold",
+    async ({ wrapped }) => {
+      const { deleteMemorySystem, getMemorySystem, scanForMemorySystems } =
+        await import("../../plugin/src/memory-systems.js");
+      const workspace = path.join(stateDir, wrapped ? "retired-wrapper" : "retired-root");
+      const systemRoot = wrapped ? path.join(workspace, "fold") : path.join(workspace, "engram");
+      const legacyRoot = wrapped ? path.join(systemRoot, "engram") : systemRoot;
+      const slug = `${path.basename(workspace)}-engram`;
+
+      seedContractFiles(systemRoot);
+      fs.mkdirSync(path.join(legacyRoot, "inbox"), { recursive: true });
+      fs.mkdirSync(path.join(legacyRoot, "concepts"), { recursive: true });
+      fs.writeFileSync(path.join(legacyRoot, "memory.md"), "# Legacy memory index\n");
+
+      expect(scanForMemorySystems([workspace]).registered).toContain(slug);
+      expect(getMemorySystem(slug)?.system_root).toBe(systemRoot);
+
+      deleteMemorySystem(slug);
+      fs.rmSync(path.join(legacyRoot, "memory.md"));
+      fs.rmSync(path.join(legacyRoot, "inbox"), { recursive: true });
+      fs.rmSync(path.join(legacyRoot, "concepts"), { recursive: true });
+      if (wrapped) fs.rmSync(legacyRoot, { recursive: true });
+
+      const report = scanForMemorySystems([workspace]);
+      expect(report.registered).toContain(slug);
+      expect(report.skipped_v1_engrams).toEqual([]);
+      expect(getMemorySystem(slug)).toMatchObject({
+        system_root: systemRoot,
+        is_legacy_engram: true,
+      });
+    },
+  );
+
   it("skips a duplicate copy whose slug is live elsewhere; self-heals a dead root", async () => {
     const { registerMemorySystem, getMemorySystem, scanForMemorySystems } = await import("../../plugin/src/memory-systems.js");
 

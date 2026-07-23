@@ -36,7 +36,7 @@ For every Memory Space, the write boundary is simple:
 - Create ordinary durable notes only in the inbox.
 - Put an intact retained source or reference file only in the library.
 - Make a small, contained correction to an existing durable memory file in place only when the target and change are clear.
-- Do not create, move or delete anything elsewhere. Do not edit `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram owns all wider Memory Space maintenance during sleep.
+- Do not create, move or delete anything elsewhere. Do not edit `SUMMARY.md`, `RECALL.md`, `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram owns all wider Memory Space maintenance during sleep.
 
 If the target or existing file is uncertain, create an inbox note instead of guessing.
 

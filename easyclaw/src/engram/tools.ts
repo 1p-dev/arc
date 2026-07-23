@@ -1,5 +1,5 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
-import { createEngramContextSearchTool } from "./context-search-tool.js";
+import { createEngramFoldSearchTool } from "./context-search-tool.js";
 import {
   createEngramSleepCheckpointTool,
   createEngramSleepCompleteTool,
@@ -10,6 +10,7 @@ import {
   createEngramWorkspaceDeleteDirectoryTool,
   createEngramWorkspaceDeleteFileTool,
   createEngramWorkspaceEditFileTool,
+  createEngramWorkspaceInspectTool,
   createEngramWorkspaceListFilesTool,
   createEngramWorkspaceMoveFileTool,
   createEngramWorkspaceReadFileTool,
@@ -21,7 +22,8 @@ import {
  * plugin, dynamically loaded, MCP, LSP or client tool participates. */
 export function createNativeEngramTools(context: NativeEngramToolContext): AnyAgentTool[] {
   return [
-    createEngramContextSearchTool(context),
+    createEngramFoldSearchTool(context),
+    createEngramWorkspaceInspectTool(context),
     createEngramWorkspaceListFilesTool(context),
     createEngramWorkspaceSearchTool(context),
     createEngramWorkspaceReadFileTool(context),

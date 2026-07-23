@@ -6,7 +6,8 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
  * failure must never widen the runtime surface.
  */
 export const ENGRAM_NATIVE_TOOL_NAMES = [
-  "context_search",
+  "fold_search",
+  "workspace_inspect",
   "workspace_list_files",
   "workspace_search",
   "workspace_read_file",

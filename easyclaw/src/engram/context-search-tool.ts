@@ -7,28 +7,28 @@ import {
 
 function error(message: string) {
   return {
-    content: [{ type: "text" as const, text: `context_search: error | ${message}` }],
+    content: [{ type: "text" as const, text: `fold_search: error | ${message}` }],
     details: { error: message },
   };
 }
 
 /** Fold-only search for the active Memory Space, with explicit read-only
  * cross-reference to another registered Memory Space. */
-export function createEngramContextSearchTool(
+export function createEngramFoldSearchTool(
   caller: EngramToolCaller,
   dependencies?: NativeEngramTargetDependencies,
 ): AnyAgentTool {
   return {
-    name: "context_search",
-    label: "Search Memory Space Context",
+    name: "fold_search",
+    label: "Search Memory Space with Fold",
     description:
-      "Search Fold for the active Memory Space, or name another registered Memory Space for read-only cross-reference.",
+      "Run Fold semantic search against the active Memory Space, or name another registered Memory Space for read-only cross-reference.",
     parameters: {
       type: "object",
       additionalProperties: false,
       required: ["query"],
       properties: {
-        query: { type: "string", description: "Semantic search query." },
+        query: { type: "string", description: "Natural-language semantic Fold query." },
         query2: {
           type: "string",
           description: "Optional genuinely different second search angle.",

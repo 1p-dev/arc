@@ -108,6 +108,9 @@ describe("Engram runtime policy", () => {
     });
 
     expect(result.map((tool) => tool.name)).toEqual(ENGRAM_NATIVE_TOOL_NAMES);
+    expect(result.map((tool) => tool.name)).toContain("fold_search");
+    expect(result.map((tool) => tool.name)).toContain("workspace_inspect");
+    expect(result.map((tool) => tool.name)).not.toContain("context_search");
     expect(result.some((tool) => tool.source === "bundle")).toBe(false);
     expect(result.some((tool) => tool.name === "exec")).toBe(false);
   });

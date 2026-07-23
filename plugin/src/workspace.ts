@@ -328,6 +328,280 @@ export type WorkspaceTraversalOptions = {
   allowEntry?: (relativePath: string) => boolean | Promise<boolean>;
 };
 
+const DEFAULT_WORKSPACE_INSPECTION_MAX_ENTRIES = 20_000;
+const MAX_WORKSPACE_INSPECTION_ENTRIES = 100_000;
+const DEFAULT_WORKSPACE_INSPECTION_MAX_EMPTY_DIRECTORIES = 250;
+const MAX_WORKSPACE_INSPECTION_EMPTY_DIRECTORIES = 2_000;
+
+export type WorkspaceTreeInspectionOptions = Pick<WorkspaceTraversalOptions, "allowEntry"> & {
+  /** Maximum directory entries examined before the traversal stops safely. */
+  maxEntries?: number;
+  /** Maximum removable directory paths returned in the result. */
+  maxEmptyDirectories?: number;
+};
+
+export type WorkspaceTreeInspection = {
+  root: string;
+  path: string;
+  counts: {
+    entries: number;
+    files: number;
+    directories: number;
+    symbolicLinks: number;
+    other: number;
+    hidden: number;
+    excluded: number;
+    unreadable: number;
+    removableEmptyDirectories: number;
+  };
+  removableEmptyDirectories: string[];
+  truncated: boolean;
+  emptyDirectoriesTruncated: boolean;
+  limits: {
+    maxEntries: number;
+    maxEmptyDirectories: number;
+  };
+};
+
+function boundedWorkspaceInspectionLimit(
+  value: number | undefined,
+  fallback: number,
+  hardMaximum: number,
+): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("invalid_workspace_inspection_limit");
+  }
+  return Math.min(value, hardMaximum);
+}
+
+function relativePathDepth(relativePath: string): number {
+  return relativePath.split("/").length;
+}
+
+/**
+ * Inspect a Workspace subtree in one bounded pass. The result is deliberately
+ * a summary rather than a tree, so a large Workspace cannot produce an
+ * unbounded response. Hidden, denied, unreadable and symbolic-link entries are
+ * opaque content: they are never descended into and prevent their parent from
+ * being reported as removable.
+ */
+export async function inspectWorkspaceTree(
+  ref: WorkspaceRef,
+  relativePath?: string,
+  options: WorkspaceTreeInspectionOptions = {},
+): Promise<WorkspaceTreeInspection> {
+  const maxEntries = boundedWorkspaceInspectionLimit(
+    options.maxEntries,
+    DEFAULT_WORKSPACE_INSPECTION_MAX_ENTRIES,
+    MAX_WORKSPACE_INSPECTION_ENTRIES,
+  );
+  const maxEmptyDirectories = boundedWorkspaceInspectionLimit(
+    options.maxEmptyDirectories,
+    DEFAULT_WORKSPACE_INSPECTION_MAX_EMPTY_DIRECTORIES,
+    MAX_WORKSPACE_INSPECTION_EMPTY_DIRECTORIES,
+  );
+
+  await assertWorkspacePathPhysicallyContained(ref, relativePath, { rejectSymlinks: true });
+  const resolved = resolveWorkspacePath(ref, relativePath);
+  const targetStat = await fs.lstat(resolved.abs);
+  if (targetStat.isSymbolicLink()) throw new Error("workspace_directory_symlink_not_allowed");
+  if (!targetStat.isDirectory()) throw new Error("workspace_path_not_directory");
+
+  const rootReal = await fs.realpath(resolved.root);
+  const targetReal = await fs.realpath(resolved.abs);
+  if (!physicalPathIsWithin(rootReal, targetReal)) {
+    throw new Error("invalid_workspace_path");
+  }
+
+  type InspectionFrame = {
+    abs: string;
+    relative: string;
+    directory?: fsSync.Dir;
+    opened: boolean;
+    containsContent: boolean;
+    complete: boolean;
+  };
+
+  const counts = {
+    entries: 0,
+    files: 0,
+    directories: 0,
+    symbolicLinks: 0,
+    other: 0,
+    hidden: 0,
+    excluded: 0,
+    unreadable: 0,
+    removableEmptyDirectories: 0,
+  };
+  const removableEmptyDirectories: string[] = [];
+  const stack: InspectionFrame[] = [
+    {
+      abs: targetReal,
+      relative: resolved.relative.replaceAll("\\", "/"),
+      opened: false,
+      containsContent: false,
+      complete: true,
+    },
+  ];
+  let truncated = false;
+
+  try {
+    while (stack.length > 0) {
+      const frame = stack.at(-1);
+      if (!frame) break;
+
+      if (!frame.opened) {
+        frame.opened = true;
+        try {
+          frame.directory = await fs.opendir(frame.abs);
+        } catch (error) {
+          if (stack.length === 1) throw error;
+          counts.unreadable += 1;
+          frame.complete = false;
+          frame.containsContent = true;
+        }
+      }
+
+      if (!frame.directory) {
+        stack.pop();
+        const removable = frame.complete && !frame.containsContent;
+        if (removable && frame.relative) {
+          counts.removableEmptyDirectories += 1;
+          removableEmptyDirectories.push(frame.relative);
+        }
+        const parent = stack.at(-1);
+        if (parent && !removable) parent.containsContent = true;
+        if (parent && !frame.complete) parent.complete = false;
+        continue;
+      }
+
+      let dirent: fsSync.Dirent | null;
+      try {
+        dirent = await frame.directory.read();
+      } catch {
+        counts.unreadable += 1;
+        frame.complete = false;
+        frame.containsContent = true;
+        await frame.directory.close().catch(() => undefined);
+        frame.directory = undefined;
+        continue;
+      }
+
+      if (!dirent) {
+        await frame.directory.close();
+        frame.directory = undefined;
+        continue;
+      }
+
+      if (counts.entries >= maxEntries) {
+        truncated = true;
+        for (const openFrame of stack) {
+          openFrame.complete = false;
+          openFrame.containsContent = true;
+        }
+        break;
+      }
+
+      counts.entries += 1;
+
+      const entryRelative = frame.relative
+        ? path.posix.join(frame.relative, dirent.name)
+        : dirent.name;
+      const entryAbs = path.join(frame.abs, dirent.name);
+
+      const countDirentKind = (): void => {
+        if (dirent.isSymbolicLink()) counts.symbolicLinks += 1;
+        else if (dirent.isDirectory()) counts.directories += 1;
+        else if (dirent.isFile()) counts.files += 1;
+        else counts.other += 1;
+      };
+
+      if (dirent.name.startsWith(".")) {
+        counts.hidden += 1;
+        countDirentKind();
+        frame.containsContent = true;
+        continue;
+      }
+
+      if (options.allowEntry && !(await options.allowEntry(entryRelative))) {
+        counts.excluded += 1;
+        countDirentKind();
+        frame.containsContent = true;
+        continue;
+      }
+
+      let entryStat;
+      try {
+        entryStat = await fs.lstat(entryAbs);
+      } catch {
+        counts.unreadable += 1;
+        frame.containsContent = true;
+        continue;
+      }
+
+      if (entryStat.isSymbolicLink()) {
+        counts.symbolicLinks += 1;
+        frame.containsContent = true;
+        continue;
+      }
+      if (entryStat.isFile()) {
+        counts.files += 1;
+        frame.containsContent = true;
+        continue;
+      }
+      if (!entryStat.isDirectory()) {
+        counts.other += 1;
+        frame.containsContent = true;
+        continue;
+      }
+
+      counts.directories += 1;
+      let directoryReal: string;
+      try {
+        directoryReal = await fs.realpath(entryAbs);
+        if (!physicalPathIsWithin(rootReal, directoryReal)) {
+          throw new Error("invalid_workspace_path");
+        }
+      } catch {
+        counts.unreadable += 1;
+        frame.containsContent = true;
+        continue;
+      }
+
+      stack.push({
+        abs: directoryReal,
+        relative: entryRelative,
+        opened: false,
+        containsContent: false,
+        complete: true,
+      });
+    }
+  } finally {
+    await Promise.all(
+      stack.map(async (frame) => {
+        await frame.directory?.close().catch(() => undefined);
+      }),
+    );
+  }
+
+  removableEmptyDirectories.sort((left, right) => {
+    const depthDifference = relativePathDepth(right) - relativePathDepth(left);
+    return depthDifference || left.localeCompare(right);
+  });
+  const returnedEmptyDirectories = removableEmptyDirectories.slice(0, maxEmptyDirectories);
+
+  return {
+    root: resolved.root,
+    path: resolved.relative,
+    counts,
+    removableEmptyDirectories: returnedEmptyDirectories,
+    truncated,
+    emptyDirectoriesTruncated: returnedEmptyDirectories.length < removableEmptyDirectories.length,
+    limits: { maxEntries, maxEmptyDirectories },
+  };
+}
+
 function isLikelyText(buffer: Buffer): boolean {
   const sample = buffer.subarray(0, 4096);
   let zeroCount = 0;

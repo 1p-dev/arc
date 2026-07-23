@@ -111,6 +111,66 @@ export function createEngramWorkspaceListFilesTool(
   };
 }
 
+export function createEngramWorkspaceInspectTool(
+  caller: EngramToolCaller,
+  dependencies?: NativeEngramTargetDependencies,
+): AnyAgentTool {
+  return {
+    name: "workspace_inspect",
+    label: "Inspect Memory Space Tree",
+    description:
+      "Inspect the active Memory Space in one bounded recursive pass and return summary counts plus removable empty directories.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        path: {
+          ...pathProperty,
+          description: "Optional directory relative to the active Memory Space root.",
+        },
+      },
+    },
+    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+      try {
+        signal?.throwIfAborted();
+        const result = await withActiveTarget(caller, dependencies, async (active) => {
+          await active.assertActive();
+          const inspect = active.provider.files.inspect;
+          if (!inspect) throw new Error("memory_space_workspace_inspect_unavailable");
+          const value = await inspect({
+            selector: { id: active.snapshot.id },
+            ...(typeof params.path === "string" && params.path.trim() ? { path: params.path } : {}),
+          });
+          await verifyReadStillActive(active);
+          const removableEmptyDirectories = value.removableEmptyDirectories.filter((path) => {
+            try {
+              assertEngramMutationAllowed(active.target, { kind: "delete-directory", path });
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          const { removableEmptyDirectories: emptyDirectoriesObserved, ...counts } = value.counts;
+          return {
+            path: value.path,
+            counts,
+            emptyDirectoriesObserved,
+            removableEmptyDirectories,
+            reportedCandidatesExcludedByPolicy:
+              value.removableEmptyDirectories.length - removableEmptyDirectories.length,
+            truncated: value.truncated,
+            emptyDirectoriesTruncated: value.emptyDirectoriesTruncated,
+            limits: value.limits,
+          };
+        });
+        return engramToolResult({ result });
+      } catch (cause) {
+        return failure(cause);
+      }
+    },
+  };
+}
+
 export function createEngramWorkspaceSearchTool(
   caller: EngramToolCaller,
   dependencies?: NativeEngramTargetDependencies,

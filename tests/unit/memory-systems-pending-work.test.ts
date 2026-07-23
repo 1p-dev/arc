@@ -12,6 +12,7 @@ import {
   memorySystemPendingWork,
   pendingWorkSnapshot,
   readOptionalMemorySystemSleepNotes,
+  readOptionalMemorySystemSleepRecall,
   readSettings,
   readSettingsForSleep,
   zonePolicyForPath,
@@ -294,6 +295,23 @@ describe("Memory Space nested organize-once zones", () => {
     fs.symlinkSync(path.join(outside, "NOTES.md"), path.join(root, "NOTES.md"), "file");
     expect(() => readOptionalMemorySystemSleepNotes(root)).toThrow(
       "engram_sleep_contract_unsafe:NOTES.md",
+    );
+  });
+
+  it("reads the optional recall index safely", () => {
+    const root = createSystemRoot();
+    expect(readOptionalMemorySystemSleepRecall(root)).toBeNull();
+
+    fs.writeFileSync(path.join(root, "RECALL.md"), "# Recall\n");
+    expect(readOptionalMemorySystemSleepRecall(root)).toBe("# Recall\n");
+
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-recall-outside-"));
+    roots.push(outside);
+    fs.rmSync(path.join(root, "RECALL.md"));
+    fs.writeFileSync(path.join(outside, "RECALL.md"), "outside\n");
+    fs.symlinkSync(path.join(outside, "RECALL.md"), path.join(root, "RECALL.md"), "file");
+    expect(() => readOptionalMemorySystemSleepRecall(root)).toThrow(
+      "engram_sleep_contract_unsafe:RECALL.md",
     );
   });
 

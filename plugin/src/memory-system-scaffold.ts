@@ -4,6 +4,8 @@ import * as path from "path";
 import type { MemoryZone } from "./memory-systems.js";
 
 export const NEW_ENGRAM_SPACE_WRITE_MARKER = "new engram space, not slept yet";
+export const MEMORY_SPACE_RECALL_READ_GUIDANCE =
+  "For a quick curated overview, read [RECALL.md](RECALL.md).";
 
 /** Keep creation/save detection identical to the gateway cleanup trigger. */
 export function writeContractRequiresEngramCleanup(writeContract: string): boolean {
@@ -39,7 +41,7 @@ export function newMemorySpaceReadContract(summary?: string): string {
     "# When to use this Memory Space\n\n" +
     (cleanSummary ? `${cleanSummary}\n\n` : "") +
     "This is a new Memory Space. Engram sleep has not run yet.\n" +
-    "\nRemember durable information here when it fits this description. Recall this Space when that knowledge may help the current task.\n"
+    `\nRemember durable information here when it fits this description. Recall this Space when that knowledge may help the current task. ${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`
   );
 }
 
@@ -48,7 +50,7 @@ export function repairedMemorySpaceReadContract(summary?: string): string {
   return (
     "# When to use this Memory Space\n\n" +
     (cleanSummary ? `${cleanSummary}\n\n` : "") +
-    "Remember durable information here when it fits this description. Recall this Space when that knowledge may help the current task. This provisional guide was restored because `READ.md` was missing; Engram will refine it during the next admitted cleanup pass.\n"
+    `Remember durable information here when it fits this description. Recall this Space when that knowledge may help the current task. ${MEMORY_SPACE_RECALL_READ_GUIDANCE} This provisional guide was restored because \`READ.md\` was missing; Engram will refine it during the next admitted cleanup pass.\n`
   );
 }
 
@@ -56,6 +58,11 @@ export function newMemorySpaceSummary(summary: string): string {
   const cleanSummary = summary.trim();
   if (!cleanSummary) throw new Error("memory_space_summary_required");
   return `${cleanSummary}\n`;
+}
+
+/** Engram owns the contents; creation supplies only the stable four-tier shape. */
+export function newMemorySpaceRecallIndex(): string {
+  return "# Recall\n\n## Core\n\n## Conscious\n\n## Subconscious\n\n## Short-term\n";
 }
 
 export function newMemorySpaceWriteContract(): string {

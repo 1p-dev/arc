@@ -22,6 +22,7 @@ import { emitMemorySystemsUpdated } from "./events/publishers.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
 import {
   ensureNewMemorySpaceDirectories,
+  newMemorySpaceRecallIndex,
   newMemorySpaceReadContract,
   newMemorySpaceSummary,
   newMemorySpaceWriteContract,
@@ -166,6 +167,9 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     wrote.push("README.md");
   if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
     wrote.push("SUMMARY.md");
+  }
+  if (await writeIfMissing(path.join(systemRoot, "RECALL.md"), newMemorySpaceRecallIndex())) {
+    wrote.push("RECALL.md");
   }
   if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose)))
     wrote.push("READ.md");

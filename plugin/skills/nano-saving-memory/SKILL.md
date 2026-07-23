@@ -17,7 +17,7 @@ When the operator, task, or a reminder gives you something useful to retain:
 - Use `READ.md` to decide whether the Space fits. Use `WRITE.md` only for its permitted intake path and what the note must contain.
 - Create ordinary notes only in the Space's inbox. Put intact source or reference files only in its library.
 - A small, contained correction to an existing durable memory file is allowed. Do not create, move or delete files elsewhere.
-- Never edit `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram manages the Memory Space during sleep.
+- Never edit `SUMMARY.md`, `RECALL.md`, `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram manages the Memory Space during sleep.
 - If you know your own guarded target, use `workspace_write_file` or `workspace_edit_file`. Otherwise load `agent-memory`; its `save_memory({})` route finds the right writable Space.
 
 **Always-on rules versus searchable memory.** A fact you must apply EVERY turn -- a hard always-on rule ("owner is vegetarian; never suggest meat") -- goes in your own `AGENTS.md`, which loads every turn: keep it lean and, on every write, trim anything now stale. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- default here; `AGENTS.md` is the rare exception, not a dumping ground.

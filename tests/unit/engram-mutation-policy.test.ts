@@ -94,6 +94,9 @@ describe("Engram mutation policy", () => {
     expectAllowed(active, { kind: "write", path: "SUMMARY.md" });
     expectAllowed(active, { kind: "edit", path: "SUMMARY.md" });
     expectDenied(active, { kind: "delete", path: "SUMMARY.md" });
+    expectAllowed(active, { kind: "write", path: "RECALL.md" });
+    expectAllowed(active, { kind: "edit", path: "RECALL.md" });
+    expectDenied(active, { kind: "delete", path: "RECALL.md" });
     expectDenied(active, { kind: "write", path: "README.md" });
   });
 
@@ -119,7 +122,7 @@ describe("Engram mutation policy", () => {
   it("allows only write and edit for the root contracts", () => {
     const active = target();
 
-    for (const path of ["READ.md", "WRITE.md", "NOTES.md"]) {
+    for (const path of ["RECALL.md", "READ.md", "WRITE.md", "NOTES.md"]) {
       expectAllowed(active, { kind: "write", path });
       expectAllowed(active, { kind: "edit", path });
       expectDenied(active, { kind: "delete", path });

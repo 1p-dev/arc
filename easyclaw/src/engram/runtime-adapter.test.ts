@@ -47,8 +47,8 @@ function memorySnapshot(): MemorySpaceSnapshot {
     contracts: {
       readme: "# Legal memory\n\nLegal research for the owner.\n",
       summary: "Legal cases, research decisions and precedents.\n",
-      read:
-        "# When to use legal memory\nLegal cases, research decisions and precedents. Remember durable legal context here and recall it when it may help current work.",
+      recall: "# Recall\n\n## Core\n\n- [Key case](memory/cases/key-case.md)\n",
+      read: "# When to use legal memory\nLegal cases, research decisions and precedents. Remember durable legal context here and recall it when it may help current work.",
       write:
         "# Writing to legal memory\nPut ordinary notes in `memory/inbox/` and intact sources in `memory/library/`. Make each note self-contained and retrievable.",
       notes: "# Engram notes\nReview the case taxonomy after three more filings.",
@@ -310,6 +310,7 @@ describe("gateway Engram runtime adapter", () => {
       "ROLE.md",
       "README.md",
       "SUMMARY.md",
+      "RECALL.md",
       "READ.md",
       "WRITE.md",
       "NOTES.md",
@@ -318,6 +319,7 @@ describe("gateway Engram runtime adapter", () => {
       "# Legal agent\nProtect the operator's legal memory.\n",
       snapshot.contracts.readme,
       snapshot.contracts.summary,
+      snapshot.contracts.recall,
       snapshot.contracts.read,
       snapshot.contracts.write,
       snapshot.contracts.notes,
@@ -354,6 +356,7 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).not.toContain("filing contract");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
+    expect(contextEntry.text).toContain("Scoped workspace tool path: `RECALL.md`");
   });
 
   it("injects cleanup only when the synthetic cleanup key remains admitted at launch", async () => {
@@ -569,6 +572,7 @@ describe("gateway Engram runtime adapter", () => {
     expect((contextEntry.data as { files: Array<{ name: string }> }).files).toEqual([
       expect.objectContaining({ name: "README.md" }),
       expect.objectContaining({ name: "SUMMARY.md" }),
+      expect.objectContaining({ name: "RECALL.md" }),
       expect.objectContaining({ name: "READ.md" }),
       expect.objectContaining({ name: "WRITE.md" }),
     ]);

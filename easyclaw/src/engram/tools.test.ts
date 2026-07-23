@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     getSnapshot: vi.fn(),
     searchContext: vi.fn(),
     files: {
+      inspect: vi.fn(),
       list: vi.fn(),
       search: vi.fn(),
       read: vi.fn(),
@@ -30,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
-import { createEngramContextSearchTool } from "./context-search-tool.js";
+import { createEngramFoldSearchTool } from "./context-search-tool.js";
 import { createEngramSleepCompleteTool } from "./control-tools.js";
 import type { EngramTargetBinding } from "./types.js";
 import {
@@ -38,6 +39,7 @@ import {
   createEngramWorkspaceDeleteDirectoryTool,
   createEngramWorkspaceDeleteFileTool,
   createEngramWorkspaceEditFileTool,
+  createEngramWorkspaceInspectTool,
   createEngramWorkspaceMoveFileTool,
   createEngramWorkspaceReadFileTool,
   createEngramWorkspaceWriteFileTool,
@@ -164,6 +166,30 @@ describe("native Engram tools", () => {
       },
     );
     mocks.provider.searchContext.mockResolvedValue({ text: "cross result", hits: [] });
+    mocks.provider.files.inspect.mockResolvedValue({
+      path: "",
+      counts: {
+        entries: 12,
+        files: 3,
+        directories: 9,
+        symbolicLinks: 0,
+        other: 0,
+        hidden: 0,
+        excluded: 0,
+        unreadable: 0,
+        removableEmptyDirectories: 5,
+      },
+      removableEmptyDirectories: [
+        "memory/concepts/old/deep",
+        "memory/concepts/old",
+        "memory/archive/empty",
+        "memory/inbox",
+        "system/unused",
+      ],
+      truncated: false,
+      emptyDirectoriesTruncated: false,
+      limits: { maxEntries: 20_000, maxEmptyDirectories: 250 },
+    });
     mocks.provider.files.read.mockImplementation(async ({ path }: { path: string }) => {
       if (path.startsWith("memory/nested/")) {
         throw new Error("memory_space_path_belongs_to_nested_space");
@@ -234,7 +260,7 @@ describe("native Engram tools", () => {
         return null;
       },
     );
-    const tool = createEngramContextSearchTool(
+    const tool = createEngramFoldSearchTool(
       { agentId: "engram", sessionKey: SESSION_KEY },
       dependencies,
     );
@@ -243,6 +269,8 @@ describe("native Engram tools", () => {
       memory_space: cross.slug,
     });
 
+    expect(tool.name).toBe("fold_search");
+    expect(tool.description).toContain("Fold semantic search");
     expect(result.content[0]).toMatchObject({ text: "cross result" });
     expect(mocks.provider.listSpaces).toHaveBeenCalledTimes(1);
     expect(mocks.provider.getSnapshot).not.toHaveBeenCalledWith({ slug: cross.slug });
@@ -313,6 +341,26 @@ describe("native Engram tools", () => {
       expect(method).toHaveBeenCalledWith(expect.objectContaining({ selector: { id: active.id } }));
     }
     expect(mocks.coordinator.endOperation).toHaveBeenCalledTimes(7);
+  });
+
+  it("inspects the tree once and returns only policy-removable empty directories", async () => {
+    const result = await createEngramWorkspaceInspectTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      dependencies,
+    ).execute("inspect", {});
+
+    expect(mocks.provider.files.inspect).toHaveBeenCalledOnce();
+    expect(mocks.provider.files.inspect).toHaveBeenCalledWith({ selector: { id: active.id } });
+    expect(payload(result)).toMatchObject({
+      result: {
+        counts: { entries: 12 },
+        emptyDirectoriesObserved: 5,
+        removableEmptyDirectories: ["memory/concepts/old/deep", "memory/concepts/old"],
+        reportedCandidatesExcludedByPolicy: 3,
+        truncated: false,
+      },
+    });
+    expect(mocks.coordinator.endOperation).toHaveBeenCalledWith("lease-1");
   });
 
   it("rejects structural directory roots before invoking the provider", async () => {

@@ -42,6 +42,7 @@ import {
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   ensureNewMemorySpaceDirectories,
+  newMemorySpaceRecallIndex,
   newMemorySpaceReadContract,
   newMemorySpaceSummary,
   newMemorySpaceWriteContract,
@@ -583,6 +584,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
           await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
           await writeIfMissing("SUMMARY.md", summaryMd);
+          await writeIfMissing("RECALL.md", newMemorySpaceRecallIndex());
           await writeIfMissing("READ.md", readMd);
           await writeIfMissing("WRITE.md", writeMd);
           const hasExistingAccessContract =

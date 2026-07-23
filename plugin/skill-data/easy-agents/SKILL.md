@@ -96,7 +96,7 @@ An agent's primary memory system lives **inside the agent's own workspace** at `
 - **Memories page in the UI** (`/manage/memories`) — list every registered Memory Space with audience, purpose, sleep state, inbox depth and global status. Project Knowledge manages shared project connections; the legacy Access editor maintains existing ACL rows.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
-- **On disk** — `<root>/README.md` (identity and purpose), `<root>/SUMMARY.md` (short agent-search description), `<root>/READ.md` (what belongs here and when to use it), `<root>/WRITE.md` (intake paths and note guidance), `<root>/system/` (operator config; never indexed) and `<root>/memory/` (Fold-indexed). A fresh space contains only `memory/inbox/` and `memory/library/`; any later taxonomy is owned internally by Engram rather than exposed through READ/WRITE.
+- **On disk** — `<root>/README.md` (identity and purpose), `<root>/SUMMARY.md` (short agent-search description), `<root>/RECALL.md` (Engram's compact quick index), `<root>/READ.md` (what belongs here and when to use it), `<root>/WRITE.md` (intake paths and note guidance), `<root>/system/` (operator config; never indexed) and `<root>/memory/` (Fold-indexed). A fresh space contains only `memory/inbox/` and `memory/library/`; any later taxonomy is owned internally by Engram rather than exposed through READ/WRITE.
 
 ### How sleep works
 

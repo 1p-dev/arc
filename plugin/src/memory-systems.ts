@@ -42,7 +42,11 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
   sqlParams,
 } from "./db.js";
-import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
+import {
+  MEMORY_SPACE_RECALL_READ_GUIDANCE,
+  newMemorySpaceRecallIndex,
+  writeContractRequiresEngramCleanup,
+} from "./memory-system-scaffold.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
@@ -254,6 +258,7 @@ export interface RegisterInput {
 // Layout (current, post-2026-05-19 restructure):
 //   <root>/
 //     README.md            ← contract: who this is for
+//     RECALL.md            ← Engram-maintained compact recall index
 //     READ.md              ← agent guidance: when this Space applies
 //     WRITE.md             ← agent guidance: intake path and note content
 //     system/
@@ -329,17 +334,22 @@ function readFileOrNull(p: string): string | null {
 }
 
 /**
- * Find engram roots inside a workspace. Returns the first match it finds in
- * priority order. Caller decides whether the result is a v1 candidate
- * (needs upgrade) or already has contract files.
+ * Find engram roots inside a workspace. Upgraded Spaces are identified by
+ * their contracts, so retiring the legacy memory.md and empty engram subtree
+ * cannot make a Fold wrapper or engram root disappear from later scans.
+ * memory.md remains a marker only for unupgraded v1 candidates.
  */
 export function findEngramRoot(workspacePath: string): string | null {
+  const foldWrapper = join(workspacePath, "fold");
   const candidates = [
-    join(workspacePath, "fold", "engram"), // post-0.1.14
+    join(foldWrapper, "engram"), // post-0.1.14 content inside a Fold wrapper
     join(workspacePath, "engram"), // legacy / project repos
   ];
-  for (const c of candidates) {
-    if (isDir(c) && existsSync(join(c, "memory.md"))) return c;
+  for (const root of [foldWrapper, ...candidates]) {
+    if (isDir(root) && contractFilesPresent(root)) return root;
+  }
+  for (const root of candidates) {
+    if (isLegacyEngramCandidate(root)) return root;
   }
   return null;
 }
@@ -1338,6 +1348,67 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
   return updated;
 }
 
+export type MemoryRecallBackfillReport = {
+  updated: Array<{ slug: string; files: string[] }>;
+  errors: Array<{ slug: string; error: string }>;
+};
+
+/** Cheap idempotent rollout for the root recall contract. Existing content is
+ * never overwritten; semantic curation remains Engram's work. */
+export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
+  const report: MemoryRecallBackfillReport = { updated: [], errors: [] };
+  for (const row of listMemorySystems()) {
+    const files: string[] = [];
+    try {
+      if (readOptionalMemorySystemSleepRecall(row.system_root) === null) {
+        const physicalRoot = resolveSafeExistingPath(
+          row.system_root,
+          row.system_root,
+          "directory",
+          "memory_recall_root_unsafe",
+          "memory_recall_root_unreadable",
+        );
+        if (!physicalRoot) throw new Error("memory_recall_root_missing");
+        try {
+          writeFileSync(join(physicalRoot, "RECALL.md"), newMemorySpaceRecallIndex(), {
+            encoding: "utf8",
+            flag: "wx",
+          });
+          files.push("RECALL.md");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          readOptionalMemorySystemSleepRecall(row.system_root);
+        }
+      }
+
+      const readPath = resolveSafeExistingPath(
+        row.system_root,
+        join(row.system_root, "READ.md"),
+        "file",
+        "engram_sleep_contract_unsafe:READ.md",
+        "engram_sleep_contract_unreadable:READ.md",
+      );
+      if (!readPath) throw new Error("engram_sleep_contract_missing:READ.md");
+      const read = readFileSync(readPath, "utf8");
+      if (!/\bRECALL\.md\b/.test(read)) {
+        writeFileSync(
+          readPath,
+          `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`,
+          "utf8",
+        );
+        files.push("READ.md");
+      }
+      if (files.length > 0) report.updated.push({ slug: row.slug, files });
+    } catch (error) {
+      report.errors.push({
+        slug: row.slug,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return report;
+}
+
 // ---------------------------------------------------------------------------
 // Inbox + sleep helpers
 // ---------------------------------------------------------------------------
@@ -1398,6 +1469,25 @@ export function readMemorySystemSleepContract(
  * returned without clipping so every consumer receives the complete source. */
 export function readOptionalMemorySystemSleepSummary(systemRoot: string): string | null {
   const fileName = "SUMMARY.md";
+  const physicalPath = resolveSafeExistingPath(
+    systemRoot,
+    join(systemRoot, fileName),
+    "file",
+    `engram_sleep_contract_unsafe:${fileName}`,
+    `engram_sleep_contract_unreadable:${fileName}`,
+  );
+  if (!physicalPath) return null;
+  try {
+    return readFileSync(physicalPath, "utf8");
+  } catch {
+    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
+  }
+}
+
+/** Read Engram's optional compact recall index with the same containment and
+ * symlink checks as the required Memory Space contracts. */
+export function readOptionalMemorySystemSleepRecall(systemRoot: string): string | null {
+  const fileName = "RECALL.md";
   const physicalPath = resolveSafeExistingPath(
     systemRoot,
     join(systemRoot, fileName),

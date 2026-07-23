@@ -14,13 +14,14 @@ export type EngramContextFile = {
     | "ROLE.md"
     | "README.md"
     | "SUMMARY.md"
+    | "RECALL.md"
     | "READ.md"
     | "WRITE.md"
     | "NOTES.md"
     | "engram-clean.md";
   heading: string;
   content: string;
-  toolPath: "README.md" | "SUMMARY.md" | "READ.md" | "WRITE.md" | "NOTES.md" | null;
+  toolPath: "README.md" | "SUMMARY.md" | "RECALL.md" | "READ.md" | "WRITE.md" | "NOTES.md" | null;
   sourcePath?: string;
   readOnly?: boolean;
 };
@@ -106,6 +107,14 @@ function contextFiles(params: {
       heading: "The Memory Space's canonical agent-search description is injected here:",
       content: params.snapshot.contracts.summary,
       toolPath: "SUMMARY.md",
+    });
+  }
+  if (typeof params.snapshot.contracts.recall === "string") {
+    files.push({
+      name: "RECALL.md",
+      heading: "The Memory Space's compact curated recall index is injected here:",
+      content: params.snapshot.contracts.recall,
+      toolPath: "RECALL.md",
     });
   }
   files.push({

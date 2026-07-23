@@ -59,7 +59,8 @@ A Memory Space is durable, searchable knowledge with a defined purpose and contr
 
 - `README.md` — identity and purpose. Its first heading is the Space's title and its first non-heading paragraph is the routing purpose.
 - `SUMMARY.md` — the canonical one- or two-sentence description shown with agent search results and other compact Memory Space references. Consumers use the complete file without clipping it. Existing Spaces temporarily fall back to the old README `## Summary` until cleanup creates this file.
-- `READ.md` — short pre-use guidance: the `SUMMARY.md` meaning, what belongs in the Space, when to remember it there and when recalling it may help. It does not map folders.
+- `RECALL.md` — Engram's optional compact overview: up to 16 relative links in each of Core, Conscious, Subconscious and Short-term. It is a fast path, not the indexed source of truth.
+- `READ.md` — short pre-use guidance: the `SUMMARY.md` meaning, what belongs in the Space, when to remember it there and when recalling it may help. It links to `RECALL.md` but does not map folders.
 - `WRITE.md` — short writer guidance: permitted intake routes and what a useful, retrievable note must contain. It does not expose Engram's internal taxonomy. A fresh Space begins with `new engram space, not slept yet`; Engram refines the provisional guidance during the first eligible sleep.
 - `system/access.json` — legacy per-agent compatibility rows plus audience metadata. New sharing uses project/global connection policy.
 - `system/settings.json` — sleep thresholds and mutation zones. An older file may retain `memory_write_skill` for compatibility. Current routing never auto-loads it, although an existing legacy contract may still request the matching hidden child skill by exact name until cleanup replaces that contract.
@@ -96,7 +97,7 @@ Use `context_connections` or Project Knowledge to inspect and change shared proj
 
 ## save_memory — one tool, smart routing
 
-Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: `READ.md` confirms when the target fits, `WRITE.md` says where and how to write, and the guarded Workspace target supplies the exact boundary. The agent then uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
+Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: `READ.md` confirms when the target fits, `WRITE.md` says where and how to write, and the guarded Workspace target supplies the exact boundary. The agent then uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit SUMMARY/RECALL/READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
 
 ```
 save_memory({})                                  # discovery: returns the systems writable by this agent

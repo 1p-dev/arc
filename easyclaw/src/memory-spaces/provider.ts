@@ -128,6 +128,8 @@ export type MemorySpaceSnapshot = MemorySpaceDescriptor & {
     readme: string;
     /** Optional canonical agent-search description, supplied without clipping. */
     summary: string | null;
+    /** Optional Engram-maintained compact index of high-value memory links. */
+    recall?: string | null;
     /** Agent-facing purpose and remember/recall cues. */
     read: string;
     /** Agent-facing intake paths and retrievable-note guidance. */
@@ -203,9 +205,36 @@ export type MemorySpaceFileMutationResult = {
   modifiedAt?: string;
 };
 
+export type MemorySpaceTreeInspection = {
+  path: string;
+  counts: {
+    entries: number;
+    files: number;
+    directories: number;
+    symbolicLinks: number;
+    other: number;
+    hidden: number;
+    excluded: number;
+    unreadable: number;
+    removableEmptyDirectories: number;
+  };
+  removableEmptyDirectories: string[];
+  truncated: boolean;
+  emptyDirectoriesTruncated: boolean;
+  limits: {
+    maxEntries: number;
+    maxEmptyDirectories: number;
+  };
+};
+
 export type MemorySpaceBeforeCommit = () => Awaitable<void>;
 
 export type MemorySpaceFiles = {
+  /** Optional during rolling upgrades. Engram fails closed when unavailable. */
+  inspect?: (input: {
+    selector: MemorySpaceSelector;
+    path?: string;
+  }) => Awaitable<MemorySpaceTreeInspection>;
   list: (input: {
     selector: MemorySpaceSelector;
     path?: string;

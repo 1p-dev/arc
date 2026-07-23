@@ -12,7 +12,7 @@ export type EngramMutationRequest =
 type ResolvedPathPolicy = {
   relativeToIndex: string | null;
   zone: EngramTargetBinding["zones"][number] | null;
-  contract: "summary" | "read" | "write" | "notes" | "legacy-index" | null;
+  contract: "summary" | "recall" | "read" | "write" | "notes" | "legacy-index" | null;
 };
 
 function normaliseTargetPath(raw: unknown): string {
@@ -57,6 +57,9 @@ function resolvePathPolicy(
   }
   if (targetPath === "SUMMARY.md") {
     return { targetPath, relativeToIndex: null, zone: null, contract: "summary" };
+  }
+  if (targetPath === "RECALL.md") {
+    return { targetPath, relativeToIndex: null, zone: null, contract: "recall" };
   }
   if (targetPath === "WRITE.md") {
     return { targetPath, relativeToIndex: null, zone: null, contract: "write" };

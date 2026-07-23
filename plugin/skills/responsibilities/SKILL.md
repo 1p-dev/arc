@@ -63,7 +63,7 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Cross-workspace state
 
-- **Memory Space identity, access and settings** (`README.md`, project connections, `system/access.json` and sleep settings) -- main through the Memory Space management flow. The creating agent authors `README.md` when it creates the Space. Engram alone maintains `READ.md`, `WRITE.md`, `NOTES.md` and the taxonomy during sleep.
+- **Memory Space identity, access and settings** (`README.md`, project connections, `system/access.json` and sleep settings) -- main through the Memory Space management flow. The creating agent authors `README.md` when it creates the Space. Engram alone maintains `SUMMARY.md`, `RECALL.md`, `READ.md`, `WRITE.md`, `NOTES.md` and the taxonomy during sleep.
 - **Edits to another agent's workspace** -- main.
 - **`MEMORY.md` at the root** -- main.
 

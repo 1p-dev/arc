@@ -822,14 +822,14 @@ function renderSingleSystemGuide(
     ? `Create ordinary durable notes only in \`${target.inboxPath}/\`. Put intact retained source or reference files only in \`${target.libraryPath}/\`.`
     : `Create ordinary durable notes only in \`${target.inboxPath}/\`. This Space has no established library route, so admit an intact source through that inbox and let Engram file it; do not invent a library folder.`;
   if (isNewEngramSpace) {
-    lines.push("This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit READ/WRITE; Engram will establish the shape during sleep.");
+    lines.push("This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit root contracts; Engram will establish the shape during sleep.");
     lines.push("");
   }
   lines.push("1. Use READ.md to confirm that the knowledge belongs in this Space. Use WRITE.md for the permitted intake path and what the note must contain; neither file authorises another destination for new files.");
   lines.push(`2. ${destGuidance}`);
   lines.push("3. Use guarded `workspace_write_file` to create the file. Use a dated, kebab-case filename such as `YYYY-MM-DD-short-slug.md` for an ordinary note.");
   lines.push("4. Use `workspace_edit_file` only for a small, clear correction to an existing durable memory file. If the target is uncertain, create an inbox note instead.");
-  lines.push("5. Do not create files elsewhere, move or delete files, edit READ/WRITE/NOTES/system, or reshape the Space. Engram owns that maintenance during sleep.");
+  lines.push("5. Do not create files elsewhere, move or delete files, edit SUMMARY/RECALL/READ/WRITE/NOTES/system, or reshape the Space. Engram owns that maintenance during sleep.");
   lines.push("");
   lines.push(
     "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",

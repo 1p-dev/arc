@@ -62,6 +62,9 @@ function assertMemorySpaceSnapshotContract(snapshot: MemorySpaceSnapshot): void 
     !!contracts &&
     typeof contracts.readme === "string" &&
     (contracts.summary === null || typeof contracts.summary === "string") &&
+    (contracts.recall === undefined ||
+      contracts.recall === null ||
+      typeof contracts.recall === "string") &&
     typeof contracts.read === "string" &&
     typeof contracts.write === "string" &&
     (contracts.notes === null || typeof contracts.notes === "string");

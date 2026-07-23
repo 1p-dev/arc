@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   unregister: vi.fn(),
   registerProvider: vi.fn(),
   readCanonicalBundledSkill: vi.fn(),
+  handleSearchWithHits: vi.fn(),
   settingsError: null as Error | null,
   foldSourceId: "fold:travel-memory-fold" as string | null,
   zones: [
@@ -64,9 +65,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
   getMemorySystem: vi.fn((slug: string) => (slug === mocks.row.slug ? mocks.row : null)),
   listMemorySystems: vi.fn(() => [mocks.row]),
   memorySystemInboxPath: vi.fn(() =>
-    mocks.row.is_legacy_engram
-      ? join(mocks.root, "inbox")
-      : join(mocks.root, "memory", "inbox"),
+    mocks.row.is_legacy_engram ? join(mocks.root, "inbox") : join(mocks.root, "memory", "inbox"),
   ),
   memorySystemPendingWork: vi.fn(() => ({
     hasWork: true,
@@ -84,6 +83,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
   ]),
   readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
   readOptionalMemorySystemSleepSummary: vi.fn(() => "Canonical travel summary.\n"),
+  readOptionalMemorySystemSleepRecall: vi.fn(() => "# Recall\n\n## Core\n"),
   readOptionalMemorySystemSleepNotes: vi.fn(() => "# Engram notes"),
   readSettingsForSleep: vi.fn(() => {
     if (mocks.settingsError) throw mocks.settingsError;
@@ -96,14 +96,15 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
     };
   }),
   resolveNestedMemorySystemRoots: vi.fn(() => ["nested-space"]),
-  resolveZones: vi.fn((settings: { zones: unknown[] | null }) =>
-    settings.zones ?? [
-      { path: "inbox", policy: "curated" },
-      { path: "concepts", policy: "curated" },
-      { path: "events", policy: "curated" },
-      { path: "library", policy: "sharded" },
-      { path: "user", policy: "organize-once" },
-    ],
+  resolveZones: vi.fn(
+    (settings: { zones: unknown[] | null }) =>
+      settings.zones ?? [
+        { path: "inbox", policy: "curated" },
+        { path: "concepts", policy: "curated" },
+        { path: "events", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "user", policy: "organize-once" },
+      ],
   ),
 }));
 
@@ -129,10 +130,7 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
 }));
 
 vi.mock("../../plugin/src/tools/context-search.js", () => ({
-  handleSearchWithHits: vi.fn(async () => ({
-    text: "context_search: 1 result",
-    hits: [{ provider: "fold", path: "events/trip.md", snippet: "Lisbon" }],
-  })),
+  handleSearchWithHits: mocks.handleSearchWithHits,
 }));
 
 import { assertEngramManifestWriteIsMonotonic } from "../../easyclaw/src/engram/mutation-policy.js";
@@ -150,6 +148,10 @@ describe("Memory Space provider", () => {
     mocks.readCanonicalBundledSkill.mockRejectedValue(
       new Error("legacy memory-style resolution must remain inert"),
     );
+    mocks.handleSearchWithHits.mockResolvedValue({
+      text: "fold_search: 1 result",
+      hits: [{ provider: "fold", path: "events/trip.md", snippet: "Lisbon" }],
+    });
     mocks.settingsError = null;
     mocks.foldSourceId = "fold:travel-memory-fold";
     mocks.row.is_legacy_engram = false;
@@ -206,6 +208,7 @@ describe("Memory Space provider", () => {
         contracts: {
           readme: "# README.md",
           summary: "Canonical travel summary.\n",
+          recall: "# Recall\n\n## Core\n",
           read: "# READ.md",
           write: "# WRITE.md",
           notes: "# Engram notes",
@@ -227,6 +230,37 @@ describe("Memory Space provider", () => {
       mount: "google-drive",
     });
     expect(mocks.readCanonicalBundledSkill).not.toHaveBeenCalled();
+  });
+
+  it("searches only the target's attached Fold source", async () => {
+    const result = await createMemorySpaceProvider().searchContext(
+      { id: mocks.row.memory_id },
+      { query: "October travel decisions", query2: "Portugal plans", limit: 7 },
+    );
+
+    expect(result.text).toBe("fold_search: 1 result");
+    expect(mocks.handleSearchWithHits).toHaveBeenCalledWith(
+      "memory-space-provider",
+      expect.objectContaining({
+        query: "October travel decisions",
+        query2: "Portugal plans",
+        sources: ["fold:travel-memory-fold"],
+        limit: 7,
+        providers: {
+          fold: 7,
+          fts5: 0,
+          skills: 0,
+          tools: 0,
+          flows: 0,
+          triggers: 0,
+          forge_templates: 0,
+          agents: 0,
+        },
+      }),
+      undefined,
+      undefined,
+      { kind: "operator_memory", sourceId: "fold:travel-memory-fold" },
+    );
   });
 
   it("marks compatibility fallback zone roots as non-explicit", async () => {
@@ -332,6 +366,26 @@ describe("Memory Space provider", () => {
     ).resolves.toEqual({ path: "memory/concepts/people" });
     expect(existsSync(directory)).toBe(false);
     expect(beforeCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("inspects the target in one pass without entering nested Memory Spaces", async () => {
+    const provider = createMemorySpaceProvider();
+    if (!provider.files.inspect) throw new Error("workspace inspection unavailable");
+    mkdirSync(join(mocks.root, "memory", "concepts", "unused", "deep"), { recursive: true });
+    mkdirSync(join(mocks.root, "nested-space", "private-empty"), { recursive: true });
+
+    const result = await provider.files.inspect({ selector: { id: mocks.row.memory_id } });
+
+    expect(result.removableEmptyDirectories).toEqual(
+      expect.arrayContaining([
+        "memory/concepts/unused/deep",
+        "memory/concepts/unused",
+        "memory/concepts",
+      ]),
+    );
+    expect(result.removableEmptyDirectories).not.toContain("nested-space/private-empty");
+    expect(result.counts.excluded).toBe(1);
+    expect(result.truncated).toBe(false);
   });
 
   it("requires the exact parent and rejects an existing directory path", async () => {

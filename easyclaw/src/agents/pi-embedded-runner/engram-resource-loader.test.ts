@@ -103,7 +103,7 @@ describe("Engram Pi resource isolation", () => {
     expect(resourceLoader).toBeDefined();
     expect(forbiddenFactory).not.toHaveBeenCalled();
 
-    const expectedToolNames = ["context_search", "memory_system_sleep_complete"];
+    const expectedToolNames = ["fold_search", "memory_system_sleep_complete"];
     const { session } = await createAgentSession({
       cwd,
       agentDir,

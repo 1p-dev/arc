@@ -7,7 +7,12 @@ import { buildEngramSessionContextEntry } from "./run-context.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 
 function snapshot(
-  params: { kind?: "agent" | "shared"; notes?: string | null; summary?: string | null } = {},
+  params: {
+    kind?: "agent" | "shared";
+    notes?: string | null;
+    recall?: string | null;
+    summary?: string | null;
+  } = {},
 ): MemorySpaceSnapshot {
   return {
     id: "memory-travel",
@@ -46,6 +51,10 @@ function snapshot(
         params.summary === undefined
           ? "Travel preferences, plans and past outcomes.\n"
           : params.summary,
+      recall:
+        params.recall === undefined
+          ? "# Recall\n\n## Core\n\n## Conscious\n\n## Subconscious\n\n## Short-term\n"
+          : params.recall,
       read: "# When to use travel memory\nTravel preferences, plans and past outcomes. Remember durable travel context here and recall it when it may help a trip.\n",
       write:
         "# Writing to travel memory\nPut ordinary notes in `memory/inbox/` and intact sources in `memory/library/`. Make each note self-contained and retrievable.\n",
@@ -125,6 +134,10 @@ describe("Engram session context", () => {
         content: target.contracts.summary,
       },
       {
+        name: "RECALL.md",
+        content: target.contracts.recall,
+      },
+      {
         name: "READ.md",
         content: target.contracts.read,
       },
@@ -163,6 +176,7 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("Scoped workspace tool path: `README.md`");
     expect(entry.text).toContain("This file is read-only in this run.");
     expect(entry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
+    expect(entry.text).toContain("Scoped workspace tool path: `RECALL.md`");
     expect(entry.text).toContain(
       "The Memory Space's purpose and remember/recall guidance is injected here:",
     );
@@ -234,7 +248,10 @@ describe("Engram session context", () => {
   });
 
   it("omits absent summary, notes and owner role for shared Memory Spaces", () => {
-    const entry = buildEntry(snapshot({ kind: "shared", notes: null, summary: null }), null);
+    const entry = buildEntry(
+      snapshot({ kind: "shared", notes: null, recall: null, summary: null }),
+      null,
+    );
 
     expect(injectedFiles(entry).map((file) => file.name)).toEqual([
       "README.md",
@@ -244,6 +261,7 @@ describe("Engram session context", () => {
     expect(entry.data).toMatchObject({ cleanupDue: false });
     expect(entry.text).not.toContain("The agent's role file is injected here:");
     expect(entry.text).not.toContain("Scoped workspace tool path: `SUMMARY.md`");
+    expect(entry.text).not.toContain("Scoped workspace tool path: `RECALL.md`");
     expect(entry.text).not.toContain("Scoped workspace tool path: `NOTES.md`");
   });
 

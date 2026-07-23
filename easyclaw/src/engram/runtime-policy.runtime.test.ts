@@ -74,13 +74,13 @@ describe("Engram native runtime tool surface", () => {
     });
     expect(runtimeTools.map((tool) => tool.name)).toEqual(ENGRAM_NATIVE_TOOL_NAMES);
 
-    const duplicate = { ...runtimeTools[0]!, name: "context_search" };
+    const duplicate = { ...runtimeTools[0]!, name: "fold_search" };
     expect(() =>
       clampEngramTools({
         agentId: "engram",
         tools: [duplicate, ...runtimeTools],
         canonicalPromptAvailable: true,
       }),
-    ).toThrow("engram_tool_surface_unavailable:duplicate:context_search");
+    ).toThrow("engram_tool_surface_unavailable:duplicate:fold_search");
   });
 });

@@ -66,6 +66,7 @@ Do not pass a category list, extra folders, a style skill, or authored READ/WRIT
 <root>/
   README.md
   SUMMARY.md
+  RECALL.md
   READ.md
   WRITE.md
   system/
@@ -76,7 +77,7 @@ Do not pass a category list, extra folders, a style skill, or authored READ/WRIT
     library/
 ```
 
-`README.md` holds identity and purpose. `SUMMARY.md` is the short description shown with agent search results and is copied into the initial `READ.md`. `READ.md` tells agents what belongs in the Space and when to use it. `WRITE.md` gives only intake and note guidance. `memory/inbox/` is the normal durable intake, `memory/library/` is for source or reference files that should remain intact, and `system/` is operator metadata and is not searched. Engram may create other folders later when the stored knowledge justifies them; that internal taxonomy does not belong in READ or WRITE.
+`README.md` holds identity and purpose. `SUMMARY.md` is the short description shown with agent search results and is copied into the initial `READ.md`. `RECALL.md` starts as an empty four-tier quick index which Engram maintains. `READ.md` tells agents what belongs in the Space, when to use it and links to that optional overview. `WRITE.md` gives only intake and note guidance. `memory/inbox/` is the normal durable intake, `memory/library/` is for source or reference files that should remain intact, and `system/` is operator metadata and is not searched. Engram may create other folders later when the stored knowledge justifies them; that internal taxonomy does not belong in READ or WRITE.
 
 Check `fold_indexing` before declaring success. It should be verified/indexed. If indexing cannot be verified, call `memory_system_attach_fold`; if repair fails, tell the operator that recall will not work until Fold is repaired.
 

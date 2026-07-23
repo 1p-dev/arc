@@ -19,6 +19,7 @@ import {
   pendingWorkSnapshot,
   readMemorySystemSleepContract,
   readOptionalMemorySystemSleepNotes,
+  readOptionalMemorySystemSleepRecall,
   readOptionalMemorySystemSleepSummary,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
@@ -39,6 +40,7 @@ import {
   createWorkspaceDirectory,
   deleteWorkspaceDirectory,
   deleteWorkspaceFile,
+  inspectWorkspaceTree,
   listWorkspaceDirectory,
   moveWorkspaceFile,
   readWorkspaceFileForDownload,
@@ -371,6 +373,7 @@ async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
     contracts: {
       readme: readMemorySystemSleepContract(row.system_root, "README.md"),
       summary: readOptionalMemorySystemSleepSummary(row.system_root),
+      recall: readOptionalMemorySystemSleepRecall(row.system_root),
       read: readMemorySystemSleepContract(row.system_root, "READ.md"),
       write: readMemorySystemSleepContract(row.system_root, "WRITE.md"),
       notes: readOptionalMemorySystemSleepNotes(row.system_root),
@@ -521,6 +524,22 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
       };
     },
     files: {
+      async inspect({ selector, path: relativePath }) {
+        const row = requireRow(selector);
+        const nestedRoots = resolveNestedMemorySystemRoots(row);
+        assertTargetPathAvailable(relativePath ?? ".", nestedRoots);
+        const result = await inspectWorkspaceTree(refFor(row), relativePath, {
+          allowEntry: (entry) => !pathIsNested(entry, nestedRoots),
+        });
+        return {
+          path: result.path,
+          counts: result.counts,
+          removableEmptyDirectories: result.removableEmptyDirectories,
+          truncated: result.truncated,
+          emptyDirectoriesTruncated: result.emptyDirectoriesTruncated,
+          limits: result.limits,
+        };
+      },
       async list({ selector, path: relativePath }) {
         const row = requireRow(selector);
         const nestedRoots = resolveNestedMemorySystemRoots(row);
