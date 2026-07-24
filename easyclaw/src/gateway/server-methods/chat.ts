@@ -1434,7 +1434,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     const chatUiClient = isChatUiClient(client?.connect?.client);
     const inputProvenance =
       normalizeInputProvenance(p.systemInputProvenance) ??
-      (chatUiClient ? { kind: "external_user" as const, sourceChannel: "webchat" } : undefined);
+      ({ kind: "external_user" as const, sourceChannel: "webchat" } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);

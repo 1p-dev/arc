@@ -724,6 +724,10 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         OriginatingTo: undefined,
         ExplicitDeliverRoute: false,
         AccountId: undefined,
+        InputProvenance: {
+          kind: "external_user",
+          sourceChannel: "webchat",
+        },
       }),
     );
   });
