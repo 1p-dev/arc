@@ -1,14 +1,10 @@
 import { EventEmitter } from "node:events";
-import type { AgentMessage, AgentTool } from "@mariozechner/pi-agent-core";
+import type { AgentMessage, AgentTool, StreamFn } from "@mariozechner/pi-agent-core";
 import type { SessionManager } from "@mariozechner/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
 import type { OpenClawConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
-import {
-  hasInterSessionUserProvenance,
-  normalizeInputProvenance,
-} from "../../sessions/input-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
 import {
   buildTeamChatModelText,
@@ -68,42 +64,12 @@ const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
   "maxProperties",
 ]);
 
-const INTER_SESSION_PREFIX_BASE = "[Team chat: message from another agent, not the operator]";
 type AssistantHistoryMessage = Extract<AgentMessage, { role: "assistant" }>;
 type RawAssistantHistoryMessage = Omit<AssistantHistoryMessage, "content"> & { content?: unknown };
 
-/** Sender agent id from a canonical `agent:<id>:...` source session key. */
-function readSourceAgentId(sourceSessionKey?: string): string | undefined {
-  if (!sourceSessionKey) {
-    return undefined;
-  }
-  const parts = sourceSessionKey.split(":").filter(Boolean);
-  return parts[0] === "agent" && parts[1] ? parts[1] : undefined;
-}
-
-function buildInterSessionPrefix(message: AgentMessage): string {
-  const provenance = normalizeInputProvenance((message as { provenance?: unknown }).provenance);
-  if (!provenance) {
-    return INTER_SESSION_PREFIX_BASE;
-  }
-  // Name the sender outright: with only the raw session key, models keep
-  // treating the message as operator input.
-  const sourceAgentId = readSourceAgentId(provenance.sourceSessionKey);
-  const base = sourceAgentId
-    ? `[Team chat: message from agent "${sourceAgentId}", not the operator]`
-    : INTER_SESSION_PREFIX_BASE;
-  const details = [
-    provenance.sourceSessionKey ? `sourceSession=${provenance.sourceSessionKey}` : undefined,
-    provenance.sourceChannel ? `sourceChannel=${provenance.sourceChannel}` : undefined,
-    provenance.sourceTool ? `sourceTool=${provenance.sourceTool}` : undefined,
-  ].filter(Boolean);
-  if (details.length === 0) {
-    return base;
-  }
-  return `${base} ${details.join(" ")}`;
-}
-
-function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessage[] {
+export function annotateIncomingTeamChatUserMessagesForModel(
+  messages: AgentMessage[],
+): AgentMessage[] {
   let touched = false;
   const out: AgentMessage[] = [];
   for (const msg of messages) {
@@ -112,22 +78,11 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
       continue;
     }
     const teamChat = normalizeTeamChatRecord((msg as unknown as { teamChat?: unknown }).teamChat);
-    if (teamChat && teamChat.direction !== "incoming") {
+    if (!teamChat || teamChat.direction !== "incoming") {
       out.push(msg);
       continue;
     }
-    if (
-      !teamChat &&
-      !hasInterSessionUserProvenance(msg as { role?: unknown; provenance?: unknown })
-    ) {
-      out.push(msg);
-      continue;
-    }
-    const prefix = buildInterSessionPrefix(msg);
-    const annotateText = (text: string, record?: TeamChatRecord): string => {
-      if (!record) {
-        return text.startsWith(prefix) ? text : `${prefix}\n${text}`;
-      }
+    const annotateText = (text: string, record: TeamChatRecord): string => {
       const metadataMarker = `[thread=${record.threadId}`;
       if (text.startsWith("[Team chat") && text.slice(0, 500).includes(metadataMarker)) {
         return text;
@@ -187,13 +142,46 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
       content: [
         {
           type: "text",
-          text: teamChat ? buildTeamChatModelText("", teamChat).trimEnd() : prefix,
+          text: buildTeamChatModelText("", teamChat).trimEnd(),
         },
         ...user.content,
       ],
     } as AgentMessage);
   }
   return touched ? out : messages;
+}
+
+/** Annotate the current typed team-chat turn for the provider without changing persisted text. */
+export function wrapStreamFnAnnotateIncomingTeamChat(
+  baseFn: StreamFn,
+  currentTeamChat?: TeamChatRecord,
+): StreamFn {
+  return (model, context, options) => {
+    const contextMessages = context.messages as unknown as AgentMessage[];
+    let sourceMessages = contextMessages;
+    if (currentTeamChat?.direction === "incoming") {
+      for (let index = sourceMessages.length - 1; index >= 0; index -= 1) {
+        const message = sourceMessages[index];
+        if ((message as { role?: unknown }).role !== "user") continue;
+        if (!normalizeTeamChatRecord((message as unknown as { teamChat?: unknown }).teamChat)) {
+          sourceMessages = [...sourceMessages];
+          sourceMessages[index] = {
+            ...(message as unknown as Record<string, unknown>),
+            teamChat: currentTeamChat,
+          } as unknown as AgentMessage;
+        }
+        break;
+      }
+    }
+    const messages = annotateIncomingTeamChatUserMessagesForModel(sourceMessages);
+    return baseFn(
+      model,
+      messages === contextMessages
+        ? context
+        : { ...context, messages: messages as unknown as typeof context.messages },
+      options,
+    );
+  };
 }
 
 function describeAssistantContentKind(content: unknown): string {
@@ -721,7 +709,8 @@ export async function sanitizeSessionHistory(params: {
   // UI visibility remains a separate concern.
   const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
   const withoutDisplayMetadata = withSystemMessages.map(stripMessageDisplayMetadata);
-  const withInterSessionMarkers = annotateInterSessionUserMessages(withoutDisplayMetadata);
+  const withInterSessionMarkers =
+    annotateIncomingTeamChatUserMessagesForModel(withoutDisplayMetadata);
   const canonicalizedAssistantHistory = canonicalizeAssistantHistoryMessages({
     messages: withInterSessionMarkers,
     sessionId: params.sessionId,

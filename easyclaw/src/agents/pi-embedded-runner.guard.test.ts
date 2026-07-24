@@ -1,7 +1,8 @@
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AgentMessage, StreamFn } from "@mariozechner/pi-agent-core";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
+import { wrapStreamFnAnnotateIncomingTeamChat } from "./pi-embedded-runner/google.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "./session-transcript-repair.js";
 
@@ -13,6 +14,51 @@ function assistantToolCall(id: string): AgentMessage {
 }
 
 describe("guardSessionManager integration", () => {
+  it("annotates the current incoming team-chat turn only in the provider context", () => {
+    const incoming: TeamChatRecord = {
+      threadId: "thread-provider",
+      replyId: "reply-provider",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:req",
+      toAgentId: "general",
+      toSessionKey: "agent:general:subagent:a2a-provider",
+      deliveryMode: "wake",
+      direction: "incoming",
+    };
+    const original = {
+      role: "user",
+      content: "Current message",
+    } as unknown as AgentMessage;
+    let providerMessages: AgentMessage[] | undefined;
+    const result = { provider: "result" };
+    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(
+      ((_model: unknown, context: { messages: unknown[] }) => {
+        providerMessages = context.messages as AgentMessage[];
+        return result as never;
+      }) as unknown as StreamFn,
+      incoming,
+    );
+
+    const returned = wrapped(
+      {} as never,
+      { systemPrompt: "system", messages: [original as never], tools: [] },
+      {} as never,
+    );
+
+    expect(returned).toBe(result);
+    expect(original).toMatchObject({ content: "Current message" });
+    expect(original).not.toHaveProperty("teamChat");
+    expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
+      '[Team chat: message from agent "main", not the operator]',
+    );
+    expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
+      "fromSessionKey=agent:main:req",
+    );
+    expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
+      "replyId=reply-provider",
+    );
+  });
+
   it("persists client correlation metadata without changing message text", () => {
     const sm = guardSessionManager(SessionManager.inMemory(), {
       clientMessageId: "send-clean-1",

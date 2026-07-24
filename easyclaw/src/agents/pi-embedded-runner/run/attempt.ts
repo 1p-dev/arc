@@ -131,6 +131,7 @@ import {
   logToolSchemasForGoogle,
   sanitizeSessionHistory,
   sanitizeToolsForGoogle,
+  wrapStreamFnAnnotateIncomingTeamChat,
 } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { log } from "../logger.js";
@@ -2822,6 +2823,10 @@ export async function runEmbeddedAttempt(
           );
         },
       });
+      activeSession.agent.streamFn = wrapStreamFnAnnotateIncomingTeamChat(
+        activeSession.agent.streamFn,
+        params.teamChat?.record,
+      );
 
       try {
         const prior = await sanitizeSessionHistory({

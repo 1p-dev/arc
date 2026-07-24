@@ -382,7 +382,7 @@ describe("sanitizeSessionHistory", () => {
     });
   });
 
-  it("annotates inter-session user messages before context sanitization", async () => {
+  it("does not annotate generic inter-session provenance without typed team-chat metadata", async () => {
     setNonGoogleModelApi();
 
     const messages: AgentMessage[] = [
@@ -407,11 +407,44 @@ describe("sanitizeSessionHistory", () => {
 
     const first = result[0] as Extract<AgentMessage, { role: "user" }>;
     expect(first.role).toBe("user");
-    expect(typeof first.content).toBe("string");
-    expect(first.content as string).toContain(
-      '[Team chat: message from agent "main", not the operator]',
-    );
-    expect(first.content as string).toContain("sourceSession=agent:main:req");
+    expect(first.content).toBe("forwarded instruction");
+    expect(JSON.stringify(first)).not.toContain("[Team chat:");
+  });
+
+  it("annotates incoming typed team-chat user messages before context sanitization", async () => {
+    setNonGoogleModelApi();
+
+    const messages: AgentMessage[] = [
+      castAgentMessage({
+        role: "user",
+        content: "forwarded instruction",
+        teamChat: {
+          threadId: "thread-1",
+          replyId: "reply-1",
+          replyTo: ["older-1", "older-2"],
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:req",
+          toAgentId: "general",
+          toSessionKey: "agent:general:subagent:a2a-thread-1",
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
+      }),
+    ];
+
+    const result = await sanitizeSessionHistory({
+      messages,
+      modelApi: "openai-responses",
+      provider: "openai",
+      sessionManager: mockSessionManager,
+      sessionId: TEST_SESSION_ID,
+    });
+
+    const first = result[0] as Extract<AgentMessage, { role: "user" }>;
+    expect(first.content).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(first.content).toContain("fromSessionKey=agent:main:req");
+    expect(first.content).toContain("replyId=reply-1");
+    expect(first.content).toContain("replyTo=older-1,older-2");
   });
 
   it("never annotates assistant history that carries team-chat metadata", async () => {
