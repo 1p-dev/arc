@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # Who does what -- the full list
 
-This skill lives alongside `nano-worker-responsibilities` (force-loaded). That one carries the rule + the canonical redirect line. This one carries the full list of what each side owns, so you can decide whether an ambiguous request belongs to main or to a worker.
-
 Read it from your seat:
 
 - **If you are main**: everything in "Main owns these" is yours. Workers will redirect these back to you.
