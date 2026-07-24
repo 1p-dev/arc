@@ -93,6 +93,7 @@ describe("Engram runtime policy", () => {
       "connection-status",
       "connection-setup",
       "job-completion",
+      "tool-call-recovery",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({

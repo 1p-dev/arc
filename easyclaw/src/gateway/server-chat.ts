@@ -23,6 +23,10 @@ import { markRunActive, markRunEnded } from "./active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntry } from "./system-entry.js";
+import {
+  normalizeMalformedToolCallLifecycleData,
+  type MalformedToolCallLifecycleData,
+} from "./tool-call-recovery.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
 import { resolveSessionActivity } from "./session-activity.js";
@@ -516,6 +520,12 @@ export type AgentEventHandlerOptions = {
     outcome: "error" | "aborted" | "timeout";
     runContext: AgentRunContext | undefined;
   }) => void;
+  onMalformedToolCallFailure?: (failure: {
+    runId: string;
+    sessionKey: string;
+    malformedToolCall: MalformedToolCallLifecycleData;
+    runContext: AgentRunContext | undefined;
+  }) => boolean;
 };
 
 export function createAgentEventHandler({
@@ -529,6 +539,7 @@ export function createAgentEventHandler({
   toolEventRecipients,
   sessionEventSubscribers,
   onTeamChatTerminalFailure,
+  onMalformedToolCallFailure,
 }: AgentEventHandlerOptions) {
   const buildSessionEventSnapshot = (sessionKey: string, evt?: AgentEventPayload) => {
     const row = loadGatewaySessionRow(sessionKey);
@@ -720,6 +731,7 @@ export function createAgentEventHandler({
     jobState: "done" | "error",
     error?: unknown,
     stopReason?: string,
+    suppressDurableError = false,
   ) => {
     const { text, shouldSuppressSilent } = resolveBufferedChatTextState(clientRunId, sourceRunId);
     // Flush any throttled delta so streaming clients receive the complete text
@@ -766,7 +778,7 @@ export function createAgentEventHandler({
     // so the chat.send .catch never fires). Idempotent per run + best-effort.
     // Even a detail-less failure is persisted (as `run-incomplete`) so the UI no
     // longer has to float a client-only "that response didn't finish" placeholder.
-    if (sessionKey) {
+    if (sessionKey && !suppressDurableError) {
       try {
         const classified = classifyRunErrorToSystemEntry(errorMessage);
         appendSystemEntry({
@@ -928,6 +940,25 @@ export function createAgentEventHandler({
       : false;
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
     const structuredAbortReason = readAbortReason(evt.data?.abortReason);
+    const malformedToolCall =
+      lifecyclePhase === "error"
+        ? normalizeMalformedToolCallLifecycleData(evt.data?.malformedToolCall)
+        : undefined;
+    let malformedToolCallRecoveryQueued = false;
+    if (malformedToolCall && sessionKey && !autoContinuationPending && onMalformedToolCallFailure) {
+      try {
+        malformedToolCallRecoveryQueued = onMalformedToolCallFailure({
+          runId: evt.runId,
+          sessionKey,
+          malformedToolCall,
+          runContext,
+        });
+      } catch (error) {
+        chatLifecycleLog.warn(
+          `tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`,
+        );
+      }
+    }
     const terminalFailureOutcome = (() => {
       if (autoContinuationPending) {
         return undefined;
@@ -953,7 +984,7 @@ export function createAgentEventHandler({
       }
       return undefined;
     })();
-    if (terminalFailureOutcome) {
+    if (terminalFailureOutcome && !malformedToolCallRecoveryQueued) {
       try {
         onTeamChatTerminalFailure?.({
           runId: evt.runId,
@@ -1035,6 +1066,7 @@ export function createAgentEventHandler({
             lifecyclePhase === "error" ? "error" : "done",
             evt.data?.error,
             evtStopReason,
+            malformedToolCallRecoveryQueued,
           );
         } else {
           emitChatFinal(
@@ -1045,6 +1077,7 @@ export function createAgentEventHandler({
             lifecyclePhase === "error" ? "error" : "done",
             evt.data?.error,
             evtStopReason,
+            malformedToolCallRecoveryQueued,
           );
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {

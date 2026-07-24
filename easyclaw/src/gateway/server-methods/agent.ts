@@ -940,6 +940,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       registerAgentRunContext(idem, {
         sessionKey: canonicalSessionKey,
         ...(inputProvenance ? { inputProvenance } : {}),
+        ...(request.inputSystemEntry ? { inputSystemEntry: request.inputSystemEntry } : {}),
         ...(teamChat
           ? {
               teamChat: {
@@ -1067,6 +1068,23 @@ export const agentHandlers: GatewayRequestHandlers = {
         : resolvedChannel);
 
     const deliver = request.deliver === true && resolvedChannel !== INTERNAL_MESSAGE_CHANNEL;
+    const resolvedThreadId = explicitThreadId ?? deliveryPlan.resolvedThreadId;
+    if (resolvedSessionKey) {
+      registerAgentRunContext(idem, {
+        sessionKey: resolvedSessionKey,
+        ...(request.inputSystemEntry ? { inputSystemEntry: request.inputSystemEntry } : {}),
+        delivery: {
+          deliver,
+          channel: resolvedChannel,
+          ...(resolvedAccountId ? { accountId: resolvedAccountId } : {}),
+          ...(resolvedTo ? { to: resolvedTo } : {}),
+          ...(resolvedThreadId !== undefined ? { threadId: resolvedThreadId } : {}),
+          ...(resolvedGroupId ? { groupId: resolvedGroupId } : {}),
+          ...(resolvedGroupChannel ? { groupChannel: resolvedGroupChannel } : {}),
+          ...(resolvedGroupSpace ? { groupSpace: resolvedGroupSpace } : {}),
+        },
+      });
+    }
 
     const accepted = {
       runId,
@@ -1114,7 +1132,6 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
     }
 
-    const resolvedThreadId = explicitThreadId ?? deliveryPlan.resolvedThreadId;
     const routingScope = request.routingScope?.trim() || undefined;
     const routingSurface = request.routing?.surface?.trim() || undefined;
     const routingVoiceMode = request.routing?.voiceMode;

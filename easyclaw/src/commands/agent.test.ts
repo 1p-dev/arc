@@ -2453,6 +2453,7 @@ describe("agentCommand", () => {
       "browser-handback",
       "connection-status",
       "connection-setup",
+      "tool-call-recovery",
     ] as const) {
       const callArgs = await runEmbeddedWithTempConfig({
         args: {

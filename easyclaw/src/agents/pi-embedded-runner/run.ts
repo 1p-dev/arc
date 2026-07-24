@@ -63,6 +63,7 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
+import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
@@ -102,6 +103,7 @@ import { runEmbeddedAttempt } from "./run/attempt.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import {
   truncateOversizedToolResultsInSession,
   sessionLikelyHasOversizedToolResults,
@@ -172,23 +174,21 @@ function emitResolvedRunTerminalError(
   params: RunEmbeddedPiAgentParams,
   error: string,
   onAgentEvent: EmbeddedAgentEventCallback,
+  malformedToolCall?: EmbeddedPiRunResult["meta"]["malformedToolCall"],
 ): void {
+  const failureData = buildResolvedRunTerminalErrorData(error, malformedToolCall);
   emitAgentEvent({
     runId: params.runId,
     sessionKey: params.sessionKey,
     stream: "lifecycle",
     data: {
-      phase: "error",
-      error,
+      ...failureData,
       endedAt: Date.now(),
     },
   });
   onAgentEvent({
     stream: "lifecycle",
-    data: {
-      phase: "error",
-      error,
-    },
+    data: failureData,
   });
 }
 
@@ -2153,6 +2153,7 @@ export async function runEmbeddedPiAgent(
                 didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                 didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
               });
+          const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 
           // Timeout aborts can leave the run without any assistant payloads.
           // Emit an explicit timeout error instead of silently completing, so
@@ -2236,6 +2237,7 @@ export async function runEmbeddedPiAgent(
                     },
                   ]
                 : undefined,
+              ...(malformedToolCall ? { malformedToolCall } : {}),
             },
             didSendViaMessagingTool: attempt.didSendViaMessagingTool,
             didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
@@ -2258,7 +2260,12 @@ export async function runEmbeddedPiAgent(
         // boundary that knows OAuth/account/thinking/overflow retries are exhausted
         // for the model. Throws stay non-terminal because the outer model-fallback
         // or caller recovery loop may still continue under the same runId.
-        emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent);
+        emitResolvedRunTerminalError(
+          params,
+          terminalError,
+          trackedOnAgentEvent,
+          queuedResult.meta.malformedToolCall,
+        );
       } else if (
         queuedResult.meta.stopReason === "timeout" &&
         !(

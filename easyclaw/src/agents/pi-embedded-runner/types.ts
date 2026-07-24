@@ -55,6 +55,11 @@ export type EmbeddedPiRunMeta = {
     name: string;
     arguments: string;
   }>;
+  /** A provider ended before executing a tool call because its JSON was malformed. */
+  malformedToolCall?: {
+    toolName?: string;
+    parseError: string;
+  };
 };
 
 export type EmbeddedPiRunResult = {

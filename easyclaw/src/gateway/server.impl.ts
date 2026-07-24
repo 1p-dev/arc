@@ -209,6 +209,7 @@ import {
   mergeGatewayTailscaleConfig,
 } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
+import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -1198,6 +1199,8 @@ export async function startGatewayServer(
       }));
   }
 
+  let sessionInputService: ReturnType<typeof createGatewaySessionInputDeliveryService> | null =
+    null;
   const agentUnsub = minimalTestGateway
     ? null
     : onAgentEvent(
@@ -1211,6 +1214,25 @@ export async function startGatewayServer(
           clearAgentRunContext,
           toolEventRecipients,
           sessionEventSubscribers,
+          onMalformedToolCallFailure: ({ runId, sessionKey, malformedToolCall, runContext }) => {
+            const delivery = buildToolCallRecoveryDelivery({
+              runId,
+              sessionKey,
+              failure: malformedToolCall,
+              runContext,
+            });
+            if (!delivery || !sessionInputService) {
+              return false;
+            }
+            const result = sessionInputService.deliver(delivery);
+            const accepted = result.status !== "dropped";
+            if (accepted) {
+              logSessionInput.info(
+                `tool-call recovery queued: runId=${runId} sessionKey=${sessionKey} status=${result.status}`,
+              );
+            }
+            return accepted;
+          },
         }),
       );
 
@@ -1690,7 +1712,7 @@ export async function startGatewayServer(
   // per-chat queue survives restarts; the late-bound subagent runtime supplies
   // the ordinary queued-turn fallback when no active run can be steered.
   clearGatewaySessionInputRuntime();
-  const sessionInputService = minimalTestGateway
+  sessionInputService = minimalTestGateway
     ? null
     : createGatewaySessionInputDeliveryService({
         subagent: createPluginRuntime({ allowGatewaySubagentBinding: true }).subagent,

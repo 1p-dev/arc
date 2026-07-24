@@ -1,5 +1,7 @@
+import type { SessionInputRunDelivery } from "../agents/session-input/types.js";
 import type { VerboseLevel } from "../auto-reply/thinking.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { notifyListeners, registerListener } from "../shared/listeners.js";
@@ -26,6 +28,9 @@ export type AgentRunContext = {
   verboseLevel?: VerboseLevel;
   isSentry?: boolean;
   inputProvenance?: InputProvenance;
+  inputSystemEntry?: InputSystemEntry;
+  /** Preserve the external destination if a terminal recovery starts a fresh turn. */
+  delivery?: SessionInputRunDelivery;
   teamChat?: TeamChatRunContext;
   /** Whether control UI clients should receive chat/agent updates for this run. */
   isControlUiVisible?: boolean;
@@ -70,6 +75,12 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.inputProvenance) {
     existing.inputProvenance = context.inputProvenance;
+  }
+  if (context.inputSystemEntry) {
+    existing.inputSystemEntry = context.inputSystemEntry;
+  }
+  if (context.delivery) {
+    existing.delivery = context.delivery;
   }
   if (context.teamChat) {
     existing.teamChat = context.teamChat;

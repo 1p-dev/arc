@@ -147,7 +147,7 @@ import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
-import { resolveMessageChannel } from "../utils/message-channel.js";
+import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
@@ -1302,9 +1302,25 @@ async function agentCommandInternalAdmitted(
       verboseOverride ?? persistedVerbose ?? (agentCfg?.verboseDefault as VerboseLevel | undefined);
 
     if (sessionKey) {
+      const recoveryDeliveryChannel = resolveGatewayMessageChannel(
+        opts.replyChannel ?? opts.channel,
+      );
+      const recoveryDeliveryTo = opts.replyTo ?? opts.to;
+      const recoveryDeliveryAccountId = opts.replyAccountId ?? opts.accountId;
       registerAgentRunContext(runId, {
         sessionKey,
         verboseLevel: resolvedVerboseLevel,
+        ...(opts.inputSystemEntry ? { inputSystemEntry: opts.inputSystemEntry } : {}),
+        delivery: {
+          deliver: opts.deliver === true,
+          ...(recoveryDeliveryChannel ? { channel: recoveryDeliveryChannel } : {}),
+          ...(recoveryDeliveryAccountId ? { accountId: recoveryDeliveryAccountId } : {}),
+          ...(recoveryDeliveryTo ? { to: recoveryDeliveryTo } : {}),
+          ...(opts.threadId !== undefined ? { threadId: opts.threadId } : {}),
+          ...(opts.groupId ? { groupId: opts.groupId } : {}),
+          ...(opts.groupChannel ? { groupChannel: opts.groupChannel } : {}),
+          ...(opts.groupSpace ? { groupSpace: opts.groupSpace } : {}),
+        },
       });
     }
 

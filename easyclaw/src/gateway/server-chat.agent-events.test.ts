@@ -80,6 +80,9 @@ describe("agent event handler", () => {
       outcome: "error" | "aborted" | "timeout";
       runContext: AgentRunContext | undefined;
     }) => void;
+    onMalformedToolCallFailure?: Parameters<
+      typeof createAgentEventHandler
+    >[0]["onMalformedToolCallFailure"];
   }) {
     const nowSpy =
       params?.now === undefined ? undefined : vi.spyOn(Date, "now").mockReturnValue(params.now);
@@ -103,6 +106,7 @@ describe("agent event handler", () => {
       toolEventRecipients,
       sessionEventSubscribers,
       onTeamChatTerminalFailure: params?.onTeamChatTerminalFailure,
+      onMalformedToolCallFailure: params?.onMalformedToolCallFailure,
     });
 
     return {
@@ -267,6 +271,53 @@ describe("agent event handler", () => {
 
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
     expect(clearAgentRunContext).not.toHaveBeenCalled();
+  });
+
+  it("queues malformed tool-call recovery before clearing context and defers team failure", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const onMalformedToolCallFailure = vi.fn(() => true);
+    const { clearAgentRunContext, handler } = createHarness({
+      onTeamChatTerminalFailure,
+      onMalformedToolCallFailure,
+    });
+    const runContext = registerTeamChatRun("run-malformed-tool");
+    runContext.inputSystemEntry = {
+      type: "tool-call-recovery",
+      text: "Retry.",
+      idempotencyKey: "root:tool-call-recovery:1",
+      data: { rootRunId: "root", attempt: 1 },
+    };
+    runContext.delivery = { deliver: false, channel: "webchat" };
+    registerAgentRunContext("run-malformed-tool", runContext);
+
+    handler({
+      runId: "run-malformed-tool",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: {
+        phase: "error",
+        error: "Unexpected end of JSON input",
+        malformedToolCall: {
+          toolName: "teammate",
+          parseError: "Unexpected end of JSON input",
+        },
+      },
+    });
+
+    expect(onMalformedToolCallFailure).toHaveBeenCalledWith({
+      runId: "run-malformed-tool",
+      sessionKey: "agent:researcher:a2a:main",
+      malformedToolCall: {
+        toolName: "teammate",
+        parseError: "Unexpected end of JSON input",
+      },
+      runContext,
+    });
+    expect(onMalformedToolCallFailure.mock.invocationCallOrder[0]).toBeLessThan(
+      clearAgentRunContext.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
   });
 
   it("keeps the run open for a structured attempt error", () => {
