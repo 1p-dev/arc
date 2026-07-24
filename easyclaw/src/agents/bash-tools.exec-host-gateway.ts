@@ -225,6 +225,16 @@ export async function processGatewayAllowlist(
     );
   }
 
+  const vaultProtectedCommandRequested =
+    params.vaultReferenceUse === true ||
+    params.vaultBindingUse === true ||
+    params.vaultConnectionUse === true;
+  if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
+    throw new Error(
+      "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Put the complete secret-using flow inside one direct easy-vault sh -c command, or run surrounding commands separately.",
+    );
+  }
+
   if (requiresAsk) {
     const requestArgs = buildDefaultExecApprovalRequestArgs({
       warnings: params.warnings,

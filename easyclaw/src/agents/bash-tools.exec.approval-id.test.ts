@@ -603,16 +603,10 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("keeps generic exec approval for a pipeline outside a multiline easy-vault wrapper", async () => {
+  it("fails fast for a pipeline outside a multiline easy-vault wrapper", async () => {
     const calls: string[] = [];
-    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
-      if (method === "exec.approval.request") {
-        return acceptedApprovalResponse(params);
-      }
-      if (method === "exec.approval.waitDecision") {
-        return { decision: "allow-once" };
-      }
       return { ok: true };
     });
     const command = [
@@ -622,27 +616,29 @@ describe("exec approvals", () => {
       "' | cat",
     ].join("\n");
 
-    await processGatewayAllowlist({
-      command,
-      workdir: process.cwd(),
-      env: { PATH: process.env.PATH ?? "" },
-      pty: false,
-      defaultTimeoutSec: 30,
-      security: "allowlist",
-      ask: "always",
-      safeBins: new Set(),
-      safeBinProfiles: {},
-      agentId: "main",
-      sessionKey: "agent:main:test-vault-reference-multiline-pipeline",
-      warnings: [],
-      approvalRunningNoticeMs: 0,
-      maxOutput: 1_000,
-      pendingMaxOutput: 1_000,
-      waitForApproval: true,
-      vaultReferenceUse: true,
-    });
+    await expect(
+      processGatewayAllowlist({
+        command,
+        workdir: process.cwd(),
+        env: { PATH: process.env.PATH ?? "" },
+        pty: false,
+        defaultTimeoutSec: 30,
+        security: "allowlist",
+        ask: "always",
+        safeBins: new Set(),
+        safeBinProfiles: {},
+        agentId: "main",
+        sessionKey: "agent:main:test-vault-reference-multiline-pipeline",
+        warnings: [],
+        approvalRunningNoticeMs: 0,
+        maxOutput: 1_000,
+        pendingMaxOutput: 1_000,
+        waitForApproval: true,
+        vaultReferenceUse: true,
+      }),
+    ).rejects.toThrow("separate command approval that is not available");
 
-    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
+    expect(calls).toEqual([]);
   });
 
   it("uses an approved structured Vault binding instead of generic exec approval", async () => {
@@ -707,100 +703,21 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("keeps obfuscation approval for structured Vault bindings", async () => {
+  it("fails fast when a structured Vault binding also needs command approval", async () => {
     vi.mocked(detectCommandObfuscation).mockReturnValue({
       detected: true,
       reasons: ["test obfuscation"],
       matchedPatterns: ["test"],
     });
     const calls: string[] = [];
-    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
-      if (method === "exec.approval.request") {
-        return acceptedApprovalResponse(params);
-      }
-      if (method === "exec.approval.waitDecision") {
-        return { decision: "allow-once" };
-      }
       return { ok: true };
     });
 
-    await processGatewayAllowlist({
-      command: "gws calendar events list --calendar-id primary",
-      workdir: process.cwd(),
-      env: { PATH: process.env.PATH ?? "" },
-      pty: false,
-      defaultTimeoutSec: 30,
-      security: "allowlist",
-      ask: "off",
-      safeBins: new Set(),
-      safeBinProfiles: {},
-      agentId: "main",
-      sessionKey: "agent:main:test-vault-binding-obfuscation",
-      warnings: [],
-      approvalRunningNoticeMs: 0,
-      maxOutput: 1_000,
-      pendingMaxOutput: 1_000,
-      waitForApproval: true,
-      vaultBindingUse: true,
-    });
-
-    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
-  });
-
-  it("keeps generic exec approval for a chained command around easy-vault", async () => {
-    const calls: string[] = [];
-    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
-      calls.push(method);
-      if (method === "exec.approval.request") {
-        return acceptedApprovalResponse(params);
-      }
-      if (method === "exec.approval.waitDecision") {
-        return { decision: "allow-once" };
-      }
-      return { ok: true };
-    });
-
-    await processGatewayAllowlist({
-      command: "easy-vault tool vault:{item-1}; echo outside-wrapper",
-      workdir: process.cwd(),
-      env: { PATH: process.env.PATH ?? "" },
-      pty: false,
-      defaultTimeoutSec: 30,
-      security: "allowlist",
-      ask: "always",
-      safeBins: new Set(),
-      safeBinProfiles: {},
-      agentId: "main",
-      sessionKey: "agent:main:test-vault-reference-guard",
-      warnings: [],
-      approvalRunningNoticeMs: 0,
-      maxOutput: 1_000,
-      pendingMaxOutput: 1_000,
-      waitForApproval: true,
-      vaultReferenceUse: true,
-    });
-
-    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
-  });
-
-  it.skipIf(process.platform === "win32")(
-    "keeps heredoc approval for direct easy-vault reference commands",
-    async () => {
-      const calls: string[] = [];
-      vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
-        calls.push(method);
-        if (method === "exec.approval.request") {
-          return acceptedApprovalResponse(params);
-        }
-        if (method === "exec.approval.waitDecision") {
-          return { decision: "allow-once" };
-        }
-        return { ok: true };
-      });
-
-      await processGatewayAllowlist({
-        command: "easy-vault sh vault:{item-1} <<'EOF'\necho inside\nEOF",
+    await expect(
+      processGatewayAllowlist({
+        command: "gws calendar events list --calendar-id primary",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
         pty: false,
@@ -810,58 +727,121 @@ describe("exec approvals", () => {
         safeBins: new Set(),
         safeBinProfiles: {},
         agentId: "main",
-        sessionKey: "agent:main:test-vault-reference-heredoc",
+        sessionKey: "agent:main:test-vault-binding-obfuscation",
+        warnings: [],
+        approvalRunningNoticeMs: 0,
+        maxOutput: 1_000,
+        pendingMaxOutput: 1_000,
+        waitForApproval: true,
+        vaultBindingUse: true,
+      }),
+    ).rejects.toThrow("separate command approval that is not available");
+
+    expect(calls).toEqual([]);
+  });
+
+  it("fails fast for a chained command around easy-vault", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+      calls.push(method);
+      return { ok: true };
+    });
+
+    await expect(
+      processGatewayAllowlist({
+        command: "easy-vault tool vault:{item-1}; echo outside-wrapper",
+        workdir: process.cwd(),
+        env: { PATH: process.env.PATH ?? "" },
+        pty: false,
+        defaultTimeoutSec: 30,
+        security: "allowlist",
+        ask: "always",
+        safeBins: new Set(),
+        safeBinProfiles: {},
+        agentId: "main",
+        sessionKey: "agent:main:test-vault-reference-guard",
         warnings: [],
         approvalRunningNoticeMs: 0,
         maxOutput: 1_000,
         pendingMaxOutput: 1_000,
         waitForApproval: true,
         vaultReferenceUse: true,
+      }),
+    ).rejects.toThrow("separate command approval that is not available");
+
+    expect(calls).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "fails fast for heredoc use in direct easy-vault reference commands",
+    async () => {
+      const calls: string[] = [];
+      vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+        calls.push(method);
+        return { ok: true };
       });
 
-      expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
+      await expect(
+        processGatewayAllowlist({
+          command: "easy-vault sh vault:{item-1} <<'EOF'\necho inside\nEOF",
+          workdir: process.cwd(),
+          env: { PATH: process.env.PATH ?? "" },
+          pty: false,
+          defaultTimeoutSec: 30,
+          security: "allowlist",
+          ask: "off",
+          safeBins: new Set(),
+          safeBinProfiles: {},
+          agentId: "main",
+          sessionKey: "agent:main:test-vault-reference-heredoc",
+          warnings: [],
+          approvalRunningNoticeMs: 0,
+          maxOutput: 1_000,
+          pendingMaxOutput: 1_000,
+          waitForApproval: true,
+          vaultReferenceUse: true,
+        }),
+      ).rejects.toThrow("separate command approval that is not available");
+
+      expect(calls).toEqual([]);
     },
   );
 
-  it("keeps obfuscation approval for direct easy-vault reference commands", async () => {
+  it("fails fast for obfuscation in direct easy-vault reference commands", async () => {
     vi.mocked(detectCommandObfuscation).mockReturnValue({
       detected: true,
       reasons: ["test obfuscation"],
       matchedPatterns: ["test"],
     });
     const calls: string[] = [];
-    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
-      if (method === "exec.approval.request") {
-        return acceptedApprovalResponse(params);
-      }
-      if (method === "exec.approval.waitDecision") {
-        return { decision: "allow-once" };
-      }
       return { ok: true };
     });
 
-    await processGatewayAllowlist({
-      command: "easy-vault tool vault:{item-1}",
-      workdir: process.cwd(),
-      env: { PATH: process.env.PATH ?? "" },
-      pty: false,
-      defaultTimeoutSec: 30,
-      security: "allowlist",
-      ask: "off",
-      safeBins: new Set(),
-      safeBinProfiles: {},
-      agentId: "main",
-      sessionKey: "agent:main:test-vault-reference-obfuscation",
-      warnings: [],
-      approvalRunningNoticeMs: 0,
-      maxOutput: 1_000,
-      pendingMaxOutput: 1_000,
-      waitForApproval: true,
-      vaultReferenceUse: true,
-    });
+    await expect(
+      processGatewayAllowlist({
+        command: "easy-vault tool vault:{item-1}",
+        workdir: process.cwd(),
+        env: { PATH: process.env.PATH ?? "" },
+        pty: false,
+        defaultTimeoutSec: 30,
+        security: "allowlist",
+        ask: "off",
+        safeBins: new Set(),
+        safeBinProfiles: {},
+        agentId: "main",
+        sessionKey: "agent:main:test-vault-reference-obfuscation",
+        warnings: [],
+        approvalRunningNoticeMs: 0,
+        maxOutput: 1_000,
+        pendingMaxOutput: 1_000,
+        waitForApproval: true,
+        vaultReferenceUse: true,
+      }),
+    ).rejects.toThrow("separate command approval that is not available");
 
-    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
+    expect(calls).toEqual([]);
   });
 
   it("requires a separate approval for each elevated command after allow-once", async () => {

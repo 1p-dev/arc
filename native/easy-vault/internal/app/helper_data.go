@@ -11,15 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
 	"github.com/agency-agent/easy/native/easy-vault/internal/dataclient"
 	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
-	"github.com/agency-agent/easy/native/easy-vault/internal/platformsignal"
 	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
-	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
 	"github.com/agency-agent/easy/native/easy-vault/internal/runtimehelper"
 	"github.com/agency-agent/easy/native/easy-vault/internal/wire"
 )
@@ -30,6 +29,8 @@ var (
 	errCapabilityInput = errors.New("easy-vault session capability input is invalid")
 	errBodyInput       = errors.New("easy-vault request body input is invalid")
 	errBindingInput    = errors.New("easy-vault use binding does not match the prepared session")
+	errFileUsage       = errors.New("usage: easy-vault file NAME=vault:{item-id} [NAME=vault:{item-id} ...] -- command [arguments...]")
+	errFileBinding     = errors.New("easy-vault file bindings must be unique environment names assigned to exact vault references")
 )
 
 const (
@@ -44,6 +45,12 @@ const (
 )
 
 var vaultCommandRefPattern = regexp.MustCompile(`vault:\{([^{}\x00\r\n]{1,200})\}`)
+var vaultFileEnvironmentPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+type vaultFileBinding struct {
+	environment string
+	itemID      string
+}
 
 func runHelper(ctx context.Context, arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(arguments) == 0 {
@@ -65,6 +72,8 @@ func runHelper(ctx context.Context, arguments []string, stdin io.Reader, stdout,
 		return runHelperProxy(ctx, arguments[1:], stdout, stderr)
 	case "ssh", "sign":
 		return runHelperSign(ctx, arguments[1:], stdin, stdout, stderr)
+	case "file":
+		return runAssistedFileCommand(ctx, arguments[1:], stdout, stderr)
 	default:
 		return runAssistedCommand(ctx, arguments, stdout, stderr)
 	}
@@ -79,88 +88,188 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 	if len(references) == 0 {
 		return runtimehelper.Run(arguments)
 	}
-	capabilities, err := readRefCapabilities()
+	if len(references) > maxCommandVaultRefs {
+		return errors.New("easy-vault command has too many references")
+	}
+	materials, err := resolveCommandMaterials(ctx, references)
 	if err != nil {
 		return err
 	}
-	client := dataclient.New(defaultDataSocket, protocol.DefaultLimits())
-	materials := make(map[string][]byte, len(references))
-	defer func() {
-		for _, material := range materials {
-			clear(material)
-		}
-	}()
+	defer destroyCommandMaterials(materials)
 	for _, itemID := range references {
-		capabilityText, found := capabilities[itemID]
-		if !found {
-			return errors.New("easy-vault command reference is not approved")
-		}
-		capability := opaque.Take([]byte(capabilityText))
-		secret, resolveErr := client.ResolveSecret(ctx, capability, itemID)
-		capability.Destroy()
-		if resolveErr != nil {
-			return resolveErr
-		}
-		resolveErr = secret.Use(func(value []byte) error {
-			if len(value) == 0 || bytes.IndexByte(value, 0) >= 0 {
-				return errors.New("easy-vault command value cannot be represented in argv")
-			}
-			materials[itemID] = append([]byte(nil), value...)
-			return nil
-		})
-		secret.Destroy()
-		if resolveErr != nil {
-			return resolveErr
+		material := materials[itemID]
+		if len(material) == 0 || bytes.IndexByte(material, 0) >= 0 {
+			return errors.New("easy-vault command value cannot be represented in argv; use easy-vault file")
 		}
 	}
 	resolved := append([]string(nil), arguments...)
 	for index := 1; index < len(resolved); index++ {
 		resolved[index] = replaceCommandRefs(resolved[index], materials)
 	}
+	return runMaterialisedCommand(ctx, resolved, os.Environ(), stdout, stderr, commandMaterialPatterns(materials))
+}
+
+func runAssistedFileCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	bindings, command, err := parseVaultFileCommand(arguments)
+	if err != nil {
+		return err
+	}
+	if len(commandVaultRefs(command[1:])) != 0 {
+		return errors.New("easy-vault file does not replace references in command arguments; use the supplied file environment names")
+	}
+	references := fileBindingReferences(bindings)
+	materials, err := resolveCommandMaterials(ctx, references)
+	if err != nil {
+		return err
+	}
+	defer destroyCommandMaterials(materials)
+	environment, cleanup, err := prepareVaultMaterialFiles(bindings, materials, os.Environ())
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	return runMaterialisedCommand(ctx, command, environment, stdout, stderr, commandMaterialPatterns(materials))
+}
+
+func parseVaultFileCommand(arguments []string) ([]vaultFileBinding, []string, error) {
+	separator := -1
+	for index, argument := range arguments {
+		if argument == "--" {
+			separator = index
+			break
+		}
+	}
+	if separator < 1 || separator == len(arguments)-1 || separator > maxCommandVaultRefs {
+		return nil, nil, errFileUsage
+	}
+	bindings := make([]vaultFileBinding, 0, separator)
+	seenEnvironment := make(map[string]struct{}, separator)
+	for _, argument := range arguments[:separator] {
+		environment, reference, found := strings.Cut(argument, "=")
+		match := vaultCommandRefPattern.FindStringSubmatch(reference)
+		if !found || !vaultFileEnvironmentPattern.MatchString(environment) || len(match) != 2 || match[0] != reference {
+			return nil, nil, errFileBinding
+		}
+		if _, duplicate := seenEnvironment[environment]; duplicate {
+			return nil, nil, errFileBinding
+		}
+		seenEnvironment[environment] = struct{}{}
+		bindings = append(bindings, vaultFileBinding{environment: environment, itemID: match[1]})
+	}
+	command, err := runtimehelper.Parse(arguments[separator+1:])
+	if err != nil {
+		return nil, nil, errFileUsage
+	}
+	return bindings, command, nil
+}
+
+func fileBindingReferences(bindings []vaultFileBinding) []string {
+	seen := make(map[string]struct{}, len(bindings))
+	references := make([]string, 0, len(bindings))
+	for _, binding := range bindings {
+		if _, found := seen[binding.itemID]; found {
+			continue
+		}
+		seen[binding.itemID] = struct{}{}
+		references = append(references, binding.itemID)
+	}
+	return references
+}
+
+func resolveCommandMaterials(ctx context.Context, references []string) (map[string][]byte, error) {
+	if len(references) == 0 || len(references) > maxCommandVaultRefs {
+		return nil, errors.New("easy-vault command references are invalid")
+	}
+	capabilities, err := readRefCapabilities()
+	if err != nil {
+		return nil, err
+	}
+	client := dataclient.New(defaultDataSocket, protocol.DefaultLimits())
+	materials := make(map[string][]byte, len(references))
+	for _, itemID := range references {
+		capabilityText, found := capabilities[itemID]
+		if !found {
+			destroyCommandMaterials(materials)
+			return nil, errors.New("easy-vault command reference is not approved")
+		}
+		capability := opaque.Take([]byte(capabilityText))
+		secret, resolveErr := client.ResolveSecret(ctx, capability, itemID)
+		capability.Destroy()
+		if resolveErr != nil {
+			destroyCommandMaterials(materials)
+			return nil, resolveErr
+		}
+		resolveErr = secret.Use(func(value []byte) error {
+			materials[itemID] = append([]byte(nil), value...)
+			return nil
+		})
+		secret.Destroy()
+		if resolveErr != nil {
+			destroyCommandMaterials(materials)
+			return nil, resolveErr
+		}
+	}
+	return materials, nil
+}
+
+func commandMaterialPatterns(materials map[string][]byte) [][]byte {
 	patterns := make([][]byte, 0, len(materials))
 	for _, material := range materials {
-		patterns = append(patterns, material)
-	}
-	redactedStdout := redact.NewWriter(stdout, patterns)
-	redactedStderr := redact.NewWriter(stderr, patterns)
-	defer redactedStdout.Destroy()
-	defer redactedStderr.Destroy()
-	command := exec.Command(resolved[0], resolved[1:]...)
-	command.Args = resolved
-	command.Env = os.Environ()
-	command.Stdin = os.Stdin
-	command.Stdout = redactedStdout
-	command.Stderr = redactedStderr
-	if err := command.Start(); err != nil {
-		return errors.New("easy-vault could not start the command")
-	}
-	waited := make(chan error, 1)
-	go func() { waited <- command.Wait() }()
-	var runErr error
-	select {
-	case runErr = <-waited:
-	case <-ctx.Done():
-		if signal, found := platformsignal.FromContext(ctx); found {
-			_ = command.Process.Signal(signal)
-		} else {
-			_ = command.Process.Kill()
-		}
-		select {
-		case runErr = <-waited:
-		case <-time.After(5 * time.Second):
-			_ = command.Process.Kill()
-			runErr = <-waited
+		if len(material) != 0 {
+			patterns = append(patterns, material)
 		}
 	}
-	stdoutErr := redactedStdout.Flush()
-	stderrErr := redactedStderr.Flush()
-	if runErr != nil {
-		return runErr
+	return patterns
+}
+
+func destroyCommandMaterials(materials map[string][]byte) {
+	for _, material := range materials {
+		clear(material)
 	}
-	if stdoutErr != nil {
-		return stdoutErr
+}
+
+func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, func(), error) {
+	directory, err := os.MkdirTemp("", ".easy-vault-materials-")
+	if err != nil || os.Chmod(directory, 0o700) != nil {
+		if directory != "" {
+			_ = os.RemoveAll(directory)
+		}
+		return nil, nil, errors.New("easy-vault could not prepare private material files")
 	}
-	return stderrErr
+	cleanup := func() { _ = os.RemoveAll(directory) }
+	paths := make(map[string]string, len(materials))
+	for index, binding := range bindings {
+		path, found := paths[binding.itemID]
+		if !found {
+			path = directory + string(os.PathSeparator) + "material-" + strconv.Itoa(index+1)
+			file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if openErr != nil {
+				cleanup()
+				return nil, nil, errors.New("easy-vault could not prepare private material files")
+			}
+			material := materials[binding.itemID]
+			_, writeErr := file.Write(material)
+			closeErr := file.Close()
+			if writeErr != nil || closeErr != nil {
+				cleanup()
+				return nil, nil, errors.New("easy-vault could not prepare private material files")
+			}
+			paths[binding.itemID] = path
+		}
+		environment = upsertEnvironment(environment, binding.environment, path)
+	}
+	return environment, cleanup, nil
+}
+
+func upsertEnvironment(environment []string, name, value string) []string {
+	prefix := name + "="
+	result := make([]string, 0, len(environment)+1)
+	for _, entry := range environment {
+		if !strings.HasPrefix(entry, prefix) {
+			result = append(result, entry)
+		}
+	}
+	return append(result, prefix+value)
 }
 
 func commandVaultRefs(arguments []string) []string {

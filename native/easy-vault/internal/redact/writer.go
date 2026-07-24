@@ -13,13 +13,11 @@ var replacement = []byte("[REDACTED]")
 type Writer struct {
 	destination io.Writer
 	patterns    [][]byte
-	maximum     int
 	pending     []byte
 }
 
 func NewWriter(destination io.Writer, values [][]byte) *Writer {
 	patterns := make([][]byte, 0, len(values))
-	maximum := 0
 	for _, value := range values {
 		if len(value) == 0 {
 			continue
@@ -36,12 +34,9 @@ func NewWriter(destination io.Writer, values [][]byte) *Writer {
 		}
 		pattern := append([]byte(nil), value...)
 		patterns = append(patterns, pattern)
-		if len(pattern) > maximum {
-			maximum = len(pattern)
-		}
 	}
 	sort.Slice(patterns, func(left, right int) bool { return len(patterns[left]) > len(patterns[right]) })
-	return &Writer{destination: destination, patterns: patterns, maximum: maximum}
+	return &Writer{destination: destination, patterns: patterns}
 }
 
 func (writer *Writer) Write(value []byte) (int, error) {
@@ -66,14 +61,13 @@ func (writer *Writer) Destroy() {
 		clear(pattern)
 	}
 	writer.patterns = nil
-	writer.maximum = 0
 }
 
 func (writer *Writer) drain(final bool) error {
 	limit := len(writer.pending)
 	if !final {
-		limit -= writer.maximum - 1
-		if limit < 1 {
+		limit -= writer.pendingPrefixLength()
+		if limit == 0 {
 			return nil
 		}
 	}
@@ -102,4 +96,18 @@ func (writer *Writer) drain(final bool) error {
 	clear(writer.pending[len(writer.pending)-consumed:])
 	writer.pending = writer.pending[:len(writer.pending)-consumed]
 	return nil
+}
+
+func (writer *Writer) pendingPrefixLength() int {
+	longest := 0
+	for _, pattern := range writer.patterns {
+		maximum := min(len(writer.pending), len(pattern)-1)
+		for length := maximum; length > longest; length-- {
+			if bytes.Equal(writer.pending[len(writer.pending)-length:], pattern[:length]) {
+				longest = length
+				break
+			}
+		}
+	}
+	return longest
 }

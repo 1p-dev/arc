@@ -21,3 +21,27 @@ func TestWriterRedactsSecretsAcrossChunkBoundaries(t *testing.T) {
 		t.Fatalf("redacted output = %q, want %q", got, want)
 	}
 }
+
+func TestWriterDoesNotDelayUnrelatedInteractiveOutput(t *testing.T) {
+	var output bytes.Buffer
+	writer := NewWriter(&output, [][]byte{[]byte("a-very-long-secret")})
+	defer writer.Destroy()
+	if _, err := writer.Write([]byte("Password: ")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "Password: "; got != want {
+		t.Fatalf("interactive output = %q, want %q", got, want)
+	}
+	if _, err := writer.Write([]byte("a-very-")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "Password: "; got != want {
+		t.Fatalf("secret prefix was emitted: %q", got)
+	}
+	if _, err := writer.Write([]byte("long-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "Password: [REDACTED]"; got != want {
+		t.Fatalf("redacted output = %q, want %q", got, want)
+	}
+}
