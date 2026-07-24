@@ -351,10 +351,12 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
 
 type ProvidersSectionProps = {
   onProviderAdded?: () => void;
+  embedded?: boolean;
 };
 
 export function ProvidersSection({
   onProviderAdded,
+  embedded = false,
 }: ProvidersSectionProps = {}) {
   useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
   const gw = useGateway();
@@ -920,7 +922,11 @@ export function ProvidersSection({
   }, [closeModal, onProviderAdded]);
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+    <div
+      className={embedded
+        ? "space-y-4"
+        : "space-y-4 rounded-xl border border-border bg-card p-6"}
+    >
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>

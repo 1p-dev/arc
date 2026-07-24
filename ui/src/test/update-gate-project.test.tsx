@@ -10,6 +10,7 @@ import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 const mocks = vi.hoisted(() => ({
   status: "connected",
   chatProps: [] as Array<Record<string, unknown>>,
+  providerProps: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -24,7 +25,10 @@ vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => ({
 }));
 
 vi.mock("@/components/settings/ProvidersSection", () => ({
-  ProvidersSection: () => null,
+  ProvidersSection: (props: Record<string, unknown>) => {
+    mocks.providerProps.push(props);
+    return <div data-testid="providers-section" />;
+  },
 }));
 
 function pendingStatus() {
@@ -55,6 +59,7 @@ describe("UpdateGate Project assignment", () => {
   beforeEach(() => {
     mocks.status = "connected";
     mocks.chatProps.length = 0;
+    mocks.providerProps.length = 0;
   });
 
   afterEach(() => {
@@ -81,6 +86,7 @@ describe("UpdateGate Project assignment", () => {
       </GatewayContext.Provider>,
     );
 
+    expect(await screen.findByText("Follow the walkthrough now to complete the required update.")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Easy may remain partially working until this update is completed.")).toBeInTheDocument();
@@ -236,6 +242,7 @@ describe("UpdateGate Project assignment", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Manage providers" }));
     expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
+    expect(mocks.providerProps.at(-1)).toMatchObject({ embedded: true });
     fireEvent.click(screen.getByRole("button", { name: "Continue here instead" }));
 
     await screen.findByTestId("update-chat");

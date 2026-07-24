@@ -358,7 +358,7 @@ function ProviderFixModal({ onClose }: { onClose: () => void }) {
 
         {/* ProvidersSection */}
         <div className="px-4 pb-5 pt-2">
-          <ProvidersSection />
+          <ProvidersSection embedded />
         </div>
       </div>
     </div>

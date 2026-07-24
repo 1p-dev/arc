@@ -474,7 +474,7 @@ function UpdateBanner({
             </span>
           </p>
           <p className="text-sm text-white/90">
-            Follow the walkthrough now, or skip it and let your agents resume it later.
+            Follow the walkthrough now to complete the required update.
           </p>
         </div>
         <button
@@ -721,7 +721,7 @@ function ManageProvidersModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="px-6 py-5 overflow-y-auto">
-          <ProvidersSection />
+          <ProvidersSection embedded />
         </div>
       </div>
     </div>
