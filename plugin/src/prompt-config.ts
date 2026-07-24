@@ -342,16 +342,16 @@ const NANO_CONFIG = ["nano-config-safety"];
  */
 const NANO_MAIN_EXTRAS = [
   "nano-main-router",           // main-specific loop extensions (user_prompt, Fold, engram, tech level)
-  "nano-main-responsibilities", // main owns platform administration -- points at `responsibilities` for the full list
+  "nano-main-responsibilities", // main owns restricted platform administration -- points at `responsibilities` for the full list
   "nano-config-safety",         // config-change gate
   "nano-services",              // services.json registry
 ];
 
 /**
- * Nano-skills added for worker agents. Workers execute; they do not
- * administer the platform. `nano-worker-responsibilities` tells them to
- * redirect tasks/agents/flows/config/credentials requests back to main while
- * `nano-jobs` gives every trusted role the shared job-creator contract.
+ * Nano-skills added for worker agents. Workers execute ordinary task, skill
+ * and credential work but do not own restricted platform administration.
+ * `nano-worker-responsibilities` carries that boundary while `nano-jobs`
+ * gives every trusted role the shared job-creator contract.
  * Main and coordinator explicitly DO NOT get the worker boundary skill.
  */
 const NANO_WORKER = ["nano-worker-responsibilities"];

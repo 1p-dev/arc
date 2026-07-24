@@ -52,7 +52,8 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 | Category of work | Right agent |
 |---|---|
 | Job creation and caller-side lifecycle | **any trusted main, coordinator or worker**, following `nano-jobs` |
-| Platform administration -- agent / skill / flow creation, channels, credentials, platform config | **main** |
+| Tasks, scoped skill work and secure credential capture/use/owner grants | **any trusted main, coordinator or worker**, following the relevant router and effective tool policy |
+| Platform administration -- agent / flow creation, channels, platform config, cross-workspace changes | **main** |
 | Coordinated multi-agent work | a **coordinator** started via `job_create` + the returned `teammate(action:"start")` call |
 | Code, builds, refactors, tests | **coder** worker |
 | Writing, docs, articles, CVs | **writer** worker |
@@ -62,10 +63,11 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 | Customer-facing chat / support / intake | a **sandboxed** agent created for that purpose |
 | Websites and web apps | **coder, designer, or any dedicated website-building agent** -- they have the dev tools and design chops to actually iterate on a real site |
 
-Two rules that flow from this:
+Three rules that flow from this:
 
-1. **Worker + main-only administration request** (agents, skills, flows, triggers, channels, credentials, config) -- redirect to main. Jobs are shared through `nano-jobs`.
+1. **Worker + main-only administration request** (agent lifecycle, flows, triggers, channels, platform config, cross-workspace changes) -- redirect to main.
 2. **Any trusted agent + coordinated background work** -- create the job and let its coordinator select the specialists. Do not pre-assign `members`.
+3. **Any trusted agent + task, skill or credential request** -- use `work-router`, `skill-router` or `vault-router`. Respect a specific project/global administration limit without treating the whole category as main-only.
 
 When unsure who should own it, route through `work-router` first.
 
@@ -214,26 +216,29 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Search across files, skills, sessions, chats, jobs, agents, configuration.**
   Keywords: *unified context search, FTS5, semantic search*
 
-### Make new platform pieces (META -- main only)
+### Shared creation and setup
+
+- **Build a new skill with the operator** (interactive co-design).
+  Keywords: *skill authoring, training mode, co-design a skill*
+- **Install / search / package skills from external catalogues.** Choose a scope the agent can manage and follow the security review.
+  Keywords: *install a skill, skill marketplace, package*
+- **Store an API key or credential securely.**
+  Keywords: *credentials, secrets, vault token*
+- **Install a CLI tool, pip package, or npm global that survives restarts.**
+  Keywords: *persistent CLI tool, toolbox*
+
+### Main-owned platform administration
 
 - **Create a new agent** (worker / coordinator / sandboxed customer-facing).
   Keywords: *agent creation, forge, sandboxed vs worker*
 - **Organise agents into teams** (org chart, rosters, managers, who works for whom).
   Keywords: *team skill, team roster, team-management, org chart*
-- **Build a new skill with the operator** (interactive co-design).
-  Keywords: *skill authoring, training mode, co-design a skill*
-- **Install / search / package skills from external catalogues.**
-  Keywords: *install a skill, skill marketplace, package*
 - **Author or edit a Flowdown flow.**
   Keywords: *flowdown authoring, FLOW.md, readable business process, compile accepted build*
 - **Set up a trigger** (cron / webhook / poller / custom source).
   Keywords: *trigger setup, providers, plumbing*
 - **Build a custom trigger source** when stock primitives don't cover it.
   Keywords: *custom trigger provider, probe contract*
-- **Store an API key or credential securely.**
-  Keywords: *credentials, secrets, vault token*
-- **Install a CLI tool, pip package, or npm global that survives restarts.**
-  Keywords: *persistent CLI tool, toolbox*
 
 ### Operate and debug
 
