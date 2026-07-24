@@ -23,6 +23,8 @@ import { invalidateSessionTranscriptMutation } from "../sessions/transcript-muta
 import {
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
+  readMidTurnInputProvenance,
+  readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -244,6 +246,8 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     st.messageSeq += 1;
     const rawTimestamp = (parsed as Record<string, unknown>).timestamp;
     const clientMessageId = readMidTurnClientMessageId(parsed);
+    const inputProvenance = readMidTurnInputProvenance(parsed);
+    const teamChat = readMidTurnTeamChatRecord(parsed);
     const timestamp =
       typeof rawTimestamp === "number"
         ? rawTimestamp
@@ -254,6 +258,8 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       role: "user",
       content: midTurnDisplayText,
       timestamp,
+      ...(inputProvenance ? { provenance: inputProvenance } : {}),
+      ...(teamChat ? { teamChat } : {}),
       __openclaw: {
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq: st.messageSeq,

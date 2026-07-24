@@ -4,6 +4,8 @@ import type {
   SystemEntryType,
   SystemSeverity,
 } from "../../sessions/system-entry.js";
+import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 
 export type SessionInputOrigin = {
   provider?: string;
@@ -16,6 +18,7 @@ export type SessionUserInput = {
   kind: "user";
   text: string;
   inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
 };
 
 export type SessionSystemInput = {
@@ -32,6 +35,19 @@ export type SessionSystemInput = {
 
 export type SessionInput = SessionUserInput | SessionSystemInput;
 
+export type SessionInputRunDelivery = {
+  deliver: boolean;
+  channel?: GatewayMessageChannel;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
+  groupId?: string;
+  groupChannel?: string;
+  groupSpace?: string;
+};
+
+export type SessionInputSteerMode = "allow" | "defer";
+
 export type DeliverSessionInputParams = {
   sessionKey: string;
   /** Stable caller-owned identity. Required so callback retries remain harmless. */
@@ -39,6 +55,10 @@ export type DeliverSessionInputParams = {
   input: SessionInput;
   /** When supplied, an active run is steered only if its channel origin matches exactly. */
   origin?: SessionInputOrigin;
+  /** Preserve the destination when an idle queued turn must deliver externally. */
+  delivery?: SessionInputRunDelivery;
+  /** Defer to a dedicated queued turn when this input needs its own reply/run identity. */
+  steerMode?: SessionInputSteerMode;
   /**
    * At-most-once delivery. The queue records a processed receipt and removes
    * the item in the same transaction that claims it, before adapter work starts.
@@ -67,6 +87,8 @@ export type StoredSessionInputPayload = {
   version: 1;
   input: SessionInput;
   origin?: SessionInputOrigin;
+  delivery?: SessionInputRunDelivery;
+  steerMode?: SessionInputSteerMode;
   consumeOnClaim?: true;
 };
 

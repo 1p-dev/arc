@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { AssistantMessage } from "@mariozechner/pi-ai";
+import { stripTeamChatModelEnvelope } from "../sessions/team-chat.js";
 import { extractTextFromChatContent } from "../shared/chat-content.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { sanitizeUserFacingText } from "./pi-embedded-helpers.js";
@@ -248,7 +249,7 @@ export function extractAssistantText(msg: AssistantMessage): string {
   // Gate on stopReason only — a non-error response with an errorMessage set (e.g. from a
   // background tool failure) should not have its content rewritten (#13935).
   const errorContext = msg.stopReason === "error";
-  return sanitizeUserFacingText(extracted, { errorContext });
+  return sanitizeUserFacingText(stripTeamChatModelEnvelope(extracted), { errorContext });
 }
 
 export function extractAssistantThinking(msg: AssistantMessage): string {

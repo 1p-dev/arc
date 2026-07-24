@@ -94,6 +94,44 @@ describe("mid-turn steering", () => {
     expect(__testingPendingSteers.size()).toBe(0);
   });
 
+  it("preserves typed team-chat metadata while giving the model its private envelope", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
+    setActiveEmbeddedRun("session-team-chat", createRunHandle({ steerCustom }));
+    const teamChat = {
+      threadId: "thread-1",
+      fromAgentId: "researcher",
+      fromSessionKey: "agent:researcher:main",
+      toAgentId: "main",
+      toSessionKey: "agent:main:main",
+      deliveryMode: "wake" as const,
+      direction: "incoming" as const,
+      runId: "run-1",
+    };
+
+    expect(
+      steerIntoActiveRun("session-team-chat", "Finished answer", {
+        displayText: "Finished answer",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:researcher:main",
+          sourceTool: "oc_agent_chat",
+        },
+        teamChat,
+      }),
+    ).toBe(true);
+
+    const message = steerCustom.mock.calls[0]?.[0];
+    expect(message.details).toMatchObject({
+      displayText: "Finished answer",
+      teamChat,
+      inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
+    });
+    expect(message.content).toContain(
+      '[Team chat: message from agent "researcher", not the operator]',
+    );
+    expect(message.content).toContain("[thread=thread-1 run=run-1]");
+  });
+
   it("steers a typed system entry without losing its transcript metadata", () => {
     const steerMessage = vi.fn((message) => message);
     setActiveEmbeddedRun("session-system", createRunHandle({ steerMessage }));

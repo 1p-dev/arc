@@ -1,4 +1,6 @@
 import { normalizeClientMessageId } from "./client-message-id.js";
+import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
+import { normalizeTeamChatRecord, type TeamChatRecord } from "./team-chat.js";
 
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
@@ -40,6 +42,28 @@ export function readMidTurnClientMessageId(entry: unknown): string | undefined {
     return undefined;
   }
   return normalizeClientMessageId((record.details as Record<string, unknown>).clientMessageId);
+}
+
+function readMidTurnDetails(entry: unknown): Record<string, unknown> | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  const record = entry as Record<string, unknown>;
+  if (
+    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !record.details ||
+    typeof record.details !== "object" ||
+    Array.isArray(record.details)
+  ) {
+    return undefined;
+  }
+  return record.details as Record<string, unknown>;
+}
+
+export function readMidTurnTeamChatRecord(entry: unknown): TeamChatRecord | undefined {
+  return normalizeTeamChatRecord(readMidTurnDetails(entry)?.teamChat);
+}
+
+export function readMidTurnInputProvenance(entry: unknown): InputProvenance | undefined {
+  return normalizeInputProvenance(readMidTurnDetails(entry)?.inputProvenance);
 }
 
 /**

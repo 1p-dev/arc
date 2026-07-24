@@ -1,5 +1,7 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
+import { buildTeamChatModelText, type TeamChatRecord } from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import {
   type EmbeddedRunOrigin,
@@ -65,15 +67,18 @@ export function steerIntoActiveRun(
     origin?: EmbeddedRunOrigin;
     /** Clean user text projected by transcript readers; model-only context stays in content. */
     displayText?: string;
+    inputProvenance?: InputProvenance;
+    teamChat?: TeamChatRecord;
   },
 ): boolean {
   const source = opts?.source ?? "user";
   const displayText = opts?.displayText?.trim();
+  const modelText = opts?.teamChat ? buildTeamChatModelText(text, opts.teamChat) : text;
   const ref = steerCustomEmbeddedPiMessage(
     sessionId,
     {
       customType: MID_TURN_CUSTOM_TYPE,
-      content: formatMidTurnSteerText(text, source),
+      content: formatMidTurnSteerText(modelText, source),
       // Keep the raw custom record hidden from pi's own TUI/export surfaces;
       // Easy's transcript readers project details.displayText instead.
       display: false,
@@ -81,6 +86,8 @@ export function steerIntoActiveRun(
         source,
         ...(displayText ? { displayText } : {}),
         ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
+        ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+        ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
       },
     },
     opts?.origin ? { origin: opts.origin } : undefined,

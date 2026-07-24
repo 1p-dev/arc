@@ -47,6 +47,9 @@ export type SubagentRunParams = {
   accountId?: string;
   to?: string;
   threadId?: string | number;
+  groupId?: string;
+  groupChannel?: string;
+  groupSpace?: string;
   idempotencyKey?: string;
   /** Trusted delivery identity stamped on the persisted user turn. */
   clientMessageId?: string;
@@ -178,9 +181,7 @@ export type SubagentDeleteSessionParams = {
 };
 
 export type PluginRuntimeEngram = {
-  getMemoryStates: (
-    slugs: readonly string[],
-  ) => Promise<EngramMemoryCoordinatorState[]>;
+  getMemoryStates: (slugs: readonly string[]) => Promise<EngramMemoryCoordinatorState[]>;
   triggerSleep: (input: EngramSleepTriggerInput) => Promise<EngramSleepTriggerResult>;
   updateMemorySettings: (
     slug: string,

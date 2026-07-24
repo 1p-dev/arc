@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import {
   closeTeamChatThreadStore,
@@ -54,25 +55,31 @@ function openPair() {
 }
 
 describe("agent chat runtime", () => {
-  it.each(["close", "resume"])("rejects the retired %s action without opening a thread", async (action) => {
-    const gateway = vi.fn();
-    const execute = createAgentChatRuntime({
-      agentSessionKey: "agent:main:main",
-      config: config(),
-      callGateway: gateway as never,
-    });
+  it.each(["close", "resume"])(
+    "rejects the retired %s action without opening a thread",
+    async (action) => {
+      const gateway = vi.fn();
+      const execute = createAgentChatRuntime({
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      });
 
-    const result = await execute({ action, agentId: "researcher" });
+      const result = await execute({ action, agentId: "researcher" });
 
-    expect(result.details).toMatchObject({ status: "error", error: `Unsupported action: ${action}` });
-    expect(
-      findPairTeamChatThread({
-        requesterSessionKey: "agent:main:main",
-        targetAgentId: "researcher",
-      }),
-    ).toBeUndefined();
-    expect(gateway).not.toHaveBeenCalled();
-  });
+      expect(result.details).toMatchObject({
+        status: "error",
+        error: `Unsupported action: ${action}`,
+      });
+      expect(
+        findPairTeamChatThread({
+          requesterSessionKey: "agent:main:main",
+          targetAgentId: "researcher",
+        }),
+      ).toBeUndefined();
+      expect(gateway).not.toHaveBeenCalled();
+    },
+  );
 
   it("applies A2A grants and revocations on the same runtime", async () => {
     let liveConfig = configWithAllow(["main"]);
@@ -180,24 +187,26 @@ describe("agent chat runtime", () => {
       targetSessionKey: "agent:researcher:main",
       createdBy: "agent:main:main",
     }).thread;
-    const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
-      if (request.method === "agent") {
-        return { runId: "run-2" };
-      }
-      throw new Error(`unexpected method ${request.method}`);
-    });
-    const execute = createAgentChatRuntime({
-      agentSessionKey: "agent:main:main",
-      agentChannel: "telegram",
-      agentAccountId: "ops",
-      agentTo: "telegram:operator-chat",
-      agentThreadId: 42,
-      agentGroupId: "operator-group",
-      agentGroupChannel: "telegram",
-      agentGroupSpace: "operator-space",
-      config: config(),
-      callGateway: gateway as never,
-    });
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "delivery-1",
+      status: "queued" as const,
+    }));
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        agentChannel: "telegram",
+        agentAccountId: "ops",
+        agentTo: "telegram:operator-chat",
+        agentThreadId: 42,
+        agentGroupId: "operator-group",
+        agentGroupChannel: "telegram",
+        agentGroupSpace: "operator-space",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
 
     const result = await execute({
       action: "send",
@@ -211,14 +220,23 @@ describe("agent chat runtime", () => {
 
     expect(result.details).toMatchObject({
       status: "accepted",
-      runId: "run-2",
+      runId: expect.any(String),
       teamChatMessages: [{ message: "Work in the background" }],
     });
-    expect(gateway).toHaveBeenCalledTimes(1);
-    expect(gateway.mock.calls[0]?.[0]).toMatchObject({
-      method: "agent",
-      params: {
-        sessionKey: thread.targetSessionKey,
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).toHaveBeenCalledOnce();
+    expect(deliverSessionInput.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: thread.targetSessionKey,
+      idempotencyKey: expect.any(String),
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Work in the background",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:main:main",
+          sourceTool: "oc_agent_chat",
+        },
         teamChat: {
           captureReply: true,
           record: {
@@ -240,6 +258,9 @@ describe("agent chat runtime", () => {
         },
       },
     });
+    expect((result.details as { runId: string }).runId).toBe(
+      deliverSessionInput.mock.calls[0]?.[0]?.idempotencyKey,
+    );
   });
 
   it("keeps explicit diagnostic waits status-only and caps them at 30 seconds", async () => {
@@ -395,15 +416,20 @@ describe("agent chat runtime", () => {
   it("limits only the current causal chain to 14 waking sends", async () => {
     const thread = openPair();
     recordTeamChatRun(thread.threadId, "prior-run");
-    const gateway = vi.fn(async (_request: { params?: Record<string, unknown> }) => ({
-      runId: "run-14",
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "delivery-hop",
+      status: "queued" as const,
     }));
-    const atHop13 = createAgentChatRuntime({
-      agentSessionKey: "agent:main:main",
-      teamChatChain: { id: "chain-1", hop: 13 },
-      config: config(),
-      callGateway: gateway as never,
-    });
+    const atHop13 = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        teamChatChain: { id: "chain-1", hop: 13 },
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
 
     const fourteenth = await atHop13({
       action: "send",
@@ -417,17 +443,20 @@ describe("agent chat runtime", () => {
         { teamChat: { direction: "outgoing", chain: { id: "chain-1", hop: 14 } } },
       ],
     });
-    expect(gateway.mock.calls[0]?.[0]).toMatchObject({
-      params: { teamChat: { record: { chain: { id: "chain-1", hop: 14 } } } },
+    expect(deliverSessionInput.mock.calls[0]?.[0]).toMatchObject({
+      input: { teamChat: { record: { chain: { id: "chain-1", hop: 14 } } } },
     });
 
-    gateway.mockClear();
-    const atHop14 = createAgentChatRuntime({
-      agentSessionKey: "agent:main:main",
-      teamChatChain: { id: "chain-1", hop: 14 },
-      config: config(),
-      callGateway: gateway as never,
-    });
+    deliverSessionInput.mockClear();
+    const atHop14 = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        teamChatChain: { id: "chain-1", hop: 14 },
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
     const blocked = await atHop14({
       action: "send",
       threadId: thread.threadId,
@@ -440,16 +469,16 @@ describe("agent chat runtime", () => {
       threadId: thread.threadId,
       chain: { id: "chain-1", hop: 14 },
     });
-    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).not.toHaveBeenCalled();
 
-    const independentGateway = vi.fn(async (_request: { params?: Record<string, unknown> }) => ({
-      runId: "fresh-run",
-    }));
-    const independent = createAgentChatRuntime({
-      agentSessionKey: "agent:main:main",
-      config: config(),
-      callGateway: independentGateway as never,
-    });
+    const independent = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
     const fresh = await independent({
       action: "send",
       threadId: thread.threadId,

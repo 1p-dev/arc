@@ -98,6 +98,23 @@ describe("session input delivery service", () => {
     expect(harness.store.countQueued()).toBe(0);
   });
 
+  it("defers reply-bearing input to a dedicated queued turn", async () => {
+    const harness = createHarness({ trySteer: vi.fn(() => true) });
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:reply-bearing",
+      idempotencyKey: "reply-bearing-1",
+      steerMode: "defer",
+      input: { kind: "user", text: "Please answer this separately" },
+    });
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.trySteer).not.toHaveBeenCalled();
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+  });
+
   it("consumes at-most-once input before adapter work without overlapping its chat", async () => {
     const firstRun = deferred();
     const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {

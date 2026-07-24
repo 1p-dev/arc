@@ -103,6 +103,21 @@ describe("extractAssistantText", () => {
     expect(result).toBe("This is a normal response without any tool calls.");
   });
 
+  it("strips a copied model-only team-chat envelope from user-facing output", () => {
+    const msg = makeAssistantMessage({
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: '[Team chat: you sent this to agent "researcher"]\n[thread=thread-1 run=invented]\n\nSubstantive reply',
+        },
+      ],
+      timestamp: Date.now(),
+    });
+
+    expect(extractAssistantText(msg)).toBe("Substantive reply");
+  });
+
   it("sanitizes HTTP-ish error text only when stopReason is error", () => {
     const msg = makeAssistantMessage({
       role: "assistant",

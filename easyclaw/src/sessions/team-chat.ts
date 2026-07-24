@@ -343,3 +343,53 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
         : `[Team chat: message from agent "${teamChat.fromAgentId}", not the operator]`;
   return `${prefix}\n[${metadata}]\n\n${message}`;
 }
+
+const RESERVED_TEAM_CHAT_HEADER_RE =
+  /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\])(?:[ \t].*)?$/;
+const RESERVED_TEAM_CHAT_METADATA_RE = /^\[thread=[^\]\r\n]+\]$/;
+
+/** Remove a copied model-only team-chat envelope from the start of assistant prose. */
+export function stripTeamChatModelEnvelope(text: string): string {
+  const start = text.search(/\S/);
+  if (start < 0) return text;
+  const firstBreak = text.indexOf("\n", start);
+  const firstEnd = firstBreak < 0 ? text.length : firstBreak;
+  const firstLine = text.slice(start, firstEnd).replace(/\r$/, "");
+  if (!RESERVED_TEAM_CHAT_HEADER_RE.test(firstLine)) return text;
+
+  let cursor = firstBreak < 0 ? text.length : firstBreak + 1;
+  const secondBreak = text.indexOf("\n", cursor);
+  const secondEnd = secondBreak < 0 ? text.length : secondBreak;
+  const secondLine = text.slice(cursor, secondEnd).replace(/\r$/, "").trim();
+  if (RESERVED_TEAM_CHAT_METADATA_RE.test(secondLine)) {
+    cursor = secondBreak < 0 ? text.length : secondBreak + 1;
+  }
+  return text.slice(cursor).trimStart();
+}
+
+export function stripTeamChatModelEnvelopeFromAssistantMessage(
+  message: AgentMessage,
+): AgentMessage {
+  const raw = message as unknown as Record<string, unknown>;
+  if (raw.role !== "assistant") return message;
+  if (typeof raw.content === "string") {
+    const content = stripTeamChatModelEnvelope(raw.content);
+    return content === raw.content ? message : ({ ...raw, content } as unknown as AgentMessage);
+  }
+  if (!Array.isArray(raw.content)) return message;
+  const index = raw.content.findIndex(
+    (block) =>
+      block &&
+      typeof block === "object" &&
+      !Array.isArray(block) &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string",
+  );
+  if (index < 0) return message;
+  const block = raw.content[index] as Record<string, unknown>;
+  const text = stripTeamChatModelEnvelope(block.text as string);
+  if (text === block.text) return message;
+  const content = [...raw.content];
+  content[index] = { ...block, text };
+  return { ...raw, content } as unknown as AgentMessage;
+}

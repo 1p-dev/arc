@@ -117,6 +117,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         version: 1,
         input: params.input,
         ...(params.origin ? { origin: params.origin } : {}),
+        ...(params.delivery ? { delivery: params.delivery } : {}),
+        ...(params.steerMode ? { steerMode: params.steerMode } : {}),
         ...(params.consumeOnClaim ? { consumeOnClaim: true } : {}),
       };
       const payloadJson = JSON.stringify(payload);

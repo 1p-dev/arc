@@ -548,6 +548,21 @@ describe("readSessionMessages", () => {
             source: "user",
             displayText: "clean text",
             clientMessageId: "send-steer-1",
+            inputProvenance: {
+              kind: "inter_session",
+              sourceSessionKey: "agent:researcher:main",
+              sourceTool: "oc_agent_chat",
+            },
+            teamChat: {
+              threadId: "thread-1",
+              fromAgentId: "researcher",
+              fromSessionKey: "agent:researcher:main",
+              toAgentId: "main",
+              toSessionKey: "agent:main:main",
+              deliveryMode: "wake",
+              direction: "incoming",
+              runId: "run-1",
+            },
           },
           timestamp: "2026-07-12T10:00:00.000Z",
         }),
@@ -560,6 +575,16 @@ describe("readSessionMessages", () => {
       expect.objectContaining({
         role: "user",
         content: "clean text",
+        provenance: expect.objectContaining({
+          kind: "inter_session",
+          sourceSessionKey: "agent:researcher:main",
+          sourceTool: "oc_agent_chat",
+        }),
+        teamChat: expect.objectContaining({
+          threadId: "thread-1",
+          direction: "incoming",
+          runId: "run-1",
+        }),
         __openclaw: {
           id: "steer-1",
           seq: 1,

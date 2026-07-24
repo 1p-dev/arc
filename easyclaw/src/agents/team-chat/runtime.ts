@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
+import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import type {
   TeamChatCausalChain,
@@ -33,6 +34,9 @@ import {
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["send", "post", "wait", "open", "status", "set-label"]);
+const gatewaySessionInput = createPluginRuntime({
+  allowGatewaySessionInputBinding: true,
+}).sessionInput;
 
 function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
   return {
@@ -105,6 +109,8 @@ export function createAgentChatRuntime(
   const deps: TeamChatRuntimeDeps = {
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
+    deliverSessionInput:
+      overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput.deliver(params)),
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can

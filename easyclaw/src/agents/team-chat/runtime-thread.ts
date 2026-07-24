@@ -1,13 +1,12 @@
 import crypto from "node:crypto";
 import type { callGateway } from "../../gateway/call.js";
+import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import type {
   TeamChatCausalChain,
   TeamChatRecord,
   TeamChatReplyRoute,
   TeamChatRunContext,
 } from "../../sessions/team-chat.js";
-import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
-import { AGENT_LANE_NESTED } from "../lanes.js";
 import type { spawnSubagentDirect } from "../subagent-spawn.js";
 import { jsonResult } from "../tools/common.js";
 import {
@@ -28,6 +27,7 @@ import {
 export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
   spawnSubagent: typeof spawnSubagentDirect;
+  deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
 };
 
 type OrientedThread = {
@@ -233,21 +233,20 @@ export async function startTeamChatExchange(params: {
         }
         runId = spawned.runId;
       } else {
-        const response = await params.deps.callGateway<{ runId?: string }>({
-          method: "agent",
-          params: {
-            message: params.message,
-            sessionKey: oriented.recipientSessionKey,
-            idempotencyKey: runSeed,
-            deliver: false,
-            channel: INTERNAL_MESSAGE_CHANNEL,
-            lane: AGENT_LANE_NESTED,
+        const delivery = await params.deps.deliverSessionInput({
+          sessionKey: oriented.recipientSessionKey,
+          idempotencyKey: runSeed,
+          steerMode: "defer",
+          input: {
+            kind: "user",
+            text: params.message,
             inputProvenance: provenance,
             teamChat: buildRunContext(incoming, params.replyRoute),
           },
-          timeoutMs: 10_000,
         });
-        runId = response?.runId?.trim() || runSeed;
+        if (delivery.status === "dropped") {
+          throw new Error("Team chat target input was dropped before it could start.");
+        }
       }
     } catch (error) {
       return {

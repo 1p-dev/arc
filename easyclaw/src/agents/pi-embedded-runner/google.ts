@@ -107,6 +107,10 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
   let touched = false;
   const out: AgentMessage[] = [];
   for (const msg of messages) {
+    if ((msg as { role?: unknown }).role !== "user") {
+      out.push(msg);
+      continue;
+    }
     const teamChat = normalizeTeamChatRecord((msg as unknown as { teamChat?: unknown }).teamChat);
     if (
       !teamChat &&

@@ -414,6 +414,39 @@ describe("sanitizeSessionHistory", () => {
     expect(first.content as string).toContain("sourceSession=agent:main:req");
   });
 
+  it("never annotates assistant history that carries team-chat metadata", async () => {
+    setNonGoogleModelApi();
+    const assistant = castAgentMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Finished answer" }],
+      teamChat: {
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "researcher",
+        toSessionKey: "agent:researcher:main",
+        deliveryMode: "wake",
+        direction: "outgoing",
+        runId: "run-1",
+      },
+    });
+
+    const result = await sanitizeSessionHistory({
+      messages: [assistant],
+      modelApi: "openai-responses",
+      provider: "openai",
+      sessionManager: mockSessionManager,
+      sessionId: TEST_SESSION_ID,
+    });
+
+    expect(result[0]).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: "Finished answer" }],
+      teamChat: { direction: "outgoing", threadId: "thread-1" },
+    });
+    expect(JSON.stringify(result[0])).not.toContain("[Team chat:");
+  });
+
   it("drops stale assistant usage snapshots kept before latest compaction summary", async () => {
     vi.mocked(mockedHelpers.isGoogleModelApi).mockReturnValue(false);
 

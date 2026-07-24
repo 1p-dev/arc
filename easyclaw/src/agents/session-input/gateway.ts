@@ -162,6 +162,8 @@ export function createGatewaySessionInputDeliveryService(params: {
           steerId: item.deliveryId,
           clientMessageId: item.idempotencyKey,
           displayText: input.text,
+          ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+          ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
           onDrained: guardedCallbacks.onDrained,
           onLost: guardedCallbacks.onLost,
           ...(item.payload.origin ? { origin: item.payload.origin } : {}),
@@ -183,6 +185,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
+      const delivery = item.payload.delivery;
       const engramAdmission = engramAdmissions.get(item.deliveryId);
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
@@ -191,13 +194,21 @@ export function createGatewaySessionInputDeliveryService(params: {
           params.subagent.run({
             sessionKey: item.sessionKey,
             message: input.text,
-            deliver: false,
+            deliver: delivery?.deliver ?? false,
+            ...(delivery?.channel ? { channel: delivery.channel } : {}),
+            ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
+            ...(delivery?.to ? { to: delivery.to } : {}),
+            ...(delivery?.threadId !== undefined ? { threadId: delivery.threadId } : {}),
+            ...(delivery?.groupId ? { groupId: delivery.groupId } : {}),
+            ...(delivery?.groupChannel ? { groupChannel: delivery.groupChannel } : {}),
+            ...(delivery?.groupSpace ? { groupSpace: delivery.groupSpace } : {}),
             ...(engramAdmission ? { lane: "engram" } : {}),
             idempotencyKey: item.idempotencyKey,
             clientMessageId: item.idempotencyKey,
             ...(input.kind === "user" && input.inputProvenance
               ? { inputProvenance: input.inputProvenance }
               : {}),
+            ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
             ...(input.kind === "system"
               ? {
                   inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),

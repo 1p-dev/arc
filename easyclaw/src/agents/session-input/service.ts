@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
+import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import type { SessionInputQueueStore } from "./store.js";
 import type {
   DeliverSessionInputParams,
@@ -69,6 +70,9 @@ function assertInput(input: unknown): asserts input is SessionInput {
     if (input.inputProvenance !== undefined && !isPlainObject(input.inputProvenance)) {
       throw new Error("session input provenance must be an object");
     }
+    if (input.teamChat !== undefined && !normalizeTeamChatRunContext(input.teamChat)) {
+      throw new Error("session input teamChat must be a valid team-chat run context");
+    }
     return;
   }
   if (input.kind !== "system") throw new Error("session input kind must be user or system");
@@ -99,10 +103,60 @@ function assertInput(input: unknown): asserts input is SessionInput {
   }
 }
 
+function assertStringField(value: unknown, label: string): void {
+  if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+    throw new Error(`${label} must be a non-empty string when supplied`);
+  }
+}
+
+function assertOrigin(origin: unknown): void {
+  if (origin === undefined) return;
+  if (!isPlainObject(origin)) throw new Error("session input origin must be an object");
+  assertStringField(origin.provider, "session input origin provider");
+  assertStringField(origin.accountId, "session input origin accountId");
+  assertStringField(origin.to, "session input origin to");
+  if (
+    origin.threadId !== undefined &&
+    ((typeof origin.threadId !== "string" && typeof origin.threadId !== "number") ||
+      !String(origin.threadId).trim())
+  ) {
+    throw new Error("session input origin threadId must be a string or number when supplied");
+  }
+}
+
+function assertDelivery(delivery: unknown): void {
+  if (delivery === undefined) return;
+  if (!isPlainObject(delivery) || typeof delivery.deliver !== "boolean") {
+    throw new Error("session input delivery must include a boolean deliver value");
+  }
+  assertStringField(delivery.channel, "session input delivery channel");
+  assertStringField(delivery.accountId, "session input delivery accountId");
+  assertStringField(delivery.to, "session input delivery to");
+  assertStringField(delivery.groupId, "session input delivery groupId");
+  assertStringField(delivery.groupChannel, "session input delivery groupChannel");
+  assertStringField(delivery.groupSpace, "session input delivery groupSpace");
+  if (
+    delivery.threadId !== undefined &&
+    ((typeof delivery.threadId !== "string" && typeof delivery.threadId !== "number") ||
+      !String(delivery.threadId).trim())
+  ) {
+    throw new Error("session input delivery threadId must be a string or number when supplied");
+  }
+}
+
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
   const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
   const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
   assertInput(params.input);
+  assertOrigin(params.origin);
+  assertDelivery(params.delivery);
+  if (
+    params.steerMode !== undefined &&
+    params.steerMode !== "allow" &&
+    params.steerMode !== "defer"
+  ) {
+    throw new Error("session input steerMode must be allow or defer");
+  }
   const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
   if (consumeOnClaim !== undefined && consumeOnClaim !== true) {
     throw new Error("consumeOnClaim must be true when supplied");
@@ -119,6 +173,8 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
     idempotencyKey,
     input,
     ...(params.origin ? { origin: params.origin } : {}),
+    ...(params.delivery ? { delivery: params.delivery } : {}),
+    ...(params.steerMode ? { steerMode: params.steerMode } : {}),
     ...(consumeOnClaim === true ? { consumeOnClaim: true as const } : {}),
   };
   try {
@@ -126,6 +182,8 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
       version: 1,
       input,
       ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.delivery ? { delivery: params.delivery } : {}),
+      ...(params.steerMode ? { steerMode: params.steerMode } : {}),
       ...(consumeOnClaim === true ? { consumeOnClaim: true } : {}),
     });
   } catch (error) {
@@ -140,11 +198,15 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
   if (!isPlainObject(payload) || payload.version !== 1) return false;
   try {
     assertInput(payload.input);
+    assertOrigin(payload.origin);
+    assertDelivery(payload.delivery);
   } catch {
     return false;
   }
   return (
-    (payload.origin === undefined || isPlainObject(payload.origin)) &&
+    (payload.steerMode === undefined ||
+      payload.steerMode === "allow" ||
+      payload.steerMode === "defer") &&
     (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true)
   );
 }
@@ -316,29 +378,36 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
-      const steerOutcome = await new Promise<
-        "not-active" | "drained" | "ended" | "aborted" | "stopped"
-      >((resolve) => {
-        let settled = false;
-        const settle = (value: "not-active" | "drained" | "ended" | "aborted" | "stopped") => {
-          if (settled) return;
-          settled = true;
-          resolve(value);
-        };
-        controller.signal.addEventListener("abort", () => settle("stopped"), { once: true });
-        try {
-          const accepted = deps.trySteer(item, {
-            onDrained: () => settle("drained"),
-            onLost: (reason) => settle(reason),
-          });
-          if (!accepted) settle("not-active");
-        } catch (error) {
-          deps.logger.debug?.(
-            `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
-          );
-          settle("not-active");
-        }
-      });
+      const steerOutcome =
+        item.payload.steerMode === "defer"
+          ? "not-active"
+          : await new Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped">(
+              (resolve) => {
+                let settled = false;
+                const settle = (
+                  value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
+                ) => {
+                  if (settled) return;
+                  settled = true;
+                  resolve(value);
+                };
+                controller.signal.addEventListener("abort", () => settle("stopped"), {
+                  once: true,
+                });
+                try {
+                  const accepted = deps.trySteer(item, {
+                    onDrained: () => settle("drained"),
+                    onLost: (reason) => settle(reason),
+                  });
+                  if (!accepted) settle("not-active");
+                } catch (error) {
+                  deps.logger.debug?.(
+                    `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
+                  );
+                  settle("not-active");
+                }
+              },
+            );
 
       if (stopped || steerOutcome === "stopped") return;
       if (steerOutcome === "drained") {

@@ -13,7 +13,11 @@ import {
   type InputProvenance,
 } from "../sessions/input-provenance.js";
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
-import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
+import {
+  applyTeamChatToPersistedMessage,
+  stripTeamChatModelEnvelopeFromAssistantMessage,
+  type TeamChatRunContext,
+} from "../sessions/team-chat.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
 const log = createSubsystemLogger("engram-completion-settlement");
@@ -90,9 +94,11 @@ export function guardSessionManager(
     sessionKey: opts?.sessionKey,
     transformMessageForPersistence: (message) => {
       const transformed = applyTeamChatToPersistedMessage(
-        applyInputProvenanceToUserMessage(
-          applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
-          opts?.inputProvenance,
+        stripTeamChatModelEnvelopeFromAssistantMessage(
+          applyInputProvenanceToUserMessage(
+            applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+            opts?.inputProvenance,
+          ),
         ),
         opts?.teamChat,
       );

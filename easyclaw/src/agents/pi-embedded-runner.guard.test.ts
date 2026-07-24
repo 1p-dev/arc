@@ -164,4 +164,27 @@ describe("guardSessionManager integration", () => {
       },
     });
   });
+
+  it("strips a copied model-only team-chat envelope before persistence", () => {
+    const sm = guardSessionManager(SessionManager.inMemory());
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    appendMessage({
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: '[Team chat: you sent this to agent "researcher"]\n[thread=thread-1 run=invented]\n\nSubstantive reply',
+        },
+      ],
+      stopReason: "stop",
+    } as AgentMessage);
+
+    const persisted = sm.getEntries().find((entry) => entry.type === "message") as
+      | { message?: AgentMessage }
+      | undefined;
+    expect(persisted?.message).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: "Substantive reply" }],
+    });
+  });
 });
