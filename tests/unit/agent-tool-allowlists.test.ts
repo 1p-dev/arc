@@ -1,11 +1,10 @@
 /**
  * Per-role tool allowlist invariants.
  *
- * The operator rule: only the coordinator role has full job-management
- * verbs. Main (operator agent) gets read + lifecycle + worker-inspection
- * for operator-driven debug and stop. Workers get neither orchestration
- * nor sibling-worker introspection. Support gets a tiny exclusive
- * allowlist with none of the above.
+ * Only the coordinator has coordinator verbs. Main keeps the full operator
+ * lifecycle and worker-inspection surface. Trusted workers get the caller-side
+ * job creator lifecycle but no raw run control or sibling-worker inspection.
+ * Support gets a small exclusive allowlist with none of these tools.
  *
  * These tests assert each role's surface contains the right tools and,
  * critically, does NOT contain ones it shouldn't. If a future change
@@ -32,6 +31,7 @@ import {
   TOOLS_COMMUNICATION,
   TOOLS_ANY_ACTIVE,
   TOOLS_ORCHESTRATION,
+  TOOLS_JOB_CREATOR,
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
   TOOLS_ACP_HARNESS,
@@ -309,13 +309,16 @@ describe("agent tool allowlists", () => {
       }
     });
 
-    it("does NOT have orchestration lifecycle tools", () => {
+    it("HAS the caller-facing job creator lifecycle", () => {
+      for (const t of TOOLS_JOB_CREATOR) {
+        expect(WORKER_TOOLS).toContain(t);
+      }
+    });
+
+    it("does NOT have operator-grade job and run controls", () => {
       for (const t of [
-        "job_create",
-        "job_close",
-        "job_cancel",
-        "job_resume",
         "job_delete",
+        "job_workspace_repair",
         "run_create",
         "run_start",
         "run_complete",
@@ -342,6 +345,7 @@ describe("agent tool allowlists", () => {
     it("does NOT have any orchestration verbs", () => {
       const denied = [
         ...COORD_ONLY_TOOLS,
+        ...TOOLS_JOB_CREATOR,
         ...WORKER_INSPECTION_TOOLS,
         ...READ_ONLY_ORCHESTRATION,
         ...OPERATOR_LIFECYCLE,

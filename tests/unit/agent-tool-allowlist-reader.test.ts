@@ -119,7 +119,7 @@ describe("allowlistFromConfig reader output", () => {
         "edit",
         "exec",
         "oc_message",
-        "oc_agent_chat",
+        "teammate",
         "job_create",
         "job_list",
       ]) {
@@ -135,7 +135,7 @@ describe("allowlistFromConfig reader output", () => {
     it("does NOT classify a tool main HAS as policy_denied", () => {
       const c = classifyNotFoundFromAllowlist({
         allowlist: set,
-        toolName: "oc_agent_chat",
+        toolName: "teammate",
         registryHasTool: true,
       });
       expect(c.notFoundCase).not.toBe("policy_denied");
@@ -147,8 +147,8 @@ describe("allowlistFromConfig reader output", () => {
     it("INCLUDES the coordinator-only tools", () => {
       for (const t of COORD_ONLY) expect(set?.has(t)).toBe(true);
     });
-    it("INCLUDES typed team chat", () => {
-      expect(set?.has("oc_agent_chat")).toBe(true);
+    it("INCLUDES the advertised teammate surface", () => {
+      expect(set?.has("teammate")).toBe(true);
     });
   });
 
@@ -160,8 +160,15 @@ describe("allowlistFromConfig reader output", () => {
     it("INCLUDES the coding builtins (via TOOLS_CODING in alsoAllow, not the profile)", () => {
       for (const t of ["read", "edit", "exec"]) expect(set?.has(t)).toBe(true);
     });
-    it("INCLUDES typed team chat", () => {
-      expect(set?.has("oc_agent_chat")).toBe(true);
+    it("INCLUDES the advertised teammate surface", () => {
+      expect(set?.has("teammate")).toBe(true);
+    });
+    it("INCLUDES the shared job creator lifecycle", () => {
+      for (const t of ["job_create", "job_list", "job_status", "job_provide_input", "job_cancel"]) {
+        expect(set?.has(t)).toBe(true);
+      }
+      expect(set?.has("job_delete")).toBe(false);
+      expect(set?.has("run_create")).toBe(false);
     });
   });
 

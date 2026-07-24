@@ -315,8 +315,9 @@ const NANO_BASELINE = [
   "nano-saving-memory",       // universal Memory Space baseline; agent-memory owns detailed filing
   "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
   "nano-delegate",            // detect specialists + delegate (spawn as background helper, cross-agent)
+  "nano-jobs",                // route job asks; guard nesting; handle incoming job events
   "nano-team",                // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
-  "nano-follow-through",      // never "I'll look into it" -- schedule the work (main/coord) or escalate (worker)
+  "nano-follow-through",      // never "I'll look into it" without a concrete next action
   "nano-tool-naming",         // oc_ prefix rule
   "nano-narration",           // one-sentence narration before tool calls
   "nano-good-citizen",        // rate-limit, respect shared systems
@@ -340,17 +341,18 @@ const NANO_CONFIG = ["nano-config-safety"];
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
 const NANO_MAIN_EXTRAS = [
-  "nano-main-router",           // main-specific loop extensions (work-router binary test, user_prompt, Fold, engram, tech level)
-  "nano-main-responsibilities", // main owns orchestration -- points at `responsibilities` for the full list
+  "nano-main-router",           // main-specific loop extensions (user_prompt, Fold, engram, tech level)
+  "nano-main-responsibilities", // main owns platform administration -- points at `responsibilities` for the full list
   "nano-config-safety",         // config-change gate
   "nano-services",              // services.json registry
 ];
 
 /**
  * Nano-skills added for worker agents. Workers execute; they do not
- * orchestrate. `nano-worker-responsibilities` tells them to redirect any
- * jobs/tasks/agents/flows/config/credentials request back to main.
- * Main and coordinator explicitly DO NOT get this -- they own that work.
+ * administer the platform. `nano-worker-responsibilities` tells them to
+ * redirect tasks/agents/flows/config/credentials requests back to main while
+ * `nano-jobs` gives every trusted role the shared job-creator contract.
+ * Main and coordinator explicitly DO NOT get the worker boundary skill.
  */
 const NANO_WORKER = ["nano-worker-responsibilities"];
 

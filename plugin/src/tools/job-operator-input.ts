@@ -13,7 +13,7 @@
 //   2. delivers a clear report to the calling thread so the operator sees the
 //      exact blocker + choices and how to answer.
 //
-// When the operator answers, the calling agent (main) calls
+// When the operator answers, the calling agent calls
 // `job_provide_input`, which records the answer, clears pendingReview, and arms
 // a resume so a fresh coordinator run picks up carrying the decision.
 //

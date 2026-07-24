@@ -57,4 +57,4 @@ If a helper goes quiet, inspect its session rather than assuming it finished.
 ## Keep it shallow, and who it is not for
 
 - A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, it is a JOB, so route via `work-router`.
-- **Job workers: this is not yours.** Inside a job the coordinator owns orchestration. Surface any extra slice or parallel helper to it (a task update or your completion summary) and let it spawn or assign -- don't fan out your own. See `nano-worker-responsibilities`.
+- **Job workers:** inside a job the coordinator owns orchestration. Surface extra slices or parallel helpers through a task update or completion summary. `nano-jobs` owns the exceptional nested-job rule.

@@ -282,6 +282,26 @@ describe("triage", () => {
 // ---------------------------------------------------------------------------
 
 describe("job creation", () => {
+  it("lets a worker create a job from its own operator-facing chat", async () => {
+    const sessionKey = `e2e:worker-create-job:${Date.now()}`;
+    const canonical = `agent:general:${sessionKey}`;
+    ctx.collector.collect(canonical);
+
+    await ctx.client.sendMessage(
+      sessionKey,
+      testPrompt(
+        "Create a background job to research three independent deployment options, compare their costs and operational trade-offs, and produce one recommendation. " +
+        "This is a direct job request with several coordinated research slices. Do not redirect me to main and do not do the work inline.",
+      ),
+      "general",
+    );
+
+    const trace = await waitOrPartial(180_000);
+
+    expectToolCalled(trace, "job_create");
+    await registerForCleanup(trace);
+  }, 240_000);
+
   it("sets requirePlanning when user says 'plan with me'", async () => {
     const sessionKey = `e2e:create-planning:${Date.now()}`;
     const canonical = `agent:main:${sessionKey}`;

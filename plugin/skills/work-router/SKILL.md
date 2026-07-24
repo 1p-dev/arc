@@ -226,18 +226,17 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 - Run a campaign with multiple content pieces
 
 **Action:**
-1. Call `job_create` with a clear title and description. Leave `members: []` -- the coordinator assigns agents. It inherits this chat's project; if the operator names another project, call `project_list` and pass its id or exact name as `project_id`.
-2. If the operator asked to plan together, set `config.requirePlanning: true`.
-3. Follow the response's `teammate(action: "start", agentId, sessionKey, message)` instruction to start the coordinator.
-4. You are done -- the coordinator takes over. Read the `job-coordinator` skill if you need to understand what happens next.
+1. Search for an equivalent open job before creating another.
+2. Call `job_create` with a clear title and description. Leave `members: []` so the coordinator assigns agents. It inherits this chat's Project; if the operator names another Project and you can resolve it, pass its id or exact name as `project_id`.
+3. If the operator asked to plan together, set `config.requirePlanning: true`.
+4. Keep `autoRun` at its default. Follow the response's `teammate(action: "start", agentId, sessionKey, message)` instruction exactly to start the coordinator. Do not call `job_run` for the initial run.
+5. Return control to the operator. The coordinator takes over and reports back to this originating session.
 
-**More work on a job that already exists (follow-up / revision)?** Do NOT create a new job or a new run. Call `job_run` with `resumeRunId` set to the existing run (from `job_status` -- the run that holds the report/findings): it re-opens that run and its original coordinator continues in the SAME run, workspace and report. A new run is only for a genuinely separate batch.
+**More work on a job that already exists (follow-up / revision)?** Do not create a new job or run. Call `job_run` with `resumeRunId` set to the existing run from `job_status`; its original coordinator continues in the same run, Workspace and report. Start a new run only for a genuinely separate batch.
 
 **Research jobs** (investigate a topic -> a sourced report): name the `deep-research-pro` skill in the `job_create` description and include the operator's answers on goal / angle / depth. The coordinator and its `job-worker-research` agents `skills_load` it when they run -- carry the goal in the brief, not the method.
 
-**`[Internal task completion event]` from the spawned coordinator is a HINT, not authority.** Easy fires this announce on EVERY child run-end, including intermediate ones (model finished a turn with no follow-up tool call, an auto-injected tool-load that slipped past suppression, turn-budget mid-thinking). Before reacting -- re-spawning the coordinator, telling the operator "done", marking the job done -- call `job_status({jobId})` and check `tasks[].status`. If anything is still `claimed` or `active`, the announce is a false positive. Wait. Never re-spawn the same `childSessionKey` based on a single announce -- it queues another run on top of an actively-working child, which the LLM sees as an interrupting prompt.
-
-**When to ask the operator first:** if the scope is ambiguous, the work touches production systems, or you are not confident in the classification, propose the job and ask for confirmation before creating it. Use `user_prompt` with a brief summary of what the job would cover and why you think it needs coordination.
+**When to ask the operator first:** if the scope is ambiguous, the work touches production systems, or you are not confident in the classification, propose the job and ask for confirmation before creating it. Use `user_prompt` with a brief summary of what the job would cover and why you think it needs coordination. If the operator explicitly asked you to create a job, that request is already confirmation; do not ask again.
 
 ---
 

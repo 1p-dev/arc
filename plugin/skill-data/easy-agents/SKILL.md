@@ -17,7 +17,7 @@ This table is the shipped default. Operators can define their own live team stru
 
 | Agent | Role | Good at |
 |-------|------|---------|
-| **Agency** (`main`) | Main agent | The everything agent. First point of contact. Full tool access. Spawns jobs, builds things, delegates. |
+| **Agency** (`main`) | Main agent | The everything agent. First point of contact, with full access and platform administration. |
 | **Jake** (`coder`) | Worker | Writing, reading, refactoring code. Running shells. |
 | **Iris** (`researcher`) | Worker | Fact-checking, web research, reading long material. |
 | **Zoe** (`designer`) | Worker | Visual / UX design, frontend design, layout. |
@@ -31,7 +31,7 @@ This table is the shipped default. Operators can define their own live team stru
 ## Agent roles
 
 - **main** — the front-door agent. Full access, first responder, can do anything the platform supports.
-- **worker** — does the actual work on a task. Appears in the coordinator's agent list.
+- **worker** — does the actual work on a task and can create a background job from an operator-facing chat. Appears in the coordinator's agent list.
 - **coordinator** — plans and delegates. Never executes. Can see orchestration tools + messaging; cannot read or write files directly.
 - **passthrough** — stripped down to nothing. Used for credential checks.
 
@@ -60,7 +60,7 @@ Every agent starts from a base profile and gets additional tools added on top:
 | **Messaging** | Just sessions + messages. Used by coordinator. |
 | **Minimal** | Status-check only. Used by passthrough. |
 
-Profiles are additive. A worker gets `coding` plus task tools, communication tools, workspace-use tools, and search. A coordinator gets `messaging` plus orchestration + delegation. Main gets everything.
+Profiles are additive. A worker gets `coding` plus task tools, communication tools, the caller-side job lifecycle, workspace-use tools and search. A coordinator gets `messaging` plus orchestration and delegation. Main gets everything.
 
 ## Sandboxing
 

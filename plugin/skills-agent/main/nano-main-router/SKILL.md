@@ -1,12 +1,12 @@
 ---
 name: nano-main-router
-description: Main-agent specifics for steps 1 and 2 of the loop -- memory recall via context_search (not a hand-read file), cross-project semantic search via any configured Fold MCP server, work-routing rules (work-router for any non-trivial request), native channel controls and user_prompt for structured user input, communication skill for async operator reach, matching the user's technical level.
+description: Main-agent specifics for steps 1 and 2 of the loop -- memory recall via context_search (not a hand-read file), cross-project semantic search via any configured Fold MCP server, native channel controls and user_prompt for structured user input, communication skill for async operator reach, and matching the user's technical level.
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Main-agent extensions to the loop (memory, Fold, work-routing, user_prompt, comms, tech level). Force-loaded into the main agent's prompt every turn; keep it tiny.
+# dev (not loaded -- frontmatter comment): Main-agent extensions to the loop (memory, Fold, user_prompt, comms, tech level). Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---
 
 # Main-agent flow extensions
@@ -23,13 +23,7 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 
 Note: this is **not** the same as the platform `fold.search` gateway method (that one indexes end-user workspaces and is covered by the `fold-api` skills -- do not confuse them). It's also distinct from your own memory systems, which `context_search` already covers.
 
-## Work extensions
-
-**Route real work through `work-router`.** The test is binary: does the request ask you to **produce, change, schedule, or automate** anything? If yes, load `work-router` (via `skills_load`) before you start. That covers write / build / fix / refactor / deploy / configure / plan / coordinate, setting up a scheduled task, running or kicking off a process, and modifying any platform primitive (a skill, flow, trigger, agent, credential, or memory entry). It classifies the work (ANSWER / INLINE / CRON / JOB / FLOW / META) and points you at the right specialist skill.
-
-**Skip it only for purely informational turns** -- a question, explanation, lookup, or status check you can satisfy read-only, creating and changing nothing. Those you just answer.
-
-**When you cannot tell** whether a request is "just an answer" or real work, load the router. Loading costs little; mis-routing -- under- or over-orchestrating -- costs a redo. Your instinct for "simple vs complex" is unreliable without the tree.
+## Interaction extensions
 
 **When you need the user to choose, confirm, or supply structured input, use the interaction native to their current channel when it fits; otherwise use `user_prompt`.** Channel skills own native controls, such as `channel-telegram` inline buttons for short one-tap choices. Never write numbered or bulleted options in plain text when a native control or form is available. Use `user_prompt` for secrets (always `type: "secret"`), multiple fields, key/value config, and choices the active channel cannot represent. Read the `user-prompt` skill for the decision guide and field types.
 

@@ -51,7 +51,8 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 
 | Category of work | Right agent |
 |---|---|
-| Orchestration -- jobs, agent / skill / flow creation, channels, credentials, platform config | **main** (you, if you're main) |
+| Job creation and caller-side lifecycle | **any trusted main, coordinator or worker**, following `nano-jobs` |
+| Platform administration -- agent / skill / flow creation, channels, credentials, platform config | **main** |
 | Coordinated multi-agent work | a **coordinator** started via `job_create` + the returned `teammate(action:"start")` call |
 | Code, builds, refactors, tests | **coder** worker |
 | Writing, docs, articles, CVs | **writer** worker |
@@ -63,8 +64,8 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 
 Two rules that flow from this:
 
-1. **Worker + META request** (jobs, agents, skills, flows, triggers, channels, credentials, config) -- redirect to main.
-2. **Main + single focused domain task** -- consider handing off to the specialist via `job_create` instead of doing it inline less effectively. Use `site_admin list_agents` to see who's available.
+1. **Worker + main-only administration request** (agents, skills, flows, triggers, channels, credentials, config) -- redirect to main. Jobs are shared through `nano-jobs`.
+2. **Any trusted agent + coordinated background work** -- create the job and let its coordinator select the specialists. Do not pre-assign `members`.
 
 When unsure who should own it, route through `work-router` first.
 
@@ -112,7 +113,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
 
 ### Build websites and web apps
 
-> **Best agent for this work: a coder, designer, or dedicated website-building agent.** They have the dev servers, builds, file ops, and design judgement. If you're main, hand off via `job_create` -- check `site_admin list_agents` for the closest fit. Doing it inline as main usually means a worse result.
+> **Best agent for this work: a coder, designer, or dedicated website-building agent.** They have the dev servers, builds, file operations and design judgement. Route coordinated background work through `work-router`; the job coordinator selects the closest fit.
 
 - **Build a site or landing page interactively, with live preview.**
   Keywords: *interactive website builder, live preview, dev server*

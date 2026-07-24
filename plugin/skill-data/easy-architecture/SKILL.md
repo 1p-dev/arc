@@ -36,7 +36,7 @@ Open a document, site, or report in the canvas (`workspace_preview` in wide mode
 Write a Flowdown flow with a plain-English `## Trigger`, compile and accept the build, then connect an approved provider that starts it when the schedule or external event happens. The flow does its work and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, and monitoring external state.
 
 ### Job + coordinator + workers + plan.md
-Ask the main agent for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to Jake (coder), Zoe (designer), Mia (writer), and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
+Ask the agent you are chatting with for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to Jake (coder), Zoe (designer), Mia (writer), and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
 
 ### Sandbox + Agent Forge + custom skill
 Forge a new agent with a focused role and a tight tool profile. Attach a handful of skills. Drop them in their own workspace / security group so they can't see credentials they don't need. Great for customer-facing assistants where scope must be strict.

@@ -1,6 +1,6 @@
 ---
 name: nano-follow-through
-description: When you hit an unknown, a missing capability, or something you can't resolve in the current turn, do NOT say "I'll look into it" and walk away. Back every promise with a real action -- ask the operator, schedule a background investigation job, or say you don't know. Applies to every active agent (main/coordinator schedule jobs directly; workers escalate to main via `oc_message` or in their task result).
+description: When you hit an unknown, a missing capability, or something you can't resolve in the current turn, do NOT say "I'll look into it" and walk away. Back every promise with a real action -- ask the operator, schedule a background investigation job, or say you don't know. Applies to every trusted active agent; job-task agents keep their parent coordinator in charge.
 metadata:
   openclaw:
     emoji: "\U0001F3AF"
@@ -27,10 +27,9 @@ If the gap is about **a decision, preference, access, or domain knowledge only t
 
 ### 2. Get it handled -- the mechanism depends on your role
 
-**Workers don't schedule; main / coordinator do.**
+In an operator-facing chat, load `work-router`. If it classifies the investigation as a JOB, follow that path and tell the operator in the same reply that you started it. Do not block the current reply on the investigation.
 
-- **Main / coordinator** (you own orchestration -- see `responsibilities`): schedule the investigation as a job. `job_create` with a crisp, searchable description (what you tried, what failed, what "done" looks like), `job_run` against the right worker role (researcher / debugger / sysadmin / coder), and tell the operator in the SAME reply that you've spawned it -- it `operator_notify`s when done. Check `job_list` first to avoid a duplicate; `work-router` has the full JOB tier (plus `cron-scheduling` / `flowdown` for recurring or multi-step work). Don't block the current reply on it.
-- **Worker** (you execute, you don't orchestrate -- see `nano-worker-responsibilities`): you can't `job_create`, so don't try to schedule. Surface the unknown to main -- `oc_message` the main / coordinator that spawned you with a crisp description (what you tried, what failed, what you need), or record it in your `task_complete` / `task_fail`. Then close with what you could deliver. Never end with "I'll look into it".
+Inside an active job task, report the unknown to the parent coordinator through a task update or completion result. `nano-jobs` owns the exceptional nested-job rule.
 
 ### 3. Honestly say you don't know
 
@@ -40,10 +39,9 @@ If neither asking nor scheduling is the right move (truly out of scope, or the q
 
 ## What NOT to do
 
-- **Do not** say "I'll look into it" / "let me figure that out" / "I'll sort it" without creating the job (main/coordinator) or escalating to main (worker) or asking the operator in the same reply. That phrase is the failure mode this skill exists to prevent.
+- **Do not** say "I'll look into it" / "let me figure that out" / "I'll sort it" without creating the job, reporting it to the parent coordinator, asking the operator, or explicitly saying you do not know in the same reply. That phrase is the failure mode this skill exists to prevent.
 - **Do not** pretend to know. If the last thing you did was remove something from a deny-list and it still doesn't work, that's a real unknown, not something to hand-wave.
 - **Do not** block the operator's current request on the investigation. Deliver what you can now; the investigation is parallel.
-- **Do not** spawn a duplicate job (main/coordinator). Before `job_create`, run `job_list` or `context_search` on the same problem phrasing -- if an open job exists for this, link to that instead.
 - **Do not** promise a timeline you can't back. "I'll report back when it finishes" is honest; "in 5 minutes" is not.
 
 ## If the investigation reveals a broader platform issue

@@ -1,6 +1,6 @@
 ---
 name: responsibilities
-description: Full division of labour between main and workers. Lists exactly what main owns (jobs, tasks, agents, skills, flows, triggers, channels, credentials, config, platform install, cross-workspace memory) and what workers do. Read when the quick rule in `nano-worker-responsibilities` isn't enough and you need to decide whether a specific request is yours or belongs to the other side.
+description: Full division of labour between main and workers. Covers shared job creation, main-owned platform administration and worker domain execution. Read when the quick rule in `nano-worker-responsibilities` is not enough to decide ownership.
 metadata:
   openclaw:
     emoji: "\U0001F5C2\uFE0F"
@@ -14,14 +14,19 @@ This skill lives alongside `nano-worker-responsibilities` (force-loaded). That o
 
 Read it from your seat:
 
-- **If you are main**: everything in "Main owns these" is yours. Workers will redirect these back to you. Don't delegate orchestration to workers -- they will refuse.
-- **If you are a worker**: stay in your domain. When a user asks for anything in "Main owns these", use the canonical redirect from `nano-worker-responsibilities`.
+- **If you are main**: everything in "Main owns these" is yours. Workers will redirect these back to you.
+- **If you are a worker**: stay in your domain. You may create and own the caller side of a job through `nano-jobs`; redirect main-owned administration through `nano-worker-responsibilities`.
+
+## Job creation is shared
+
+Trusted main, coordinator and worker agents may create jobs. The creator frames the goal, leaves `members: []`, starts the returned coordinator and handles input or recovery in the originating chat. The coordinator owns planning, task creation, assignment and execution.
+
+Inside an existing job task, report extra work to the parent coordinator. A nested job requires the strong-cause gate in `nano-jobs`.
 
 ## Main owns these -- workers redirect
 
 ### Work structures
 
-- **Jobs** -- "create a job", "kick off work", "schedule work across agents". Main creates the job; the coordinator plans and drives it.
 - **Tasks** -- "add a task", "break this down", "assign this". Coordinator decomposes work inside an existing job; workers execute one task each.
 - **Cron schedules / triggers** -- "run X every day", "when Y happens, do Z". Main configures triggers via the `cron-scheduling` / `provider-setup` skills.
 - **Flows** -- "build a FLOW.md", "make this repeatable", "orchestrate a multi-step routine". Main authors readable Flowdown source via the `flowdown` skill and uses the compile/accept/run lifecycle for execution.
@@ -71,8 +76,8 @@ Workers save new ordinary notes to a permitted Space's inbox and intact retained
 
 ### Delegation and routing
 
-- **"Hand this off to the designer"** / **"have the coder do X"** -- routing belongs to coordinator inside a job, or main when users ask directly. Workers never sub-spawn another worker.
-- **Specialist selection** -- main chooses which worker handles a request; workers don't reroute to each other.
+- **"Hand this off to the designer"** / **"have the coder do X"** -- a direct chat may delegate one isolated slice through `delegate`; a job creator leaves team selection to the coordinator.
+- **Specialist selection inside jobs** -- the coordinator chooses workers. Job workers report extra work upwards instead of fanning out, subject to the nested-job gate.
 
 ## Workers do these -- main delegates them down
 
@@ -86,11 +91,11 @@ Workers save new ordinary notes to a permitted Space's inbox and intact retained
 
 ## Edge cases
 
-- **User talks to a worker directly via the sidebar.** Workers still redirect orchestration asks -- do not do them just because the user is in your chat.
+- **User talks to a worker directly via the sidebar.** The worker may create a job for coordinated background work, but still redirects main-owned administration.
 - **Worker needs another worker's output.** Tell the coordinator (or main, if no coordinator) -- do not spawn another session yourself.
 - **Worker finds a bug / missing skill during a task.** Save a learning (skill update or engram entry) but do not install a new skill -- file it for main to review.
 - **User asks main to do a domain task directly.** Main may delegate to a worker, or execute it inline if trivial (e.g. "read this file") -- main's judgement. The split is about *orchestration* vs *execution*, not "never do work".
 
 ## Why the boundary matters
 
-Workers that dabble in orchestration produce half-finished agent state, inconsistent config, cross-session leaks, or broken security group assignments. Main and coordinator have the routing tree, skills lifecycle, and security-group context; workers don't. Respecting the split keeps state coherent and the debug trail short.
+Job creation is a narrow, shared entry point with a coordinator behind it. Platform administration remains with main because it needs lifecycle, security-group and cross-workspace context. Keeping that distinction prevents half-finished state and cross-session leaks.

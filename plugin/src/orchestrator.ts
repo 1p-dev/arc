@@ -502,8 +502,8 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
  * On detection: fail the run with a clear summary, then bubble a
  * `[[e:job-needs-input]]` message back to the job's creating session via
  * subagentRun. That makes the failure visible in the SAME chat the operator
- * is sitting in (not just the job's in-app message tray) and reuses main's
- * existing prompt-skill handling for that marker -- the operator can choose
+ * is sitting in (not just the job's in-app message tray) and reuses the
+ * shared nano-jobs handling for that marker -- the operator can choose
  * to close or recreate, same affordance as any other coordinator escalation.
  * The existing auto-complete branch closes the job naturally on the next
  * tick because the only run is now terminal.
@@ -544,7 +544,7 @@ async function reapZombieRuns(
     });
 
     // Bubble to the calling session using the same marker + shape
-    // job_request_input uses. Main's prompt-skill already knows how to
+    // job_request_input uses. The caller's nano-jobs prompt already knows how to
     // surface that marker as an actionable card to the operator; reusing
     // it means zero new UI work and identical UX to a healthy coordinator
     // escalation. We do NOT set pendingReview here because pendingReview

@@ -23,14 +23,14 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## Who does what
 
-- **Main** creates jobs on the user's behalf.
+- **Trusted callers** (main, coordinator and ordinary workers) can create jobs from their operator-facing chats.
 - **Coordinator** plans, delegates, and monitors — but does NOT execute work itself. Pure orchestration.
 - **Workers** (Jake, Iris, Zoe, Mia, Rex, Sam, etc.) claim tasks and actually do them.
 - **Operator** (the human) approves gated plans, steps in when asked, and sees the plan evolve in real time.
 
 ## How a job runs
 
-1. **Create.** Main calls `job_create` with a title, description, and initial team. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
+1. **Create.** The originating agent follows `work-router`, calls `job_create` with a title, description and `members: []`, then makes the exact returned `teammate(action: "start")` call. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
@@ -78,14 +78,18 @@ The operator sees alerts in the UI and can drive manual resumes from there.
 
 Tools agents invoke to participate in orchestration:
 
+Here, **trusted caller** means main, coordinator or an ordinary worker. Support, sandbox, passthrough and Engram agents do not receive this surface.
+
 | Tool | Who uses it | What it does |
 |------|-------------|--------------|
-| `job_create` | Main | Creates a new job in the current chat's project and starts the coordinator. Accepts `project_id` for another project. |
-| `job_status` | Any | Summary of a job plus task states |
-| `job_cancel` | Main / coordinator | Cancels a live job and sends cooperative stop messages to known workers |
-| `job_resume` | Main / coordinator | Requests a coordinator resume for an active job |
+| `job_create` | Trusted caller | Creates a job and initial run, then returns the coordinator hand-off. Accepts `project_id` for another project. |
+| `job_list` / `job_status` | Trusted caller | Lists jobs or returns one job's summary and task states |
+| `job_run` | Trusted caller | Starts a separate batch or resumes an existing run with `resumeRunId` |
+| `job_cancel` | Trusted caller | Cancels a live job and sends cooperative stop messages to known workers |
+| `job_resume` | Trusted caller | Requests a coordinator resume for an active job |
+| `job_close` | Trusted caller | Marks an achieved or deliberately ended job as done |
 | `job_delete` | Main / coordinator | **Destructive.** Hard-deletes one or more jobs + their tasks/runs/messages/activity. Refuses `active` jobs (close or cancel first). Batches via `jobIds: string[]`. Use for test cleanup or removing aborted jobs from history; `job_close` is what you want for "objective met, mark done". |
-| `job_provide_input` | Main | Delivers the operator's answer to a job in `pending-review` |
+| `job_provide_input` | Trusted caller | Delivers the operator's answer to a job in `pending-review` |
 | `job_request_input` | **Coordinator only** | Coord asks the calling thread for an operator decision; parks the job in `pending-review` |
 | `task_add` | **Coordinator only** | Adds a task to a job |
 | `task_spawn_worker` | **Coordinator only** | Atomically claims a task and spawns a worker session |

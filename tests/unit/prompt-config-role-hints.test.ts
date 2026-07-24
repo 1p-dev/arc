@@ -76,15 +76,19 @@ describe("prompt-config role inference", () => {
     });
   });
 
-  it("loads the loop and TODO skills for ordinary roles, with the TODO kept in sandbox", () => {
+  it("loads the loop, jobs and TODO skills for ordinary roles, with only TODO kept in sandbox", () => {
     for (const role of ["main", "coordinator", "coder", "general"]) {
       const skills = getDefaultForceLoadedSkills(role);
       expect(skills).toContain("nano-loop");
+      expect(skills).toContain("nano-jobs");
       expect(skills).toContain("nano-todo");
     }
 
     expect(getDefaultForceLoadedSkills("sandbox")).toContain("nano-todo");
     expect(getDefaultForceLoadedSkills("sandbox")).not.toContain("nano-loop");
+    expect(getDefaultForceLoadedSkills("sandbox")).not.toContain("nano-jobs");
+    expect(getDefaultForceLoadedSkills("engram")).not.toContain("nano-jobs");
+    expect(getDefaultForceLoadedSkills("passthrough")).not.toContain("nano-jobs");
   });
 
   it("force-loads the hosted-server guard for ordinary active roles only", () => {
