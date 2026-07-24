@@ -79,6 +79,10 @@ describe("easy-vault packaging contract", () => {
     const start = read("deploy/start.sh");
     const helper = read("plugin/scripts/runtime-principal.sh");
     const provision = read("easyclaw/src/runtime-principals/provision.ts");
+    const registryValidator = helper.slice(
+      helper.indexOf("validate_registry()"),
+      helper.indexOf("allocate_uid()"),
+    );
 
     expect(provision).toContain(
       'DEFAULT_RUNTIME_PRINCIPAL_CLI_PATH = "/usr/local/bin/runtime-principal"',
@@ -112,6 +116,9 @@ describe("easy-vault packaging contract", () => {
     expect(helper).toContain("pkill -HUP sshd");
     expect(helper).toContain('read -r derived_type derived_key _ <<<"$derived_public"');
     expect(helper).toContain('[ "$derived_type $derived_key" = "$public_type $public_key" ]');
+    expect(registryValidator).toContain("length($1) != 64");
+    expect(registryValidator).toContain("length($3) != 28");
+    expect(registryValidator).not.toMatch(/\[a-f0-9\]\{(?:24|64)\}/u);
     expect(helper).toContain('"helper request"|"helper release"');
     expect(helper).toContain("--no-new-privs");
     expect(helper).toContain('/usr/local/bin/easy-vault "$@"');
