@@ -169,8 +169,8 @@ export const UserMessage = memo(function UserMessage() {
     return null;
   }
 
-  // Auto-continuation marker emitted by tools_load: render a "Tools Loaded"
-  // card instead of the raw `[[oc:tools-loaded]] {...}` text. This is a
+  // Auto-continuation marker emitted by tools_load: render a standard activity
+  // detail instead of the raw `[[oc:tools-loaded]] {...}` text. This is a
   // synthetic user message the runtime injected so the agent can resume with
   // the new tool schemas; the user did not type it.
   const toolsLoaded = parseToolsLoadedMarker(rawText);

@@ -10,6 +10,7 @@ import {
   ChevronRight,
   FileWarning,
   Loader2,
+  PackageOpen,
   Terminal,
   Wrench,
 } from "lucide-react";
@@ -23,11 +24,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
-import {
-  ToolsLoadedCard,
-  parseToolsLoadResult,
-  type ParsedToolsLoaded,
-} from "@/components/chat/ToolsLoadedCard";
+import { ToolsLoadedCard, parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
 import {
   UserPromptCard,
   type UserPromptArgs,
@@ -39,6 +36,7 @@ import { useGateway } from "@/gateway/hooks";
 import { formatBytes } from "@/lib/bytes";
 import { isToolResultOmission, type ToolResultOmission } from "@/lib/tool-result-omission";
 import { CopyablePre, expandedStore } from "./disclosure";
+import { ActivityDetail } from "./ActivityDetail";
 import { formatModelLabel, formatTokenCount, maskSecrets } from "./utils";
 
 /** Derive a stable key for an ActivityGroup from its parts. */
@@ -257,32 +255,6 @@ const ClawConsole = ({
   );
 };
 
-/** Successful tools_load results are platform plumbing, not diagnostic JSON. */
-const ToolsLoadDetail = ({
-  loaded,
-  className = "",
-}: {
-  loaded: ParsedToolsLoaded;
-  className?: string;
-}) => (
-  <details className={`group/tool ${className}`}>
-    <summary className="flex cursor-pointer select-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-      <ChevronRight className="h-3 w-3 transition-transform group-open/tool:rotate-90" />
-      <Wrench className="h-3 w-3" />
-      <span>Load Tools</span>
-      <Check className="h-3 w-3 text-muted-foreground/50" />
-    </summary>
-    <div className="ml-5 pb-1 pt-1">
-      <ToolsLoadedCard
-        toolsets={loaded.toolsets}
-        tools={loaded.tools}
-        bumpsRemaining={loaded.bumpsRemaining}
-        align="start"
-      />
-    </div>
-  </details>
-);
-
 const ToolResultOmissionNotice = ({ omission }: { omission: ToolResultOmission }) => {
   const size = omission.bytes === undefined ? "" : formatBytes(omission.bytes);
   return (
@@ -320,7 +292,7 @@ const ToolCallDetail = ({
   const omission = isToolResultOmission(result) ? result : null;
   const loadedTools =
     toolName === "tools_load" && !isError && !omission ? parseToolsLoadResult(result) : null;
-  if (loadedTools) return <ToolsLoadDetail loaded={loadedTools} />;
+  if (loadedTools) return <ToolsLoadedCard {...loadedTools} />;
 
   // cli_mirror runs (and claw via exec) get the carbon console panel instead
   // of the generic args/result disclosure.
@@ -396,18 +368,11 @@ const ToolCallDetail = ({
 
 /** Inline reasoning detail (shown inside the expanded activity group). */
 const ReasoningDetail = ({ text }: { text: string }) => (
-  <details className="group/reason">
-    <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
-      <ChevronRight className="w-3 h-3 transition-transform group-open/reason:rotate-90" />
-      <Brain className="w-3 h-3" />
-      <span>Reasoning</span>
-    </summary>
-    <div className="ml-5 border-l-2 border-muted pl-3 pb-1">
-      <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{maskSecrets(text)}</ReactMarkdown>
-      </div>
+  <ActivityDetail icon={Brain} label="Reasoning">
+    <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{maskSecrets(text)}</ReactMarkdown>
     </div>
-  </details>
+  </ActivityDetail>
 );
 
 export interface ActivityPart {
@@ -506,6 +471,7 @@ export const ActivityGroup = ({
   const failedTools = tools.filter((t) => t.isError);
   const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
   const omittedResults = tools.filter((t) => isToolResultOmission(t.result));
+  const isToolsLoadActivity = tools.length > 0 && tools.every((t) => t.toolName === "tools_load");
   // If the group held only cli_mirror runs, drop the activity box entirely.
   const showBox = boxParts.some(
     (p) => p.type === "tool-call" || (p.type === "reasoning" && p.text),
@@ -562,6 +528,8 @@ export const ActivityGroup = ({
           >
             {isActive ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : isToolsLoadActivity ? (
+              <PackageOpen className="w-3.5 h-3.5 shrink-0 text-muted-foreground/60" />
             ) : (
               <Check className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50" />
             )}
@@ -713,7 +681,7 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
   const loadedTools =
     toolName === "tools_load" && !isError && !omission ? parseToolsLoadResult(result) : null;
   if (loadedTools) {
-    return <ToolsLoadDetail loaded={loadedTools} className="my-2" />;
+    return <ToolsLoadedCard {...loadedTools} className="my-2" />;
   }
   return (
     <details className="my-2 group">

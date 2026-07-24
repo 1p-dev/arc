@@ -242,7 +242,7 @@ describe("internal runtime message widgets", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows a tools_load widget instead of its raw JSON result", () => {
+  it("shows tools_load as a standard activity detail instead of raw JSON", () => {
     render(
       <ActivityGroup
         isActive={false}
@@ -260,7 +260,7 @@ describe("internal runtime message widgets", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Load Tools/i }));
 
-    expect(screen.getByText("Loaded 1 tool")).toBeInTheDocument();
+    expect(screen.getByText("Tools loaded")).toBeInTheDocument();
     expect(screen.getByText(/task_link_session/)).toBeInTheDocument();
     expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
