@@ -16,19 +16,30 @@ import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { shouldReloadWorkspacePreview } from "./preview-utils";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
+const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
+const BROWSER_LOGIN_STATUS_TIMEOUT_MS = 5_000;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
 const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
+
+function browserLoginEndpointUrl(url: string, endpoint: "hand-back" | "status"): string | null {
+  try {
+    const parsed = new URL(url, window.location.href);
+    const match = parsed.pathname.match(BROWSER_LOGIN_PATH_PATTERN);
+    if (!match?.[1]) return null;
+    parsed.pathname = `${match[1]}/${endpoint}`;
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 function browserLoginHandBackUrl(url: string): string | null {
   try {
     const parsed = new URL(url, window.location.href);
     if (parsed.searchParams.get("mode") === "observe") return null;
-    const match = parsed.pathname.match(BROWSER_LOGIN_PATH_PATTERN);
-    if (!match?.[1]) return null;
-    parsed.pathname = `${match[1]}/hand-back`;
-    parsed.search = "";
-    parsed.hash = "";
-    return parsed.toString();
+    return browserLoginEndpointUrl(url, "hand-back");
   } catch {
     return null;
   }
@@ -102,6 +113,7 @@ export default function UrlPreviewPane({
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const loading = loadedFrameKey !== frameKey;
   const handBackUrl = browserLoginHandBackUrl(url);
+  const browserLoginStatusUrl = browserLoginEndpointUrl(url, "status");
   const clipboardTargetOrigin = handBackUrl ? browserLoginOrigin(url) : null;
   const [handingBack, setHandingBack] = useState(false);
   const [handBackError, setHandBackError] = useState<string | null>(null);
@@ -110,6 +122,8 @@ export default function UrlPreviewPane({
   const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
   const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const handleRefresh = useCallback(() => {
     setReloadCounter((c) => c + 1);
@@ -270,6 +284,50 @@ export default function UrlPreviewPane({
   );
 
   useOrchestrationEvents(handleFileEvent);
+
+  useEffect(() => {
+    if (!browserLoginStatusUrl) return;
+    let cancelled = false;
+    let pollTimer: number | null = null;
+    let requestController: AbortController | null = null;
+
+    const checkStatus = async () => {
+      const controller = new AbortController();
+      requestController = controller;
+      const timeout = window.setTimeout(
+        () => controller.abort(),
+        BROWSER_LOGIN_STATUS_TIMEOUT_MS,
+      );
+      try {
+        const response = await fetch(browserLoginStatusUrl, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!cancelled && response.status === 410) {
+          onCloseRef.current();
+          return;
+        }
+      } catch {
+        // Temporary gateway and network failures are not proof that this session ended.
+      } finally {
+        window.clearTimeout(timeout);
+        if (requestController === controller) requestController = null;
+      }
+      if (!cancelled) {
+        pollTimer = window.setTimeout(checkStatus, BROWSER_LOGIN_STATUS_POLL_MS);
+      }
+    };
+
+    void checkStatus();
+    return () => {
+      cancelled = true;
+      if (pollTimer) window.clearTimeout(pollTimer);
+      requestController?.abort();
+    };
+  }, [browserLoginStatusUrl]);
 
   useEffect(() => {
     return () => {

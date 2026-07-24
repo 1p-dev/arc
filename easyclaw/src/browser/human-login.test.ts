@@ -15,6 +15,7 @@ import {
   startBrowserLogin,
   startBrowserObserve,
 } from "./human-login.js";
+import { stopVisualBrowserBackend } from "./visual-browser-registry.js";
 
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
@@ -299,6 +300,32 @@ describe("human browser login", () => {
         viewOnly: true,
         profile: "client-one",
       });
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    }
+  });
+
+  it("reports whether one browser preview capability is still live", async () => {
+    const info = await startBrowserLogin({ profile: "client-one" });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    const statusUrl = `http://127.0.0.1:${gatewayPort}${info.path}status`;
+    try {
+      const active = await fetch(statusUrl);
+      expect(active.status).toBe(200);
+      await expect(active.json()).resolves.toEqual({ active: true });
+
+      await stopVisualBrowserBackend("client-one");
+
+      const stopped = await fetch(statusUrl);
+      expect(stopped.status).toBe(410);
+      await expect(stopped.json()).resolves.toEqual({ active: false });
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
     }

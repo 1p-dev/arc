@@ -117,6 +117,75 @@ describe("UrlPreviewPane", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("closes only when its browser-login capability is gone", async () => {
+    const onClose = vi.fn();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("gateway restarting"))
+      .mockResolvedValueOnce({ status: 503 } as Response)
+      .mockResolvedValueOnce({ status: 410 } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote"
+        onClose={onClose}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://gateway.example/v1/browser-login/token/status",
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not let an old capability response close a replacement preview", async () => {
+    let resolveOldStatus: ((response: Response) => void) | undefined;
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveOldStatus = resolve;
+          }),
+      )
+      .mockResolvedValue({ status: 200 } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const onClose = vi.fn();
+    const view = render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/old-token/vnc.html"
+        onClose={onClose}
+      />,
+    );
+
+    view.rerender(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/new-token/vnc.html"
+        onClose={onClose}
+      />,
+    );
+    await act(async () => {
+      resolveOldStatus?.({ status: 410 } as Response);
+      await Promise.resolve();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("keeps observer previews view-only while automation continues", () => {
     render(
       <UrlPreviewPane

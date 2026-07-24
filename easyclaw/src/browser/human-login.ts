@@ -483,6 +483,20 @@ function parseLoginRequest(urlValue: string | undefined): {
 export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerResponse): boolean {
   const parsed = parseLoginRequest(req.url);
   if (!parsed) return false;
+  if (parsed.suffix === "/status") {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "GET, HEAD");
+      res.end("Method Not Allowed");
+      return true;
+    }
+    const active = Boolean(parsed.session && getVisualBrowserBackend(parsed.session.profile));
+    res.statusCode = active ? 200 : 410;
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    res.end(req.method === "HEAD" ? undefined : JSON.stringify({ active }));
+    return true;
+  }
   if (!parsed.session) {
     res.statusCode = 404;
     res.end("Not Found");
