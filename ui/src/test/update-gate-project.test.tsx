@@ -93,7 +93,12 @@ describe("UpdateGate Project assignment", () => {
     expect(within(dialog).getByText("We strongly recommend that you do not skip this update.")).toBeInTheDocument();
     expect(within(dialog).getByText("Skipping it may leave Easy partly updated and can seriously damage your system.")).toBeInTheDocument();
     expect(within(dialog).getByText(/told to resume the update from/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Skip update" }));
+    const keepUpdating = within(dialog).getByRole("button", { name: "Keep updating" });
+    const skipUpdate = within(dialog).getByRole("button", { name: "Skip update" });
+    expect(keepUpdating).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(skipUpdate).toHaveClass("text-xs", "text-muted-foreground");
+    expect(skipUpdate).not.toHaveClass("bg-destructive");
+    fireEvent.click(skipUpdate);
 
     expect(await screen.findByText("Application")).toBeInTheDocument();
     expect(request).toHaveBeenCalledWith("update.skip", {});

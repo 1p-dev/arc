@@ -685,23 +685,23 @@ function SkipUpdateDialog({
             {error}
           </p>
         )}
-        <AlertDialogFooter>
-          <button
-            type="button"
-            disabled={skipping}
-            onClick={() => onOpenChange(false)}
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-accent disabled:opacity-60"
-          >
-            Keep updating
-          </button>
+        <AlertDialogFooter className="gap-1 sm:gap-2 sm:space-x-0">
           <button
             type="button"
             disabled={skipping}
             onClick={onConfirm}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 px-2 text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-destructive hover:underline disabled:pointer-events-none disabled:opacity-60"
           >
-            {skipping ? <RefreshCw className="h-4 w-4 animate-spin" /> : <SkipForward className="h-4 w-4" />}
+            {skipping ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
             Skip update
+          </button>
+          <button
+            type="button"
+            disabled={skipping}
+            onClick={() => onOpenChange(false)}
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-60"
+          >
+            Keep updating
           </button>
         </AlertDialogFooter>
       </AlertDialogContent>
