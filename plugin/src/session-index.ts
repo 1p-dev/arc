@@ -143,6 +143,17 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** True only for a real user turn admitted by an external surface. */
+export function hasExternalUserProvenance(message: {
+  role?: unknown;
+  provenance?: unknown;
+}): boolean {
+  if (message.role !== "user" || !message.provenance || typeof message.provenance !== "object") {
+    return false;
+  }
+  return (message.provenance as { kind?: unknown }).kind === "external_user";
+}
+
 function normalizeTokenCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.floor(value)
@@ -434,6 +445,8 @@ export function sessionIndexOnMessage(params: {
   text: string;
   role?: string;
   agentId?: string;
+  /** True only for user messages with external_user provenance. */
+  externalUser?: boolean;
   /** True for internal bookkeeping messages (`internal_system` provenance,
    *  e.g. gateway system entries) that are not conversation content. */
   internal?: boolean;
@@ -447,6 +460,7 @@ export function sessionIndexOnMessage(params: {
 
   const db = getDb();
   const ts = now();
+  const lastExternalUserAt = params.role === "user" && params.externalUser ? ts : null;
 
   const agentId = params.agentId || deriveAgentId(sessionKey);
 
@@ -465,8 +479,12 @@ export function sessionIndexOnMessage(params: {
   // messages later it arrives.
   if (params.internal || isSyntheticRuntimeText(text)) {
     db.prepare(
-      `UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`,
-    ).run(...sqlParams(ts, sessionKey));
+      `UPDATE session_index SET
+         messageCount = messageCount + 1,
+         lastExternalUserAt = COALESCE(?, lastExternalUserAt),
+         updatedAt = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(lastExternalUserAt, ts, sessionKey));
     return;
   }
 
@@ -515,9 +533,10 @@ export function sessionIndexOnMessage(params: {
            WHEN 1 THEN unreadAgentCount + 1
            WHEN 0 THEN 0
            ELSE unreadAgentCount END,
+         lastExternalUserAt = COALESCE(?, lastExternalUserAt),
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, unread, lastExternalUserAt, ts, sessionKey));
   } else {
     // Subsequent messages: update lastText, and fill the title in if the
     // session still doesn't have a real one (titleCandidate is null otherwise).
@@ -533,9 +552,10 @@ export function sessionIndexOnMessage(params: {
            WHEN 1 THEN unreadAgentCount + 1
            WHEN 0 THEN 0
            ELSE unreadAgentCount END,
+         lastExternalUserAt = COALESCE(?, lastExternalUserAt),
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, unread, lastExternalUserAt, ts, sessionKey));
   }
 }
 
@@ -1253,6 +1273,19 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
     "SELECT * FROM session_index WHERE sessionKey = ?",
   ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
   return row ? rowToSessionIndex(row) : null;
+}
+
+/** O(1) engagement lookup; never scans the session transcript. */
+export function sessionIndexGetLastExternalUserAt(sessionKey: string): string | null {
+  if (!sessionKey) return null;
+  const row = getDb().prepare(
+    "SELECT lastExternalUserAt FROM session_index WHERE sessionKey = ?",
+  ).get(...sqlParams(sessionKey)) as { lastExternalUserAt?: unknown } | undefined;
+  const value = row?.lastExternalUserAt;
+  if (typeof value !== "string" || !value.trim() || !Number.isFinite(Date.parse(value))) {
+    return null;
+  }
+  return value;
 }
 
 /** Read only the fields needed by the context/usage RPC and agent tool. */

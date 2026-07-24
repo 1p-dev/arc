@@ -1036,8 +1036,18 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         OriginatingTo: undefined,
         ExplicitDeliverRoute: false,
         AccountId: undefined,
+        InputProvenance: {
+          kind: "external_user",
+          sourceChannel: "webchat",
+        },
       }),
     );
+    expect(readTranscriptMessages().find((message) => message.role === "user")).toMatchObject({
+      provenance: {
+        kind: "external_user",
+        sourceChannel: "webchat",
+      },
+    });
   });
 
   it("chat.send still inherits external routes for UI clients on channel-scoped sessions", async () => {

@@ -563,6 +563,7 @@ function appendUserTranscriptMessage(params: {
   easySessionVersion?: number;
   idempotencyKey?: string;
   clientMessageId?: string;
+  provenance?: InputProvenance;
   timestamp: number;
   createIfMissing?: boolean;
 }): TranscriptAppendResult {
@@ -599,6 +600,7 @@ function appendUserTranscriptMessage(params: {
     message: params.message,
     idempotencyKey: params.idempotencyKey,
     clientMessageId: params.clientMessageId,
+    provenance: params.provenance,
     mediaFields: resolveChatSendTranscriptMediaFields(params.savedImages),
     now: params.timestamp,
   });
@@ -1429,7 +1431,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const inboundMessage = sanitizedMessageResult.message;
-    const systemInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
+    const chatUiClient = isChatUiClient(client?.connect?.client);
+    const inputProvenance =
+      normalizeInputProvenance(p.systemInputProvenance) ??
+      (chatUiClient ? { kind: "external_user" as const, sourceChannel: "webchat" } : undefined);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
@@ -1487,7 +1492,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     const now = Date.now();
     const clientRunId = p.idempotencyKey;
-    const clientMessageId = isChatUiClient(client?.connect?.client) ? clientRunId : undefined;
+    const clientMessageId = chatUiClient ? clientRunId : undefined;
     traceChat("chat.send.received", {
       sessionKey,
       requestedSessionKey: rawSessionKey,
@@ -1554,8 +1559,8 @@ export const chatHandlers: GatewayRequestHandlers = {
           message: buildChatRequestFailureMessage(inboundMessage, p.attachments),
           idempotencyKey: clientRunId,
           ...(clientMessageId ? { clientMessageId } : {}),
-          ...(systemInputProvenance
-            ? { provenance: systemInputProvenance }
+          ...(inputProvenance
+            ? { provenance: inputProvenance }
             : clientMessageId
               ? { provenance: { kind: "external_user", sourceChannel: "webchat" } }
               : {}),
@@ -1645,7 +1650,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         BodyForCommands: commandBody,
         RawBody: parsedMessage,
         CommandBody: commandBody,
-        InputProvenance: systemInputProvenance,
+        InputProvenance: inputProvenance,
         SessionKey: sessionKey,
         Provider: INTERNAL_MESSAGE_CHANNEL,
         Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -1701,6 +1706,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           easySessionVersion: latestEntry?.easySessionVersion ?? entry?.easySessionVersion,
           idempotencyKey: clientRunId,
           clientMessageId,
+          provenance: inputProvenance,
           timestamp: now,
           createIfMissing: true,
         });

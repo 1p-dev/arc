@@ -20,7 +20,8 @@ const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
   BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
 const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
   MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION;
+const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -65,6 +66,13 @@ function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
     db.exec(
       "ALTER TABLE fold_sources ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))",
     );
+  }
+}
+
+function ensureSessionIndexActivityColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(session_index)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "lastExternalUserAt")) {
+    db.exec("ALTER TABLE session_index ADD COLUMN lastExternalUserAt TEXT");
   }
 }
 
@@ -871,6 +879,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       lastText      TEXT,
       firstTextAt   TEXT,
       lastTextAt    TEXT,
+      lastExternalUserAt TEXT,
       inputTokens   INTEGER NOT NULL DEFAULT 0 CHECK (inputTokens >= 0),
       outputTokens  INTEGER NOT NULL DEFAULT 0 CHECK (outputTokens >= 0),
       totalTokens   INTEGER NOT NULL DEFAULT 0 CHECK (totalTokens >= 0),
@@ -1141,6 +1150,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
+  ensureSessionIndexActivityColumns(db);
   ensureFoldSourceIdentityColumns(db);
   ensureEngramTargetBindingColumns(db);
   ensureEngramFailureColumns(db);

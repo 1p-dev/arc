@@ -1424,11 +1424,16 @@ describe("gateway agent handler", () => {
     const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
       channel?: string;
       clientMessageId?: string;
+      inputProvenance?: { kind?: string; sourceChannel?: string };
       messageChannel?: string;
       runContext?: { messageChannel?: string };
     };
     expect(callArgs.channel).toBe("telegram");
     expect(callArgs.clientMessageId).toBe("test-webchat-origin-channel");
+    expect(callArgs.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "webchat",
+    });
     expect(callArgs.messageChannel).toBe("webchat");
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
   });
@@ -1456,8 +1461,13 @@ describe("gateway agent handler", () => {
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
       clientMessageId?: string;
+      inputProvenance?: { kind?: string; sourceChannel?: string };
     };
     expect(callArgs.clientMessageId).toBe("test-control-ui-client-id");
+    expect(callArgs.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "webchat",
+    });
   });
 
   it("forwards explicit Model Router context without deriving voice from the session key", async () => {

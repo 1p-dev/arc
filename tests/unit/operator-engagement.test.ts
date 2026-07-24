@@ -1,68 +1,83 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { getChatCatalogDb } from "openclaw/plugin-sdk/chat-catalog";
 
+const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+  return {
+    ...original,
+    SessionStore: {
+      ...original.SessionStore,
+      get: vi.fn(() => ({ sessionId: "session-test", sessionFile: sessionStoreState.sessionFile })),
+    },
+  };
+});
+
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   lastAbortMs,
   lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
 } from "../../plugin/src/operator-engagement.js";
+import { sessionIndexOnStart } from "../../plugin/src/session-index.js";
 
-let agentDir: string;
+let tempDir: string;
+let transcriptPath: string;
 let agentId: string;
 let sessionKey: string;
 const sessionId = "session-test";
 
 function writeSession(lines: unknown[]): void {
-  const sessionsDir = nodePath.join(agentDir, "sessions");
-  nodeFs.mkdirSync(sessionsDir, { recursive: true });
   nodeFs.writeFileSync(
-    nodePath.join(sessionsDir, "sessions.json"),
-    JSON.stringify({ [sessionKey]: { sessionId } }, null, 2),
-  );
-  nodeFs.writeFileSync(
-    nodePath.join(sessionsDir, `${sessionId}.jsonl`),
+    transcriptPath,
     lines.map((line) => JSON.stringify(line)).join("\n") + "\n",
   );
+}
+
+function setLastExternalUserAt(timestamp: string): void {
+  getChatCatalogDb().prepare(
+    "UPDATE session_index SET lastExternalUserAt = ? WHERE sessionKey = ?",
+  ).run(timestamp, sessionKey);
 }
 
 beforeEach(() => {
   agentId = `operator-engagement-test-${randomUUID()}`;
   sessionKey = `agent:${agentId}:subagent:test`;
-  agentDir = nodePath.join(nodeOs.homedir(), ".openclaw", "agents", agentId);
+  tempDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "operator-engagement-"));
+  transcriptPath = nodePath.join(tempDir, `${sessionId}.jsonl`);
+  sessionStoreState.sessionFile = transcriptPath;
+  setDbPathForTests(nodePath.join(tempDir, "operator-engagement.db"));
+  sessionIndexOnStart({ sessionKey, sessionId, agentId });
 });
 
 afterEach(() => {
-  nodeFs.rmSync(agentDir, { recursive: true, force: true });
+  closeDb();
+  setDbPathForTests(null);
+  sessionStoreState.sessionFile = "";
+  nodeFs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe("operator engagement transcript scan", () => {
-  it("detects real operator messages inside OpenClaw transcript envelopes", () => {
+describe("operator engagement index", () => {
+  it("reads the exact session's indexed external-user timestamp", () => {
     const ts = "2026-06-09T17:00:00.000Z";
-    writeSession([
-      {
-        type: "message",
-        timestamp: ts,
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "Please change direction." }],
-        },
-      },
-    ]);
+    setLastExternalUserAt(ts);
 
     expect(lastOperatorMessageMs(sessionKey)).toBe(new Date(ts).getTime());
   });
 
-  it("ignores synthetic task events as operator engagement", () => {
+  it("does not infer engagement by reading user-role transcript history", () => {
     writeSession([
       {
         type: "message",
         timestamp: "2026-06-09T17:00:00.000Z",
         message: {
           role: "user",
-          content: [{ type: "text", text: "[[oc:task-event]] {}\n\nTask completed." }],
+          content: [{ type: "text", text: "Please change direction." }],
         },
       },
     ]);
@@ -73,15 +88,8 @@ describe("operator engagement transcript scan", () => {
   it("treats an abort after the latest operator message as an interrupt pause", () => {
     const operatorTs = "2026-06-09T17:00:00.000Z";
     const abortTs = "2026-06-09T17:01:00.000Z";
+    setLastExternalUserAt(operatorTs);
     writeSession([
-      {
-        type: "message",
-        timestamp: operatorTs,
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "Start." }],
-        },
-      },
       {
         type: "custom",
         customType: "openclaw:prompt-error",
@@ -95,20 +103,13 @@ describe("operator engagement transcript scan", () => {
   });
 
   it("clears the interrupt pause once the operator sends a later instruction", () => {
+    setLastExternalUserAt("2026-06-09T17:02:00.000Z");
     writeSession([
       {
         type: "custom",
         customType: "openclaw:prompt-error",
         timestamp: "2026-06-09T17:01:00.000Z",
         data: { error: "aborted" },
-      },
-      {
-        type: "message",
-        timestamp: "2026-06-09T17:02:00.000Z",
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "Now do this instead." }],
-        },
       },
     ]);
 

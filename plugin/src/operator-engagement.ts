@@ -5,42 +5,37 @@
 // the silent-exit reminder to back off while the operator is driving a
 // worker session directly.
 //
-// Signal source: the worker session's transcript file (.jsonl). We scan
-// backwards looking for user-role messages, filtering out our own
-// server-side injections (which carry one of the prefixes in
-// `SYNTHETIC_USER_MESSAGE_PREFIXES`). The newest non-synthetic user
-// message wins.
+// Signal source: session_index.lastExternalUserAt. The existing message-index
+// write records it only for user messages carrying external_user provenance.
+// Engagement checks are therefore O(1) exact-session lookups and never scan a
+// transcript. The older text-prefix helpers remain only as delivery guards for
+// legacy synthetic injection sites.
 //
-// Why "implicit" rather than a stored flag: the operator's signal of
-// engagement is the act of typing into the worker session. No extra
-// click required. The transcript is the source of truth; we derive
-// engagement from it on demand. Failure modes are fail-open (returning
-// false on any error -> the gate doesn't block normal recovery).
+// Why a timestamp rather than a stored boolean: the operator's signal of
+// engagement is the act of typing into the worker session. The index records
+// when that happened and callers derive the current boolean from the sliding
+// window. Failure modes are fail-open (returning false on any error -> the gate
+// doesn't block normal recovery).
 //
 // The UI side (team-panel "Talk to worker" button) is purely cosmetic:
 // it gates the input field but the engagement signal lands when the
-// operator's message actually hits the transcript. So a malformed UI
-// or stale browser state never desync from the backend's view.
+// operator's message reaches the normal persistence path. So a malformed UI or
+// stale browser state never desynchronises from the backend's view.
 
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { sessionIndexGetLastExternalUserAt } from "./session-index.js";
 
 /**
- * Whitelist of prefixes that mark a user-role transcript entry as a
- * SYNTHETIC server injection (not a real operator message). Anything
- * starting with one of these is treated as "the system talking to the
- * agent on the operator's behalf", not as engagement.
+ * Legacy list of prefixes that mark a user-role entry as a synthetic server
+ * injection. Engagement no longer depends on these strings; it depends on
+ * typed provenance. The list remains for delivery-site format guards.
  *
- * Maintenance rule: every new server-injected user-role message must
- * either reuse one of these prefixes or add itself to this list.
- * Forgetting will cause the engagement detector to misclassify the
- * injection as a real operator message, falsely engaging the gate.
- *
- * The deliver-site assertion `assertSyntheticUserMessagePrefix` exists
- * to catch this at write time rather than waiting for a confused
- * engagement signal at read time.
+ * Maintenance rule: legacy server-injected user-role messages should reuse one
+ * of these prefixes or add their marker here. New message paths must also carry
+ * typed provenance, which is the authoritative classification.
  */
 export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
   "[Job complete]",            // orchestrator.ts completion nudges
@@ -54,8 +49,7 @@ export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
 ];
 
 /**
- * Does this text look like a server-side synthetic message? Used to
- * filter the transcript scan so we only count REAL operator typing.
+ * Does this text use one of the legacy server-injection markers?
  */
 export function isSyntheticUserMessage(text: string): boolean {
   const trimmed = text.trim();
@@ -66,16 +60,13 @@ export function isSyntheticUserMessage(text: string): boolean {
 }
 
 /**
- * Deliver-site guard: call this before posting a synthetic user-role
- * message so we catch any new injection that forgot to use a known
- * prefix. Logs a warning rather than throwing so a missed update
- * doesn't break delivery -- but the engagement detector will then
- * misclassify it, so the log is the trail to follow.
+ * Legacy deliver-site guard. Logs rather than throwing so a missed marker does
+ * not break delivery. Engagement remains safe because it uses provenance.
  */
 export function assertSyntheticUserMessagePrefix(text: string, source: string): void {
   if (!isSyntheticUserMessage(text)) {
     console.warn(
-      `[operator-engagement] synthetic message from ${source} does not start with a known prefix; engagement detection will misfire. Add the prefix to SYNTHETIC_USER_MESSAGE_PREFIXES in operator-engagement.ts. First 80 chars: ${text.slice(0, 80)}`,
+      `[operator-engagement] synthetic message from ${source} does not start with a known legacy prefix. Add the prefix to SYNTHETIC_USER_MESSAGE_PREFIXES in operator-engagement.ts. First 80 chars: ${text.slice(0, 80)}`,
     );
   }
 }
@@ -106,23 +97,6 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
   } catch {
     return null;
   }
-}
-
-function extractUserText(msg: { role?: unknown; content?: unknown }): string | null {
-  if (msg.role !== "user") return null;
-  const c = msg.content;
-  if (typeof c === "string") return c;
-  if (Array.isArray(c)) {
-    let text = "";
-    for (const part of c) {
-      if (typeof part === "string") text += part;
-      else if (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string") {
-        text += (part as { text: string }).text;
-      }
-    }
-    return text;
-  }
-  return null;
 }
 
 function messageFromTranscriptLine(parsed: unknown): { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown } | null {
@@ -167,7 +141,6 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
 interface CachedScan {
   mtimeMs: number;
   size: number;
-  lastOperatorMessageMs: number | null;
   lastAbortMs: number | null;
 }
 
@@ -176,53 +149,73 @@ const SCAN_CACHE: Map<string, CachedScan> =
     new Map<string, CachedScan>()) as Map<string, CachedScan>;
 
 /**
- * Timestamp (ms) of the most recent non-synthetic user message in the
- * session's transcript, or null if none / unreadable. Cached per
- * transcript file by mtime+size so the orchestrator's 30s tick doesn't
- * re-parse the whole file every poll on busy sessions.
+ * Timestamp (ms) of the most recent indexed external-user turn in the exact
+ * session, or null if none. This is a primary-key point lookup and never reads
+ * the transcript.
  *
- * Fail-open: any error path returns null. The caller's gate then
- * treats the session as "not engaged" and falls back to default
- * recovery behaviour. We never block recovery on a scan failure.
+ * Fail-open: missing or invalid index data returns null. Existing sessions are
+ * not backfilled by scanning history; their next real operator turn seeds the
+ * field through the normal message-index write.
  */
 export function lastOperatorMessageMs(sessionKey: string): number | null {
-  return scanSessionActivity(sessionKey).lastOperatorMessageMs;
+  if (!sessionKey) return null;
+  const value = sessionIndexGetLastExternalUserAt(sessionKey);
+  if (!value) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 export function lastAbortMs(sessionKey: string): number | null {
-  return scanSessionActivity(sessionKey).lastAbortMs;
+  return scanLastAbort(sessionKey);
 }
 
-function scanSessionActivity(sessionKey: string): Pick<CachedScan, "lastOperatorMessageMs" | "lastAbortMs"> {
-  const empty = { lastOperatorMessageMs: null, lastAbortMs: null };
-  if (!sessionKey) return empty;
+const ABORT_SCAN_TAIL_BYTES = 1024 * 1024;
+
+function readTranscriptTail(transcriptPath: string, size: number): string {
+  const length = Math.min(size, ABORT_SCAN_TAIL_BYTES);
+  if (length <= 0) return "";
+  const offset = Math.max(0, size - length);
+  const buffer = Buffer.allocUnsafe(length);
+  const fd = openSync(transcriptPath, "r");
+  try {
+    const bytesRead = readSync(fd, buffer, 0, length, offset);
+    let raw = buffer.toString("utf8", 0, bytesRead);
+    if (offset > 0) {
+      const firstNewline = raw.indexOf("\n");
+      raw = firstNewline >= 0 ? raw.slice(firstNewline + 1) : "";
+    }
+    return raw;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Bounded legacy interruption lookup; never reads more than the final 1 MiB. */
+function scanLastAbort(sessionKey: string): number | null {
+  if (!sessionKey) return null;
   const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return empty;
+  if (!transcriptPath) return null;
 
   let stats;
   try {
     stats = statSync(transcriptPath);
   } catch {
-    return empty;
+    return null;
   }
 
   const cached = SCAN_CACHE.get(transcriptPath);
   if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
-    return {
-      lastOperatorMessageMs: cached.lastOperatorMessageMs,
-      lastAbortMs: cached.lastAbortMs,
-    };
+    return cached.lastAbortMs;
   }
 
   let raw: string;
   try {
-    raw = readFileSync(transcriptPath, "utf-8");
+    raw = readTranscriptTail(transcriptPath, stats.size);
   } catch {
-    return empty;
+    return null;
   }
 
   const lines = raw.split("\n");
-  let latestOperator: number | null = null;
   let latestAbort: number | null = null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
@@ -233,32 +226,25 @@ function scanSessionActivity(sessionKey: string): Pick<CachedScan, "lastOperator
     } catch {
       continue;
     }
-    if (latestAbort === null && isAbortTranscriptLine(parsed)) {
+    if (isAbortTranscriptLine(parsed)) {
       latestAbort = timestampMsFromTranscriptLine(parsed);
+      break;
     }
-    const msg = messageFromTranscriptLine(parsed);
-    if (!msg) continue;
-    const text = extractUserText(msg);
-    if (latestOperator === null && text !== null && !isSyntheticUserMessage(text)) {
-      latestOperator = timestampMsFromTranscriptLine(parsed, msg);
-    }
-    if (latestOperator !== null && latestAbort !== null) break;
   }
 
   SCAN_CACHE.set(transcriptPath, {
     mtimeMs: stats.mtimeMs,
     size: stats.size,
-    lastOperatorMessageMs: latestOperator,
     lastAbortMs: latestAbort,
   });
-  return { lastOperatorMessageMs: latestOperator, lastAbortMs: latestAbort };
+  return latestAbort;
 }
 
 /**
- * Is the operator actively driving this session? True when a genuine
- * (non-synthetic) user message has landed within `windowMs`. Defaults
- * to {@link ENGAGEMENT_WINDOW_MS}. Sliding window: each fresh operator
- * message extends the deadline.
+ * Is the operator actively driving this session? True when an indexed external
+ * user turn has landed within `windowMs`. Defaults to
+ * {@link ENGAGEMENT_WINDOW_MS}. Each fresh external user turn extends the
+ * sliding window.
  */
 export function isOperatorEngaged(sessionKey: string, windowMs: number = ENGAGEMENT_WINDOW_MS): boolean {
   const latest = lastOperatorMessageMs(sessionKey);

@@ -52,7 +52,9 @@ import {
 import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
 import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {
+  hasExternalUserProvenance,
   sessionIndexCount,
+  sessionIndexGetLastExternalUserAt,
   sessionIndexList,
   sessionIndexMarkRead,
   sessionIndexOnMessage,
@@ -421,6 +423,62 @@ describe("session title derivation", () => {
         title: "Review the customer evidence",
       },
     ]);
+  });
+});
+
+describe("external user activity index", () => {
+  it("timestamps only the exact session receiving a typed external-user turn", () => {
+    const workerKey = "agent:general:subagent:job-job-1-run-1";
+    const otherKey = "agent:general:aa:other-thread";
+    sessionIndexOnStart({ sessionKey: workerKey, sessionId: "worker-session", agentId: "general" });
+    sessionIndexOnStart({ sessionKey: otherKey, sessionId: "other-session", agentId: "general" });
+
+    const wrappedKickoff = {
+      role: "user",
+      provenance: { kind: "inter_session" },
+    };
+    expect(hasExternalUserProvenance(wrappedKickoff)).toBe(false);
+    sessionIndexOnMessage({
+      sessionKey: workerKey,
+      role: "user",
+      text: "[Team Chat Message]: [[oc:worker-task-init]] start",
+      externalUser: hasExternalUserProvenance(wrappedKickoff),
+    });
+    expect(sessionIndexGetLastExternalUserAt(workerKey)).toBeNull();
+
+    const operatorTurn = {
+      role: "user",
+      provenance: { kind: "external_user" },
+    };
+    expect(hasExternalUserProvenance(operatorTurn)).toBe(true);
+    expect(hasExternalUserProvenance({ role: "user" })).toBe(false);
+
+    const otherAt = "2026-07-25T10:00:00.000Z";
+    const workerAt = "2026-07-25T10:01:00.000Z";
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(otherAt);
+      sessionIndexOnMessage({
+        sessionKey: otherKey,
+        role: "user",
+        text: "Message in another chat",
+        externalUser: hasExternalUserProvenance(operatorTurn),
+      });
+      expect(sessionIndexGetLastExternalUserAt(workerKey)).toBeNull();
+
+      vi.setSystemTime(workerAt);
+      sessionIndexOnMessage({
+        sessionKey: workerKey,
+        role: "user",
+        text: "Real operator message",
+        externalUser: hasExternalUserProvenance(operatorTurn),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(sessionIndexGetLastExternalUserAt(otherKey)).toBe(otherAt);
+    expect(sessionIndexGetLastExternalUserAt(workerKey)).toBe(workerAt);
   });
 });
 
