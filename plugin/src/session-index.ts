@@ -155,11 +155,13 @@ const VOICE_PLACEHOLDER_TITLE = "Voice call";
 /**
  * Runtime-injected synthetic messages lead with a namespaced bracket marker:
  * `[[oc:<kind>]]` (platform-injected -- voice warm-up, task events, tools-loaded
- * continuations) or `[[e:<kind>]]` (external event envelopes). They are stored
- * as user-role messages but are not operator content, so they must never become
- * a session's title or its first/last text preview.
+ * continuations) or `[[e:<kind>]]` (external event envelopes). Team messages
+ * can carry the same marker behind a `[Team Chat Message]:` transport wrapper.
+ * They are stored as user-role messages but are not operator content, so they
+ * must never become a session's title or its first/last text preview.
  */
-const SYNTHETIC_MARKER_RE = /^\s*\[\[(?:oc|e):/;
+const SYNTHETIC_MARKER_RE =
+  /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
 
 function isSyntheticRuntimeText(text: string): boolean {
   return SYNTHETIC_MARKER_RE.test(text);
@@ -292,10 +294,13 @@ function deriveTitleFromText(text: string): string | null {
   // markers whole -- the old single-bracket pattern left a stray "] " behind.
   const cleaned = line
     .replace(LEADING_TIMESTAMP_RE, "")
-    .replace(/^(?:\[+[^\[\]]*\]+\s*)+/, "")
+    .replace(/^(?:\[+[^\[\]]*\]+\s*:?\s*)+/, "")
     .replace(/^(?:[#>*\-]+\s*)+/, "")
     .trim();
-  if (!cleaned || isBadTitle(cleaned)) return null;
+  // A synthetic marker can sit behind a transport wrapper, for example:
+  // `[Team Chat Message]: [[oc:worker-task-init]] { ... }`. Re-check after
+  // removing the wrapper so its JSON payload never becomes the title.
+  if (!cleaned || isSyntheticRuntimeText(cleaned) || isBadTitle(cleaned)) return null;
   return cleaned.slice(0, 200);
 }
 

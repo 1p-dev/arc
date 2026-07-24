@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnMessage: vi.fn(),
   sessionIndexOnStart: vi.fn(),
   sessionIndexSetModelProvider: vi.fn(),
+  sessionIndexSetTitle: vi.fn(),
   invalidateContextUsageCache: vi.fn(),
   loadSessionMeta: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexOnMessage: mocks.sessionIndexOnMessage,
   sessionIndexOnStart: mocks.sessionIndexOnStart,
   sessionIndexSetModelProvider: mocks.sessionIndexSetModelProvider,
+  sessionIndexSetTitle: mocks.sessionIndexSetTitle,
 }));
 
 vi.mock("../../plugin/src/tools/context-usage.js", () => ({
@@ -69,6 +71,26 @@ beforeEach(() => {
 });
 
 describe("session-index usage hooks", () => {
+  it("uses a spawned subagent's label instead of its synthetic task envelope", () => {
+    const handlers = installHooks();
+    mocks.sessionIndexSetTitle.mockReturnValue(true);
+
+    handlers.subagent_spawned(
+      {
+        childSessionKey: "agent:bay:subagent:job-1-run-1",
+        agentId: "bay",
+        label: "  Customer instance evidence  ",
+      },
+      {},
+    );
+
+    expect(mocks.sessionIndexSetTitle).toHaveBeenCalledWith(
+      "agent:bay:subagent:job-1-run-1",
+      "Customer instance evidence",
+      "system",
+    );
+  });
+
   it("passes the explicit Easy session version and invalidates cached usage", () => {
     const handlers = installHooks();
 

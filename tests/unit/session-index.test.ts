@@ -381,6 +381,49 @@ describe("sessionIndexTitlesByKeys", () => {
   });
 });
 
+describe("session title derivation", () => {
+  it("does not derive a title from a wrapped worker-task payload", () => {
+    const sessionKey = "agent:bay:subagent:job-job-1-run-1";
+    sessionIndexOnStart({ sessionKey, sessionId: "worker-session", agentId: "bay" });
+
+    sessionIndexOnMessage({
+      sessionKey,
+      role: "user",
+      agentId: "bay",
+      text: '[Team Chat Message]: [[oc:worker-task-init]] {"taskId":"task-1","jobId":"job-1"}\n\nIMPORTANT FIRST STEPS',
+    });
+
+    expect(sessionIndexList({ agentId: "bay" })).toMatchObject([
+      {
+        sessionKey,
+        title: null,
+        firstText: null,
+        lastText: null,
+        messageCount: 1,
+      },
+    ]);
+  });
+
+  it("removes the Team Chat wrapper and colon from ordinary message titles", () => {
+    const sessionKey = "agent:bay:subagent:a2a-thread-1";
+    sessionIndexOnStart({ sessionKey, sessionId: "team-session", agentId: "bay" });
+
+    sessionIndexOnMessage({
+      sessionKey,
+      role: "user",
+      agentId: "bay",
+      text: "[Team Chat Message]: Review the customer evidence",
+    });
+
+    expect(sessionIndexList({ agentId: "bay" })).toMatchObject([
+      {
+        sessionKey,
+        title: "Review the customer evidence",
+      },
+    ]);
+  });
+});
+
 describe("session unread state", () => {
   it("counts newly unread assistant items without counting later user messages", () => {
     const legacyKey = "agent:main:aa:legacy";

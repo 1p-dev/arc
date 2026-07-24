@@ -9,6 +9,7 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetModelProvider,
+  sessionIndexSetTitle,
 } from "../session-index.js";
 import { invalidateContextUsageCache } from "../tools/context-usage.js";
 import { loadSessionMeta } from "../tools/debug-utils.js";
@@ -64,11 +65,13 @@ async function selfHealUsageTracking(params: {
 }
 
 /**
- * Install the four hooks that keep the per-session SQLite index in sync
+ * Install the hooks that keep the per-session SQLite index in sync
  * with the live EasyClaw transcript events:
  *
  *   - `session_start` — insert the row (sessionKey + sessionId + agentId)
  *   - `session_end` — record messageCount + durationMs
+ *   - `subagent_spawned` — use the supplied task/session label instead of
+ *     deriving a title from the synthetic worker bootstrap message
  *   - `before_message_write` — extract text content from each transcript
  *     entry, update the session's last-text + message-count, AND fire the
  *     Flow Runtime v4 outbound auto-touch (SURFACE.md § 7) so any pending
@@ -117,6 +120,24 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       emitSessionIndexUpdated(sessionKey, { action: "session_end", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: session_end failed: ${err}`);
+    }
+  });
+
+  api.on("subagent_spawned", (_event: any) => {
+    const sessionKey = typeof _event.childSessionKey === "string"
+      ? _event.childSessionKey
+      : "";
+    const label = typeof _event.label === "string" ? _event.label.trim() : "";
+    if (!sessionKey || !label) return;
+    try {
+      if (sessionIndexSetTitle(sessionKey, label, "system")) {
+        emitSessionIndexUpdated(sessionKey, {
+          action: "subagent_label",
+          agentId: typeof _event.agentId === "string" ? _event.agentId : undefined,
+        });
+      }
+    } catch (err) {
+      api.logger.warn(`session-index: subagent label failed: ${err}`);
     }
   });
 
