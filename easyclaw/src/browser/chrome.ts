@@ -107,6 +107,7 @@ export function buildOpenClawChromeLaunchArgs(params: {
     `--user-data-dir=${userDataDir}`,
     "--no-first-run",
     "--no-default-browser-check",
+    "--disable-infobars",
     "--disable-sync",
     "--disable-background-networking",
     "--disable-component-update",

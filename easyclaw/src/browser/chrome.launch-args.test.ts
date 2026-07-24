@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildOpenClawChromeLaunchArgs } from "./chrome.js";
 
@@ -42,5 +44,15 @@ describe("browser chrome launch args", () => {
     expect(args).not.toContain("about:blank");
     expect(args).toContain("--remote-debugging-port=18800");
     expect(args).toContain("--user-data-dir=/tmp/openclaw-test-user-data");
+    expect(args).toContain("--disable-infobars");
+  });
+
+  it("suppresses the Chrome for Testing info bar in the Docker launch path", () => {
+    const entrypoint = fs.readFileSync(
+      fileURLToPath(new URL("../../scripts/sandbox-browser-entrypoint.sh", import.meta.url)),
+      "utf8",
+    );
+
+    expect(entrypoint).toContain('"--disable-infobars"');
   });
 });

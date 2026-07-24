@@ -157,6 +157,7 @@ CHROME_ARGS+=(
   "--user-data-dir=${HOME}/.chrome"
   "--no-first-run"
   "--no-default-browser-check"
+  "--disable-infobars"
   "--disable-dev-shm-usage"
   "--disable-background-networking"
   "--disable-features=TranslateUI"
